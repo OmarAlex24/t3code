@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 1,
+  "project": "Migrating T3 Code to Rust",
+  "updatedAt": "2026-12-05T23:30:08.040Z",
+  "branch": "feat/rust-migration",
+  "head": null,
+  "currentPhase": "F1",
+  "currentWave": "1A",
+  "phases": [
+    {
+      "id": "F0",
+      "title": "Rust workspace, toolchain and Wave 1A golden fixtures",
+      "status": "done"
+    },
+    {
+      "id": "F1",
+      "title": "Foundations: contracts, shared crypto/pure helpers, SQLite (Wave 1A); RPC (1B); server shell (1C)",
+      "status": "in_progress"
+    },
+    {
+      "id": "F2",
+      "title": "Orchestration and persistence services",
+      "status": "planned"
+    },
+    {
+      "id": "F3",
+      "title": "Providers and agent adapters",
+      "status": "planned"
+    },
+    {
+      "id": "F4",
+      "title": "Remote, relay and T3 Connect",
+      "status": "planned"
+    },
+    {
+      "id": "F5",
+      "title": "Cutover and parity sign-off",
+      "status": "planned"
+    }
+  ],
+  "tickets": [
+    {
+      "id": "F0-01",
+      "title": "Cargo workspace, lints, sccache + rust-lld",
+      "crate": "rust/",
+      "lane": "coordinator",
+      "status": "done",
+      "testsPassing": 0,
+      "goldenFixtures": [],
+      "worker": null,
+      "escalation": null
+    },
+    {
+      "id": "F0-02",
+      "title": "Wave 1A golden fixture generator (TS)",
+      "crate": "rust/scripts",
+      "lane": "coordinator",
+      "status": "done",
+      "testsPassing": 0,
+      "goldenFixtures": [
+        "contracts/base_schemas.json",
+        "wire/crypto.json",
+        "wire/shared_pure.json",
+        "sqlite/schema_reference.json",
+        "sqlite/reference_statev2.sqlite"
+      ],
+      "worker": null,
+      "escalation": null
+    },
+    {
+      "id": "F0-03",
+      "title": "Qwen4 shared prefix, pi worker launcher, telemetry",
+      "crate": "rust/",
+      "lane": "coordinator",
+      "status": "done",
+      "testsPassing": 0,
+      "goldenFixtures": [],
+      "worker": null,
+      "escalation": null
+    },
+    {
+      "id": "F1-01",
+      "title": "Branded IDs and base schemas",
+      "crate": "t3-contracts",
+      "lane": "lane-1",
+      "status": "pending",
+      "testsPassing": 0,
+      "goldenFixtures": [
+        "contracts/base_schemas.json"
+      ],
+      "worker": null,
+      "escalation": null
+    },
+    {
+      "id": "F1-02",
+      "title": "Relay JWT, desktop tokens, DPoP",
+      "crate": "t3-shared::crypto",
+      "lane": "lane-2",
+      "status": "pending",
+      "testsPassing": 0,
+      "goldenFixtures": [
+        "wire/crypto.json"
+      ],
+      "worker": null,
+      "escalation": null
+    },
+    {
+      "id": "F1-03",
+      "title": "Deduped bodies, ID table, socket frames, changed files, endpoints, atomic write",
+      "crate": "t3-shared::pure",
+      "lane": "lane-3",
+      "status": "pending",
+      "testsPassing": 0,
+      "goldenFixtures": [
+        "wire/shared_pure.json"
+      ],
+      "worker": null,
+      "escalation": null
+    },
+    {
+      "id": "F1-04",
+      "title": "SQLite worker, PRAGMAs, migrator, schema inspection",
+      "crate": "t3-sqlite",
+      "lane": "lane-4",
+      "status": "pending",
+      "testsPassing": 0,
+      "goldenFixtures": [
+        "sqlite/schema_reference.json",
+        "sqlite/reference_statev2.sqlite"
+      ],
+      "worker": null,
+      "escalation": null
+    },
+    {
+      "id": "F1-05",
+      "title": "RPC framing and contracts (Wave 1B)",
+      "crate": "t3-rpc",
+      "lane": "tbd",
+      "status": "planned",
+      "testsPassing": 0,
+      "goldenFixtures": [],
+      "worker": null,
+      "escalation": null
+    },
+    {
+      "id": "F1-06",
+      "title": "Server shell (Wave 1C)",
+      "crate": "t3-server",
+      "lane": "tbd",
+      "status": "planned",
+      "testsPassing": 0,
+      "goldenFixtures": [],
+      "worker": null,
+      "escalation": null
+    }
+  ],
+  "totals": {
+    "rustTestsPassing": 2,
+    "goldenFixtureFiles": 5,
+    "goldenFixtureFilesVerified": 0,
+    "goldenCasesVerified": 0
+  },
+  "telemetry": {
+    "engine": "pi + Qwen4-35B-A3B (Splash, local)",
+    "workers": {},
+    "totals": {
+      "turns": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cacheReadTokens": 0,
+      "wallSeconds": 0
+    },
+    "escalations": []
+  },
+  "toolchain": {
+    "rustc": "1.97.1",
+    "linker": "rust-lld (rustc default on x86_64-unknown-linux-gnu)",
+    "rustcWrapper": "sccache 0.21.0",
+    "parallelWorkers": {
+      "max": 4,
+      "cargoBuildJobs": 2,
+      "sharedSccacheDir": "~/.cache/sccache",
+      "privateTargetDirs": "~/.cache/t3-rust-target/<lane>"
+    }
+  }
+}

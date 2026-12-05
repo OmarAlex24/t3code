@@ -1,0 +1,4307 @@
+{
+  "generatedBy": "rust/scripts/export-wave1a-goldens.ts",
+  "sources": {
+    "packages/contracts/src/baseSchemas.ts": "bfd4091060ebf04c774f1471dafbfc531e710fcf17f96f5b4d2dfa3f8697f203"
+  },
+  "notes": [
+    "decode/encode run Schema.decodeUnknownResult / encodeUnknownResult; ok:false means the schema rejects the input.",
+    "entityIds all share the EntityId vectors (TrimmedNonEmptyString + brand); the generator asserts this.",
+    "dateTimeUtc runs Schema.toCodecJson(Schema.DateTimeUtc), the wire codec of contracts/auth.ts timestamps; baseSchemas.ts only has IsoDateTime = Schema.String.",
+    "That codec parses with V8 `new Date(string)` under TZ=UTC: offset-less times are host-local in production, and V8 rolls invalid days over (Feb 30 -> Mar 2)."
+  ],
+  "entityIds": [
+    "ThreadId",
+    "ProjectId",
+    "EnvironmentId",
+    "CommandId",
+    "EventId",
+    "MessageId",
+    "TurnId",
+    "RunId",
+    "RunAttemptId",
+    "NodeId",
+    "GuestShareId",
+    "GuestMessageId",
+    "AuthSessionId",
+    "ProviderItemId",
+    "ProviderSessionId",
+    "ProviderThreadId",
+    "ProviderTurnId",
+    "TurnItemId",
+    "RuntimeRequestId",
+    "ScheduledTaskId",
+    "SecretRef",
+    "ApprovalRequestId",
+    "CheckpointRef",
+    "CheckpointId",
+    "CheckpointScopeId",
+    "ContextHandoffId",
+    "ContextTransferId",
+    "RawEventId",
+    "PlanId"
+  ],
+  "schemas": {
+    "TrimmedString": {
+      "decode": [
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": "x"
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "　",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "﻿",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\"
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\"
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        },
+        {
+          "input": {},
+          "ok": false
+        },
+        {
+          "input": [],
+          "ok": false
+        },
+        {
+          "input": [
+            "a"
+          ],
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": "x"
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "　",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "﻿",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\"
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\"
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "main"
+        }
+      ]
+    },
+    "TrimmedNonEmptyString": {
+      "decode": [
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": "x"
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "　",
+          "ok": false
+        },
+        {
+          "input": "﻿",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": false
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\"
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\"
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        },
+        {
+          "input": {},
+          "ok": false
+        },
+        {
+          "input": [],
+          "ok": false
+        },
+        {
+          "input": [
+            "a"
+          ],
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": "x"
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "　",
+          "ok": false
+        },
+        {
+          "input": "﻿",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": false
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\"
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\"
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "main"
+        }
+      ]
+    },
+    "NonBlankString": {
+      "decode": [
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "  abc  "
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "\tabc\n"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "\r\n\u000b\fabc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "　abc　"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "﻿abc﻿"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": " x "
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "　",
+          "ok": false
+        },
+        {
+          "input": "﻿",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": false
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀 "
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": " 😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\  "
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\\t"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": " --flag a\\ "
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\ "
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\ "
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": " \\ "
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'  "
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\ 　"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": " feature/x\t"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": " main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main　"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "  main  "
+        },
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        },
+        {
+          "input": {},
+          "ok": false
+        },
+        {
+          "input": [],
+          "ok": false
+        },
+        {
+          "input": [
+            "a"
+          ],
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "  abc  "
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "\tabc\n"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "\r\n\u000b\fabc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "　abc　"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "﻿abc﻿"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": " x "
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "　",
+          "ok": false
+        },
+        {
+          "input": "﻿",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": false
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀 "
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": " 😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\  "
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\\t"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": " --flag a\\ "
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\ "
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\ "
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": " \\ "
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'  "
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\ 　"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": " feature/x\t"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": " main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main　"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "  main  "
+        }
+      ]
+    },
+    "CliArgsString": {
+      "decode": [
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": "x"
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "　",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "﻿",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\\t"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\ "
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\ "
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\ "
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\ "
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\ "
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        },
+        {
+          "input": {},
+          "ok": false
+        },
+        {
+          "input": [],
+          "ok": false
+        },
+        {
+          "input": [
+            "a"
+          ],
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": "x"
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "　",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "﻿",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\\t"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\ "
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\ "
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\ "
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\ "
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\ "
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "main"
+        }
+      ]
+    },
+    "GitRefName": {
+      "decode": [
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "　abc　"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "﻿abc﻿"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": " x "
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": " "
+        },
+        {
+          "input": "　",
+          "ok": true,
+          "output": "　"
+        },
+        {
+          "input": "﻿",
+          "ok": true,
+          "output": "﻿"
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": true,
+          "output": " "
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\"
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\"
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\ 　"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": " main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main　"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "  main  "
+        },
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        },
+        {
+          "input": {},
+          "ok": false
+        },
+        {
+          "input": [],
+          "ok": false
+        },
+        {
+          "input": [
+            "a"
+          ],
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "　abc　"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "﻿abc﻿"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": " x "
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": " "
+        },
+        {
+          "input": "　",
+          "ok": true,
+          "output": "　"
+        },
+        {
+          "input": "﻿",
+          "ok": true,
+          "output": "﻿"
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": true,
+          "output": " "
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\"
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\"
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\ 　"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": " main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main　"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "  main  "
+        }
+      ]
+    },
+    "IsoDateTime": {
+      "decode": [
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": " "
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "  abc  "
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "\tabc\n"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "\r\n\u000b\fabc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "　abc　"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "﻿abc﻿"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": " x "
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": " "
+        },
+        {
+          "input": "　",
+          "ok": true,
+          "output": "　"
+        },
+        {
+          "input": "﻿",
+          "ok": true,
+          "output": "﻿"
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": true,
+          "output": "   "
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀 "
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": " 😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\  "
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\\t"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": " --flag a\\ "
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\ "
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\ "
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": " \\ "
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'  "
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\ 　"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": " feature/x\t"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": " main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main　"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "  main  "
+        },
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        },
+        {
+          "input": {},
+          "ok": false
+        },
+        {
+          "input": [],
+          "ok": false
+        },
+        {
+          "input": [
+            "a"
+          ],
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": " "
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "  abc  "
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "\tabc\n"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "\r\n\u000b\fabc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "　abc　"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "﻿abc﻿"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": " abc "
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": " x "
+        },
+        {
+          "input": " ",
+          "ok": true,
+          "output": " "
+        },
+        {
+          "input": "　",
+          "ok": true,
+          "output": "　"
+        },
+        {
+          "input": "﻿",
+          "ok": true,
+          "output": "﻿"
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": true,
+          "output": "   "
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀 "
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": " 😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\  "
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\\t"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": " --flag a\\ "
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\ "
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\ "
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": " \\ "
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'  "
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\ "
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\ 　"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": " feature/x\t"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": " main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main　"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "  main  "
+        }
+      ]
+    },
+    "EntityId": {
+      "decode": [
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": "x"
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "　",
+          "ok": false
+        },
+        {
+          "input": "﻿",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": false
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\"
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\"
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        },
+        {
+          "input": {},
+          "ok": false
+        },
+        {
+          "input": [],
+          "ok": false
+        },
+        {
+          "input": [
+            "a"
+          ],
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "  abc  ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\tabc\n",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "\r\n\u000b\fabc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "a b",
+          "ok": true,
+          "output": "a b"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "　abc　",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "﻿abc﻿",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "abc",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": " abc ",
+          "ok": true,
+          "output": "abc"
+        },
+        {
+          "input": "​abc​",
+          "ok": true,
+          "output": "​abc​"
+        },
+        {
+          "input": " x ",
+          "ok": true,
+          "output": "x"
+        },
+        {
+          "input": " ",
+          "ok": false
+        },
+        {
+          "input": "　",
+          "ok": false
+        },
+        {
+          "input": "﻿",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": true,
+          "output": ""
+        },
+        {
+          "input": "   ",
+          "ok": false
+        },
+        {
+          "input": "\u0000abc\u0000",
+          "ok": true,
+          "output": "\u0000abc\u0000"
+        },
+        {
+          "input": "\u001fabc",
+          "ok": true,
+          "output": "\u001fabc"
+        },
+        {
+          "input": "😀 ",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": " 😀",
+          "ok": true,
+          "output": "😀"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\  ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo\\\t",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": " --flag a\\ ",
+          "ok": true,
+          "output": "--flag a\\"
+        },
+        {
+          "input": "a\\",
+          "ok": true,
+          "output": "a\\"
+        },
+        {
+          "input": "a\\\\ ",
+          "ok": true,
+          "output": "a\\\\"
+        },
+        {
+          "input": "\\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": " \\ ",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "\\",
+          "ok": true,
+          "output": "\\"
+        },
+        {
+          "input": "--x 'q'  ",
+          "ok": true,
+          "output": "--x 'q'"
+        },
+        {
+          "input": "foo\\ ",
+          "ok": true,
+          "output": "foo\\"
+        },
+        {
+          "input": "foo \\ 　",
+          "ok": true,
+          "output": "foo \\"
+        },
+        {
+          "input": "refs/heads/main",
+          "ok": true,
+          "output": "refs/heads/main"
+        },
+        {
+          "input": " feature/x\t",
+          "ok": true,
+          "output": "feature/x"
+        },
+        {
+          "input": " main",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "main　",
+          "ok": true,
+          "output": "main"
+        },
+        {
+          "input": "  main  ",
+          "ok": true,
+          "output": "main"
+        }
+      ]
+    },
+    "NonNegativeInt": {
+      "decode": [
+        {
+          "input": 0,
+          "ok": true,
+          "output": 0
+        },
+        {
+          "input": 1,
+          "ok": true,
+          "output": 1
+        },
+        {
+          "input": -1,
+          "ok": false
+        },
+        {
+          "input": 1.5,
+          "ok": false
+        },
+        {
+          "input": 65535,
+          "ok": true,
+          "output": 65535
+        },
+        {
+          "input": 65536,
+          "ok": true,
+          "output": 65536
+        },
+        {
+          "input": 9007199254740991,
+          "ok": true,
+          "output": 9007199254740991
+        },
+        {
+          "input": 9007199254740992,
+          "ok": false
+        },
+        {
+          "input": -9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 1e+300,
+          "ok": false
+        },
+        {
+          "input": "1",
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": 0,
+          "ok": true,
+          "output": 0
+        },
+        {
+          "input": 1,
+          "ok": true,
+          "output": 1
+        },
+        {
+          "input": -1,
+          "ok": false
+        },
+        {
+          "input": 1.5,
+          "ok": false
+        },
+        {
+          "input": 65535,
+          "ok": true,
+          "output": 65535
+        },
+        {
+          "input": 65536,
+          "ok": true,
+          "output": 65536
+        },
+        {
+          "input": 9007199254740991,
+          "ok": true,
+          "output": 9007199254740991
+        },
+        {
+          "input": 9007199254740992,
+          "ok": false
+        },
+        {
+          "input": -9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 1e+300,
+          "ok": false
+        },
+        {
+          "input": "1",
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        }
+      ]
+    },
+    "PositiveInt": {
+      "decode": [
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": true,
+          "output": 1
+        },
+        {
+          "input": -1,
+          "ok": false
+        },
+        {
+          "input": 1.5,
+          "ok": false
+        },
+        {
+          "input": 65535,
+          "ok": true,
+          "output": 65535
+        },
+        {
+          "input": 65536,
+          "ok": true,
+          "output": 65536
+        },
+        {
+          "input": 9007199254740991,
+          "ok": true,
+          "output": 9007199254740991
+        },
+        {
+          "input": 9007199254740992,
+          "ok": false
+        },
+        {
+          "input": -9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 1e+300,
+          "ok": false
+        },
+        {
+          "input": "1",
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": true,
+          "output": 1
+        },
+        {
+          "input": -1,
+          "ok": false
+        },
+        {
+          "input": 1.5,
+          "ok": false
+        },
+        {
+          "input": 65535,
+          "ok": true,
+          "output": 65535
+        },
+        {
+          "input": 65536,
+          "ok": true,
+          "output": 65536
+        },
+        {
+          "input": 9007199254740991,
+          "ok": true,
+          "output": 9007199254740991
+        },
+        {
+          "input": 9007199254740992,
+          "ok": false
+        },
+        {
+          "input": -9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 1e+300,
+          "ok": false
+        },
+        {
+          "input": "1",
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        }
+      ]
+    },
+    "PortSchema": {
+      "decode": [
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": true,
+          "output": 1
+        },
+        {
+          "input": -1,
+          "ok": false
+        },
+        {
+          "input": 1.5,
+          "ok": false
+        },
+        {
+          "input": 65535,
+          "ok": true,
+          "output": 65535
+        },
+        {
+          "input": 65536,
+          "ok": false
+        },
+        {
+          "input": 9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 9007199254740992,
+          "ok": false
+        },
+        {
+          "input": -9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 1e+300,
+          "ok": false
+        },
+        {
+          "input": "1",
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": 0,
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": true,
+          "output": 1
+        },
+        {
+          "input": -1,
+          "ok": false
+        },
+        {
+          "input": 1.5,
+          "ok": false
+        },
+        {
+          "input": 65535,
+          "ok": true,
+          "output": 65535
+        },
+        {
+          "input": 65536,
+          "ok": false
+        },
+        {
+          "input": 9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 9007199254740992,
+          "ok": false
+        },
+        {
+          "input": -9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 1e+300,
+          "ok": false
+        },
+        {
+          "input": "1",
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        }
+      ]
+    },
+    "RpcClientId": {
+      "decode": [
+        {
+          "input": 0,
+          "ok": true,
+          "output": 0
+        },
+        {
+          "input": 1,
+          "ok": true,
+          "output": 1
+        },
+        {
+          "input": -1,
+          "ok": false
+        },
+        {
+          "input": 1.5,
+          "ok": false
+        },
+        {
+          "input": 65535,
+          "ok": true,
+          "output": 65535
+        },
+        {
+          "input": 65536,
+          "ok": true,
+          "output": 65536
+        },
+        {
+          "input": 9007199254740991,
+          "ok": true,
+          "output": 9007199254740991
+        },
+        {
+          "input": 9007199254740992,
+          "ok": false
+        },
+        {
+          "input": -9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 1e+300,
+          "ok": false
+        },
+        {
+          "input": "1",
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        }
+      ],
+      "encode": [
+        {
+          "input": 0,
+          "ok": true,
+          "output": 0
+        },
+        {
+          "input": 1,
+          "ok": true,
+          "output": 1
+        },
+        {
+          "input": -1,
+          "ok": false
+        },
+        {
+          "input": 1.5,
+          "ok": false
+        },
+        {
+          "input": 65535,
+          "ok": true,
+          "output": 65535
+        },
+        {
+          "input": 65536,
+          "ok": true,
+          "output": 65536
+        },
+        {
+          "input": 9007199254740991,
+          "ok": true,
+          "output": 9007199254740991
+        },
+        {
+          "input": 9007199254740992,
+          "ok": false
+        },
+        {
+          "input": -9007199254740991,
+          "ok": false
+        },
+        {
+          "input": 1e+300,
+          "ok": false
+        },
+        {
+          "input": "1",
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        },
+        {
+          "input": true,
+          "ok": false
+        }
+      ]
+    }
+  },
+  "literals": {
+    "DpopFailureReason": {
+      "literals": [
+        "time_window",
+        "key_mismatch",
+        "request_mismatch",
+        "token_mismatch",
+        "replay",
+        "invalid_proof"
+      ],
+      "decode": [
+        {
+          "input": "time_window",
+          "ok": true,
+          "output": "time_window"
+        },
+        {
+          "input": "key_mismatch",
+          "ok": true,
+          "output": "key_mismatch"
+        },
+        {
+          "input": "request_mismatch",
+          "ok": true,
+          "output": "request_mismatch"
+        },
+        {
+          "input": "token_mismatch",
+          "ok": true,
+          "output": "token_mismatch"
+        },
+        {
+          "input": "replay",
+          "ok": true,
+          "output": "replay"
+        },
+        {
+          "input": "invalid_proof",
+          "ok": true,
+          "output": "invalid_proof"
+        },
+        {
+          "input": "unknown-literal",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " web",
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        }
+      ]
+    },
+    "ClientSurface": {
+      "literals": [
+        "web",
+        "desktop",
+        "mobile",
+        "cli"
+      ],
+      "decode": [
+        {
+          "input": "web",
+          "ok": true,
+          "output": "web"
+        },
+        {
+          "input": "desktop",
+          "ok": true,
+          "output": "desktop"
+        },
+        {
+          "input": "mobile",
+          "ok": true,
+          "output": "mobile"
+        },
+        {
+          "input": "cli",
+          "ok": true,
+          "output": "cli"
+        },
+        {
+          "input": "unknown-literal",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " web",
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        }
+      ]
+    },
+    "ClientOs": {
+      "literals": [
+        "macOS",
+        "Windows",
+        "Linux",
+        "iOS",
+        "Android",
+        "ChromeOS",
+        "other",
+        "unknown"
+      ],
+      "decode": [
+        {
+          "input": "macOS",
+          "ok": true,
+          "output": "macOS"
+        },
+        {
+          "input": "Windows",
+          "ok": true,
+          "output": "Windows"
+        },
+        {
+          "input": "Linux",
+          "ok": true,
+          "output": "Linux"
+        },
+        {
+          "input": "iOS",
+          "ok": true,
+          "output": "iOS"
+        },
+        {
+          "input": "Android",
+          "ok": true,
+          "output": "Android"
+        },
+        {
+          "input": "ChromeOS",
+          "ok": true,
+          "output": "ChromeOS"
+        },
+        {
+          "input": "other",
+          "ok": true,
+          "output": "other"
+        },
+        {
+          "input": "unknown",
+          "ok": true,
+          "output": "unknown"
+        },
+        {
+          "input": "unknown-literal",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " web",
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        }
+      ]
+    },
+    "ClientDeviceType": {
+      "literals": [
+        "desktop",
+        "phone",
+        "tablet",
+        "unknown"
+      ],
+      "decode": [
+        {
+          "input": "desktop",
+          "ok": true,
+          "output": "desktop"
+        },
+        {
+          "input": "phone",
+          "ok": true,
+          "output": "phone"
+        },
+        {
+          "input": "tablet",
+          "ok": true,
+          "output": "tablet"
+        },
+        {
+          "input": "unknown",
+          "ok": true,
+          "output": "unknown"
+        },
+        {
+          "input": "unknown-literal",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " web",
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        }
+      ]
+    },
+    "ClientWebDeployment": {
+      "literals": [
+        "hosted",
+        "server"
+      ],
+      "decode": [
+        {
+          "input": "hosted",
+          "ok": true,
+          "output": "hosted"
+        },
+        {
+          "input": "server",
+          "ok": true,
+          "output": "server"
+        },
+        {
+          "input": "unknown-literal",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " web",
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        }
+      ]
+    },
+    "ClientConnectionMethod": {
+      "literals": [
+        "direct",
+        "ssh",
+        "relay",
+        "unknown"
+      ],
+      "decode": [
+        {
+          "input": "direct",
+          "ok": true,
+          "output": "direct"
+        },
+        {
+          "input": "ssh",
+          "ok": true,
+          "output": "ssh"
+        },
+        {
+          "input": "relay",
+          "ok": true,
+          "output": "relay"
+        },
+        {
+          "input": "unknown",
+          "ok": true,
+          "output": "unknown"
+        },
+        {
+          "input": "unknown-literal",
+          "ok": false
+        },
+        {
+          "input": "",
+          "ok": false
+        },
+        {
+          "input": " web",
+          "ok": false
+        },
+        {
+          "input": 1,
+          "ok": false
+        },
+        {
+          "input": null,
+          "ok": false
+        }
+      ]
+    }
+  },
+  "functions": {
+    "trimUnescapedCliArgEdges": [
+      {
+        "input": "",
+        "output": ""
+      },
+      {
+        "input": " ",
+        "output": ""
+      },
+      {
+        "input": "abc",
+        "output": "abc"
+      },
+      {
+        "input": "  abc  ",
+        "output": "abc"
+      },
+      {
+        "input": "\tabc\n",
+        "output": "abc"
+      },
+      {
+        "input": "\r\n\u000b\fabc",
+        "output": "abc"
+      },
+      {
+        "input": "a b",
+        "output": "a b"
+      },
+      {
+        "input": " abc ",
+        "output": "abc"
+      },
+      {
+        "input": "　abc　",
+        "output": "abc"
+      },
+      {
+        "input": "﻿abc﻿",
+        "output": "abc"
+      },
+      {
+        "input": "abc",
+        "output": "abc"
+      },
+      {
+        "input": " abc ",
+        "output": "abc"
+      },
+      {
+        "input": "​abc​",
+        "output": "​abc​"
+      },
+      {
+        "input": " x ",
+        "output": "x"
+      },
+      {
+        "input": " ",
+        "output": ""
+      },
+      {
+        "input": "　",
+        "output": ""
+      },
+      {
+        "input": "﻿",
+        "output": ""
+      },
+      {
+        "input": "",
+        "output": ""
+      },
+      {
+        "input": "   ",
+        "output": ""
+      },
+      {
+        "input": "\u0000abc\u0000",
+        "output": "\u0000abc\u0000"
+      },
+      {
+        "input": "\u001fabc",
+        "output": "\u001fabc"
+      },
+      {
+        "input": "😀 ",
+        "output": "😀"
+      },
+      {
+        "input": " 😀",
+        "output": "😀"
+      },
+      {
+        "input": "foo\\ ",
+        "output": "foo\\ "
+      },
+      {
+        "input": "foo\\  ",
+        "output": "foo\\ "
+      },
+      {
+        "input": "foo\\\t",
+        "output": "foo\\\t"
+      },
+      {
+        "input": " --flag a\\ ",
+        "output": "--flag a\\ "
+      },
+      {
+        "input": "a\\",
+        "output": "a\\"
+      },
+      {
+        "input": "a\\\\ ",
+        "output": "a\\\\ "
+      },
+      {
+        "input": "\\ ",
+        "output": "\\ "
+      },
+      {
+        "input": " \\ ",
+        "output": "\\ "
+      },
+      {
+        "input": "\\",
+        "output": "\\"
+      },
+      {
+        "input": "--x 'q'  ",
+        "output": "--x 'q'"
+      },
+      {
+        "input": "foo\\ ",
+        "output": "foo\\ "
+      },
+      {
+        "input": "foo \\ 　",
+        "output": "foo \\ "
+      },
+      {
+        "input": "refs/heads/main",
+        "output": "refs/heads/main"
+      },
+      {
+        "input": " feature/x\t",
+        "output": "feature/x"
+      },
+      {
+        "input": " main",
+        "output": "main"
+      },
+      {
+        "input": "main　",
+        "output": "main"
+      },
+      {
+        "input": "  main  ",
+        "output": "main"
+      }
+    ],
+    "trimAsciiWhitespace": [
+      {
+        "input": "",
+        "output": ""
+      },
+      {
+        "input": " ",
+        "output": ""
+      },
+      {
+        "input": "abc",
+        "output": "abc"
+      },
+      {
+        "input": "  abc  ",
+        "output": "abc"
+      },
+      {
+        "input": "\tabc\n",
+        "output": "abc"
+      },
+      {
+        "input": "\r\n\u000b\fabc",
+        "output": "abc"
+      },
+      {
+        "input": "a b",
+        "output": "a b"
+      },
+      {
+        "input": " abc ",
+        "output": " abc "
+      },
+      {
+        "input": "　abc　",
+        "output": "　abc　"
+      },
+      {
+        "input": "﻿abc﻿",
+        "output": "﻿abc﻿"
+      },
+      {
+        "input": "abc",
+        "output": "abc"
+      },
+      {
+        "input": " abc ",
+        "output": " abc "
+      },
+      {
+        "input": "​abc​",
+        "output": "​abc​"
+      },
+      {
+        "input": " x ",
+        "output": " x "
+      },
+      {
+        "input": " ",
+        "output": " "
+      },
+      {
+        "input": "　",
+        "output": "　"
+      },
+      {
+        "input": "﻿",
+        "output": "﻿"
+      },
+      {
+        "input": "",
+        "output": ""
+      },
+      {
+        "input": "   ",
+        "output": " "
+      },
+      {
+        "input": "\u0000abc\u0000",
+        "output": "\u0000abc\u0000"
+      },
+      {
+        "input": "\u001fabc",
+        "output": "\u001fabc"
+      },
+      {
+        "input": "😀 ",
+        "output": "😀"
+      },
+      {
+        "input": " 😀",
+        "output": "😀"
+      },
+      {
+        "input": "foo\\ ",
+        "output": "foo\\"
+      },
+      {
+        "input": "foo\\  ",
+        "output": "foo\\"
+      },
+      {
+        "input": "foo\\\t",
+        "output": "foo\\"
+      },
+      {
+        "input": " --flag a\\ ",
+        "output": "--flag a\\"
+      },
+      {
+        "input": "a\\",
+        "output": "a\\"
+      },
+      {
+        "input": "a\\\\ ",
+        "output": "a\\\\"
+      },
+      {
+        "input": "\\ ",
+        "output": "\\"
+      },
+      {
+        "input": " \\ ",
+        "output": "\\"
+      },
+      {
+        "input": "\\",
+        "output": "\\"
+      },
+      {
+        "input": "--x 'q'  ",
+        "output": "--x 'q'"
+      },
+      {
+        "input": "foo\\ ",
+        "output": "foo\\ "
+      },
+      {
+        "input": "foo \\ 　",
+        "output": "foo \\ 　"
+      },
+      {
+        "input": "refs/heads/main",
+        "output": "refs/heads/main"
+      },
+      {
+        "input": " feature/x\t",
+        "output": "feature/x"
+      },
+      {
+        "input": " main",
+        "output": " main"
+      },
+      {
+        "input": "main　",
+        "output": "main　"
+      },
+      {
+        "input": "  main  ",
+        "output": "  main  "
+      }
+    ]
+  },
+  "dateTimeUtc": [
+    {
+      "input": "2026-01-02T03:04:05.678Z",
+      "ok": true,
+      "epochMillis": 1767323045678,
+      "encoded": "2026-01-02T03:04:05.678Z"
+    },
+    {
+      "input": "2026-01-02T03:04:05Z",
+      "ok": true,
+      "epochMillis": 1767323045000,
+      "encoded": "2026-01-02T03:04:05.000Z"
+    },
+    {
+      "input": "2026-01-02 03:04:05Z",
+      "ok": true,
+      "epochMillis": 1767323045000,
+      "encoded": "2026-01-02T03:04:05.000Z"
+    },
+    {
+      "input": "2026-01-02T03:04:05.678z",
+      "ok": true,
+      "epochMillis": 1767323045678,
+      "encoded": "2026-01-02T03:04:05.678Z"
+    },
+    {
+      "input": "+002026-01-02T03:04:05.678Z",
+      "ok": true,
+      "epochMillis": 1767323045678,
+      "encoded": "2026-01-02T03:04:05.678Z"
+    },
+    {
+      "input": "-000001-01-01T00:00:00.000Z",
+      "ok": true,
+      "epochMillis": -62198755200000,
+      "encoded": "-000001-01-01T00:00:00.000Z"
+    },
+    {
+      "input": "2026-01-02T24:00:00Z",
+      "ok": true,
+      "epochMillis": 1767398400000,
+      "encoded": "2026-01-03T00:00:00.000Z"
+    },
+    {
+      "input": "  2026-01-02T03:04:05Z  ",
+      "ok": false
+    },
+    {
+      "input": "Fri, 02 Jan 2026 03:04:05 GMT",
+      "ok": true,
+      "epochMillis": 1767323045000,
+      "encoded": "2026-01-02T03:04:05.000Z"
+    },
+    {
+      "input": "2026-01-02T03:04:05.1Z",
+      "ok": true,
+      "epochMillis": 1767323045100,
+      "encoded": "2026-01-02T03:04:05.100Z"
+    },
+    {
+      "input": "2026-01-02T03:04:05.123456Z",
+      "ok": true,
+      "epochMillis": 1767323045123,
+      "encoded": "2026-01-02T03:04:05.123Z"
+    },
+    {
+      "input": "2026-01-02T03:04:05+02:00",
+      "ok": true,
+      "epochMillis": 1767315845000,
+      "encoded": "2026-01-02T01:04:05.000Z"
+    },
+    {
+      "input": "2026-01-02T03:04:05.000-05:30",
+      "ok": true,
+      "epochMillis": 1767342845000,
+      "encoded": "2026-01-02T08:34:05.000Z"
+    },
+    {
+      "input": "2026-01-02",
+      "ok": true,
+      "epochMillis": 1767312000000,
+      "encoded": "2026-01-02T00:00:00.000Z"
+    },
+    {
+      "input": "2026-01-02T03:04",
+      "ok": true,
+      "epochMillis": 1767323040000,
+      "encoded": "2026-01-02T03:04:00.000Z"
+    },
+    {
+      "input": "1970-01-01T00:00:00.000Z",
+      "ok": true,
+      "epochMillis": 0,
+      "encoded": "1970-01-01T00:00:00.000Z"
+    },
+    {
+      "input": "2026-02-30T00:00:00.000Z",
+      "ok": true,
+      "epochMillis": 1772409600000,
+      "encoded": "2026-03-02T00:00:00.000Z"
+    },
+    {
+      "input": "2026-13-01T00:00:00.000Z",
+      "ok": false
+    },
+    {
+      "input": "not a date",
+      "ok": false
+    },
+    {
+      "input": "",
+      "ok": false
+    },
+    {
+      "input": 0,
+      "ok": false
+    },
+    {
+      "input": 1767323045678,
+      "ok": false
+    },
+    {
+      "input": null,
+      "ok": false
+    }
+  ]
+}

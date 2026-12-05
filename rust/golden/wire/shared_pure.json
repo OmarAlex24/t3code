@@ -1,0 +1,6729 @@
+{
+  "generatedBy": "rust/scripts/export-wave1a-goldens.ts",
+  "sources": {
+    "packages/shared/src/orchestrationV2DedupedBodies.ts": "93051d4b3d867982fbc50942a6669367e6ad86e0e4d8cf639b5fb9615b233081",
+    "packages/contracts/src/orchestrationV2IdTable.ts": "2af5b0c6e5acc29689973139e586dbabb8979a5fab9978f7ead62736cc27401e",
+    "packages/shared/src/socketFrameParts.ts": "e86d9d427920775561c69f8c66f83b1e6d0c4b03e1a49a8c759bd14152d99432",
+    "packages/shared/src/changedFileKind.ts": "03dd53e5cda9b943443bcc0ff1fc2266d1cfd717cc0e0b17a7c25a8a5c6bf0ad",
+    "packages/shared/src/advertisedEndpoint.ts": "98b36f6269806efbbe2d880fa7aad2fe7f4717d9fca0b0b639999018c96fc0e0"
+  },
+  "notes": [
+    "Values are the JSON wire form (JSON.parse(JSON.stringify(x))), key order included.",
+    "dedupe source maps: messages[id] = text, checkpoints[id] = files, subagents[id] = record; a missing id means the lookup returns undefined.",
+    "idTable cases ran through withRecordIdTable(Schema.Unknown, () => container); container.kind none = callback returned undefined, topLevel = null.",
+    "socketFrames.splitLarge used the default 48 KiB part size and is summarized per part; the frame is unit.repeat(count)."
+  ],
+  "dedupedBodies": {
+    "source": {
+      "messages": {
+        "msg-1": "Hello there",
+        "msg-2": "different record text",
+        "msg-empty": ""
+      },
+      "checkpoints": {
+        "cp-1": [
+          {
+            "path": "src/a.ts",
+            "kind": "modified",
+            "additions": 3,
+            "deletions": 1
+          },
+          {
+            "path": " spaced name.md",
+            "kind": "added",
+            "additions": 10,
+            "deletions": 0
+          }
+        ],
+        "cp-2": [
+          {
+            "path": "src/a.ts",
+            "kind": "modified",
+            "additions": 3,
+            "deletions": 1
+          }
+        ]
+      },
+      "subagents": {
+        "sa-1": {
+          "prompt": "Do the thing",
+          "result": "Done"
+        },
+        "sa-2": {
+          "prompt": "",
+          "result": null
+        },
+        "sa-3": {
+          "prompt": "Marked",
+          "result": "Also marked",
+          "promptOmitted": true,
+          "resultOmitted": true
+        }
+      }
+    },
+    "dedupeSubagentBodies": [
+      {
+        "value": {
+          "prompt": "p",
+          "result": "r",
+          "status": "done"
+        },
+        "previous": {
+          "prompt": "p",
+          "result": "r"
+        },
+        "output": {
+          "prompt": "",
+          "result": null,
+          "status": "done",
+          "promptOmitted": true,
+          "resultOmitted": true
+        }
+      },
+      {
+        "value": {
+          "prompt": "p",
+          "result": "r"
+        },
+        "previous": {
+          "prompt": "p",
+          "result": "other"
+        },
+        "output": {
+          "prompt": "",
+          "result": "r",
+          "promptOmitted": true
+        }
+      },
+      {
+        "value": {
+          "prompt": "",
+          "result": null
+        },
+        "previous": {
+          "prompt": "",
+          "result": null
+        },
+        "output": {
+          "prompt": "",
+          "result": null
+        }
+      },
+      {
+        "value": {
+          "prompt": "p",
+          "result": null
+        },
+        "previous": {
+          "prompt": "p",
+          "result": null
+        },
+        "output": {
+          "prompt": "",
+          "result": null,
+          "promptOmitted": true
+        }
+      },
+      {
+        "value": {
+          "prompt": "p",
+          "result": "r"
+        },
+        "previous": null,
+        "output": {
+          "prompt": "p",
+          "result": "r"
+        }
+      },
+      {
+        "value": {
+          "prompt": "p",
+          "result": "r",
+          "promptOmitted": true
+        },
+        "previous": {
+          "prompt": "p",
+          "result": "x"
+        },
+        "output": {
+          "prompt": "",
+          "result": "r",
+          "promptOmitted": true
+        }
+      }
+    ],
+    "restoreSubagentBodies": [
+      {
+        "value": {
+          "prompt": "",
+          "promptOmitted": true,
+          "result": null,
+          "resultOmitted": true,
+          "status": "done"
+        },
+        "previous": {
+          "prompt": "p",
+          "result": "r"
+        },
+        "output": {
+          "prompt": "p",
+          "result": "r",
+          "status": "done"
+        }
+      },
+      {
+        "value": {
+          "prompt": "",
+          "promptOmitted": true,
+          "result": "kept"
+        },
+        "previous": {
+          "prompt": "p",
+          "result": "r"
+        },
+        "output": {
+          "prompt": "p",
+          "result": "kept"
+        }
+      },
+      {
+        "value": {
+          "prompt": "",
+          "promptOmitted": true,
+          "result": null,
+          "resultOmitted": true
+        },
+        "previous": {
+          "prompt": "",
+          "promptOmitted": true,
+          "result": "r"
+        },
+        "output": {
+          "prompt": "",
+          "result": "r",
+          "promptOmitted": true
+        }
+      },
+      {
+        "value": {
+          "prompt": "",
+          "promptOmitted": true,
+          "result": null,
+          "resultOmitted": true
+        },
+        "previous": null,
+        "output": {
+          "prompt": "",
+          "promptOmitted": true,
+          "result": null,
+          "resultOmitted": true
+        }
+      },
+      {
+        "value": {
+          "prompt": "plain",
+          "result": "plain"
+        },
+        "previous": {
+          "prompt": "p",
+          "result": "r"
+        },
+        "output": {
+          "prompt": "plain",
+          "result": "plain"
+        }
+      },
+      {
+        "value": {
+          "resultOmitted": true,
+          "prompt": "",
+          "promptOmitted": true,
+          "result": null
+        },
+        "previous": {
+          "prompt": "p",
+          "result": "r",
+          "resultOmitted": true
+        },
+        "output": {
+          "prompt": "p",
+          "result": null,
+          "resultOmitted": true
+        }
+      }
+    ],
+    "dedupeTurnItemBodies": [
+      {
+        "item": {
+          "id": "ti-1",
+          "type": "user_message",
+          "messageId": "msg-1",
+          "text": "Hello there",
+          "ordinal": 1
+        },
+        "output": {
+          "id": "ti-1",
+          "type": "user_message",
+          "messageId": "msg-1",
+          "text": "",
+          "ordinal": 1,
+          "textOmitted": true
+        }
+      },
+      {
+        "item": {
+          "id": "ti-2",
+          "type": "assistant_message",
+          "messageId": "msg-1",
+          "text": "Hello there"
+        },
+        "output": {
+          "id": "ti-2",
+          "type": "assistant_message",
+          "messageId": "msg-1",
+          "text": "",
+          "textOmitted": true
+        }
+      },
+      {
+        "item": {
+          "id": "ti-3",
+          "type": "assistant_message",
+          "messageId": "msg-2",
+          "text": "item text differs"
+        },
+        "output": {
+          "id": "ti-3",
+          "type": "assistant_message",
+          "messageId": "msg-2",
+          "text": "item text differs"
+        }
+      },
+      {
+        "item": {
+          "id": "ti-4",
+          "type": "user_message",
+          "messageId": "msg-missing",
+          "text": "orphan"
+        },
+        "output": {
+          "id": "ti-4",
+          "type": "user_message",
+          "messageId": "msg-missing",
+          "text": "orphan"
+        }
+      },
+      {
+        "item": {
+          "id": "ti-5",
+          "type": "user_message",
+          "messageId": "msg-empty",
+          "text": ""
+        },
+        "output": {
+          "id": "ti-5",
+          "type": "user_message",
+          "messageId": "msg-empty",
+          "text": ""
+        }
+      },
+      {
+        "item": {
+          "id": "ti-6",
+          "type": "checkpoint",
+          "checkpointId": "cp-1",
+          "files": [
+            {
+              "path": "src/a.ts",
+              "kind": "modified",
+              "additions": 3,
+              "deletions": 1
+            },
+            {
+              "path": " spaced name.md",
+              "kind": "added",
+              "additions": 10,
+              "deletions": 0
+            }
+          ],
+          "status": "ready"
+        },
+        "output": {
+          "id": "ti-6",
+          "type": "checkpoint",
+          "checkpointId": "cp-1",
+          "files": [],
+          "status": "ready",
+          "filesOmitted": true
+        }
+      },
+      {
+        "item": {
+          "id": "ti-7",
+          "type": "checkpoint",
+          "checkpointId": "cp-1",
+          "files": [
+            {
+              "path": " spaced name.md",
+              "kind": "added",
+              "additions": 10,
+              "deletions": 0
+            },
+            {
+              "path": "src/a.ts",
+              "kind": "modified",
+              "additions": 3,
+              "deletions": 1
+            }
+          ]
+        },
+        "output": {
+          "id": "ti-7",
+          "type": "checkpoint",
+          "checkpointId": "cp-1",
+          "files": [
+            {
+              "path": " spaced name.md",
+              "kind": "added",
+              "additions": 10,
+              "deletions": 0
+            },
+            {
+              "path": "src/a.ts",
+              "kind": "modified",
+              "additions": 3,
+              "deletions": 1
+            }
+          ]
+        }
+      },
+      {
+        "item": {
+          "id": "ti-8",
+          "type": "checkpoint",
+          "checkpointId": "cp-2",
+          "files": []
+        },
+        "output": {
+          "id": "ti-8",
+          "type": "checkpoint",
+          "checkpointId": "cp-2",
+          "files": []
+        }
+      },
+      {
+        "item": {
+          "id": "ti-9",
+          "type": "checkpoint",
+          "checkpointId": "cp-missing",
+          "files": [
+            {
+              "path": "src/a.ts",
+              "kind": "modified",
+              "additions": 3,
+              "deletions": 1
+            },
+            {
+              "path": " spaced name.md",
+              "kind": "added",
+              "additions": 10,
+              "deletions": 0
+            }
+          ]
+        },
+        "output": {
+          "id": "ti-9",
+          "type": "checkpoint",
+          "checkpointId": "cp-missing",
+          "files": [
+            {
+              "path": "src/a.ts",
+              "kind": "modified",
+              "additions": 3,
+              "deletions": 1
+            },
+            {
+              "path": " spaced name.md",
+              "kind": "added",
+              "additions": 10,
+              "deletions": 0
+            }
+          ]
+        }
+      },
+      {
+        "item": {
+          "id": "ti-10",
+          "type": "subagent",
+          "subagentId": "sa-1",
+          "prompt": "Do the thing",
+          "result": "Done"
+        },
+        "output": {
+          "id": "ti-10",
+          "type": "subagent",
+          "subagentId": "sa-1",
+          "prompt": "",
+          "result": null,
+          "promptOmitted": true,
+          "resultOmitted": true
+        }
+      },
+      {
+        "item": {
+          "id": "ti-11",
+          "type": "subagent",
+          "subagentId": "sa-1",
+          "prompt": "Do the thing",
+          "result": "Other"
+        },
+        "output": {
+          "id": "ti-11",
+          "type": "subagent",
+          "subagentId": "sa-1",
+          "prompt": "",
+          "result": "Other",
+          "promptOmitted": true
+        }
+      },
+      {
+        "item": {
+          "id": "ti-12",
+          "type": "subagent",
+          "subagentId": "sa-2",
+          "prompt": "",
+          "result": null
+        },
+        "output": {
+          "id": "ti-12",
+          "type": "subagent",
+          "subagentId": "sa-2",
+          "prompt": "",
+          "result": null
+        }
+      },
+      {
+        "item": {
+          "id": "ti-13",
+          "type": "subagent",
+          "subagentId": "sa-missing",
+          "prompt": "p",
+          "result": "r"
+        },
+        "output": {
+          "id": "ti-13",
+          "type": "subagent",
+          "subagentId": "sa-missing",
+          "prompt": "p",
+          "result": "r"
+        }
+      },
+      {
+        "item": {
+          "id": "ti-14",
+          "type": "tool_call",
+          "text": "Hello there",
+          "messageId": "msg-1"
+        },
+        "output": {
+          "id": "ti-14",
+          "type": "tool_call",
+          "text": "Hello there",
+          "messageId": "msg-1"
+        }
+      }
+    ],
+    "restoreTurnItemBodies": [
+      {
+        "item": {
+          "id": "ti-1",
+          "type": "user_message",
+          "messageId": "msg-1",
+          "text": "",
+          "textOmitted": true,
+          "ordinal": 1
+        },
+        "output": {
+          "id": "ti-1",
+          "type": "user_message",
+          "messageId": "msg-1",
+          "text": "Hello there",
+          "ordinal": 1
+        }
+      },
+      {
+        "item": {
+          "id": "ti-4",
+          "type": "user_message",
+          "messageId": "msg-missing",
+          "text": "",
+          "textOmitted": true
+        },
+        "output": {
+          "id": "ti-4",
+          "type": "user_message",
+          "messageId": "msg-missing",
+          "text": "",
+          "textOmitted": true
+        }
+      },
+      {
+        "item": {
+          "id": "ti-3",
+          "type": "assistant_message",
+          "messageId": "msg-2",
+          "text": "unchanged"
+        },
+        "output": {
+          "id": "ti-3",
+          "type": "assistant_message",
+          "messageId": "msg-2",
+          "text": "unchanged"
+        }
+      },
+      {
+        "item": {
+          "id": "ti-6",
+          "type": "checkpoint",
+          "checkpointId": "cp-1",
+          "files": [],
+          "filesOmitted": true,
+          "status": "ready"
+        },
+        "output": {
+          "id": "ti-6",
+          "type": "checkpoint",
+          "checkpointId": "cp-1",
+          "files": [
+            {
+              "path": "src/a.ts",
+              "kind": "modified",
+              "additions": 3,
+              "deletions": 1
+            },
+            {
+              "path": " spaced name.md",
+              "kind": "added",
+              "additions": 10,
+              "deletions": 0
+            }
+          ],
+          "status": "ready"
+        }
+      },
+      {
+        "item": {
+          "id": "ti-9",
+          "type": "checkpoint",
+          "checkpointId": "cp-missing",
+          "files": [],
+          "filesOmitted": true
+        },
+        "output": {
+          "id": "ti-9",
+          "type": "checkpoint",
+          "checkpointId": "cp-missing",
+          "files": [],
+          "filesOmitted": true
+        }
+      },
+      {
+        "item": {
+          "id": "ti-10",
+          "type": "subagent",
+          "subagentId": "sa-1",
+          "prompt": "",
+          "promptOmitted": true,
+          "result": null,
+          "resultOmitted": true
+        },
+        "output": {
+          "id": "ti-10",
+          "type": "subagent",
+          "subagentId": "sa-1",
+          "prompt": "Do the thing",
+          "result": "Done"
+        }
+      },
+      {
+        "item": {
+          "id": "ti-11",
+          "type": "subagent",
+          "subagentId": "sa-1",
+          "prompt": "",
+          "promptOmitted": true,
+          "result": "Other"
+        },
+        "output": {
+          "id": "ti-11",
+          "type": "subagent",
+          "subagentId": "sa-1",
+          "prompt": "Do the thing",
+          "result": "Other"
+        }
+      },
+      {
+        "item": {
+          "id": "ti-15",
+          "type": "subagent",
+          "subagentId": "sa-3",
+          "prompt": "",
+          "promptOmitted": true,
+          "result": null,
+          "resultOmitted": true
+        },
+        "output": {
+          "id": "ti-15",
+          "type": "subagent",
+          "subagentId": "sa-3",
+          "prompt": "",
+          "promptOmitted": true,
+          "result": null,
+          "resultOmitted": true
+        }
+      },
+      {
+        "item": {
+          "id": "ti-13",
+          "type": "subagent",
+          "subagentId": "sa-missing",
+          "prompt": "",
+          "promptOmitted": true,
+          "result": "r"
+        },
+        "output": {
+          "id": "ti-13",
+          "type": "subagent",
+          "subagentId": "sa-missing",
+          "prompt": "",
+          "promptOmitted": true,
+          "result": "r"
+        }
+      },
+      {
+        "item": {
+          "id": "ti-14",
+          "type": "tool_call",
+          "text": "",
+          "textOmitted": true,
+          "messageId": "msg-1"
+        },
+        "output": {
+          "id": "ti-14",
+          "type": "tool_call",
+          "text": "",
+          "textOmitted": true,
+          "messageId": "msg-1"
+        }
+      }
+    ],
+    "dedupeSnapshotBodies": [
+      {
+        "projection": {
+          "thread": {
+            "id": "thread-1",
+            "title": "Golden"
+          },
+          "messages": [
+            {
+              "id": "msg-1",
+              "threadId": "thread-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "msg-2",
+              "threadId": "thread-1",
+              "text": "different record text"
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "cp-1",
+              "threadId": "thread-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            }
+          ],
+          "subagents": [
+            {
+              "id": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ],
+          "visibleTurnItems": [
+            {
+              "visibility": "local",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-1",
+                "type": "user_message",
+                "messageId": "msg-1",
+                "text": "Hello there"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-parent",
+              "item": {
+                "id": "ti-2",
+                "type": "assistant_message",
+                "messageId": "msg-1",
+                "text": "Hello there"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-6",
+                "type": "checkpoint",
+                "checkpointId": "cp-1",
+                "files": [
+                  {
+                    "path": "src/a.ts",
+                    "kind": "modified",
+                    "additions": 3,
+                    "deletions": 1
+                  },
+                  {
+                    "path": " spaced name.md",
+                    "kind": "added",
+                    "additions": 10,
+                    "deletions": 0
+                  }
+                ]
+              }
+            }
+          ],
+          "turnItems": [
+            {
+              "id": "ti-1",
+              "type": "user_message",
+              "messageId": "msg-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "ti-2",
+              "type": "assistant_message",
+              "messageId": "msg-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "ti-6",
+              "type": "checkpoint",
+              "checkpointId": "cp-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            },
+            {
+              "id": "ti-10",
+              "type": "subagent",
+              "subagentId": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ]
+        },
+        "output": {
+          "thread": {
+            "id": "thread-1",
+            "title": "Golden"
+          },
+          "messages": [
+            {
+              "id": "msg-1",
+              "threadId": "thread-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "msg-2",
+              "threadId": "thread-1",
+              "text": "different record text"
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "cp-1",
+              "threadId": "thread-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            }
+          ],
+          "subagents": [
+            {
+              "id": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ],
+          "visibleTurnItems": [
+            {
+              "visibility": "local",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-1",
+                "type": "user_message",
+                "messageId": "msg-1",
+                "text": "",
+                "textOmitted": true
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-parent",
+              "item": {
+                "id": "ti-2",
+                "type": "assistant_message",
+                "messageId": "msg-1",
+                "text": "Hello there"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-6",
+                "type": "checkpoint",
+                "checkpointId": "cp-1",
+                "files": [],
+                "filesOmitted": true
+              }
+            }
+          ],
+          "turnItems": [
+            {
+              "id": "ti-1",
+              "type": "user_message",
+              "messageId": "msg-1",
+              "text": "",
+              "textOmitted": true
+            },
+            {
+              "id": "ti-2",
+              "type": "assistant_message",
+              "messageId": "msg-1",
+              "text": "",
+              "textOmitted": true
+            },
+            {
+              "id": "ti-6",
+              "type": "checkpoint",
+              "checkpointId": "cp-1",
+              "files": [],
+              "filesOmitted": true
+            },
+            {
+              "id": "ti-10",
+              "type": "subagent",
+              "subagentId": "sa-1",
+              "prompt": "",
+              "result": null,
+              "promptOmitted": true,
+              "resultOmitted": true
+            }
+          ]
+        }
+      },
+      {
+        "projection": {
+          "thread": {
+            "id": "thread-1",
+            "title": "Golden"
+          },
+          "messages": [
+            {
+              "id": "msg-1",
+              "threadId": "thread-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "msg-2",
+              "threadId": "thread-1",
+              "text": "different record text"
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "cp-1",
+              "threadId": "thread-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            }
+          ],
+          "subagents": [
+            {
+              "id": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ],
+          "visibleTurnItems": [
+            {
+              "visibility": "local",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-3",
+                "type": "assistant_message",
+                "messageId": "msg-2",
+                "text": "item text differs"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-parent",
+              "item": {
+                "id": "ti-14",
+                "type": "tool_call"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-16",
+                "type": "reasoning",
+                "text": "x"
+              }
+            }
+          ],
+          "turnItems": [
+            {
+              "id": "ti-3",
+              "type": "assistant_message",
+              "messageId": "msg-2",
+              "text": "item text differs"
+            },
+            {
+              "id": "ti-14",
+              "type": "tool_call"
+            },
+            {
+              "id": "ti-16",
+              "type": "reasoning",
+              "text": "x"
+            }
+          ]
+        },
+        "output": {
+          "thread": {
+            "id": "thread-1",
+            "title": "Golden"
+          },
+          "messages": [
+            {
+              "id": "msg-1",
+              "threadId": "thread-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "msg-2",
+              "threadId": "thread-1",
+              "text": "different record text"
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "cp-1",
+              "threadId": "thread-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            }
+          ],
+          "subagents": [
+            {
+              "id": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ],
+          "visibleTurnItems": [
+            {
+              "visibility": "local",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-3",
+                "type": "assistant_message",
+                "messageId": "msg-2",
+                "text": "item text differs"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-parent",
+              "item": {
+                "id": "ti-14",
+                "type": "tool_call"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-16",
+                "type": "reasoning",
+                "text": "x"
+              }
+            }
+          ],
+          "turnItems": [
+            {
+              "id": "ti-3",
+              "type": "assistant_message",
+              "messageId": "msg-2",
+              "text": "item text differs"
+            },
+            {
+              "id": "ti-14",
+              "type": "tool_call"
+            },
+            {
+              "id": "ti-16",
+              "type": "reasoning",
+              "text": "x"
+            }
+          ]
+        }
+      }
+    ],
+    "restoreSnapshotBodies": [
+      {
+        "projection": {
+          "thread": {
+            "id": "thread-1",
+            "title": "Golden"
+          },
+          "messages": [
+            {
+              "id": "msg-1",
+              "threadId": "thread-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "msg-2",
+              "threadId": "thread-1",
+              "text": "different record text"
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "cp-1",
+              "threadId": "thread-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            }
+          ],
+          "subagents": [
+            {
+              "id": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ],
+          "visibleTurnItems": [
+            {
+              "visibility": "local",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-1",
+                "type": "user_message",
+                "messageId": "msg-1",
+                "text": "",
+                "textOmitted": true
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-parent",
+              "item": {
+                "id": "ti-2",
+                "type": "assistant_message",
+                "messageId": "msg-1",
+                "text": "",
+                "textOmitted": true
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-6",
+                "type": "checkpoint",
+                "checkpointId": "cp-1",
+                "files": [],
+                "filesOmitted": true
+              }
+            }
+          ],
+          "turnItems": [
+            {
+              "id": "ti-1",
+              "type": "user_message",
+              "messageId": "msg-1",
+              "text": "",
+              "textOmitted": true
+            },
+            {
+              "id": "ti-2",
+              "type": "assistant_message",
+              "messageId": "msg-1",
+              "text": "",
+              "textOmitted": true
+            },
+            {
+              "id": "ti-6",
+              "type": "checkpoint",
+              "checkpointId": "cp-1",
+              "files": [],
+              "filesOmitted": true
+            },
+            {
+              "id": "ti-10",
+              "type": "subagent",
+              "subagentId": "sa-1",
+              "prompt": "",
+              "promptOmitted": true,
+              "result": null,
+              "resultOmitted": true
+            }
+          ]
+        },
+        "output": {
+          "thread": {
+            "id": "thread-1",
+            "title": "Golden"
+          },
+          "messages": [
+            {
+              "id": "msg-1",
+              "threadId": "thread-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "msg-2",
+              "threadId": "thread-1",
+              "text": "different record text"
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "cp-1",
+              "threadId": "thread-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            }
+          ],
+          "subagents": [
+            {
+              "id": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ],
+          "visibleTurnItems": [
+            {
+              "visibility": "local",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-1",
+                "type": "user_message",
+                "messageId": "msg-1",
+                "text": "Hello there"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-parent",
+              "item": {
+                "id": "ti-2",
+                "type": "assistant_message",
+                "messageId": "msg-1",
+                "text": "",
+                "textOmitted": true
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-6",
+                "type": "checkpoint",
+                "checkpointId": "cp-1",
+                "files": [
+                  {
+                    "path": "src/a.ts",
+                    "kind": "modified",
+                    "additions": 3,
+                    "deletions": 1
+                  },
+                  {
+                    "path": " spaced name.md",
+                    "kind": "added",
+                    "additions": 10,
+                    "deletions": 0
+                  }
+                ]
+              }
+            }
+          ],
+          "turnItems": [
+            {
+              "id": "ti-1",
+              "type": "user_message",
+              "messageId": "msg-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "ti-2",
+              "type": "assistant_message",
+              "messageId": "msg-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "ti-6",
+              "type": "checkpoint",
+              "checkpointId": "cp-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            },
+            {
+              "id": "ti-10",
+              "type": "subagent",
+              "subagentId": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ]
+        }
+      },
+      {
+        "projection": {
+          "thread": {
+            "id": "thread-1",
+            "title": "Golden"
+          },
+          "messages": [
+            {
+              "id": "msg-1",
+              "threadId": "thread-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "msg-2",
+              "threadId": "thread-1",
+              "text": "different record text"
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "cp-1",
+              "threadId": "thread-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            }
+          ],
+          "subagents": [
+            {
+              "id": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ],
+          "visibleTurnItems": [
+            {
+              "visibility": "local",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-3",
+                "type": "assistant_message",
+                "messageId": "msg-2",
+                "text": "item text differs"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-parent",
+              "item": {
+                "id": "ti-14",
+                "type": "tool_call"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-16",
+                "type": "reasoning",
+                "text": "x"
+              }
+            }
+          ],
+          "turnItems": [
+            {
+              "id": "ti-3",
+              "type": "assistant_message",
+              "messageId": "msg-2",
+              "text": "item text differs"
+            },
+            {
+              "id": "ti-14",
+              "type": "tool_call"
+            },
+            {
+              "id": "ti-16",
+              "type": "reasoning",
+              "text": "x"
+            }
+          ]
+        },
+        "output": {
+          "thread": {
+            "id": "thread-1",
+            "title": "Golden"
+          },
+          "messages": [
+            {
+              "id": "msg-1",
+              "threadId": "thread-1",
+              "text": "Hello there"
+            },
+            {
+              "id": "msg-2",
+              "threadId": "thread-1",
+              "text": "different record text"
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "cp-1",
+              "threadId": "thread-1",
+              "files": [
+                {
+                  "path": "src/a.ts",
+                  "kind": "modified",
+                  "additions": 3,
+                  "deletions": 1
+                },
+                {
+                  "path": " spaced name.md",
+                  "kind": "added",
+                  "additions": 10,
+                  "deletions": 0
+                }
+              ]
+            }
+          ],
+          "subagents": [
+            {
+              "id": "sa-1",
+              "prompt": "Do the thing",
+              "result": "Done"
+            }
+          ],
+          "visibleTurnItems": [
+            {
+              "visibility": "local",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-3",
+                "type": "assistant_message",
+                "messageId": "msg-2",
+                "text": "item text differs"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-parent",
+              "item": {
+                "id": "ti-14",
+                "type": "tool_call"
+              }
+            },
+            {
+              "visibility": "inherited",
+              "sourceThreadId": "thread-1",
+              "item": {
+                "id": "ti-16",
+                "type": "reasoning",
+                "text": "x"
+              }
+            }
+          ],
+          "turnItems": [
+            {
+              "id": "ti-3",
+              "type": "assistant_message",
+              "messageId": "msg-2",
+              "text": "item text differs"
+            },
+            {
+              "id": "ti-14",
+              "type": "tool_call"
+            },
+            {
+              "id": "ti-16",
+              "type": "reasoning",
+              "text": "x"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "idTable": {
+    "encode": [
+      {
+        "name": "projection_container",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "encoded": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "idTable": true,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        },
+        "wire": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "projection": {
+            "thread": {
+              "id": 0,
+              "projectId": 1,
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": 2,
+                "threadId": 0,
+                "text": "hi",
+                "turnId": 3
+              },
+              {
+                "id": 4,
+                "threadId": 0,
+                "text": "yo",
+                "turnId": 5
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": 6,
+                "turnId": 3,
+                "item": {
+                  "type": "user_message",
+                  "messageId": 2,
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  2,
+                  4,
+                  7,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": 0
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          },
+          "ids": [
+            "thread-1",
+            "project-1",
+            "msg-1",
+            "turn-1",
+            "msg-2",
+            42,
+            "ti-1",
+            5
+          ]
+        }
+      },
+      {
+        "name": "top_level_records",
+        "container": {
+          "kind": "topLevel"
+        },
+        "encoded": {
+          "idTable": true,
+          "items": [
+            {
+              "id": "a",
+              "parentId": "b"
+            },
+            {
+              "id": "b",
+              "childIds": [
+                "a",
+                "a"
+              ]
+            }
+          ],
+          "cursor": {
+            "nextId": "a"
+          },
+          "hasMore": false
+        },
+        "wire": {
+          "items": [
+            {
+              "id": 0,
+              "parentId": 1
+            },
+            {
+              "id": 1,
+              "childIds": [
+                0,
+                0
+              ]
+            }
+          ],
+          "cursor": {
+            "nextId": 0
+          },
+          "hasMore": false,
+          "ids": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      {
+        "name": "no_records_kind",
+        "container": {
+          "kind": "none"
+        },
+        "encoded": {
+          "kind": "synchronized",
+          "idTable": true
+        },
+        "wire": {
+          "kind": "synchronized"
+        }
+      },
+      {
+        "name": "opted_out",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "encoded": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        },
+        "wire": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        }
+      },
+      {
+        "name": "id_table_false",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "encoded": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "idTable": false,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        },
+        "wire": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "idTable": false,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        }
+      },
+      {
+        "name": "container_not_object",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "encoded": {
+          "kind": "snapshot",
+          "idTable": true,
+          "projection": [
+            1,
+            2
+          ]
+        },
+        "wire": {
+          "kind": "snapshot",
+          "projection": [
+            1,
+            2
+          ]
+        }
+      },
+      {
+        "name": "not_an_object",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "encoded": [
+          1,
+          2,
+          3
+        ],
+        "wire": [
+          1,
+          2,
+          3
+        ]
+      }
+    ],
+    "decode": [
+      {
+        "name": "roundtrip_projection_container",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "raw": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "projection": {
+            "thread": {
+              "id": 0,
+              "projectId": 1,
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": 2,
+                "threadId": 0,
+                "text": "hi",
+                "turnId": 3
+              },
+              {
+                "id": 4,
+                "threadId": 0,
+                "text": "yo",
+                "turnId": 5
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": 6,
+                "turnId": 3,
+                "item": {
+                  "type": "user_message",
+                  "messageId": 2,
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  2,
+                  4,
+                  7,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": 0
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          },
+          "ids": [
+            "thread-1",
+            "project-1",
+            "msg-1",
+            "turn-1",
+            "msg-2",
+            42,
+            "ti-1",
+            5
+          ]
+        },
+        "ok": true,
+        "decoded": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        }
+      },
+      {
+        "name": "roundtrip_top_level_records",
+        "container": {
+          "kind": "topLevel"
+        },
+        "raw": {
+          "items": [
+            {
+              "id": 0,
+              "parentId": 1
+            },
+            {
+              "id": 1,
+              "childIds": [
+                0,
+                0
+              ]
+            }
+          ],
+          "cursor": {
+            "nextId": 0
+          },
+          "hasMore": false,
+          "ids": [
+            "a",
+            "b"
+          ]
+        },
+        "ok": true,
+        "decoded": {
+          "items": [
+            {
+              "id": "a",
+              "parentId": "b"
+            },
+            {
+              "id": "b",
+              "childIds": [
+                "a",
+                "a"
+              ]
+            }
+          ],
+          "cursor": {
+            "nextId": "a"
+          },
+          "hasMore": false
+        }
+      },
+      {
+        "name": "roundtrip_no_records_kind",
+        "container": {
+          "kind": "none"
+        },
+        "raw": {
+          "kind": "synchronized"
+        },
+        "ok": true,
+        "decoded": {
+          "kind": "synchronized"
+        }
+      },
+      {
+        "name": "roundtrip_opted_out",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "raw": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        },
+        "ok": true,
+        "decoded": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        }
+      },
+      {
+        "name": "roundtrip_id_table_false",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "raw": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "idTable": false,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        },
+        "ok": true,
+        "decoded": {
+          "kind": "snapshot",
+          "snapshotSequence": 7,
+          "idTable": false,
+          "projection": {
+            "thread": {
+              "id": "thread-1",
+              "projectId": "project-1",
+              "title": "T",
+              "parentThreadId": null
+            },
+            "messages": [
+              {
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "text": "hi",
+                "turnId": "turn-1"
+              },
+              {
+                "id": "msg-2",
+                "threadId": "thread-1",
+                "text": "yo",
+                "turnId": 42
+              },
+              "not-a-record",
+              7
+            ],
+            "turnItems": [
+              {
+                "id": "ti-1",
+                "turnId": "turn-1",
+                "item": {
+                  "type": "user_message",
+                  "messageId": "msg-1",
+                  "nested": {
+                    "threadId": "thread-1"
+                  }
+                },
+                "relatedIds": [
+                  "msg-1",
+                  "msg-2",
+                  5,
+                  null,
+                  true
+                ],
+                "valid": true,
+                "squid": "not an id key"
+              }
+            ],
+            "childIds": [
+              "thread-2",
+              "thread-1"
+            ],
+            "counts": {
+              "total": 3,
+              "threadId": "thread-1"
+            },
+            "title": "plain",
+            "Id": "uppercase key is not an id",
+            "sequence": 9
+          }
+        }
+      },
+      {
+        "name": "roundtrip_container_not_object",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "raw": {
+          "kind": "snapshot",
+          "projection": [
+            1,
+            2
+          ]
+        },
+        "ok": true,
+        "decoded": {
+          "kind": "snapshot",
+          "projection": [
+            1,
+            2
+          ]
+        }
+      },
+      {
+        "name": "out_of_range_and_fractional_indexes",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "raw": {
+          "kind": "snapshot",
+          "ids": [
+            "x",
+            "y"
+          ],
+          "projection": {
+            "thread": {
+              "id": 5,
+              "ownerId": 1.5,
+              "parentId": 1
+            },
+            "rows": [
+              {
+                "childIds": [
+                  0,
+                  9,
+                  "keep",
+                  1
+                ]
+              }
+            ]
+          }
+        },
+        "ok": false
+      },
+      {
+        "name": "in_range_indexes_mixed",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "raw": {
+          "kind": "snapshot",
+          "ids": [
+            "x",
+            "y",
+            42
+          ],
+          "projection": {
+            "thread": {
+              "id": 1,
+              "parentId": 2,
+              "title": 0
+            },
+            "rows": [
+              {
+                "childIds": [
+                  0,
+                  "keep",
+                  1
+                ],
+                "item": {
+                  "messageId": 0,
+                  "item": {
+                    "turnId": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "ok": true,
+        "decoded": {
+          "kind": "snapshot",
+          "projection": {
+            "thread": {
+              "id": "y",
+              "parentId": 42,
+              "title": 0
+            },
+            "rows": [
+              {
+                "childIds": [
+                  "x",
+                  "keep",
+                  "y"
+                ],
+                "item": {
+                  "messageId": "x",
+                  "item": {
+                    "turnId": "y"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "ids_not_array",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "raw": {
+          "ids": "nope",
+          "projection": {
+            "thread": {
+              "id": 0
+            }
+          }
+        },
+        "ok": true,
+        "decoded": {
+          "ids": "nope",
+          "projection": {
+            "thread": {
+              "id": 0
+            }
+          }
+        }
+      },
+      {
+        "name": "no_ids",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "raw": {
+          "projection": {
+            "thread": {
+              "id": 0
+            }
+          }
+        },
+        "ok": true,
+        "decoded": {
+          "projection": {
+            "thread": {
+              "id": 0
+            }
+          }
+        }
+      },
+      {
+        "name": "container_missing",
+        "container": {
+          "kind": "key",
+          "key": "projection"
+        },
+        "raw": {
+          "ids": [
+            "x"
+          ],
+          "other": {
+            "id": 0
+          }
+        },
+        "ok": true,
+        "decoded": {
+          "other": {
+            "id": 0
+          }
+        }
+      },
+      {
+        "name": "string_index_untouched",
+        "container": {
+          "kind": "topLevel"
+        },
+        "raw": {
+          "ids": [
+            "x"
+          ],
+          "items": [
+            {
+              "id": "0",
+              "fooIds": [
+                "0",
+                0
+              ]
+            }
+          ]
+        },
+        "ok": true,
+        "decoded": {
+          "items": [
+            {
+              "id": "0",
+              "fooIds": [
+                "0",
+                "x"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "socketFrames": {
+    "queryParam": "frameParts",
+    "defaultPartBytes": 49152,
+    "partPrefix": "\u001e",
+    "partReceivedFrame": "{\"_tag\":\"Pong\"}",
+    "splitSmall": [
+      {
+        "frame": "",
+        "partBytes": 1,
+        "parts": [
+          ""
+        ]
+      },
+      {
+        "frame": "",
+        "partBytes": 2,
+        "parts": [
+          ""
+        ]
+      },
+      {
+        "frame": "",
+        "partBytes": 3,
+        "parts": [
+          ""
+        ]
+      },
+      {
+        "frame": "",
+        "partBytes": 4,
+        "parts": [
+          ""
+        ]
+      },
+      {
+        "frame": "",
+        "partBytes": 5,
+        "parts": [
+          ""
+        ]
+      },
+      {
+        "frame": "",
+        "partBytes": 6,
+        "parts": [
+          ""
+        ]
+      },
+      {
+        "frame": "",
+        "partBytes": 7,
+        "parts": [
+          ""
+        ]
+      },
+      {
+        "frame": "",
+        "partBytes": 10,
+        "parts": [
+          ""
+        ]
+      },
+      {
+        "frame": "",
+        "partBytes": 16,
+        "parts": [
+          ""
+        ]
+      },
+      {
+        "frame": "a",
+        "partBytes": 1,
+        "parts": [
+          "\u001e",
+          "a"
+        ]
+      },
+      {
+        "frame": "a",
+        "partBytes": 2,
+        "parts": [
+          "a"
+        ]
+      },
+      {
+        "frame": "a",
+        "partBytes": 3,
+        "parts": [
+          "a"
+        ]
+      },
+      {
+        "frame": "a",
+        "partBytes": 4,
+        "parts": [
+          "a"
+        ]
+      },
+      {
+        "frame": "a",
+        "partBytes": 5,
+        "parts": [
+          "a"
+        ]
+      },
+      {
+        "frame": "a",
+        "partBytes": 6,
+        "parts": [
+          "a"
+        ]
+      },
+      {
+        "frame": "a",
+        "partBytes": 7,
+        "parts": [
+          "a"
+        ]
+      },
+      {
+        "frame": "a",
+        "partBytes": 10,
+        "parts": [
+          "a"
+        ]
+      },
+      {
+        "frame": "a",
+        "partBytes": 16,
+        "parts": [
+          "a"
+        ]
+      },
+      {
+        "frame": "abcdef",
+        "partBytes": 1,
+        "parts": [
+          "\u001e",
+          "\u001ea",
+          "\u001eb",
+          "\u001ec",
+          "\u001ed",
+          "\u001ee",
+          "f"
+        ]
+      },
+      {
+        "frame": "abcdef",
+        "partBytes": 2,
+        "parts": [
+          "\u001ea",
+          "\u001eb",
+          "\u001ec",
+          "\u001ed",
+          "\u001ee",
+          "f"
+        ]
+      },
+      {
+        "frame": "abcdef",
+        "partBytes": 3,
+        "parts": [
+          "\u001eab",
+          "\u001ecd",
+          "ef"
+        ]
+      },
+      {
+        "frame": "abcdef",
+        "partBytes": 4,
+        "parts": [
+          "\u001eabc",
+          "def"
+        ]
+      },
+      {
+        "frame": "abcdef",
+        "partBytes": 5,
+        "parts": [
+          "\u001eabcd",
+          "ef"
+        ]
+      },
+      {
+        "frame": "abcdef",
+        "partBytes": 6,
+        "parts": [
+          "\u001eabcde",
+          "f"
+        ]
+      },
+      {
+        "frame": "abcdef",
+        "partBytes": 7,
+        "parts": [
+          "abcdef"
+        ]
+      },
+      {
+        "frame": "abcdef",
+        "partBytes": 10,
+        "parts": [
+          "abcdef"
+        ]
+      },
+      {
+        "frame": "abcdef",
+        "partBytes": 16,
+        "parts": [
+          "abcdef"
+        ]
+      },
+      {
+        "frame": "héllo wörld",
+        "partBytes": 1,
+        "parts": [
+          "\u001e",
+          "\u001eh",
+          "\u001eé",
+          "\u001el",
+          "\u001el",
+          "\u001eo",
+          "\u001e ",
+          "\u001ew",
+          "\u001eö",
+          "\u001er",
+          "\u001el",
+          "d"
+        ]
+      },
+      {
+        "frame": "héllo wörld",
+        "partBytes": 2,
+        "parts": [
+          "\u001eh",
+          "\u001eé",
+          "\u001el",
+          "\u001el",
+          "\u001eo",
+          "\u001e ",
+          "\u001ew",
+          "\u001eö",
+          "\u001er",
+          "\u001el",
+          "d"
+        ]
+      },
+      {
+        "frame": "héllo wörld",
+        "partBytes": 3,
+        "parts": [
+          "\u001eh",
+          "\u001eé",
+          "\u001ell",
+          "\u001eo ",
+          "\u001ew",
+          "\u001eö",
+          "\u001erl",
+          "d"
+        ]
+      },
+      {
+        "frame": "héllo wörld",
+        "partBytes": 4,
+        "parts": [
+          "\u001ehé",
+          "\u001ello",
+          "\u001e w",
+          "\u001eör",
+          "ld"
+        ]
+      },
+      {
+        "frame": "héllo wörld",
+        "partBytes": 5,
+        "parts": [
+          "\u001ehél",
+          "\u001elo w",
+          "\u001eörl",
+          "d"
+        ]
+      },
+      {
+        "frame": "héllo wörld",
+        "partBytes": 6,
+        "parts": [
+          "\u001ehéll",
+          "\u001eo wö",
+          "rld"
+        ]
+      },
+      {
+        "frame": "héllo wörld",
+        "partBytes": 7,
+        "parts": [
+          "\u001ehéllo",
+          "\u001e wörl",
+          "d"
+        ]
+      },
+      {
+        "frame": "héllo wörld",
+        "partBytes": 10,
+        "parts": [
+          "\u001ehéllo w",
+          "örld"
+        ]
+      },
+      {
+        "frame": "héllo wörld",
+        "partBytes": 16,
+        "parts": [
+          "héllo wörld"
+        ]
+      },
+      {
+        "frame": "€€€€",
+        "partBytes": 1,
+        "parts": [
+          "\u001e",
+          "\u001e€",
+          "\u001e€",
+          "\u001e€",
+          "€"
+        ]
+      },
+      {
+        "frame": "€€€€",
+        "partBytes": 2,
+        "parts": [
+          "\u001e",
+          "\u001e€",
+          "\u001e€",
+          "\u001e€",
+          "€"
+        ]
+      },
+      {
+        "frame": "€€€€",
+        "partBytes": 3,
+        "parts": [
+          "\u001e",
+          "\u001e€",
+          "\u001e€",
+          "\u001e€",
+          "€"
+        ]
+      },
+      {
+        "frame": "€€€€",
+        "partBytes": 4,
+        "parts": [
+          "\u001e€",
+          "\u001e€",
+          "\u001e€",
+          "€"
+        ]
+      },
+      {
+        "frame": "€€€€",
+        "partBytes": 5,
+        "parts": [
+          "\u001e€",
+          "\u001e€",
+          "\u001e€",
+          "€"
+        ]
+      },
+      {
+        "frame": "€€€€",
+        "partBytes": 6,
+        "parts": [
+          "\u001e€",
+          "\u001e€",
+          "\u001e€",
+          "€"
+        ]
+      },
+      {
+        "frame": "€€€€",
+        "partBytes": 7,
+        "parts": [
+          "\u001e€€",
+          "€€"
+        ]
+      },
+      {
+        "frame": "€€€€",
+        "partBytes": 10,
+        "parts": [
+          "\u001e€€€",
+          "€"
+        ]
+      },
+      {
+        "frame": "€€€€",
+        "partBytes": 16,
+        "parts": [
+          "€€€€"
+        ]
+      },
+      {
+        "frame": "😀😀😀",
+        "partBytes": 1,
+        "parts": [
+          "\u001e",
+          "\u001e😀",
+          "\u001e😀",
+          "😀"
+        ]
+      },
+      {
+        "frame": "😀😀😀",
+        "partBytes": 2,
+        "parts": [
+          "\u001e",
+          "\u001e😀",
+          "\u001e😀",
+          "😀"
+        ]
+      },
+      {
+        "frame": "😀😀😀",
+        "partBytes": 3,
+        "parts": [
+          "\u001e",
+          "\u001e😀",
+          "\u001e😀",
+          "😀"
+        ]
+      },
+      {
+        "frame": "😀😀😀",
+        "partBytes": 4,
+        "parts": [
+          "\u001e",
+          "\u001e😀",
+          "\u001e😀",
+          "😀"
+        ]
+      },
+      {
+        "frame": "😀😀😀",
+        "partBytes": 5,
+        "parts": [
+          "\u001e😀",
+          "\u001e😀",
+          "😀"
+        ]
+      },
+      {
+        "frame": "😀😀😀",
+        "partBytes": 6,
+        "parts": [
+          "\u001e😀",
+          "\u001e😀",
+          "😀"
+        ]
+      },
+      {
+        "frame": "😀😀😀",
+        "partBytes": 7,
+        "parts": [
+          "\u001e😀",
+          "\u001e😀",
+          "😀"
+        ]
+      },
+      {
+        "frame": "😀😀😀",
+        "partBytes": 10,
+        "parts": [
+          "\u001e😀😀",
+          "😀"
+        ]
+      },
+      {
+        "frame": "😀😀😀",
+        "partBytes": 16,
+        "parts": [
+          "😀😀😀"
+        ]
+      },
+      {
+        "frame": "a😀b€cd",
+        "partBytes": 1,
+        "parts": [
+          "\u001e",
+          "\u001ea",
+          "\u001e😀",
+          "\u001eb",
+          "\u001e€",
+          "\u001ec",
+          "\u001e",
+          "d"
+        ]
+      },
+      {
+        "frame": "a😀b€cd",
+        "partBytes": 2,
+        "parts": [
+          "\u001ea",
+          "\u001e😀",
+          "\u001eb",
+          "\u001e€",
+          "\u001ec",
+          "\u001e",
+          "d"
+        ]
+      },
+      {
+        "frame": "a😀b€cd",
+        "partBytes": 3,
+        "parts": [
+          "\u001ea",
+          "\u001e😀",
+          "\u001eb",
+          "\u001e€",
+          "\u001ec",
+          "\u001e",
+          "d"
+        ]
+      },
+      {
+        "frame": "a😀b€cd",
+        "partBytes": 4,
+        "parts": [
+          "\u001ea",
+          "\u001e😀",
+          "\u001eb",
+          "\u001e€",
+          "\u001ec",
+          "d"
+        ]
+      },
+      {
+        "frame": "a😀b€cd",
+        "partBytes": 5,
+        "parts": [
+          "\u001ea",
+          "\u001e😀",
+          "\u001eb€",
+          "cd"
+        ]
+      },
+      {
+        "frame": "a😀b€cd",
+        "partBytes": 6,
+        "parts": [
+          "\u001ea😀",
+          "\u001eb€c",
+          "d"
+        ]
+      },
+      {
+        "frame": "a😀b€cd",
+        "partBytes": 7,
+        "parts": [
+          "\u001ea😀b",
+          "\u001e€c",
+          "d"
+        ]
+      },
+      {
+        "frame": "a😀b€cd",
+        "partBytes": 10,
+        "parts": [
+          "\u001ea😀b€",
+          "cd"
+        ]
+      },
+      {
+        "frame": "a😀b€cd",
+        "partBytes": 16,
+        "parts": [
+          "a😀b€cd"
+        ]
+      },
+      {
+        "frame": "\u001e",
+        "partBytes": 1,
+        "parts": [
+          "\u001e",
+          "\u001e"
+        ]
+      },
+      {
+        "frame": "\u001e",
+        "partBytes": 2,
+        "parts": [
+          "\u001e"
+        ]
+      },
+      {
+        "frame": "\u001e",
+        "partBytes": 3,
+        "parts": [
+          "\u001e"
+        ]
+      },
+      {
+        "frame": "\u001e",
+        "partBytes": 4,
+        "parts": [
+          "\u001e"
+        ]
+      },
+      {
+        "frame": "\u001e",
+        "partBytes": 5,
+        "parts": [
+          "\u001e"
+        ]
+      },
+      {
+        "frame": "\u001e",
+        "partBytes": 6,
+        "parts": [
+          "\u001e"
+        ]
+      },
+      {
+        "frame": "\u001e",
+        "partBytes": 7,
+        "parts": [
+          "\u001e"
+        ]
+      },
+      {
+        "frame": "\u001e",
+        "partBytes": 10,
+        "parts": [
+          "\u001e"
+        ]
+      },
+      {
+        "frame": "\u001e",
+        "partBytes": 16,
+        "parts": [
+          "\u001e"
+        ]
+      }
+    ],
+    "splitLarge": [
+      {
+        "unit": "ab€😀",
+        "count": 20000,
+        "frameSha256": "17bed3c9b15d5a253f28860f6a4a9fb1306d2e76a01705842a3df3f6be6cf5d1",
+        "parts": [
+          {
+            "utf16Length": 27308,
+            "utf8Bytes": 49152,
+            "sha256": "d81ec661f86d81b515d0e309a7dce9bcca438b287e8e3ca6b34d02f0ff70ef2f"
+          },
+          {
+            "utf16Length": 27306,
+            "utf8Bytes": 49150,
+            "sha256": "27a051ccff3bbfe659b8334864196c174373f3d52000947dfd60df6bd5123553"
+          },
+          {
+            "utf16Length": 27306,
+            "utf8Bytes": 49150,
+            "sha256": "27a051ccff3bbfe659b8334864196c174373f3d52000947dfd60df6bd5123553"
+          },
+          {
+            "utf16Length": 18083,
+            "utf8Bytes": 32551,
+            "sha256": "a8361e71b3959693c3e6564d5afa2740fe357d383649e130719e8bc1a7b8ae45"
+          }
+        ]
+      },
+      {
+        "unit": "x",
+        "count": 16384,
+        "frameSha256": "1536c422c31cc98834759d7085cda394a3510a03d78188248986a6b1a7207d03",
+        "parts": [
+          {
+            "utf16Length": 16384,
+            "utf8Bytes": 16384,
+            "sha256": "1536c422c31cc98834759d7085cda394a3510a03d78188248986a6b1a7207d03"
+          }
+        ]
+      },
+      {
+        "unit": "x",
+        "count": 16385,
+        "frameSha256": "39061532d423f2d385027b9d40fc07e2bedf7bf3151e8f8bdd5ff005cd5136d1",
+        "parts": [
+          {
+            "utf16Length": 16385,
+            "utf8Bytes": 16385,
+            "sha256": "39061532d423f2d385027b9d40fc07e2bedf7bf3151e8f8bdd5ff005cd5136d1"
+          }
+        ]
+      },
+      {
+        "unit": "x",
+        "count": 49152,
+        "frameSha256": "d4585f00edc111a1c3f25ab78e7a606b848f93118ba5231993d18bd365ee0d07",
+        "parts": [
+          {
+            "utf16Length": 49152,
+            "utf8Bytes": 49152,
+            "sha256": "205b9b53f72fa062e9bf0c743d337aaf70f5634ba420e4af1920f4b48a7818e2"
+          },
+          {
+            "utf16Length": 1,
+            "utf8Bytes": 1,
+            "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+          }
+        ]
+      },
+      {
+        "unit": "€",
+        "count": 16384,
+        "frameSha256": "a8233f7d96edfb8d7d38e38b48591b1f8ad5b20dd9cd1a7fa3fa9c1b1f5b4255",
+        "parts": [
+          {
+            "utf16Length": 16384,
+            "utf8Bytes": 49152,
+            "sha256": "a8233f7d96edfb8d7d38e38b48591b1f8ad5b20dd9cd1a7fa3fa9c1b1f5b4255"
+          }
+        ]
+      },
+      {
+        "unit": "😀",
+        "count": 12288,
+        "frameSha256": "2467297407018368228231ad037ec538c03d306401378e4a9516ed3d286eb4ca",
+        "parts": [
+          {
+            "utf16Length": 24575,
+            "utf8Bytes": 49149,
+            "sha256": "cf347ff3cb9ce42138ffa711572cde9b4672545f8fe4ca8e841de3379ef61032"
+          },
+          {
+            "utf16Length": 2,
+            "utf8Bytes": 4,
+            "sha256": "f0443a342c5ef54783a111b51ba56c938e474c32324d90c3a60c9c8e3a37e2d9"
+          }
+        ]
+      },
+      {
+        "unit": "{\"_tag\":\"Chunk\",\"values\":[\"é\"]}",
+        "count": 5000,
+        "frameSha256": "f0acb04b91e13df4f7f200dc3d1467608e3e87c54c3f695f2ed438a454d551b5",
+        "parts": [
+          {
+            "utf16Length": 47616,
+            "utf8Bytes": 49152,
+            "sha256": "93ca72240c0027d433b97d031b2cfaaef8f2a5c64608d6680548ce8157a28594"
+          },
+          {
+            "utf16Length": 47616,
+            "utf8Bytes": 49152,
+            "sha256": "45b8547afefca7b2bd1949d18c8bed836572da347119b9a6623d5a580b427047"
+          },
+          {
+            "utf16Length": 47616,
+            "utf8Bytes": 49152,
+            "sha256": "fb493934120899b4a43c332c352f430be4ead50a4dde56a7202c2aebcbdedcc0"
+          },
+          {
+            "utf16Length": 12155,
+            "utf8Bytes": 12547,
+            "sha256": "96facbcd096211436849345acec40de3dab116c74efc5f9b21c21e36fbc8d018"
+          }
+        ]
+      }
+    ],
+    "join": [
+      {
+        "incoming": [
+          "plain"
+        ],
+        "outgoing": [
+          "plain"
+        ]
+      },
+      {
+        "incoming": [
+          "\u001epart-1 ",
+          "\u001epart-2 ",
+          "last"
+        ],
+        "outgoing": [
+          "{\"_tag\":\"Pong\"}",
+          "{\"_tag\":\"Pong\"}",
+          "part-1 part-2 last"
+        ]
+      },
+      {
+        "incoming": [
+          "\u001e",
+          "x"
+        ],
+        "outgoing": [
+          "{\"_tag\":\"Pong\"}",
+          "x"
+        ]
+      },
+      {
+        "incoming": [
+          "\u001ehalf",
+          "whole",
+          "next"
+        ],
+        "outgoing": [
+          "{\"_tag\":\"Pong\"}",
+          "halfwhole",
+          "next"
+        ]
+      },
+      {
+        "incoming": [
+          "\u001eabc",
+          "\u001e😀",
+          "\u001e€",
+          "def",
+          "after"
+        ],
+        "outgoing": [
+          "{\"_tag\":\"Pong\"}",
+          "{\"_tag\":\"Pong\"}",
+          "{\"_tag\":\"Pong\"}",
+          "abc😀€def",
+          "after"
+        ]
+      },
+      {
+        "incoming": [
+          "\u001etrailing-part"
+        ],
+        "outgoing": [
+          "{\"_tag\":\"Pong\"}"
+        ]
+      }
+    ]
+  },
+  "changedFileKind": {
+    "classify": [
+      {
+        "path": "src/MockClock.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "src/Mockup.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "src/mocks.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "src/Fakes-data.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "src/fakeit.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "src/FooTest.java",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "src/Latest.java",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "src/FooTests.kt",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "src/FooSpec.scala",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "src/foospec.scala",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "requirements-dev.txt",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "constraints.txt",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "CMakeLists.txt",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "robots.txt",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "llms.txt",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "LLMS.TXT",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "notes.txt",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "README.md",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "docs/guide.MDX",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "x.rst",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "a.adoc",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "a.markdown",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "x.marKdown",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "a\\b.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "src/__generated__/x.ts",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "Generated/x.ts",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "Cargo.lock",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "CARGO.LOCK",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "go.sum",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "x.pb.go",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "x_pb2.py",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "x_pb2_grpc.py",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "x.pb.cc",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "x.min.js",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "x.MIN.CSS",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "a.d.mts.map",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "a.js.map",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "a.css.map",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "a.ts.map",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "x.generated.ts",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "x.gen.go",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "x.g.dart",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "test_foo.py",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "foo_test.go",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "foo_tests.rs",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "foo_spec.rb",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "conftest.py",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "vitest.setup.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "jest.setup.js",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "Foo.stories.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "Foo.ſtories.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "a.spec-d.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "a.test-d.mts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "a.cy.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "cypress/x.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "E2E/flow.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "evals/x.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "FIXTURES/a.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "fixture/a.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "fixtures.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "Fixture.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "Fixturez.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "stub.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "Stubs_x.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "__snapshots__/a.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "a.snap",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "a.mock.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "a.fixtures.json",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "a.fake.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "testdata/x.go",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "src/test/x.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "src/tests/",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "/",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "dir/",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "ünïcode/Test.java",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "Ünïcode/ÉVALS/x.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "İmage/x.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "a/b/c/package-lock.json",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "PNPM-LOCK.YAML",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "bun.lockb",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "x.test.ts.snap",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "Mock",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "mocks",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "Mock.",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "MockS.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "src/spec/x.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "a.eval.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "a.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "\".repos/alchemy-effect/packages/integration-tests/test/Cloudflare/Website/vite-worker-\\342\\231\\253-fixture/configs/base.ts\"",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": ".agents/skills/launch-video/stagings/linked-environments/story.html",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": ".github/VOUCHED.td",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": ".github/scripts/thread-transfer-report.test.cjs",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": ".github/workflows/relay-preview-cleanup.yml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "SECURITY.md",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/scripts/start-electron.mjs",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/app/DesktopEnvironment.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/desktop/src/app/chromiumLocalStorage.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/electron/ElectronApp.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/desktop/src/electron/WindowsForegroundFocusWorker.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/ipc/methods/legacyLocalStorage.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/permissions/MacPermissionHelper.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/preview/BrowserImport/SafariCookies.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/preview/PasskeyBridge.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/settings/DesktopSavedEnvironments.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/snapShot/PortalCaptureShortcut.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/desktop/src/updates/DesktopRemoteUpdates.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/desktop/src/wsl/DesktopWslBackend.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/marketing/public/95/providers/codex-320.webp",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/marketing/public/harnesses/meta.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/marketing/scripts/stage-install-scripts.mjs",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/marketing/src/lib/releases.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3Clerk/.gitignore",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3Markdown/android/nitro-ui.gradle",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3Platform/ios/HybridT3WebSocket.swift",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3Terminal/android/nitro-ui.cmake",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3UIKit/android/src/main/java/com/margelo/nitro/app/t3uikit/HybridContextMenuView.kt",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3UIKit/ios/HybridKeyboardInsetView.swift",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3UIKit/src/MenuButton.nitro.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/android/app/src/debug/AndroidManifest.xml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/android/app/src/main/res/drawable/ic_t3_menu.xml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/android/gradle/wrapper/gradle-wrapper.jar",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/ios/ReactNitroWidgets/Assets.xcassets/T3Mark.imageset/Contents.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/connection/appStateWakeups.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/devices/deviceStreamDocument.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/forge/ForgeMarkdown.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/issues/IssueScreen.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/modelPicker/icons/codex-light.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/newChat/useDraftGitMenu.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/pull-requests/PullRequestTimeline.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/review/nativeReviewDiffTypes.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/settings/ProvidersScreen.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/settings/scheduledTaskForm.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/terminal/terminalInput.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/thread/MessageMarkdown.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/thread/dictation.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/thread/threadLinkChips.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/voice/GlobalVoiceInputControl.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/navigation/createSheetSplitNavigator.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/state/composerAttachments.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/state/shell.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/PdfView.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/android/arrow-down-circle.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/android/chevron-left.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/android/external-link.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/android/lock.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/android/qrcode.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/android/user-circle.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/files/database.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/files/rolldown.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/tabler-circle-dot.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/.swiftlint.yml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/assets/context-chip-icons/provider-fx.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/assets/file-icons/pierre_font.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/assets/file-icons/pierre_svelte.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/assets/icons/file-diff.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/eas.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-composer-editor/android/src/test/java/expo/modules/t3composereditor/ComposerContentWidthTest.kt",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/modules/t3-highlights/android/src/main/cpp/cpp-adapter.cpp",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-highlights/src/T3Highlights.nitro.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-native-controls/ios/Resources/Icons/pull-request@2x.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-preview-tunnel/ios/T3SocksListener.swift",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-review-diff/tests/ios/anchor.swift",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/modules/t3-source-text/src/T3SourceTextRunNativeComponent.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/mouse/event.h",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/focus.h",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/types.h",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-terminal/android/src/test/java/expo/modules/t3terminal/TerminalNavigationKeyListenerTest.kt",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/modules/t3-voice-transcription/android/src/test/java/expo/modules/t3voicetranscription/PcmReplayTest.kt",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/plugins/withAndroidWindowDisplayMetrics.cjs",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ComposerToolbar.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/AppActivityIndicator.android.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/FilePreviewModal.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/ListRow.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/PaneListItem.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/SegmentedControl.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/VideoPreviewModal.android.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/connection/runtime.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/features/cloud/linkEnvironment.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/connection/environmentSections.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/features/diagnostics/SettingsDiagnosticsRouteScreen.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/files/ZipArchiveView.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/home/WorkspaceConnectionTitle.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/issues/IssueAssigneesScreen.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/layout/workspace/AndroidWorkspaceTabsProvider.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/layout/workspace/brand-header-options.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/projects/AddProjectDestinationRoute.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/PullRequestInlineCommentScreen.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/guide/GuideNotice.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/pullRequestEnvironmentFallback.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/usePullRequestCompletions.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/review/review-section-menu.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/settings/OutdatedServerUpdateSection.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/settings/SettingsThreadRowsRouteScreen.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/settings/components/DatabaseStorageNotice.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/settings/scheduledTaskPresentation.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/showcase/nativeShowcaseScene.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/terminal/terminalUiState.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/HandoffRequestCard.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/SubagentStatusDot.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/ThreadScreenHost.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/features/threads/git/GitBranchesSheet.occupancy.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/features/threads/new-task-context-presentation.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/thread-list-v2-row-appearance.android.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/threadFeedEndFollow.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/useFileChipShare.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/updates/app-updates.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/features/voice-input/voiceDestination.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/i18n/translations/ja.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/attachmentDownload.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/composerImageFit.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/highlightLanguage.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/markdownLinks.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/modelOptions.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/lib/pullRequestNavigation.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/useUiRuntimeMemoryWarningGc.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/native/ProjectChipIconImages.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/native/nativeWebSocket.ios.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/persistence/layer.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/state/entities.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/state/project-has-threads.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/state/session.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/state/thread-triage-outbox-storage.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile/src/state/use-thread-outbox.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/widgets/publishAgentActivityWidget.ios.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/scripts/acp-mock-agent.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/scripts/replayRecorderDeferredRegistry.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/auth/EnvironmentAuthAdmin.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/background/BackgroundPolicy.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/cli/authScopes.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/cli/policy.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/cli/update.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/cloud/http.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/cloud/traceRelayRequest.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/device/EasDeviceHost.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/diagnostics/TraceDiagnostics.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/git/GitManager.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/httpResponseErrorGuard.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/mcp/McpGateway.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/mcp/TaskCancelNativeSubagent.integration.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/mcp/toolkits/device/handlers.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/mcp/toolkits/project/tools.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/milestones/MilestoneHub.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/CheckpointRestoreSafety.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/EventSink.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/ProjectionControlReads.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.testkit.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/ThreadSearch.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/deferredCommandMessage.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/DeterministicRuntime.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_background_monitor_wake/claude_transcript.ndjson",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_compact_after_peer_turn/output.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/codex_model_reroute/output.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/kiro_message_steering/input.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/message_steering/input.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/muse_subagent_interrupt/muse_transcript.ndjson",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_permission/input.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode_background_wake/output.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/provider_thread_resume/pi_output.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/skill_invocation/cursor_output.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/subagent_v2_approval/input.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/thread_rollback_to_stopped_turn/codex_output.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/tool_call_read_only_on_request/kiro_transcript.ndjson",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/turn_interrupt_mid_tool/codex_output.ts",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/toolOutputImageBytes.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/peer/RemoteDelegation.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/001_OrchestrationEvents.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/027_ProviderSessionRuntimeInstanceId.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/052_ProjectionThreadTitleState.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/073_ActiveTurnItemIndexes.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/094_TurnItemMessageOrdinalIndex.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/117_WorkflowMailSender.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/legacyThreadPullRequestKey.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/preview/DesktopBrowserChannel.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/process/NonBlockingSpawner.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/project/ProjectEnrichmentService.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/provider/AntigravityInstallation.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/provider/CodexManagedErrors.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/provider/Drivers/ClaudeMaintenance.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/provider/ProviderAuthService.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/provider/acp/AntigravityEditLocation.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/provider/codexModelCatalog.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/pullRequest/PullRequestProviderRegistry.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/requestUrl.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/scheduledTasks/webhookDedupe.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/serverRuntimeStartup.autoPull.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/speech/CloudSpeech.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/storageCleanup.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/testUtils/shardWeights.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/usage/UsageLimitSources.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/vcs/VcsDriverRegistry.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/workflows/WorkflowRuntime.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/workspace/WorkspaceFileSystem.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/public/apple-touch-icon.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/branding.logic.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/browser/browserViewportActions.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/browserHistoryStore.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/cloud/useCloudLinkController.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/ChatView.logic.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/InstallT3Commands.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/PullRequestContextDetails.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/Sidebar.shiftGuard.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/ThreadStatusIndicators.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/AssistantSelectionToolbar.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/ComposerCommandMenuLayer.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/DiffStatLabel.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/LinkRequestCard.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/MessagesTimeline.logic.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/chat/ThreadDetailsPanel.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/ThreadVisitWatermark.browser.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/chat/V2LifecycleRow.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/composerCommandKey.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/copySnapshot.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/chat/modelPickerKeys.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/chat/useChatTerminalActions.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/useFocusComposerOnThreadOpen.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/useTimelinePositionRestore.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/desktop/SshPasswordPromptDialog.browser.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/device/deviceHubAtoms.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/diffs/diffFileTree.logic.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/files/FileBrowserPanel.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/files/fileSaveSessions.browser.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/files/office/presentation.worker.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/files/officePreview.worker.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/guest/guestTurnItemSource.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/mcp/logos/muse.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/preview/PreviewFaviconIcon.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/preview/previewActionBus.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/pullRequest/PullRequestActionsMenu.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/pullRequest/PullRequestListEmptyState.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/pullRequest/guide/useGuideDiffFiles.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/pullRequest/pullRequestReviewStore.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/AddEnvironmentDialog.browser.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/settings/CloudVoiceConfiguration.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/IntegrationsSettings.logic.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/settings/ProjectActionsSettings.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/ProviderSettingsPanel.logic.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/SettingInheritance.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/SourceControlAccountSettings.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/ToolsSettingsPanel.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/mcpServerForm.logic.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/trackedFolders.logic.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/sidebar/SidebarThreadHeader.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/threadActionMenu.logic.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/ui/input.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/ui/switch.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/usage/usagePriceTable.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/composer-block-shortcuts.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/confirmDialog.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/editorMenuIcons.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/hooks/useAttachmentUploadProgress.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/hooks/useLocalStorage.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/hooks/useSettings.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/hostedPairing.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/lib/addProjectToMachine.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/lib/composerContextReferences.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/lib/imageCanvas.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/lib/previewFocus.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/lib/snapShotSound.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/lib/utils.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/observability/clientTracer.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/previewStateStore.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/rightPanelLayout.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/routes/_chat.settings.keybindings.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/routes/welcome.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/speech/browserVoiceInput.browser.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/state/desktopSnapShot.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/state/portForwards.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/state/sourceControl.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/terminal/ghostty/core.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/themePalette.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/worktreeLayoutApproval.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "assets/README.md",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "assets/nightly/nightly-web-favicon.ico",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "docs/internals/08_product-analytics.md",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "docs/user/composer.md",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "docs/user/providers-antigravity.md",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "docs/user/updating.md",
+        "kind": "docs",
+        "isTest": false
+      },
+      {
+        "path": "evals/mcp-tool-use/compare-arms.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "evals/thread-titles/cases.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "infra/relay/migrations/postgres/20260603035812_managed_endpoint_allocations/snapshot.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "infra/relay/migrations/postgres/20261124174410_account_deletions/snapshot.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "infra/relay/src/agentActivity/Devices.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "infra/relay/src/db.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "infra/relay/src/hooks/HeldHooks.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "infra/relay/src/t3chat/T3ChatAccounts.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "infra/task-cache/src/deploymentConfig.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "infra/task-cache/vendor/vite-plus-remote-cache-cloudflare/package.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "native/hyprland-snap-shot/src/protocols.rs",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "native/libghostty-vt/include/ghostty/vt/grid_ref_tracked.h",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "native/libghostty-vt/include/ghostty/vt/wasm.h",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "oxlint-plugin-t3code/rules/no-inline-schema-compile.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "oxlint-plugin-t3code/rules/no-sparkles-icon.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "oxlint-plugin-t3code/utils.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/connection/diagnosis.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/connection/wakeups.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/device/renderScheduler.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/filePreview.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/listFormat.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/platform/hostYield.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/pullRequestActivityFilter.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/client-runtime/src/pullRequestSelection.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/client-runtime/src/rpc/http.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/client-runtime/src/state/auth.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/client-runtime/src/state/fileMetadata.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/client-runtime/src/state/peerLinks.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/state/queryPersistence.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/state/shellSnapshotHttp.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/state/threadFeedback.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/client-runtime/src/state/threadSearch.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/state/turnItemPresentation.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/client-runtime/src/threadRowLayout.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/client-runtime/src/work-log/scrollAnchor.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/contracts/src/assets.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/contracts/src/git.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/contracts/src/project.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/contracts/src/server.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/effect-acp/src/_generated/meta.gen.ts",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "packages/effect-codex-app-server/src/_internal/stdio.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/issue-tracker-linear/src/server/LinearApi.graphql",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-acp-registry/src/server/kimiAcp.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/provider-acp/src/server/elicitationForm.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-core/src/server/ProviderLatestVersions.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-core/src/server/notification.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/provider-core/src/server/threadTitleContext.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-cursor/src/server/apiKey.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-fx/src/server.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-muse/package.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-muse/src/settings.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-opencode/src/server/textGeneration.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-pi/src/server/commands.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/provider-testing/tsconfig.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/KeyedCoalescingWorker.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/changedFileKind.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/composerInlineTokens.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/shared/src/editor.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/imageDimensions.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/shared/src/markdownMath.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/notebookOutput.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/path.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/pullRequestComposerTrigger.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/serverSettings.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/testing/longTempDir.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/triagePrompt.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/source-control-azure-devops/src/server/azureCliLauncher.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/source-control-bitbucket/src/server/bitbucketPullRequests.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/source-control-core/tsconfig.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/source-control-forgejo/src/server/forgejoChangeRequestTemplate.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/source-control-gitcafe/src/shared/icon.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/source-control-github/src/server/GitHubSourceControlProvider.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/source-control-github/src/server/githubStackRebase.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/source-control-gitlab/src/server/GitLabCli.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/source-control-tanstack-source/package.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/source-control-tanstack-source/tsconfig.json",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packaging/aur/t3code-nightly-bin/PKGBUILD",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "patches/expo-sharing@58.0.23.patch",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "scripts/build-cli-archive.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/lib/brand-assets.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "scripts/lib/sharded-tests.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "scripts/metrics/server/report.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "scripts/mobile-e2e/checks.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "scripts/resolve-previous-release-tag.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/auto-machine-keeps-new-base.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/citation-skips-ambiguous-project-files.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/copied-email-link-keeps-its-address.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/edit-from-here-keeps-thread-mention.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/fork-title-regenerates-from-inherited-history.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/issues-failed-refresh-keeps-loaded-comments.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/machine-switch-reads-workspace-default.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/notebook-recognizes-julia-kernel.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/pi-catalog-gap-keeps-chosen-model.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/quoted-thread-search-finds-accents-inside-message-words.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/restored-worktree-setup-after-failed-hook.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/side-chat-lost-send-confirmation.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/terminal-file-uri-opens-its-exact-file.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/thread-search-finds-accented-message.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "scripts/scenarios/workflow-run-title-keeps-whole-characters.e2e.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "third-party-licenses.config.json",
+        "kind": "code",
+        "isTest": false
+      }
+    ],
+    "summarize": {
+      "files": [
+        {
+          "path": "src/MockClock.ts",
+          "additions": 0,
+          "deletions": 0
+        },
+        {
+          "path": "src/Mockup.ts",
+          "additions": 7,
+          "deletions": 5
+        },
+        {
+          "path": "src/mocks.ts",
+          "additions": 1,
+          "deletions": 10
+        },
+        {
+          "path": "src/Fakes-data.ts",
+          "additions": 8,
+          "deletions": 4
+        },
+        {
+          "path": "src/fakeit.ts",
+          "additions": 2,
+          "deletions": 9
+        },
+        {
+          "path": "src/FooTest.java",
+          "additions": 9,
+          "deletions": 3
+        },
+        {
+          "path": "src/Latest.java",
+          "additions": 3,
+          "deletions": 8
+        },
+        {
+          "path": "src/FooTests.kt",
+          "additions": 10,
+          "deletions": 2
+        },
+        {
+          "path": "src/FooSpec.scala",
+          "additions": 4,
+          "deletions": 7
+        },
+        {
+          "path": "src/foospec.scala",
+          "additions": 11,
+          "deletions": 1
+        },
+        {
+          "path": "requirements-dev.txt",
+          "additions": 5,
+          "deletions": 6
+        },
+        {
+          "path": "constraints.txt",
+          "additions": 12,
+          "deletions": 0
+        },
+        {
+          "path": "CMakeLists.txt",
+          "additions": 6,
+          "deletions": 5
+        },
+        {
+          "path": "robots.txt",
+          "additions": 0,
+          "deletions": 10
+        },
+        {
+          "path": "llms.txt",
+          "additions": 7,
+          "deletions": 4
+        },
+        {
+          "path": "LLMS.TXT",
+          "additions": 1,
+          "deletions": 9
+        },
+        {
+          "path": "notes.txt",
+          "additions": 8,
+          "deletions": 3
+        },
+        {
+          "path": "README.md",
+          "additions": 2,
+          "deletions": 8
+        },
+        {
+          "path": "docs/guide.MDX",
+          "additions": 9,
+          "deletions": 2
+        },
+        {
+          "path": "x.rst",
+          "additions": 3,
+          "deletions": 7
+        },
+        {
+          "path": "a.adoc",
+          "additions": 10,
+          "deletions": 1
+        },
+        {
+          "path": "a.markdown",
+          "additions": 4,
+          "deletions": 6
+        },
+        {
+          "path": "x.marKdown",
+          "additions": 11,
+          "deletions": 0
+        },
+        {
+          "path": "a\\b.test.ts",
+          "additions": 5,
+          "deletions": 5
+        },
+        {
+          "path": "src/__generated__/x.ts",
+          "additions": 12,
+          "deletions": 10
+        },
+        {
+          "path": "Generated/x.ts",
+          "additions": 6,
+          "deletions": 4
+        },
+        {
+          "path": "Cargo.lock",
+          "additions": 0,
+          "deletions": 9
+        },
+        {
+          "path": "CARGO.LOCK",
+          "additions": 7,
+          "deletions": 3
+        },
+        {
+          "path": "go.sum",
+          "additions": 1,
+          "deletions": 8
+        },
+        {
+          "path": "x.pb.go",
+          "additions": 8,
+          "deletions": 2
+        },
+        {
+          "path": "x_pb2.py",
+          "additions": 2,
+          "deletions": 7
+        },
+        {
+          "path": "x_pb2_grpc.py",
+          "additions": 9,
+          "deletions": 1
+        },
+        {
+          "path": "x.pb.cc",
+          "additions": 3,
+          "deletions": 6
+        },
+        {
+          "path": "x.min.js",
+          "additions": 10,
+          "deletions": 0
+        },
+        {
+          "path": "x.MIN.CSS",
+          "additions": 4,
+          "deletions": 5
+        },
+        {
+          "path": "a.d.mts.map",
+          "additions": 11,
+          "deletions": 10
+        },
+        {
+          "path": "a.js.map",
+          "additions": 5,
+          "deletions": 4
+        },
+        {
+          "path": "a.css.map",
+          "additions": 12,
+          "deletions": 9
+        },
+        {
+          "path": "a.ts.map",
+          "additions": 6,
+          "deletions": 3
+        },
+        {
+          "path": "x.generated.ts",
+          "additions": 0,
+          "deletions": 8
+        },
+        {
+          "path": "x.gen.go",
+          "additions": 7,
+          "deletions": 2
+        },
+        {
+          "path": "x.g.dart",
+          "additions": 1,
+          "deletions": 7
+        },
+        {
+          "path": "test_foo.py",
+          "additions": 8,
+          "deletions": 1
+        },
+        {
+          "path": "foo_test.go",
+          "additions": 2,
+          "deletions": 6
+        },
+        {
+          "path": "foo_tests.rs",
+          "additions": 9,
+          "deletions": 0
+        },
+        {
+          "path": "foo_spec.rb",
+          "additions": 3,
+          "deletions": 5
+        },
+        {
+          "path": "conftest.py",
+          "additions": 10,
+          "deletions": 10
+        },
+        {
+          "path": "vitest.setup.ts",
+          "additions": 4,
+          "deletions": 4
+        },
+        {
+          "path": "jest.setup.js",
+          "additions": 11,
+          "deletions": 9
+        },
+        {
+          "path": "Foo.stories.tsx",
+          "additions": 5,
+          "deletions": 3
+        },
+        {
+          "path": "Foo.ſtories.tsx",
+          "additions": 12,
+          "deletions": 8
+        },
+        {
+          "path": "a.spec-d.ts",
+          "additions": 6,
+          "deletions": 2
+        },
+        {
+          "path": "a.test-d.mts",
+          "additions": 0,
+          "deletions": 7
+        },
+        {
+          "path": "a.cy.ts",
+          "additions": 7,
+          "deletions": 1
+        },
+        {
+          "path": "cypress/x.ts",
+          "additions": 1,
+          "deletions": 6
+        },
+        {
+          "path": "E2E/flow.ts",
+          "additions": 8,
+          "deletions": 0
+        },
+        {
+          "path": "evals/x.ts",
+          "additions": 2,
+          "deletions": 5
+        },
+        {
+          "path": "FIXTURES/a.ts",
+          "additions": 9,
+          "deletions": 10
+        },
+        {
+          "path": "fixture/a.ts",
+          "additions": 3,
+          "deletions": 4
+        },
+        {
+          "path": "fixtures.ts",
+          "additions": 10,
+          "deletions": 9
+        }
+      ],
+      "output": {
+        "code": {
+          "additions": 83,
+          "deletions": 68
+        },
+        "tests": {
+          "additions": 104,
+          "deletions": 76
+        },
+        "mocks": {
+          "additions": 31,
+          "deletions": 37
+        },
+        "generated": {
+          "additions": 98,
+          "deletions": 95
+        },
+        "docs": {
+          "additions": 36,
+          "deletions": 27
+        }
+      }
+    }
+  },
+  "advertisedEndpoint": {
+    "normalizeHttpBaseUrl": [
+      {
+        "input": "http://localhost:3773",
+        "ok": true,
+        "output": "http://localhost:3773/"
+      },
+      {
+        "input": "https://example.com/path?q=1#h",
+        "ok": true,
+        "output": "https://example.com/"
+      },
+      {
+        "input": "ws://192.168.1.5:3773/ws",
+        "ok": true,
+        "output": "http://192.168.1.5:3773/"
+      },
+      {
+        "input": "wss://host.tail1234.ts.net",
+        "ok": true,
+        "output": "https://host.tail1234.ts.net/"
+      },
+      {
+        "input": "ws://host:80/",
+        "ok": true,
+        "output": "http://host/"
+      },
+      {
+        "input": "wss://host:443/x",
+        "ok": true,
+        "output": "https://host/"
+      },
+      {
+        "input": "ws://host:443/",
+        "ok": true,
+        "output": "http://host:443/"
+      },
+      {
+        "input": "http://host:443/",
+        "ok": true,
+        "output": "http://host:443/"
+      },
+      {
+        "input": "https://host:80/",
+        "ok": true,
+        "output": "https://host:80/"
+      },
+      {
+        "input": "HTTP://EXAMPLE.COM:80/",
+        "ok": true,
+        "output": "http://example.com/"
+      },
+      {
+        "input": "https://[::1]:443/",
+        "ok": true,
+        "output": "https://[::1]/"
+      },
+      {
+        "input": "http://user:pw@host:8080/x",
+        "ok": true,
+        "output": "http://user:pw@host:8080/"
+      },
+      {
+        "input": "https://bücher.example/",
+        "ok": true,
+        "output": "https://xn--bcher-kva.example/"
+      },
+      {
+        "input": "  https://padded.example  ",
+        "ok": true,
+        "output": "https://padded.example/"
+      },
+      {
+        "input": "ftp://example.com",
+        "ok": false,
+        "error": "Endpoint must use HTTP or HTTPS. Received ftp:"
+      },
+      {
+        "input": "file:///tmp",
+        "ok": false,
+        "error": "Endpoint must use HTTP or HTTPS. Received file:"
+      },
+      {
+        "input": "not a url",
+        "ok": false,
+        "error": "Invalid URL"
+      },
+      {
+        "input": "",
+        "ok": false,
+        "error": "Invalid URL"
+      }
+    ],
+    "deriveWsBaseUrl": [
+      {
+        "input": "http://localhost:3773",
+        "ok": true,
+        "output": "ws://localhost:3773/"
+      },
+      {
+        "input": "https://example.com/path?q=1#h",
+        "ok": true,
+        "output": "wss://example.com/"
+      },
+      {
+        "input": "ws://192.168.1.5:3773/ws",
+        "ok": true,
+        "output": "ws://192.168.1.5:3773/"
+      },
+      {
+        "input": "wss://host.tail1234.ts.net",
+        "ok": true,
+        "output": "wss://host.tail1234.ts.net/"
+      },
+      {
+        "input": "ws://host:80/",
+        "ok": true,
+        "output": "ws://host/"
+      },
+      {
+        "input": "wss://host:443/x",
+        "ok": true,
+        "output": "wss://host/"
+      },
+      {
+        "input": "ws://host:443/",
+        "ok": true,
+        "output": "ws://host:443/"
+      },
+      {
+        "input": "http://host:443/",
+        "ok": true,
+        "output": "ws://host:443/"
+      },
+      {
+        "input": "https://host:80/",
+        "ok": true,
+        "output": "wss://host:80/"
+      },
+      {
+        "input": "HTTP://EXAMPLE.COM:80/",
+        "ok": true,
+        "output": "ws://example.com/"
+      },
+      {
+        "input": "https://[::1]:443/",
+        "ok": true,
+        "output": "wss://[::1]/"
+      },
+      {
+        "input": "http://user:pw@host:8080/x",
+        "ok": true,
+        "output": "ws://user:pw@host:8080/"
+      },
+      {
+        "input": "https://bücher.example/",
+        "ok": true,
+        "output": "wss://xn--bcher-kva.example/"
+      },
+      {
+        "input": "  https://padded.example  ",
+        "ok": true,
+        "output": "wss://padded.example/"
+      },
+      {
+        "input": "ftp://example.com",
+        "ok": false,
+        "error": "Endpoint must use HTTP or HTTPS. Received ftp:"
+      },
+      {
+        "input": "file:///tmp",
+        "ok": false,
+        "error": "Endpoint must use HTTP or HTTPS. Received file:"
+      },
+      {
+        "input": "not a url",
+        "ok": false,
+        "error": "Invalid URL"
+      },
+      {
+        "input": "",
+        "ok": false,
+        "error": "Invalid URL"
+      }
+    ],
+    "createAdvertisedEndpoint": [
+      {
+        "input": {
+          "id": "lan",
+          "label": "LAN",
+          "provider": {
+            "id": "tailscale",
+            "label": "Tailscale",
+            "kind": "private-network",
+            "isAddon": false
+          },
+          "httpBaseUrl": "http://192.168.1.5:3773/x",
+          "reachability": "lan",
+          "source": "server"
+        },
+        "ok": true,
+        "output": {
+          "id": "lan",
+          "label": "LAN",
+          "provider": {
+            "id": "tailscale",
+            "label": "Tailscale",
+            "kind": "private-network",
+            "isAddon": false
+          },
+          "httpBaseUrl": "http://192.168.1.5:3773/",
+          "wsBaseUrl": "ws://192.168.1.5:3773/",
+          "reachability": "lan",
+          "compatibility": {
+            "hostedHttpsApp": "mixed-content-blocked",
+            "desktopApp": "compatible"
+          },
+          "source": "server",
+          "status": "available"
+        }
+      },
+      {
+        "input": {
+          "id": "ts",
+          "label": "TS",
+          "provider": {
+            "id": "tailscale",
+            "label": "Tailscale",
+            "kind": "private-network",
+            "isAddon": false
+          },
+          "httpBaseUrl": "wss://host.ts.net",
+          "reachability": "private-network",
+          "source": "desktop-addon",
+          "status": "unknown",
+          "isDefault": true,
+          "description": "Tailnet"
+        },
+        "ok": true,
+        "output": {
+          "id": "ts",
+          "label": "TS",
+          "provider": {
+            "id": "tailscale",
+            "label": "Tailscale",
+            "kind": "private-network",
+            "isAddon": false
+          },
+          "httpBaseUrl": "https://host.ts.net/",
+          "wsBaseUrl": "wss://host.ts.net/",
+          "reachability": "private-network",
+          "compatibility": {
+            "hostedHttpsApp": "unknown",
+            "desktopApp": "compatible"
+          },
+          "source": "desktop-addon",
+          "status": "unknown",
+          "isDefault": true,
+          "description": "Tailnet"
+        }
+      },
+      {
+        "input": {
+          "id": "pub",
+          "label": "Public",
+          "provider": {
+            "id": "tailscale",
+            "label": "Tailscale",
+            "kind": "private-network",
+            "isAddon": false
+          },
+          "httpBaseUrl": "https://example.com",
+          "reachability": "public",
+          "hostedHttpsCompatibility": "mixed-content-blocked",
+          "source": "user",
+          "isDefault": false
+        },
+        "ok": true,
+        "output": {
+          "id": "pub",
+          "label": "Public",
+          "provider": {
+            "id": "tailscale",
+            "label": "Tailscale",
+            "kind": "private-network",
+            "isAddon": false
+          },
+          "httpBaseUrl": "https://example.com/",
+          "wsBaseUrl": "wss://example.com/",
+          "reachability": "public",
+          "compatibility": {
+            "hostedHttpsApp": "mixed-content-blocked",
+            "desktopApp": "compatible"
+          },
+          "source": "user",
+          "status": "available",
+          "isDefault": false
+        }
+      },
+      {
+        "input": {
+          "id": "pub2",
+          "label": "Public",
+          "provider": {
+            "id": "tailscale",
+            "label": "Tailscale",
+            "kind": "private-network",
+            "isAddon": false
+          },
+          "httpBaseUrl": "https://example.com",
+          "reachability": "public",
+          "source": "user"
+        },
+        "ok": true,
+        "output": {
+          "id": "pub2",
+          "label": "Public",
+          "provider": {
+            "id": "tailscale",
+            "label": "Tailscale",
+            "kind": "private-network",
+            "isAddon": false
+          },
+          "httpBaseUrl": "https://example.com/",
+          "wsBaseUrl": "wss://example.com/",
+          "reachability": "public",
+          "compatibility": {
+            "hostedHttpsApp": "unknown",
+            "desktopApp": "compatible"
+          },
+          "source": "user",
+          "status": "available"
+        }
+      },
+      {
+        "input": {
+          "id": "bad",
+          "label": "Bad",
+          "provider": {
+            "id": "tailscale",
+            "label": "Tailscale",
+            "kind": "private-network",
+            "isAddon": false
+          },
+          "httpBaseUrl": "ftp://x",
+          "reachability": "public",
+          "source": "user"
+        },
+        "ok": false,
+        "error": "Endpoint must use HTTP or HTTPS. Received ftp:"
+      }
+    ]
+  }
+}

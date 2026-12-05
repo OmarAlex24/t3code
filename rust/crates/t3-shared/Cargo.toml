@@ -1,0 +1,29 @@
+[package]
+name = "t3-shared"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+t3-contracts.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+url.workspace = true
+base64.workspace = true
+hex.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+subtle.workspace = true
+ed25519-dalek.workspace = true
+p256.workspace = true
+
+[dev-dependencies]
+t3-parity-harness.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
