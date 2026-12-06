@@ -20,12 +20,8 @@ use t3_contracts::server::{ServerConfig, ServerObservability, default_server_set
 use t3_contracts::{DateTimeUtc, EnvironmentId};
 use t3_rpc::server::{RpcFailure, RpcRouter};
 use t3_sqlite::pool::SqlitePool;
-use t3_sqlite::queries::shell::read_shell_snapshot_parts;
 
 use crate::bootstrap::{ServerPaths, hostname_label};
-
-/// The projection schema version the shell snapshot carries.
-pub const ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION: i64 = 2;
 
 /// What the RPC handlers and the HTTP routes share.
 #[derive(Clone)]
@@ -244,36 +240,39 @@ fn observability(logs_dir: &std::path::Path) -> Result<ServerObservability, Serv
     })
 }
 
-/// The handlers the RPC transport serves.
+/// The handlers the RPC transport serves. The shell snapshot RPCs stay unserved until the
+/// shell-thread projection is ported; the transport fails them closed.
 #[must_use]
 pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let config_context = Arc::clone(ctx);
-    let snapshot_context = Arc::clone(ctx);
-    let shell_context = Arc::clone(ctx);
+    let stream_context = Arc::clone(ctx);
     RpcRouter::new()
         .unary("server.getConfig", move |_context| {
             let ctx = Arc::clone(&config_context);
-            async move {
-                serde_json::to_value(&ctx.config)
-                    .map_err(ServerError::from)
-                    .map_err(|error| rpc_defect(&error))
-            }
+            async move { config_value(&ctx).map_err(|error| rpc_defect(&error)) }
         })
         .unary("server.probe", |_context| async move {
             probe().map_err(|error| rpc_defect(&error))
         })
-        .unary("orchestration.getArchivedShellSnapshot", move |_context| {
-            let ctx = Arc::clone(&snapshot_context);
-            async move {
-                archived_shell_snapshot(&ctx).await.map_err(|_| {
-                    get_shell_snapshot_failure("Failed to load archived thread snapshot")
-                })
-            }
+        .stream("subscribeServerConfig", move |_context| {
+            subscribe_server_config(Arc::clone(&stream_context))
         })
-        .stream("orchestration.subscribeShell", move |context| {
-            let wants_marker = context.payload.get("requestCompletionMarker") == Some(&json!(true));
-            subscribe_shell(Arc::clone(&shell_context), wants_marker)
-        })
+}
+
+fn config_value(ctx: &ServerContext) -> Result<Value, ServerError> {
+    serde_json::to_value(&ctx.config).map_err(ServerError::from)
+}
+
+/// `subscribeServerConfig`: the `snapshot` event, then a stream that stays open (this server has
+/// no settings, keybinding or provider changes to publish yet), so dropping it cancels everything.
+fn subscribe_server_config(
+    ctx: Arc<ServerContext>,
+) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send {
+    let snapshot = futures_util::stream::once(async move {
+        let config = config_value(&ctx).map_err(|error| rpc_defect(&error))?;
+        Ok(json!({ "version": 1, "type": "snapshot", "config": config }))
+    });
+    snapshot.chain(futures_util::stream::pending())
 }
 
 /// `serverProbe`: the host clock when the request arrived.
@@ -304,69 +303,6 @@ fn rpc_defect(error: &ServerError) -> RpcFailure {
     RpcFailure::Die(json!({ "message": error.to_string() }))
 }
 
-/// `getOrchestrationV2ArchivedShellSnapshot`: the archived threads and the project shells.
-async fn archived_shell_snapshot(ctx: &ServerContext) -> Result<Value, ServerError> {
-    let parts = ctx
-        .pool
-        .read(|conn| read_shell_snapshot_parts(conn))
-        .await?;
-    let mut snapshot = Map::new();
-    snapshot.insert(
-        "schemaVersion".to_owned(),
-        json!(ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION),
-    );
-    snapshot.insert(
-        "snapshotSequence".to_owned(),
-        json!(parts.snapshot_sequence),
-    );
-    snapshot.insert("projects".to_owned(), json!(parts.projects));
-    snapshot.insert("threads".to_owned(), json!(parts.archived_threads));
-    Ok(Value::Object(snapshot))
-}
-
-fn get_shell_snapshot_failure(message: &str) -> RpcFailure {
-    RpcFailure::Fail(json!({
-        "_tag": "OrchestrationV2GetShellSnapshotError",
-        "message": message,
-    }))
-}
-
-/// `subscribeOrchestrationV2Shell`: the snapshot item, the optional completion marker, then a
-/// stream that stays open so dropping it cancels everything.
-fn subscribe_shell(
-    ctx: Arc<ServerContext>,
-    wants_marker: bool,
-) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send {
-    let snapshot = futures_util::stream::once(async move {
-        let parts = ctx
-            .pool
-            .read(|conn| read_shell_snapshot_parts(conn))
-            .await
-            .map_err(|_| get_shell_snapshot_failure("Failed to load the shell snapshot"))?;
-        let mut shell = Map::new();
-        shell.insert(
-            "schemaVersion".to_owned(),
-            json!(ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION),
-        );
-        shell.insert(
-            "snapshotSequence".to_owned(),
-            json!(parts.snapshot_sequence),
-        );
-        shell.insert("threads".to_owned(), json!(parts.threads));
-        shell.insert("archivedThreads".to_owned(), json!(parts.archived_threads));
-        shell.insert("projects".to_owned(), json!(parts.projects));
-        Ok(json!({ "kind": "snapshot", "snapshot": Value::Object(shell) }))
-    });
-    let marker = futures_util::stream::iter(
-        wants_marker
-            .then_some(vec![Ok(json!({ "kind": "synchronized" }))])
-            .unwrap_or_default(),
-    );
-    snapshot
-        .chain(marker)
-        .chain(futures_util::stream::pending())
-}
-
 #[cfg(test)]
 mod tests {
     use t3_contracts::server::ServerConfig;
@@ -381,15 +317,6 @@ mod tests {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../golden")
             .join(relative)
-    }
-
-    /// Reads a golden fixture the way `t3_parity_harness` does, without depending on it.
-    fn load_golden(relative: &str) -> Value {
-        let path = golden_path(relative);
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-            panic!("read golden {}: {error}", path.display());
-        });
-        serde_json::from_str(&text).unwrap_or_else(|error| panic!("parse golden: {error}"))
     }
 
     fn copy_database() -> tempfile::TempDir {
@@ -549,155 +476,32 @@ mod tests {
         );
         assert_eq!(
             router.methods(),
-            vec![
-                "orchestration.getArchivedShellSnapshot",
-                "orchestration.subscribeShell",
-                "server.getConfig",
-                "server.probe"
-            ],
+            vec!["server.getConfig", "server.probe", "subscribeServerConfig"],
             "case the registered tags"
         );
     }
 
-    /// The golden `shellSnapshot.output` threads are fully assembled shells (runs, item counts,
-    /// provider threads joined in), which the F1-08 shell queries do not read yet, so the fixture
-    /// is compared on the parts this lane owns: the thread selection, order, sequence and projects.
-    fn golden_ids(threads: &Value) -> Vec<String> {
-        threads
-            .as_array()
-            .expect("thread array")
-            .iter()
-            .map(|thread| thread["id"].as_str().expect("thread id").to_owned())
-            .collect()
-    }
-
     #[tokio::test]
-    async fn the_archived_snapshot_matches_the_golden_fixture() {
+    async fn the_config_stream_opens_with_a_snapshot_and_stays_pending() {
         let (_dir, ctx) = context();
         let router = rpc_router(&ctx);
-        let value =
-            unary(&router, "orchestration.getArchivedShellSnapshot")(request_context(json!({})))
-                .await
-                .expect("archived snapshot");
-        let golden = load_golden("sqlite/wave1b_queries.json");
-        assert_eq!(
-            value["schemaVersion"], 2,
-            "case wave1b archived snapshot schemaVersion"
-        );
-        assert_eq!(
-            value["snapshotSequence"], golden["shellSnapshot"]["output"]["snapshotSequence"],
-            "case wave1b archived snapshot snapshotSequence"
-        );
-        assert_eq!(
-            golden_ids(&value["threads"]),
-            golden_ids(&golden["shellSnapshot"]["output"]["archivedThreads"]),
-            "case wave1b archived snapshot threads"
-        );
-        assert_eq!(
-            value["projects"], golden["listProjectShells"]["output"],
-            "case wave1b archived snapshot projects"
-        );
-        assert_eq!(
-            value
-                .as_object()
-                .expect("snapshot object")
-                .keys()
-                .collect::<Vec<_>>(),
-            ["schemaVersion", "snapshotSequence", "projects", "threads"],
-            "case wave1b archived snapshot key order"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_shell_stream_opens_with_a_snapshot_and_stays_pending() {
-        let (_dir, ctx) = context();
-        let router = rpc_router(&ctx);
-        let golden = load_golden("sqlite/wave1b_queries.json");
-
-        let mut plain = stream(&router, "orchestration.subscribeShell", json!({}));
-        let first = tokio::time::timeout(std::time::Duration::from_secs(10), plain.next())
+        let mut events = stream(&router, "subscribeServerConfig", json!({}));
+        let first = tokio::time::timeout(std::time::Duration::from_secs(10), events.next())
             .await
-            .expect("first item arrives")
-            .expect("first item")
-            .expect("first item is a value");
+            .expect("first event arrives")
+            .expect("first event")
+            .expect("first event is a value");
+        let config = serde_json::to_value(&ctx.config).expect("encode config");
         assert_eq!(
-            first["kind"], "snapshot",
-            "case subscribeShell first item kind"
-        );
-        assert_eq!(
-            golden_ids(&first["snapshot"]["threads"]),
-            golden_ids(&golden["shellSnapshot"]["output"]["threads"]),
-            "case wave1b subscribeShell snapshot threads"
-        );
-        assert_eq!(
-            golden_ids(&first["snapshot"]["archivedThreads"]),
-            golden_ids(&golden["shellSnapshot"]["output"]["archivedThreads"]),
-            "case wave1b subscribeShell snapshot archivedThreads"
-        );
-        assert_eq!(
-            first["snapshot"]["projects"], golden["listProjectShells"]["output"],
-            "case wave1b subscribeShell snapshot projects"
-        );
-        assert_eq!(
-            first["snapshot"]["schemaVersion"], golden["shellSnapshot"]["output"]["schemaVersion"],
-            "case wave1b subscribeShell snapshot schemaVersion"
-        );
-        assert_eq!(
-            first["snapshot"]["snapshotSequence"],
-            golden["shellSnapshot"]["output"]["snapshotSequence"],
-            "case wave1b subscribeShell snapshot snapshotSequence"
-        );
-        assert_eq!(
-            first["snapshot"]
-                .as_object()
-                .expect("snapshot object")
-                .keys()
-                .collect::<Vec<_>>(),
-            [
-                "schemaVersion",
-                "snapshotSequence",
-                "threads",
-                "archivedThreads",
-                "projects"
-            ],
-            "case wave1b subscribeShell snapshot key order"
+            first,
+            json!({ "version": 1, "type": "snapshot", "config": config }),
+            "case subscribeServerConfig snapshot event"
         );
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(200), plain.next())
+            tokio::time::timeout(std::time::Duration::from_millis(200), events.next())
                 .await
                 .is_err(),
             "case the stream stays pending after the snapshot"
-        );
-
-        let mut marked = stream(
-            &router,
-            "orchestration.subscribeShell",
-            json!({ "requestCompletionMarker": true, "afterSequence": 4 }),
-        );
-        let first = tokio::time::timeout(std::time::Duration::from_secs(10), marked.next())
-            .await
-            .expect("marked first item arrives")
-            .expect("marked first item")
-            .expect("marked first item is a value");
-        assert_eq!(
-            first["kind"], "snapshot",
-            "case marked subscribeShell first item"
-        );
-        let second = tokio::time::timeout(std::time::Duration::from_millis(200), marked.next())
-            .await
-            .expect("marker arrives")
-            .expect("marker item")
-            .expect("marker item is a value");
-        assert_eq!(
-            second,
-            json!({ "kind": "synchronized" }),
-            "case the completion marker"
-        );
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(200), marked.next())
-                .await
-                .is_err(),
-            "case the stream stays pending after the marker"
         );
     }
 }

@@ -63,9 +63,12 @@ const Result = await fromServer("effect/Result");
 const SqlClient = await fromServer("effect/sql/SqlClient");
 const Digest = await fromServer("effect/crypto/Digest");
 const Mac = await fromServer("effect/crypto/Mac");
+const SecureRandom = await fromServer("effect/crypto/SecureRandom");
 const RpcClient = await fromServer("effect/rpc/RpcClient");
 const RpcSerialization = await fromServer("effect/rpc/RpcSerialization");
 const Socket = await fromServer("effect/socket/Socket");
+const Schedule = await fromServer("effect/Schedule");
+const Redacted = await fromServer("effect/Redacted");
 
 const NodeSqliteClient = await repoModule("packages/shared/src/nodeSqliteClient.ts");
 const Migrations = await repoModule("apps/server/src/persistence/Migrations.ts");
@@ -81,6 +84,9 @@ const settingsContracts = await repoModule("packages/contracts/src/settings.ts")
 const authContracts = await repoModule("packages/contracts/src/auth.ts");
 const rpcContracts = await repoModule("packages/contracts/src/rpc.ts");
 const bootstrapContracts = await repoModule("packages/contracts/src/desktopBootstrap.ts");
+const serverContracts = await repoModule("packages/contracts/src/server.ts");
+const Exit = await fromServer("effect/Exit");
+const Cause = await fromServer("effect/Cause");
 const readiness = await repoModule("packages/shared/src/desktopReadinessProof.ts");
 
 // serde_json rejects lone surrogates, and real payloads never carry them; keep samples well-formed.
@@ -304,7 +310,6 @@ try {
         liveThreads: seeded.threads.length,
         archivedThreads: seeded.archivedThreads.length,
         snapshotSequence: seeded.snapshotSequence,
-        expected: seeded,
       },
       null,
       2,
@@ -430,7 +435,7 @@ const exchangeToken = async (port: number, scope?: string) => {
   if (response.status !== 200) {
     throw new Error(`token exchange returned ${response.status}: ${response.body}`);
   }
-  return Schema.decodeSync(authContracts.AuthAccessTokenResult)(JSON.parse(response.body));
+  return Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthAccessTokenResult))(JSON.parse(response.body));
 };
 
 const mintTicket = async (port: number, accessToken: string) => {
@@ -443,16 +448,32 @@ const mintTicket = async (port: number, accessToken: string) => {
   if (response.status !== 200) {
     throw new Error(`ticket mint returned ${response.status}: ${response.body}`);
   }
-  return Schema.decodeSync(authContracts.AuthWebSocketTicketResult)(JSON.parse(response.body));
+  return Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthWebSocketTicketResult))(JSON.parse(response.body));
 };
 
 const socketUrl = (port: number, ticket: string) =>
   `ws://127.0.0.1:${port}/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(ticket)}`;
 
 const withClient = (port: number, ticket: string, run: (client: any) => any) => {
-  const clientLayer = RpcClient.layerProtocolSocket().pipe(
-    Layer.provide(Socket.layerWebSocket(socketUrl(port, ticket))),
-    Layer.provide(RpcSerialization.layerJson),
+  // Same wiring as packages/client-runtime/src/rpc/session.ts: no silent reconnects, so a dropped
+  // socket fails the check instead of hanging it.
+  const clientLayer = Layer.effect(
+    RpcClient.Protocol,
+    RpcClient.makeProtocolSocket({ retryTransientErrors: false, retryPolicy: Schedule.recurs(0) }),
+  ).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Socket.layerWebSocket(socketUrl(port, ticket)).pipe(
+          Layer.provide(
+            Layer.succeed(
+              Socket.WebSocketConstructor,
+              (url: string, protocols?: string | string[]) => new WebSocket(url, protocols),
+            ),
+          ),
+        ),
+        RpcSerialization.layerJson,
+      ),
+    ),
   );
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -468,6 +489,7 @@ const record = (name: string, detail: string, ok: boolean, why = "assertion fail
 };
 
 const settingsCodec = Schema.toCodecJson(settingsContracts.ServerSettings);
+const serverConfigCodec = Schema.toCodecJson(serverContracts.ServerConfig);
 const expectedSettings = wire(
   Schema.encodeUnknownSync(settingsCodec)(Schema.decodeSync(settingsContracts.ServerSettings)({})),
 );
@@ -513,15 +535,13 @@ try {
           );
           if (!valid) throw new Error(`proof mismatch for ${challenge}`);
           return true;
-        }).pipe(Effect.provide(Mac.layerWebCrypto)),
+        }).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))),
       ),
   );
 
   // Credentials: one full token and one narrow token.
   const fullAccessToken = await exchangeToken(port);
   const fullTicket = await mintTicket(port, fullAccessToken.access_token);
-  const narrowAccessToken = await exchangeToken(port, authContracts.AuthOrchestrationReadScope);
-  const narrowTicket = await mintTicket(port, narrowAccessToken.access_token);
 
   await attempt(
     "ws-upgrade-no-credentials",
@@ -534,91 +554,124 @@ try {
     () =>
       rawWsStatus(
         port,
-        `/ws?wsTicket=${encodeURIComponent(fullTicket.ticket)}`,
+        `/ws?wsTicket=${encodeURIComponent(Redacted.value(fullTicket.ticket))}`,
       ).then((status) => status === 426),
   );
 
   // The real client against the real server.
-  await withClient(port, fullTicket.ticket, (client: any) =>
+  await withClient(port, Redacted.value(fullTicket.ticket), (client: any) =>
     Effect.gen(function* () {
-      const config = yield* client.server.getConfig({});
+      const config = yield* client["server.getConfig"]({});
+      const latestMigration = Math.max(
+        ...Migrations.migrationManifest.map(([id]: readonly [number, string]) => id),
+      );
+      const encodedSettings = wire(Schema.encodeUnknownSync(settingsCodec)(config.settings));
       record(
         "server.getConfig",
-        "protocol version 2, default settings, desktop-bootstrap advertised",
+        "decodes as ServerConfig; protocol 2, TS default settings, latest TS migration, desktop-bootstrap",
         config.environment?.orchestrationProtocolVersion === 2 &&
-          eqJson(wire(config.settings), expectedSettings) &&
+          config.environment?.databaseMigration === latestMigration &&
+          eqJson(encodedSettings, expectedSettings) &&
           Array.isArray(config.auth?.bootstrapMethods) &&
           config.auth.bootstrapMethods.includes("desktop-bootstrap"),
-        `version=${config.environment?.orchestrationProtocolVersion}`,
+        `protocol=${config.environment?.orchestrationProtocolVersion} databaseMigration=${config.environment?.databaseMigration} expected=${latestMigration}`,
       );
+      const encodedConfig = wire(Schema.encodeUnknownSync(serverConfigCodec)(config));
 
-      const snapshot = yield* client.orchestration.getArchivedShellSnapshot({});
-      record(
-        "orchestration.getArchivedShellSnapshot",
-        "projects/threads/snapshotSequence equal the TS services",
-        eqJson(encodeShells(snapshot.projects), seeded.projects) &&
-          eqJson(encodeThreads(snapshot.threads), seeded.threads) &&
-          snapshot.snapshotSequence === seeded.snapshotSequence,
-        `sequence=${snapshot.snapshotSequence} expected=${seeded.snapshotSequence}`,
-      );
-
-      const collected = [
+      // Streaming: the first event is the snapshot, carrying the same config getConfig returns.
+      const firstEvents = [
         ...(yield* Stream.runCollect(
-          client.orchestration.subscribeShell({ requestCompletionMarker: true }).pipe(
-            Stream.take(2),
-          ),
+          client["subscribeServerConfig"]({}).pipe(Stream.take(1)),
         )),
       ];
-      const first = collected[0];
-      const second = collected[1];
+      const snapshotEvent = firstEvents[0];
       record(
-        "orchestration.subscribeShell completion marker",
-        "item 1 snapshot matches TS, item 2 synchronized",
-        collected.length === 2 &&
-          first?.kind === "snapshot" &&
-          first.snapshot?.snapshotSequence === seeded.snapshotSequence &&
-          eqJson(encodeShells(first.snapshot?.projects ?? []), seeded.projects) &&
-          eqJson(encodeThreads(first.snapshot?.threads ?? []), seeded.threads) &&
-          eqJson(encodeThreads(first.snapshot?.archivedThreads ?? []), seeded.archivedThreads) &&
-          second?.kind === "synchronized",
-        `kinds=${collected.map((item: any) => item?.kind).join(",")}`,
+        "subscribeServerConfig snapshot",
+        "first Chunk is {version: 1, type: snapshot} with the getConfig config",
+        firstEvents.length === 1 &&
+          snapshotEvent?.version === 1 &&
+          snapshotEvent?.type === "snapshot" &&
+          eqJson(wire(Schema.encodeUnknownSync(serverConfigCodec)(snapshotEvent.config)), encodedConfig),
+        `events=${firstEvents.map((event: any) => event?.type).join(",")}`,
       );
 
-      // Interrupt a forked subscribeShell stream, then keep using the client.
+      // Interrupt a forked, still-open subscribeServerConfig stream, then keep using the client.
       const firstItem = yield* Deferred.make();
       const streamFiber = yield* Effect.forkChild(
-        client.orchestration.subscribeShell({}).pipe(
+        client["subscribeServerConfig"]({}).pipe(
           Stream.runForEach(() => Deferred.succeed(firstItem, undefined).pipe(Effect.asVoid)),
         ),
       );
       yield* Deferred.await(firstItem);
       const interrupted = yield* Fiber.interrupt(streamFiber).pipe(
+        Effect.as("interrupted"),
         Effect.race(Effect.sleep("5 seconds").pipe(Effect.as("timeout"))),
       );
       record(
-        "subscribeShell interrupt",
-        "forked stream interrupted within 5s, client still usable",
-        interrupted !== "timeout",
-        `interrupt outcome=${String(interrupted)}`,
+        "subscribeServerConfig interrupt",
+        "open stream interrupted within 5s (Interrupt sent to the server)",
+        interrupted === "interrupted",
+        `outcome=${String(interrupted)}`,
       );
-      yield* client.server.probe({});
-      check("server.probe after interrupt", "same client answered after interrupt");
+      const probe = yield* client["server.probe"]({});
+      record(
+        "server.probe after interrupt",
+        "same socket answers after the interrupt",
+        typeof probe.serverTime === "string",
+        `serverTime=${String(probe.serverTime)}`,
+      );
+
+      // The shell snapshot RPCs are not ported yet: they must fail closed, not answer wrong data.
+      for (const method of [
+        "orchestration.getArchivedShellSnapshot",
+        "orchestration.subscribeShell",
+      ]) {
+        const call = method === "orchestration.subscribeShell"
+          ? Stream.runCollect(client[method]({}).pipe(Stream.take(1)))
+          : client[method]({});
+        const exit = yield* Effect.exit(call);
+        const defect = Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "";
+        record(
+          `${method} fails closed`,
+          "answered with a defect naming it unserved",
+          Exit.isFailure(exit) && defect.includes("not served by this server yet"),
+          `exit=${Exit.isFailure(exit) ? defect : "success"}`,
+        );
+      }
+      yield* client["server.getConfig"]({});
+      check("server.getConfig after unserved calls", "same socket still answers");
     }),
   );
 
+  // A new desktop-bootstrap exchange replaces the earlier session (TS replaceActiveForSubjectAndMethod).
+  const narrowAccessToken = await exchangeToken(port, authContracts.AuthOrchestrationReadScope);
+  const narrowTicket = await mintTicket(port, narrowAccessToken.access_token);
+  await attempt(
+    "desktop-bootstrap-session-replaced",
+    "the first session's ticket -> 401 after a second desktop-bootstrap exchange",
+    () =>
+      rawWsStatus(
+        port,
+        `/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(Redacted.value(fullTicket.ticket))}`,
+      ).then((status) => status === 401),
+  );
+
   // Narrow-scope client: runStorageCleanup must be refused, getConfig still allowed.
-  await withClient(port, narrowTicket.ticket, (client: any) =>
+  await withClient(port, Redacted.value(narrowTicket.ticket), (client: any) =>
     Effect.gen(function* () {
-      const denied = yield* Effect.result(client.server.runStorageCleanup({}));
+      const denied = yield* Effect.result(client["server.runStorageCleanup"]({}));
       record(
         "narrow token runStorageCleanup refused",
-        "EnvironmentAuthorizationError with requiredScope settings:write",
+        "EnvironmentAuthorizationError equal to TS rpcAuthorizationError(settings:write)",
         Result.isFailure(denied) &&
-          (denied.failure as any)._tag === "EnvironmentAuthorizationError" &&
-          (denied.failure as any).requiredScope === authContracts.AuthSettingsWriteScope,
-        `error=${Result.isFailure(denied) ? String((denied.failure as any)?._tag) : "succeeded"}`,
+          eqJson(wire(denied.failure), {
+            _tag: "EnvironmentAuthorizationError",
+            message: "The authenticated token is missing required scope: settings:write.",
+            ...authContracts.authScopeRequiredResponse(authContracts.AuthSettingsWriteScope),
+          }),
+        `error=${Result.isFailure(denied) ? JSON.stringify(denied.failure) : "succeeded"}`,
       );
-      yield* client.server.getConfig({});
+      yield* client["server.getConfig"]({});
       check("narrow token getConfig", "orchestration:read token still reads config");
     }),
   );
