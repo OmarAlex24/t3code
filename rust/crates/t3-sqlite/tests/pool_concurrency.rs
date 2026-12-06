@@ -133,3 +133,75 @@ async fn a_reader_refuses_a_database_outside_wal() {
         "readers open after WAL"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_readerless_pool_serves_reads_on_the_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = SqlitePool::open(copy_wave1b(dir.path()), 0).unwrap();
+    assert_eq!(pool.reader_count(), 0, "reader pool stays off");
+    let count = tokio::time::timeout(Duration::from_secs(5), pool.read(count_projects))
+        .await
+        .expect("read completed on a reader-less pool")
+        .unwrap();
+    assert_eq!(count, 3, "writer answers the read");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_memory_pool_refuses_readers_and_still_reads() {
+    let pool = SqlitePool::open(":memory:", READER_POOL_SIZE).unwrap();
+    let count = tokio::time::timeout(
+        Duration::from_secs(5),
+        pool.read(|conn| {
+            conn.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))
+                .map_err(SqliteError::Sqlite)
+        }),
+    )
+    .await
+    .expect("read completed on a memory pool")
+    .unwrap();
+    assert_eq!(count, 1, "SELECT 1");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancelled_read_does_not_leak_its_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = SqlitePool::open(copy_wave1b(dir.path()), 2).unwrap();
+    assert_eq!(pool.reader_count(), 2, "two readers");
+
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let writer = pool.write(move |conn| {
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+        conn.execute(
+            "INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at, auto_pull, has_custom_title, tracked_folders_json) \
+             VALUES ('project-epsilon', 'e', '/work/epsilon', '[]', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 0, 0, '[]')",
+            [],
+        )?;
+        release_rx.recv().unwrap();
+        conn.execute_batch("COMMIT")?;
+        Ok(())
+    });
+
+    for round in 0..2 {
+        let cancelled = tokio::time::timeout(
+            Duration::from_millis(1),
+            pool.read(|_conn| {
+                std::thread::sleep(Duration::from_millis(10));
+                Ok(())
+            }),
+        )
+        .await;
+        assert!(
+            cancelled.is_err(),
+            "round {round}: the slow read must be cancelled"
+        );
+    }
+
+    let count = tokio::time::timeout(Duration::from_millis(50), pool.read(count_projects))
+        .await
+        .expect("live read finished: cancelled reads must not leak their slots")
+        .unwrap();
+    assert_eq!(count, 3, "reader still sees the pre-transaction count");
+
+    release_tx.send(()).unwrap();
+    writer.await.unwrap();
+}

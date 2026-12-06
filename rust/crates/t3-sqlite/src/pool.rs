@@ -159,20 +159,26 @@ impl SqlitePool {
         F: FnOnce(&mut rusqlite::Connection) -> Result<R, SqliteError> + Send + 'static,
         R: Send + 'static,
     {
-        let admission = self.admission.clone();
-        let permit = admission
+        // Without readers there are no admission permits, so the writer serves the read.
+        if self.readers.is_empty() {
+            return self.writer.run(job).await;
+        }
+        let permit = self
+            .admission
             .acquire()
             .await
             .map_err(|_| SqliteError::WorkerGone)?;
-        let slot = self.claim_slot();
-        let Some(worker) = slot.and_then(|index| self.readers.get(index)) else {
-            // No slot means no readers: TS routes the read to the writer.
-            return self.writer.run(job).await;
+        let Some(index) = self.claim_slot() else {
+            // A permit guarantees a free slot; missing one means the slots are corrupted.
+            return Err(SqliteError::WorkerGone);
         };
-        let result = worker.run(job).await;
-        self.release_slot(slot);
-        drop(permit);
-        result
+        let worker = self.readers.get(index).ok_or(SqliteError::WorkerGone)?;
+        let _guard = SlotGuard {
+            claimed: &self.claimed,
+            index,
+            _permit: permit,
+        };
+        worker.run(job).await
     }
 
     /// Number of read-only readers the pool actually opened.
@@ -186,11 +192,19 @@ impl SqlitePool {
         claimed[index] = true;
         Some(index)
     }
+}
 
-    fn release_slot(&self, slot: Option<usize>) {
-        if let Some(index) = slot {
-            lock(&self.claimed)[index] = false;
-        }
+/// Holds a claimed reader slot and its admission permit until the read future ends, cancelled or not.
+pub struct SlotGuard<'a> {
+    claimed: &'a Mutex<Vec<bool>>,
+    index: usize,
+    _permit: tokio::sync::SemaphorePermit<'a>,
+}
+
+impl Drop for SlotGuard<'_> {
+    fn drop(&mut self) {
+        // Runs before the fields drop, so the permit returns only after the slot is free.
+        lock(self.claimed)[self.index] = false;
     }
 }
 
