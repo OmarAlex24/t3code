@@ -2,6 +2,7 @@
 //! JSON array of messages, exactly what effect's RPC protocol puts on the wire.
 
 use serde::{Deserialize, Deserializer, Serialize};
+use t3_contracts::forward_compat::LiteralTrue;
 
 /// Failures of the RPC wire codec: bad JSON, unknown or malformed envelopes, wrong direction.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -15,39 +16,6 @@ pub enum CodecError {
     /// A message travelled in the wrong direction (client-only or server-only).
     #[error("message is not valid from {0}")]
     WrongDirection(String),
-}
-
-/// Accepts only the literal `true`; a present `false` or `null` is an error, missing stays `None`.
-mod literal_true {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use serde_json::Value;
-
-    /// Encodes `Some(true)` as `true`; `None` is skipped by `skip_serializing_if`.
-    // reason: serde `with` mandates the `&T` serializer signature.
-    #[allow(
-        clippy::ptr_arg,
-        clippy::trivially_copy_pass_by_ref,
-        clippy::ref_option
-    )]
-    pub fn serialize<S: Serializer>(
-        value: &Option<bool>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        value.serialize(serializer)
-    }
-
-    /// Decodes a present key strictly as `true`.
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<bool>, D::Error> {
-        let raw = Value::deserialize(deserializer)?;
-        match raw {
-            Value::Bool(true) => Ok(Some(true)),
-            other => Err(serde::de::Error::custom(format!(
-                "expected literal true, got {other}"
-            ))),
-        }
-    }
 }
 
 /// Decodes a non-empty `Chunk.values` array; an empty array is a protocol violation.
@@ -161,17 +129,17 @@ pub enum Message {
         #[serde(
             default,
             rename = "isNotification",
-            with = "literal_true",
+            with = "t3_contracts::forward_compat::optional_key",
             skip_serializing_if = "Option::is_none"
         )]
-        is_notification: Option<bool>,
+        is_notification: Option<LiteralTrue>,
         /// Set for client calls the server answers once and never streams; only `true` is accepted.
         #[serde(
             default,
-            with = "literal_true",
+            with = "t3_contracts::forward_compat::optional_key",
             skip_serializing_if = "Option::is_none"
         )]
-        discard: Option<bool>,
+        discard: Option<LiteralTrue>,
         /// The trace id carrying this request.
         #[serde(
             default,
