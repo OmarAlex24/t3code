@@ -4,7 +4,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::auth::deserialize_bool_with_decoding_default;
-use crate::base::{GitRefName, TrimmedNonEmptyString};
+use crate::base::{GitRefName, PositiveInt, SafeInt, TrimmedNonEmptyString};
 use crate::forward_compat::{forward_compatible_optional, optional_key};
 use crate::{EnvironmentId, ProjectId, ThreadId};
 
@@ -230,20 +230,7 @@ pub enum ServerInstallation {
 #[serde(rename_all = "camelCase")]
 pub struct FileAttachmentsCapability {
     /// The largest upload, in bytes; at least 1.
-    #[serde(deserialize_with = "deserialize_max_upload_bytes")]
-    pub max_upload_bytes: i64,
-}
-
-/// `Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))`.
-fn deserialize_max_upload_bytes<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<i64, D::Error> {
-    let value = i64::deserialize(deserializer)?;
-    if value >= 1 {
-        Ok(value)
-    } else {
-        Err(D::Error::custom("expected an integer >= 1"))
-    }
+    pub max_upload_bytes: PositiveInt,
 }
 
 /// The capabilities an environment advertises to clients.
@@ -913,14 +900,14 @@ pub struct ExecutionEnvironmentDescriptor {
         with = "optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub orchestration_protocol_version: Option<i64>,
+    pub orchestration_protocol_version: Option<SafeInt>,
     /// The highest migration this server's database holds; older servers omit it.
     #[serde(
         default,
         with = "optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub database_migration: Option<i64>,
+    pub database_migration: Option<SafeInt>,
     /// The capabilities the environment advertises.
     pub capabilities: ExecutionEnvironmentCapabilities,
 }
@@ -1080,6 +1067,55 @@ pub struct ScopedThreadRef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn database_migration_accepts_safe_integers_only() {
+        fn descriptor(migration: &serde_json::Value) -> serde_json::Value {
+            serde_json::json!({
+                "environmentId": "env",
+                "label": "L",
+                "platform": {"os": "unknown", "arch": "other"},
+                "serverVersion": "1",
+                "databaseMigration": migration,
+                "capabilities": {},
+            })
+        }
+        let ok: ExecutionEnvironmentDescriptor =
+            serde_json::from_value(descriptor(&serde_json::json!(9_007_199_254_740_991i64)))
+                .unwrap();
+        assert_eq!(
+            ok.database_migration.map(SafeInt::get),
+            Some(9_007_199_254_740_991i64)
+        );
+        assert!(
+            serde_json::from_value::<ExecutionEnvironmentDescriptor>(descriptor(
+                &serde_json::json!(9_007_199_254_740_992i64)
+            ))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<ExecutionEnvironmentDescriptor>(descriptor(
+                &serde_json::json!(1.5)
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn max_upload_bytes_rejects_zero_and_accepts_one() {
+        fn capability(bytes: &serde_json::Value) -> FileAttachmentsCapability {
+            serde_json::from_value(serde_json::json!({"maxUploadBytes": bytes})).unwrap()
+        }
+        let one = serde_json::from_value::<FileAttachmentsCapability>(
+            serde_json::json!({"maxUploadBytes": 1}),
+        );
+        assert_eq!(one.unwrap().max_upload_bytes.get(), 1);
+        let zero = serde_json::from_value::<FileAttachmentsCapability>(
+            serde_json::json!({"maxUploadBytes": 0}),
+        );
+        assert!(zero.is_err());
+        assert_eq!(capability(&serde_json::json!(1)).max_upload_bytes.get(), 1);
+    }
 
     #[test]
     fn server_installation_members_discriminate_on_kind() {

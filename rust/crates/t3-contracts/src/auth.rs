@@ -4,7 +4,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::base::TrimmedNonEmptyString;
+use crate::base::{SafeInt, TrimmedNonEmptyString};
 use crate::forward_compat::optional_key;
 use crate::js::JsNumber;
 use crate::{AuthSessionId, ClientSurface, ClientWebDeployment, DateTimeUtc};
@@ -49,6 +49,14 @@ pub enum ServerAuthSessionMethod {
     /// `dpop-access-token`
     #[serde(rename = "dpop-access-token")]
     DpopAccessToken,
+}
+
+/// The `AuthEnvironmentMaintainScope` literal `"environment:maintain"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EnvironmentMaintainScope {
+    /// `environment:maintain`
+    #[serde(rename = "environment:maintain")]
+    EnvironmentMaintain,
 }
 
 /// Every scope an environment credential can carry, in TS declaration order.
@@ -473,7 +481,7 @@ pub struct ServerAuthDescriptor {
         with = "optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub server_update_scope: Option<AuthEnvironmentScope>,
+    pub server_update_scope: Option<EnvironmentMaintainScope>,
 }
 
 /// The credential a browser session request carries.
@@ -537,7 +545,7 @@ pub struct AuthClientPresentationMetadata {
         with = "optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub os_major_version: Option<i64>,
+    pub os_major_version: Option<SafeInt>,
     /// The device model.
     #[serde(
         default,
@@ -787,6 +795,68 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn server_descriptor(server_update_scope: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "policy": "loopback-browser",
+            "bootstrapMethods": [],
+            "sessionMethods": [],
+            "sessionCookieName": "t3_session",
+            "serverUpdateScope": server_update_scope,
+        })
+    }
+
+    #[test]
+    fn server_descriptor_update_scope_is_the_maintain_literal_only() {
+        let ok = serde_json::from_value::<ServerAuthDescriptor>(server_descriptor(
+            &serde_json::json!("environment:maintain"),
+        ))
+        .unwrap();
+        assert_eq!(
+            ok.server_update_scope,
+            Some(EnvironmentMaintainScope::EnvironmentMaintain)
+        );
+        assert_eq!(
+            serde_json::to_value(&ok).unwrap(),
+            server_descriptor(&serde_json::json!("environment:maintain"))
+        );
+        let rejected = serde_json::from_value::<ServerAuthDescriptor>(server_descriptor(
+            &serde_json::json!("orchestration:read"),
+        ));
+        assert!(rejected.is_err());
+    }
+
+    #[test]
+    fn os_major_version_accepts_safe_integers_only() {
+        fn metadata(version: &serde_json::Value) -> serde_json::Value {
+            serde_json::json!({"osMajorVersion": version})
+        }
+        let ok: AuthClientPresentationMetadata =
+            serde_json::from_value(metadata(&serde_json::json!(9_007_199_254_740_991i64))).unwrap();
+        assert_eq!(
+            ok.os_major_version.map(SafeInt::get),
+            Some(9_007_199_254_740_991i64)
+        );
+        assert!(
+            serde_json::from_value::<AuthClientPresentationMetadata>(metadata(&serde_json::json!(
+                9_007_199_254_740_992i64
+            )))
+            .is_err()
+        );
+        let one: AuthClientPresentationMetadata =
+            serde_json::from_value(metadata(&serde_json::json!(1.0))).unwrap();
+        assert_eq!(one.os_major_version.map(SafeInt::get), Some(1));
+        assert_eq!(
+            serde_json::to_value(&one).unwrap(),
+            serde_json::json!({"osMajorVersion": 1})
+        );
+        assert!(
+            serde_json::from_value::<AuthClientPresentationMetadata>(metadata(&serde_json::json!(
+                1.5
+            )))
+            .is_err()
+        );
+    }
 
     #[test]
     fn auth_scope_response_keeps_legacy_filter_and_full_permissions() {

@@ -248,6 +248,10 @@ fn decode_rpc_client_id(value: &serde_json::Value) -> Result<RpcClientId, Contra
     ))
 }
 
+fn decode_safe_int_newtype(value: &serde_json::Value) -> Result<SafeInt, ContractError> {
+    Ok(SafeInt(decode_safe_int(value)?))
+}
+
 macro_rules! int_newtype {
     ($name:ident($inner:ty), $transform:path) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -299,6 +303,7 @@ int_newtype!(NonNegativeInt(u64), decode_non_negative_int);
 int_newtype!(PositiveInt(u64), decode_positive_int);
 int_newtype!(Port(u16), decode_port);
 int_newtype!(RpcClientId(u64), decode_rpc_client_id);
+int_newtype!(SafeInt(i64), decode_safe_int_newtype);
 
 macro_rules! literal_enum {
     ($name:ident { $($variant:ident => $value:literal),* $(,)? }) => {
@@ -457,6 +462,29 @@ mod tests {
             serde_json::from_str::<RpcClientId>("9007199254740991").unwrap(),
             RpcClientId(9_007_199_254_740_991)
         );
+    }
+
+    #[test]
+    fn safe_int_follows_js_safe_integer_rules() {
+        assert_eq!(
+            SafeInt::decode_json(&serde_json::json!(9_007_199_254_740_991i64)).unwrap(),
+            SafeInt(9_007_199_254_740_991i64)
+        );
+        assert_eq!(
+            SafeInt::decode_json(&serde_json::json!(9_007_199_254_740_992i64)),
+            Err(ContractError::NotAnInteger)
+        );
+        assert_eq!(
+            SafeInt::decode_json(&serde_json::json!(1.0)).unwrap(),
+            SafeInt(1)
+        );
+        assert_eq!(
+            SafeInt::decode_json(&serde_json::json!(1.5)),
+            Err(ContractError::NotAnInteger)
+        );
+        assert_eq!(serde_json::from_str::<SafeInt>("1.0").unwrap(), SafeInt(1));
+        assert_eq!(serde_json::to_string(&SafeInt(1)).unwrap(), "1");
+        assert_eq!(SafeInt(1).get(), 1);
     }
 
     #[test]
