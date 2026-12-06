@@ -2,16 +2,16 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-06T02:50:24.753Z",
+  "updatedAt": "2026-12-06T19:29:03Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "6fdd934a75"
+    "commit": "8437e6275d"
   },
   "current": {
     "phase": "F1",
-    "wave": "1B"
+    "wave": "1C"
   },
   "phases": [
     {
@@ -43,8 +43,8 @@
       "id": "F1",
       "status": "in_progress",
       "weight": 30,
-      "commit": "6fdd934a75",
-      "summary": "Contracts, RPC wire codec, the full statev2 schema and first projection reads are ported (Wave 1B); adversarial review 1B and the server shell (1C) are next.",
+      "commit": "8437e6275d",
+      "summary": "Contracts, RPC wire codec, the full statev2 schema and first projection reads are ported (Wave 1B) and adversarial review 1B is closed (4 P0 + 5 P1); the server shell (1C) is next.",
       "waves": [
         {
           "id": "1A",
@@ -359,8 +359,8 @@
               "worker": "pi-3",
               "crate": "t3-rpc",
               "golden": {
-                "passed": 509,
-                "total": 509
+                "passed": 513,
+                "total": 513
               },
               "tests": {
                 "passed": 7,
@@ -424,6 +424,107 @@
               "escalation": null,
               "rustLinesAdded": 887,
               "rustLinesGenerated": 6088
+            },
+            {
+              "id": "R1B-A",
+              "title": "Payload-dependent RPC scopes, JsNumber text, exact scope literal, SafeInt, bootstrap null, typed stall/opens/turn items, dedup",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-contracts",
+              "golden": {
+                "passed": 7060,
+                "total": 7060
+              },
+              "commit": "6ec64da0ae",
+              "commits": [
+                "7b8ee405b0",
+                "6459fb6986",
+                "9809b1669e",
+                "17ad2b6b7f",
+                "525e20fb54",
+                "f4cbf2ed3e",
+                "6ec64da0ae"
+              ],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 8,
+                "turns": 255,
+                "toolCalls": 297,
+                "inputTokens": 228426,
+                "outputTokens": 86676,
+                "reasoningTokens": 35155,
+                "cacheReadTokens": 5179136,
+                "promptCacheHitRatio": 0.958,
+                "wallSeconds": 1967,
+                "circuitBreakerTripped": false
+              },
+              "escalation": null,
+              "rustLinesAdded": 1132
+            },
+            {
+              "id": "R1B-B",
+              "title": "Effect RPC v4.2 envelope parity, shared readiness constants, common HTTP errors, webhook routes",
+              "status": "done",
+              "worker": "pi-2",
+              "crate": "t3-rpc",
+              "golden": {
+                "passed": 513,
+                "total": 513
+              },
+              "commit": "8f1dad9880",
+              "commits": ["e291a50f3a", "8f1dad9880"],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 3,
+                "turns": 63,
+                "toolCalls": 71,
+                "inputTokens": 77709,
+                "outputTokens": 22106,
+                "reasoningTokens": 8340,
+                "cacheReadTokens": 1339200,
+                "promptCacheHitRatio": 0.945,
+                "wallSeconds": 744,
+                "circuitBreakerTripped": false
+              },
+              "escalation": null,
+              "rustLinesAdded": 535
+            },
+            {
+              "id": "R1B-C",
+              "title": "Reader-less pool deadlock, cancel-safe reader slots, single-snapshot shell index, read-only pool, BooleanFromBit",
+              "status": "done",
+              "worker": "pi-3",
+              "crate": "t3-sqlite",
+              "golden": {
+                "passed": 375,
+                "total": 375
+              },
+              "commit": "3280e0e1a1",
+              "commits": ["07592dfa4b", "b5e18ee84d", "3280e0e1a1"],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 3,
+                "turns": 61,
+                "toolCalls": 65,
+                "inputTokens": 62908,
+                "outputTokens": 25346,
+                "reasoningTokens": 9023,
+                "cacheReadTokens": 870912,
+                "promptCacheHitRatio": 0.933,
+                "wallSeconds": 1032,
+                "circuitBreakerTripped": false
+              },
+              "escalation": {
+                "lines": 80,
+                "reason": "cancel-leak and torn-read tests rewritten by the coordinator: the worker versions passed on the buggy code"
+              },
+              "rustLinesAdded": 464
             }
           ]
         },
@@ -495,14 +596,14 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 126,
-      "total": 126
+      "passed": 162,
+      "total": 162
     },
     "goldenVectors": {
-      "passed": 9179,
-      "total": 9179
+      "passed": 9183,
+      "total": 9183
     },
-    "localShare": 0.952
+    "localShare": 0.953
   },
   "cadence": {
     "nightlyEveryHours": 3,
@@ -512,15 +613,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 126,
+    "rustTestsPassing": 162,
     "rustTestBinaries": 14,
     "goldenFixtureFiles": 11,
     "goldenFixtureFilesVerified": 11,
-    "goldenCasesVerified": 9179,
-    "rustLinesInCrates": 22849,
-    "rustLinesByPiWorkers": 16170,
-    "rustLinesByCoordinator": 809,
-    "piShareOfRustLines": 0.952,
+    "goldenCasesVerified": 9183,
+    "rustLinesInCrates": 24592,
+    "rustLinesByPiWorkers": 18301,
+    "rustLinesByCoordinator": 895,
+    "piShareOfRustLines": 0.953,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -668,6 +769,162 @@
         "modelMs": 1820403,
         "lastExitCode": 0,
         "cacheHitRatio": 0.984
+      },
+      "R1B-A1": {
+        "attempts": 2,
+        "turns": 49,
+        "toolCalls": 55,
+        "inputTokens": 54365,
+        "outputTokens": 15007,
+        "cacheReadTokens": 878816,
+        "reasoningTokens": 5066,
+        "wallSeconds": 554,
+        "modelMs": 440349,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.942
+      },
+      "R1B-A2": {
+        "attempts": 1,
+        "turns": 24,
+        "toolCalls": 23,
+        "inputTokens": 15723,
+        "outputTokens": 8159,
+        "cacheReadTokens": 251232,
+        "reasoningTokens": 2902,
+        "wallSeconds": 217,
+        "modelMs": 166015,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.941
+      },
+      "R1B-A3": {
+        "attempts": 1,
+        "turns": 48,
+        "toolCalls": 58,
+        "inputTokens": 32732,
+        "outputTokens": 11916,
+        "cacheReadTokens": 971936,
+        "reasoningTokens": 3896,
+        "wallSeconds": 324,
+        "modelMs": 247721,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.967
+      },
+      "R1B-A4": {
+        "attempts": 1,
+        "turns": 27,
+        "toolCalls": 29,
+        "inputTokens": 16246,
+        "outputTokens": 5072,
+        "cacheReadTokens": 282976,
+        "reasoningTokens": 1865,
+        "wallSeconds": 147,
+        "modelMs": 89765,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.946
+      },
+      "R1B-A5": {
+        "attempts": 1,
+        "turns": 21,
+        "toolCalls": 25,
+        "inputTokens": 17038,
+        "outputTokens": 6362,
+        "cacheReadTokens": 223136,
+        "reasoningTokens": 3182,
+        "wallSeconds": 116,
+        "modelMs": 99270,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.929
+      },
+      "R1B-A6": {
+        "attempts": 1,
+        "turns": 47,
+        "toolCalls": 63,
+        "inputTokens": 63921,
+        "outputTokens": 29342,
+        "cacheReadTokens": 1834880,
+        "reasoningTokens": 13607,
+        "wallSeconds": 411,
+        "modelMs": 382283,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.966
+      },
+      "R1B-A7": {
+        "attempts": 1,
+        "turns": 39,
+        "toolCalls": 44,
+        "inputTokens": 28401,
+        "outputTokens": 10818,
+        "cacheReadTokens": 736160,
+        "reasoningTokens": 4637,
+        "wallSeconds": 198,
+        "modelMs": 169699,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.963
+      },
+      "R1B-B1": {
+        "attempts": 2,
+        "turns": 49,
+        "toolCalls": 53,
+        "inputTokens": 54136,
+        "outputTokens": 15880,
+        "cacheReadTokens": 1101056,
+        "reasoningTokens": 6675,
+        "wallSeconds": 560,
+        "modelMs": 460277,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.953
+      },
+      "R1B-B2": {
+        "attempts": 1,
+        "turns": 14,
+        "toolCalls": 18,
+        "inputTokens": 23573,
+        "outputTokens": 6226,
+        "cacheReadTokens": 238144,
+        "reasoningTokens": 1665,
+        "wallSeconds": 184,
+        "modelMs": 157552,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.91
+      },
+      "R1B-C1": {
+        "attempts": 1,
+        "turns": 20,
+        "toolCalls": 20,
+        "inputTokens": 15999,
+        "outputTokens": 6482,
+        "cacheReadTokens": 213472,
+        "reasoningTokens": 2035,
+        "wallSeconds": 290,
+        "modelMs": 193151,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.93
+      },
+      "R1B-C2": {
+        "attempts": 1,
+        "turns": 20,
+        "toolCalls": 19,
+        "inputTokens": 21781,
+        "outputTokens": 8538,
+        "cacheReadTokens": 276384,
+        "reasoningTokens": 3127,
+        "wallSeconds": 350,
+        "modelMs": 241595,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.927
+      },
+      "R1B-C3": {
+        "attempts": 1,
+        "turns": 21,
+        "toolCalls": 26,
+        "inputTokens": 25128,
+        "outputTokens": 10326,
+        "cacheReadTokens": 381056,
+        "reasoningTokens": 3861,
+        "wallSeconds": 392,
+        "modelMs": 213216,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.938
       }
     },
     "passes": {
@@ -709,19 +966,32 @@
         "workerWallSecondsSum": 13741,
         "waveWallSeconds": 5358,
         "circuitBreakerTrips": 0
+      },
+      "review-1b": {
+        "tickets": 12,
+        "attempts": 14,
+        "turns": 379,
+        "toolCalls": 433,
+        "inputTokens": 369043,
+        "outputTokens": 134128,
+        "reasoningTokens": 52518,
+        "cacheReadTokens": 7389248,
+        "workerWallSecondsSum": 3743,
+        "waveWallSeconds": 2161,
+        "circuitBreakerTrips": 0
       }
     },
     "totals": {
-      "tickets": 11,
-      "attempts": 11,
-      "turns": 982,
-      "toolCalls": 1056,
-      "inputTokens": 1609997,
-      "outputTokens": 693267,
-      "reasoningTokens": 366415,
-      "cacheReadTokens": 54547648,
-      "workerWallSecondsSum": 21252,
-      "waveWallSeconds": 8042,
+      "tickets": 23,
+      "attempts": 25,
+      "turns": 1361,
+      "toolCalls": 1489,
+      "inputTokens": 1979040,
+      "outputTokens": 827395,
+      "reasoningTokens": 418933,
+      "cacheReadTokens": 61936896,
+      "workerWallSecondsSum": 24995,
+      "waveWallSeconds": 10203,
       "circuitBreakerTrips": 0
     },
     "escalations": [
@@ -744,6 +1014,21 @@
         "ticket": "F1-07",
         "lines": 59,
         "reason": "integration: shared AuthEnvironmentScope replaces the lane-local copy; error fields made public"
+      },
+      {
+        "ticket": "R1B-C",
+        "lines": 80,
+        "reason": "regression tests rewritten: worker versions passed on the buggy pool/query"
+      },
+      {
+        "ticket": "R1B-B",
+        "lines": 5,
+        "reason": "integration: codec isNotification/discard reuse the shared LiteralTrue"
+      },
+      {
+        "ticket": "R1B-base",
+        "lines": 1,
+        "reason": "t3-rpc depends on t3-shared; serde_json raw_value"
       }
     ],
     "sccache": {
@@ -761,12 +1046,46 @@
         "cacheHits": 124,
         "cacheMisses": 31,
         "cacheSizeMiB": 163
+      },
+      "review1b": {
+        "compileRequests": 1864,
+        "executed": 908,
+        "cacheHits": 600,
+        "cacheMisses": 296,
+        "cacheSizeMiB": 180
       }
     }
   },
   "review": {
     "id": "adversarial-1b",
-    "status": "pending",
+    "status": "done",
+    "p0Closed": 4,
+    "p1Closed": 5,
+    "closedIn": [
+      "7b8ee405b0",
+      "6459fb6986",
+      "9809b1669e",
+      "17ad2b6b7f",
+      "525e20fb54",
+      "f4cbf2ed3e",
+      "6ec64da0ae",
+      "e291a50f3a",
+      "8f1dad9880",
+      "07592dfa4b",
+      "b5e18ee84d",
+      "3280e0e1a1",
+      "d807af32ec",
+      "8437e6275d",
+      "4083ed75b3"
+    ],
+    "evidence": [
+      "4 P0 + 5 P1 closed",
+      "P0 scopes: peerLinks.pairLink now requires access:write plus mcpClientScopes(access); the payload branches of git.preparePullRequestThread and git.runStackedAction are ported; undecodable payloads fail closed",
+      "P0 RPC: a missing payload, headers, value, error or defect decodes as in Effect 4.2; servers may send Request and ClientProtocolError",
+      "P0 SQLite: reader-less pools read on the writer; reader slots are RAII and cancel-safe; the shell thread index reads one snapshot",
+      "Premise check: the cancel-leak and torn-read regression tests fail 3/3 against the pre-fix pool and query and pass after",
+      "Goldens: DesktopBackendBootstrap vectors now use Schema.fromJsonString (null rejected); rpc_v4 lists the 4 webhook routes"
+    ],
     "previous": {
       "id": "adversarial-1a",
       "status": "closed",
@@ -790,8 +1109,8 @@
     }
   },
   "parity": {
-    "measuredAt": "2026-12-06T04:11:12Z",
-    "commit": "6fdd934a75",
+    "measuredAt": "2026-12-06T19:29:03Z",
+    "commit": "8437e6275d",
     "baselineContentHash": "c8d85e15d6313252b56091f68313eaed",
     "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
     "surfaces": [
@@ -812,23 +1131,50 @@
       {
         "id": "rpc",
         "ported": 0,
-        "note": "The Effect RPC v4.2 wire codec passes 509 of 509 vectors. No method is served until Wave 1C."
+        "note": "The Effect RPC v4.2 wire codec passes 513 of 513 vectors. No method is served until Wave 1C."
       },
       {
         "id": "http",
         "ported": 0,
         "note": "t3-rpc has the environment HTTP route types. No route is served yet."
       },
-      { "id": "mcp", "ported": 0 },
-      { "id": "cli", "ported": 0 },
-      { "id": "flows", "ported": 0 },
-      { "id": "processes", "ported": 0 },
-      { "id": "env", "ported": 0 }
+      {
+        "id": "mcp",
+        "ported": 0
+      },
+      {
+        "id": "cli",
+        "ported": 0
+      },
+      {
+        "id": "flows",
+        "ported": 0
+      },
+      {
+        "id": "processes",
+        "ported": 0
+      },
+      {
+        "id": "env",
+        "ported": 0
+      }
     ],
     "excluded": [
-      { "kind": "ipc-channel", "label": "desktop IPC channels", "count": 163 },
-      { "kind": "route", "label": "web routes", "count": 47 },
-      { "kind": "event", "label": "events", "count": 7 }
+      {
+        "kind": "ipc-channel",
+        "label": "desktop IPC channels",
+        "count": 163
+      },
+      {
+        "kind": "route",
+        "label": "web routes",
+        "count": 47
+      },
+      {
+        "kind": "event",
+        "label": "events",
+        "count": 7
+      }
     ],
     "blocks": [
       {
