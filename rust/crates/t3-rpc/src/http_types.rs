@@ -3,6 +3,7 @@
 //! `packages/shared/src/desktopReadinessProof.ts`.
 
 use serde::{Deserialize, Serialize};
+use t3_contracts::auth::AuthEnvironmentScope;
 use t3_contracts::js::js_length;
 use t3_contracts::{DpopFailureReason, TrimmedNonEmptyString};
 
@@ -124,69 +125,9 @@ pub enum EnvironmentResourceNotFoundReason {
     ThreadNotFound,
 }
 
-/// Temporary mirror of `AuthEnvironmentScope` from `packages/contracts/src/auth.ts`; the
-/// coordinator swaps it for the shared `t3-contracts` type later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-enum AuthScope {
-    /// `orchestration:read`
-    #[serde(rename = "orchestration:read")]
-    OrchestrationRead,
-    /// `orchestration:operate`
-    #[serde(rename = "orchestration:operate")]
-    OrchestrationOperate,
-    /// `settings:write`
-    #[serde(rename = "settings:write")]
-    SettingsWrite,
-    /// `providers:manage`
-    #[serde(rename = "providers:manage")]
-    ProvidersManage,
-    /// `environment:maintain`
-    #[serde(rename = "environment:maintain")]
-    EnvironmentMaintain,
-    /// `preview:operate`
-    #[serde(rename = "preview:operate")]
-    PreviewOperate,
-    /// `diagnostics:read`
-    #[serde(rename = "diagnostics:read")]
-    DiagnosticsRead,
-    /// `terminal:read`
-    #[serde(rename = "terminal:read")]
-    TerminalRead,
-    /// `terminal:operate`
-    #[serde(rename = "terminal:operate")]
-    TerminalOperate,
-    /// `filesystem:read`
-    #[serde(rename = "filesystem:read")]
-    FilesystemRead,
-    /// `filesystem:write`
-    #[serde(rename = "filesystem:write")]
-    FilesystemWrite,
-    /// `review:write`
-    #[serde(rename = "review:write")]
-    ReviewWrite,
-    /// `source-control:write`
-    #[serde(rename = "source-control:write")]
-    SourceControlWrite,
-    /// `access:read`
-    #[serde(rename = "access:read")]
-    AccessRead,
-    /// `access:write`
-    #[serde(rename = "access:write")]
-    AccessWrite,
-    /// `relay:read`
-    #[serde(rename = "relay:read")]
-    RelayRead,
-    /// `relay:write`
-    #[serde(rename = "relay:write")]
-    RelayWrite,
-    /// `relay:configure`
-    #[serde(rename = "relay:configure")]
-    RelayConfigure,
-}
-
 /// The `_tag` discriminator of [`EnvironmentRequestInvalidError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum RequestInvalidTag {
+pub enum RequestInvalidTag {
     /// The only valid tag.
     #[serde(rename = "EnvironmentRequestInvalidError")]
     Tag,
@@ -194,7 +135,7 @@ enum RequestInvalidTag {
 
 /// The `code` discriminator of [`EnvironmentRequestInvalidError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum RequestInvalidCode {
+pub enum RequestInvalidCode {
     /// The only valid code.
     #[serde(rename = "invalid_request")]
     InvalidRequest,
@@ -206,18 +147,18 @@ enum RequestInvalidCode {
 pub struct EnvironmentRequestInvalidError {
     /// The error tag.
     #[serde(rename = "_tag")]
-    tag: RequestInvalidTag,
+    pub tag: RequestInvalidTag,
     /// The error code.
-    code: RequestInvalidCode,
+    pub code: RequestInvalidCode,
     /// Why the request was invalid.
-    reason: EnvironmentRequestInvalidReason,
+    pub reason: EnvironmentRequestInvalidReason,
     /// The correlation trace id.
-    trace_id: TrimmedNonEmptyString,
+    pub trace_id: TrimmedNonEmptyString,
 }
 
 /// The `_tag` discriminator of [`EnvironmentAuthInvalidError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum AuthInvalidTag {
+pub enum AuthInvalidTag {
     /// The only valid tag.
     #[serde(rename = "EnvironmentAuthInvalidError")]
     Tag,
@@ -225,7 +166,7 @@ enum AuthInvalidTag {
 
 /// The `code` discriminator of [`EnvironmentAuthInvalidError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum AuthInvalidCode {
+pub enum AuthInvalidCode {
     /// The only valid code.
     #[serde(rename = "auth_invalid")]
     AuthInvalid,
@@ -237,25 +178,25 @@ enum AuthInvalidCode {
 pub struct EnvironmentAuthInvalidError {
     /// The error tag.
     #[serde(rename = "_tag")]
-    tag: AuthInvalidTag,
+    pub tag: AuthInvalidTag,
     /// The error code.
-    code: AuthInvalidCode,
+    pub code: AuthInvalidCode,
     /// Why the credentials were rejected.
-    reason: EnvironmentAuthInvalidReason,
+    pub reason: EnvironmentAuthInvalidReason,
     /// The DPoP failure, when proof validation failed.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    dpop_failure_reason: Option<DpopFailureReason>,
+    pub dpop_failure_reason: Option<DpopFailureReason>,
     /// The correlation trace id.
-    trace_id: TrimmedNonEmptyString,
+    pub trace_id: TrimmedNonEmptyString,
 }
 
 /// The `_tag` discriminator of [`EnvironmentScopeRequiredError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum ScopeRequiredTag {
+pub enum ScopeRequiredTag {
     /// The only valid tag.
     #[serde(rename = "EnvironmentScopeRequiredError")]
     Tag,
@@ -263,7 +204,7 @@ enum ScopeRequiredTag {
 
 /// The `code` discriminator of [`EnvironmentScopeRequiredError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum ScopeRequiredCode {
+pub enum ScopeRequiredCode {
     /// The only valid code.
     #[serde(rename = "insufficient_scope")]
     InsufficientScope,
@@ -275,25 +216,25 @@ enum ScopeRequiredCode {
 pub struct EnvironmentScopeRequiredError {
     /// The error tag.
     #[serde(rename = "_tag")]
-    tag: ScopeRequiredTag,
+    pub tag: ScopeRequiredTag,
     /// The error code.
-    code: ScopeRequiredCode,
+    pub code: ScopeRequiredCode,
     /// The scope the request needs.
-    required_scope: AuthScope,
+    pub required_scope: AuthEnvironmentScope,
     /// The permission name shown to the user instead of the scope, when set.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    required_permission: Option<String>,
+    pub required_permission: Option<String>,
     /// The correlation trace id.
-    trace_id: TrimmedNonEmptyString,
+    pub trace_id: TrimmedNonEmptyString,
 }
 
 /// The `_tag` discriminator of [`EnvironmentConnectApprovalPendingError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum ConnectApprovalPendingTag {
+pub enum ConnectApprovalPendingTag {
     /// The only valid tag.
     #[serde(rename = "EnvironmentConnectApprovalPendingError")]
     Tag,
@@ -301,7 +242,7 @@ enum ConnectApprovalPendingTag {
 
 /// The `code` discriminator of [`EnvironmentConnectApprovalPendingError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum ConnectApprovalPendingCode {
+pub enum ConnectApprovalPendingCode {
     /// The only valid code.
     #[serde(rename = "connect_approval_pending")]
     ConnectApprovalPending,
@@ -313,16 +254,16 @@ enum ConnectApprovalPendingCode {
 pub struct EnvironmentConnectApprovalPendingError {
     /// The error tag.
     #[serde(rename = "_tag")]
-    tag: ConnectApprovalPendingTag,
+    pub tag: ConnectApprovalPendingTag,
     /// The error code.
-    code: ConnectApprovalPendingCode,
+    pub code: ConnectApprovalPendingCode,
     /// The correlation trace id.
-    trace_id: TrimmedNonEmptyString,
+    pub trace_id: TrimmedNonEmptyString,
 }
 
 /// The `_tag` discriminator of [`EnvironmentOperationForbiddenError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum OperationForbiddenTag {
+pub enum OperationForbiddenTag {
     /// The only valid tag.
     #[serde(rename = "EnvironmentOperationForbiddenError")]
     Tag,
@@ -330,7 +271,7 @@ enum OperationForbiddenTag {
 
 /// The `code` discriminator of [`EnvironmentOperationForbiddenError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum OperationForbiddenCode {
+pub enum OperationForbiddenCode {
     /// The only valid code.
     #[serde(rename = "operation_forbidden")]
     OperationForbidden,
@@ -342,18 +283,18 @@ enum OperationForbiddenCode {
 pub struct EnvironmentOperationForbiddenError {
     /// The error tag.
     #[serde(rename = "_tag")]
-    tag: OperationForbiddenTag,
+    pub tag: OperationForbiddenTag,
     /// The error code.
-    code: OperationForbiddenCode,
+    pub code: OperationForbiddenCode,
     /// Why the operation was refused.
-    reason: EnvironmentOperationForbiddenReason,
+    pub reason: EnvironmentOperationForbiddenReason,
     /// The correlation trace id.
-    trace_id: TrimmedNonEmptyString,
+    pub trace_id: TrimmedNonEmptyString,
 }
 
 /// The `_tag` discriminator of [`EnvironmentInternalError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum InternalErrorTag {
+pub enum InternalErrorTag {
     /// The only valid tag.
     #[serde(rename = "EnvironmentInternalError")]
     Tag,
@@ -361,7 +302,7 @@ enum InternalErrorTag {
 
 /// The `code` discriminator of [`EnvironmentInternalError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum InternalErrorCode {
+pub enum InternalErrorCode {
     /// The only valid code.
     #[serde(rename = "internal_error")]
     InternalError,
@@ -373,25 +314,25 @@ enum InternalErrorCode {
 pub struct EnvironmentInternalError {
     /// The error tag.
     #[serde(rename = "_tag")]
-    tag: InternalErrorTag,
+    pub tag: InternalErrorTag,
     /// The error code.
-    code: InternalErrorCode,
+    pub code: InternalErrorCode,
     /// Why the environment failed.
-    reason: EnvironmentInternalErrorReason,
+    pub reason: EnvironmentInternalErrorReason,
     /// A reason safe to show the user, when the failure has one.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    detail: Option<String>,
+    pub detail: Option<String>,
     /// The correlation trace id.
-    trace_id: TrimmedNonEmptyString,
+    pub trace_id: TrimmedNonEmptyString,
 }
 
 /// The `_tag` discriminator of [`EnvironmentResourceNotFoundError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum ResourceNotFoundTag {
+pub enum ResourceNotFoundTag {
     /// The only valid tag.
     #[serde(rename = "EnvironmentResourceNotFoundError")]
     Tag,
@@ -399,7 +340,7 @@ enum ResourceNotFoundTag {
 
 /// The `code` discriminator of [`EnvironmentResourceNotFoundError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum ResourceNotFoundCode {
+pub enum ResourceNotFoundCode {
     /// The only valid code.
     #[serde(rename = "not_found")]
     NotFound,
@@ -411,18 +352,18 @@ enum ResourceNotFoundCode {
 pub struct EnvironmentResourceNotFoundError {
     /// The error tag.
     #[serde(rename = "_tag")]
-    tag: ResourceNotFoundTag,
+    pub tag: ResourceNotFoundTag,
     /// The error code.
-    code: ResourceNotFoundCode,
+    pub code: ResourceNotFoundCode,
     /// What was not found.
-    reason: EnvironmentResourceNotFoundReason,
+    pub reason: EnvironmentResourceNotFoundReason,
     /// The correlation trace id.
-    trace_id: TrimmedNonEmptyString,
+    pub trace_id: TrimmedNonEmptyString,
 }
 
 /// The `view` literal of [`EnvironmentOrchestrationThreadHistoryQuery`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-enum ThreadHistoryView {
+pub enum ThreadHistoryView {
     /// `conversation`
     #[serde(rename = "conversation")]
     Conversation,
@@ -444,14 +385,14 @@ pub struct EnvironmentOrchestrationShellSnapshotQuery {
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    omit_idle_subagents: Option<String>,
+    pub omit_idle_subagents: Option<String>,
     /// Omit settled rows older than this marker.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    omit_older_settled: Option<String>,
+    pub omit_older_settled: Option<String>,
     /// The cursor of rows the client holds; the server answers `resumable` when it can replay
     /// from it.
     #[serde(
@@ -459,7 +400,7 @@ pub struct EnvironmentOrchestrationShellSnapshotQuery {
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    resume_from: Option<String>,
+    pub resume_from: Option<String>,
 }
 
 /// Query of `GET /api/orchestration/threads/:threadId/bounded`.
@@ -472,28 +413,28 @@ pub struct EnvironmentOrchestrationThreadBoundedSnapshotQuery {
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    defer_work: Option<String>,
+    pub defer_work: Option<String>,
     /// Compact turn items in the response.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    compact_turn_items: Option<String>,
+    pub compact_turn_items: Option<String>,
     /// Dedupe message bodies across turns.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    dedupe_bodies: Option<String>,
+    pub dedupe_bodies: Option<String>,
     /// Compact entry ids in the response.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    compact_ids: Option<String>,
+    pub compact_ids: Option<String>,
 }
 
 /// Query of `GET /api/orchestration/threads/:threadId/history`.
@@ -501,42 +442,42 @@ pub struct EnvironmentOrchestrationThreadBoundedSnapshotQuery {
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentOrchestrationThreadHistoryQuery {
     /// The cursor of rows the client holds.
-    cursor: TrimmedNonEmptyString,
+    pub cursor: TrimmedNonEmptyString,
     /// Page up to this entry id; may be explicitly `null`.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    through_entry_id: Option<Option<TrimmedNonEmptyString>>,
+    pub through_entry_id: Option<Option<TrimmedNonEmptyString>>,
     /// The view to page through; may be explicitly `null`.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    view: Option<Option<ThreadHistoryView>>,
+    pub view: Option<Option<ThreadHistoryView>>,
     /// Defer heavy work to a background job.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    defer_work: Option<String>,
+    pub defer_work: Option<String>,
     /// With `throughEntryId`: a target far back comes as the page around it, marked `detached`.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    detach: Option<String>,
+    pub detach: Option<String>,
     /// Compact entry ids in the response.
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    compact_ids: Option<String>,
+    pub compact_ids: Option<String>,
 }
 
 /// One route of the environment HTTP API.
