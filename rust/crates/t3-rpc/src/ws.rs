@@ -2,28 +2,37 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::Json;
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
-use axum::extract::{Form, FromRequest, Path, State};
+use axum::extract::{Form, FromRequest, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use t3_contracts::auth::{
     AUTH_ACCESS_TOKEN_TYPE, AUTH_ENVIRONMENT_BOOTSTRAP_TOKEN_TYPE, AUTH_TOKEN_EXCHANGE_GRANT_TYPE,
-    AuthEnvironmentScope, AuthWebSocketTicketUse,
+    AuthEnvironmentScope, AuthGrantScope, AuthWebSocketTicketUse,
 };
 use t3_contracts::environment::{
     ORCHESTRATION_PROTOCOL_QUERY_PARAM, ORCHESTRATION_PROTOCOL_VERSION,
     ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 };
 use t3_contracts::js::js_trim;
+use t3_contracts::{TrimmedNonEmptyString, WireString};
+use tokio::sync::broadcast;
 
 use crate::auth::{AuthError, AuthSession, AuthStore};
-use crate::http_types::EnvironmentHttpUnauthorizedError;
+use crate::http_types::{
+    AuthInvalidCode, AuthInvalidTag, EnvironmentAuthInvalidError, EnvironmentAuthInvalidReason,
+    EnvironmentRequestInvalidError, EnvironmentRequestInvalidReason, RequestInvalidCode,
+    RequestInvalidTag,
+};
 use crate::server::{RpcRouter, serve_session};
+
+/// The largest WebSocket message and frame the JSON codec accepts.
+const WS_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 
 /// What the RPC transport routes share.
 #[derive(Clone)]
@@ -47,23 +56,77 @@ fn scope_text(scope: AuthEnvironmentScope) -> String {
         .unwrap_or_default()
 }
 
-fn oauth_error(status: StatusCode, code: &str, description: &str) -> Response {
-    (
-        status,
-        Json(json!({"error": code, "error_description": description})),
-    )
-        .into_response()
+/// A fresh 32-hex-character correlation id, like the TS span trace id.
+fn trace_id() -> Result<TrimmedNonEmptyString, AuthError> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| AuthError::Random(error.to_string()))?;
+    let hex = bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut acc, byte| {
+            use std::fmt::Write as _;
+            let _ = write!(acc, "{byte:02x}");
+            acc
+        });
+    hex.parse::<TrimmedNonEmptyString>()
+        .map_err(|error| AuthError::Encoding(error.to_string()))
 }
 
-fn unauthorized(message: &str) -> Response {
-    (
-        StatusCode::UNAUTHORIZED,
-        Json(EnvironmentHttpUnauthorizedError {
-            tag: crate::http_types::HttpUnauthorizedTag::Tag,
-            message: message.to_owned(),
-        }),
-    )
-        .into_response()
+fn credential_headers(response: &mut Response) {
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
+        .headers_mut()
+        .insert(header::PRAGMA, header::HeaderValue::from_static("no-cache"));
+}
+
+fn server_error() -> Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, "").into_response()
+}
+
+/// A payload the schema cannot decode: Effect's HttpApi answers with an empty 400 body.
+fn payload_decode_failure() -> Response {
+    let mut response = (StatusCode::BAD_REQUEST, "").into_response();
+    credential_headers(&mut response);
+    response
+}
+
+fn auth_invalid(reason: EnvironmentAuthInvalidReason, dpop_challenge: bool) -> Response {
+    let Ok(trace_id) = trace_id() else {
+        return server_error();
+    };
+    let body = Json(EnvironmentAuthInvalidError {
+        tag: AuthInvalidTag::Tag,
+        code: AuthInvalidCode::AuthInvalid,
+        reason,
+        dpop_failure_reason: None,
+        trace_id,
+    });
+    let mut response = (StatusCode::UNAUTHORIZED, body).into_response();
+    if dpop_challenge {
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            header::HeaderValue::from_static("DPoP"),
+        );
+    }
+    credential_headers(&mut response);
+    response
+}
+
+fn request_invalid(reason: EnvironmentRequestInvalidReason) -> Response {
+    let Ok(trace_id) = trace_id() else {
+        return server_error();
+    };
+    let body = Json(EnvironmentRequestInvalidError {
+        tag: RequestInvalidTag::Tag,
+        code: RequestInvalidCode::InvalidRequest,
+        reason,
+        trace_id,
+    });
+    let mut response = (StatusCode::BAD_REQUEST, body).into_response();
+    credential_headers(&mut response);
+    response
 }
 
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {
@@ -73,6 +136,40 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
         .and_then(|value| value.strip_prefix("Bearer "))
         .map(str::trim)
         .filter(|token| !token.is_empty())
+}
+
+/// TS `OAUTH_SCOPE_TOKEN`: printable ASCII without the space and the double quote.
+fn is_oauth_scope_token(token: &str) -> bool {
+    !token.is_empty()
+        && token
+            .chars()
+            .all(|char| matches!(char, '\u{21}' | '\u{23}'..='\u{5b}' | '\u{5d}'..='\u{7e}'))
+}
+
+/// `parseOAuthScope` filtered to the grant scopes, in TS order; `None` for an unparsable list.
+fn parse_grant_scopes(scope: &str) -> Option<Vec<AuthEnvironmentScope>> {
+    if scope.is_empty() {
+        return None;
+    }
+    let mut scopes: Vec<AuthEnvironmentScope> = Vec::new();
+    for token in scope.split(' ') {
+        if !is_oauth_scope_token(token) {
+            return None;
+        }
+        // A grant scope is an environment scope minus `review:write`, so the same text decodes.
+        if serde_json::from_value::<AuthGrantScope>(Value::String(token.to_owned())).is_err() {
+            continue;
+        }
+        let Ok(scope) =
+            serde_json::from_value::<AuthEnvironmentScope>(Value::String(token.to_owned()))
+        else {
+            continue;
+        };
+        if !scopes.contains(&scope) {
+            scopes.push(scope);
+        }
+    }
+    Some(scopes)
 }
 
 /// `POST /oauth/token`, `POST /api/auth/websocket-ticket[/{use}]` and `GET /ws`.
@@ -96,71 +193,46 @@ async fn token_exchange(
     Form(fields): Form<HashMap<String, String>>,
 ) -> Response {
     if fields.get("grant_type").map(String::as_str) != Some(AUTH_TOKEN_EXCHANGE_GRANT_TYPE) {
-        return oauth_error(
-            StatusCode::BAD_REQUEST,
-            "unsupported_grant_type",
-            "grant_type must be the OAuth token-exchange grant.",
-        );
+        return payload_decode_failure();
     }
-    if fields.get("subject_token_type").map(String::as_str)
-        != Some(AUTH_ENVIRONMENT_BOOTSTRAP_TOKEN_TYPE)
-    {
-        return oauth_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_request",
-            "access-token renewal is not supported here; present an environment bootstrap token.",
-        );
-    }
+    let subject_token_type = match fields.get("subject_token_type").map(String::as_str) {
+        Some(AUTH_ENVIRONMENT_BOOTSTRAP_TOKEN_TYPE) => AUTH_ENVIRONMENT_BOOTSTRAP_TOKEN_TYPE,
+        Some(AUTH_ACCESS_TOKEN_TYPE) => AUTH_ACCESS_TOKEN_TYPE,
+        _ => return payload_decode_failure(),
+    };
     if fields.get("requested_token_type").map(String::as_str) != Some(AUTH_ACCESS_TOKEN_TYPE) {
-        return oauth_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_request",
-            "requested_token_type must be an access token.",
-        );
+        return payload_decode_failure();
     }
     let Some(subject_token) = fields
         .get("subject_token")
         .map(String::as_str)
-        .filter(|token| !js_trim(token).is_empty())
+        .and_then(|token| token.parse::<TrimmedNonEmptyString>().ok())
     else {
-        return oauth_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_request",
-            "subject_token is required.",
-        );
+        return payload_decode_failure();
     };
     let requested_scopes = match fields.get("scope") {
         None => None,
-        Some(scope) => {
-            let mut scopes: Vec<AuthEnvironmentScope> = Vec::new();
-            for token in scope.split(' ') {
-                let Ok(scope) =
-                    serde_json::from_value::<AuthEnvironmentScope>(Value::String(token.to_owned()))
-                else {
-                    return oauth_error(
-                        StatusCode::BAD_REQUEST,
-                        "invalid_scope",
-                        "the scope list contains an unknown scope.",
-                    );
-                };
-                if !scopes.contains(&scope) {
-                    scopes.push(scope);
-                }
-            }
-            if scopes.is_empty() {
-                return oauth_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_scope",
-                    "the scope list is empty.",
-                );
-            }
-            Some(scopes)
-        }
+        Some(scope) => match scope
+            .parse::<TrimmedNonEmptyString>()
+            .ok()
+            .and_then(|scope| parse_grant_scopes(scope.as_str()))
+        {
+            Some(scopes) if !scopes.is_empty() => Some(scopes),
+            _ => return request_invalid(EnvironmentRequestInvalidReason::InvalidScope),
+        },
     };
-    match state
-        .auth
-        .exchange_bootstrap_token(subject_token, requested_scopes.as_deref(), now_ms())
-    {
+    if subject_token_type == AUTH_ACCESS_TOKEN_TYPE {
+        // Access-token renewal needs a DPoP proof this server does not check here.
+        if requested_scopes.is_some() {
+            return request_invalid(EnvironmentRequestInvalidReason::InvalidScope);
+        }
+        return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
+    }
+    match state.auth.exchange_bootstrap_token(
+        subject_token.as_str(),
+        requested_scopes.as_deref(),
+        now_ms(),
+    ) {
         Ok(issued) => {
             let scope = issued
                 .scopes
@@ -168,28 +240,24 @@ async fn token_exchange(
                 .map(|scope| scope_text(*scope))
                 .collect::<Vec<_>>()
                 .join(" ");
-            (
-                [(header::CACHE_CONTROL, "no-store")],
-                Json(json!({
-                    "access_token": issued.access_token,
-                    "issued_token_type": AUTH_ACCESS_TOKEN_TYPE,
-                    "token_type": "Bearer",
-                    "expires_in": issued.expires_in_seconds,
-                    "scope": scope,
-                })),
-            )
-                .into_response()
+            let mut response = (Json(json!({
+                "access_token": issued.access_token,
+                "issued_token_type": AUTH_ACCESS_TOKEN_TYPE,
+                "token_type": "Bearer",
+                "expires_in": issued.expires_in_seconds,
+                "scope": scope,
+            })),)
+                .into_response();
+            credential_headers(&mut response);
+            response
         }
-        Err(AuthError::InvalidCredential) => oauth_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_grant",
-            "the subject token is not a valid environment bootstrap credential.",
-        ),
-        Err(AuthError::ScopeNotGranted | AuthError::Encoding(_)) => oauth_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_scope",
-            "the requested scopes are not granted.",
-        ),
+        Err(AuthError::InvalidCredential) => {
+            auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false)
+        }
+        Err(AuthError::ScopeNotGranted) => {
+            request_invalid(EnvironmentRequestInvalidReason::ScopeNotGranted)
+        }
+        Err(_) => server_error(),
     }
 }
 
@@ -198,16 +266,14 @@ fn ticket_response(
     session: &AuthSession,
     ticket_use: Option<AuthWebSocketTicketUse>,
 ) -> Response {
-    match state.issue_ws_ticket(session, ticket_use, now_ms()) {
+    let mut response = match state.issue_ws_ticket(session, ticket_use, now_ms()) {
         Ok(issued) => {
             Json(json!({"ticket": issued.ticket, "expiresAt": issued.expires_at})).into_response()
         }
-        Err(_) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "server_error", "error_description": "ticket issuance failed"})),
-        )
-            .into_response(),
-    }
+        Err(_) => return server_error(),
+    };
+    credential_headers(&mut response);
+    response
 }
 
 fn ticket_with_bearer(
@@ -216,11 +282,11 @@ fn ticket_with_bearer(
     ticket_use: Option<AuthWebSocketTicketUse>,
 ) -> Response {
     let Some(token) = bearer_token(headers) else {
-        return unauthorized("A bearer access token is required.");
+        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
     };
     match state.auth.authenticate_bearer(token, now_ms()) {
         Ok(session) => ticket_response(&state.auth, &session, ticket_use),
-        Err(_) => unauthorized("The bearer access token is unknown or expired."),
+        Err(_) => auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false),
     }
 }
 
@@ -236,13 +302,7 @@ async fn websocket_ticket_for(
     let ticket_use = match ticket_use.as_str() {
         "rpc" => AuthWebSocketTicketUse::Rpc,
         "media" => AuthWebSocketTicketUse::Media,
-        _ => {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_request",
-                "the ticket use must be `rpc` or `media`.",
-            );
-        }
+        _ => return payload_decode_failure(),
     };
     ticket_with_bearer(&state, &headers, Some(ticket_use))
 }
@@ -250,21 +310,14 @@ async fn websocket_ticket_for(
 async fn websocket(State(state): State<RpcState>, request: axum::extract::Request) -> Response {
     let uri = request.uri().clone();
     let headers = request.headers().clone();
-    let mut protocol: Option<String> = None;
-    let mut ws_ticket: Option<String> = None;
-    if let Some(query) = uri.query() {
-        for pair in query.split('&') {
-            let Some((key, value)) = pair.split_once('=') else {
-                continue;
-            };
-            match key {
-                ORCHESTRATION_PROTOCOL_QUERY_PARAM => protocol = Some(value.to_owned()),
-                "wsTicket" => ws_ticket = Some(value.to_owned()),
-                _ => {}
-            }
-        }
-    }
-    if protocol.as_deref() != Some(ORCHESTRATION_PROTOCOL_VERSION_TEXT) {
+    // `Query` percent-decodes the ticket, which the base64url claims may contain.
+    let query = Query::<HashMap<String, String>>::try_from_uri(&uri)
+        .map(|query| query.0)
+        .unwrap_or_default();
+    let protocol = query
+        .get(ORCHESTRATION_PROTOCOL_QUERY_PARAM)
+        .map(String::as_str);
+    if protocol != Some(ORCHESTRATION_PROTOCOL_VERSION_TEXT) {
         return (
             StatusCode::UPGRADE_REQUIRED,
             Json(json!({
@@ -277,24 +330,43 @@ async fn websocket(State(state): State<RpcState>, request: axum::extract::Reques
         )
             .into_response();
     }
-    let session = match ws_ticket
-        .as_deref()
-        .filter(|ticket| !js_trim(ticket).is_empty())
-    {
-        Some(ticket) => state
-            .auth
-            .verify_ws_ticket(ticket, AuthWebSocketTicketUse::Rpc, now_ms())
-            .ok(),
-        None => bearer_token(&headers)
-            .and_then(|token| state.auth.authenticate_bearer(token, now_ms()).ok()),
+    let ws_ticket = query.get("wsTicket").map(String::as_str);
+    let session = match ws_ticket.filter(|ticket| !js_trim(ticket).is_empty()) {
+        Some(ticket) => {
+            match state
+                .auth
+                .verify_ws_ticket(ticket, AuthWebSocketTicketUse::Rpc, now_ms())
+            {
+                Ok(session) => Some(session),
+                Err(_) => {
+                    return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
+                }
+            }
+        }
+        None => match bearer_token(&headers) {
+            Some(token) => match state.auth.authenticate_bearer(token, now_ms()) {
+                Ok(session) => Some(session),
+                Err(_) => {
+                    return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
+                }
+            },
+            None => {
+                return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
+            }
+        },
     };
     let Some(session) = session else {
-        return unauthorized("The WebSocket credentials are missing or invalid.");
+        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
     };
     let Ok(ws) = WebSocketUpgrade::from_request(request, &state).await else {
         return (StatusCode::BAD_REQUEST, "expected a WebSocket upgrade").into_response();
     };
-    ws.on_upgrade(move |socket| handle_socket(socket, state, session))
+    let ws = ws
+        .max_message_size(WS_LIMIT_BYTES)
+        .max_frame_size(WS_LIMIT_BYTES);
+    // Subscribe before the upgrade so a revocation during the handshake is not missed.
+    let invalidations = state.auth.subscribe_invalidations();
+    ws.on_upgrade(move |socket| handle_socket(socket, state, session, invalidations))
 }
 
 /// Adapts the frame channel into the `Stream` that `serve_session` reads.
@@ -311,8 +383,47 @@ impl futures_util::Stream for FrameStream {
     }
 }
 
-async fn handle_socket(socket: WebSocket, state: RpcState, session: Arc<AuthSession>) {
+/// Returns when this socket's session is revoked or replaced; a lagged subscriber re-reads.
+async fn await_invalidation(
+    auth: &AuthStore,
+    mut invalidations: broadcast::Receiver<String>,
+    session_id: &str,
+) {
+    loop {
+        match invalidations.recv().await {
+            Ok(revoked) if revoked == session_id => return,
+            Ok(_) => {}
+            Err(broadcast::error::RecvError::Lagged(_)) => {
+                if !auth.is_session_active(session_id, now_ms()) {
+                    return;
+                }
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+    }
+}
+
+/// Returns once the session's expiry has passed.
+async fn await_expiry(expires_at_ms: i64) {
+    let remaining = u64::try_from(expires_at_ms.saturating_sub(now_ms())).unwrap_or(0);
+    tokio::time::sleep(Duration::from_millis(remaining)).await;
+}
+
+async fn handle_socket(
+    socket: WebSocket,
+    state: RpcState,
+    session: Arc<AuthSession>,
+    invalidations: broadcast::Receiver<String>,
+) {
+    let session_id = session.session_id.clone();
+    let expires_at_ms = session.expires_at_ms;
     let (mut sink, mut stream) = socket.split();
+    if !state.auth.is_session_active(&session_id, now_ms()) {
+        // The session died before the handshake finished: answer and close right away.
+        drop(stream);
+        let _ = sink.close().await;
+        return;
+    }
     let (outgoing, mut outgoing_rx) = tokio::sync::mpsc::channel::<String>(64);
     let writer = tokio::spawn(async move {
         while let Some(text) = outgoing_rx.recv().await {
@@ -326,17 +437,26 @@ async fn handle_socket(socket: WebSocket, state: RpcState, session: Arc<AuthSess
     let reader = tokio::spawn(async move {
         while let Some(frame) = stream.next().await {
             let text = match frame {
+                // The JSON codec is text-only: a binary frame ends the connection.
                 Ok(WsMessage::Text(text)) => text.as_str().to_owned(),
-                Ok(WsMessage::Binary(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
-                Ok(WsMessage::Close(_)) | Err(_) => break,
-                _ => continue,
+                Ok(_) | Err(_) => break,
             };
             if frames_tx.send(text).await.is_err() {
                 break;
             }
         }
     });
-    serve_session(state.router, session, FrameStream(frames_rx), outgoing).await;
+    let session_for_task = Arc::clone(&session);
+    tokio::select! {
+        () = serve_session(
+            Arc::clone(&state.router),
+            session_for_task,
+            FrameStream(frames_rx),
+            outgoing,
+        ) => {}
+        () = await_invalidation(&state.auth, invalidations, &session_id) => {}
+        () = await_expiry(expires_at_ms) => {}
+    }
     reader.abort();
     let _ = writer.await;
 }
