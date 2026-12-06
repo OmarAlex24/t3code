@@ -1,0 +1,351 @@
+//! Forward-compatible field codecs from `packages/contracts/src/baseSchemas.ts`.
+//!
+//! Each module plugs into serde field attributes so a newer peer's values never fail an older
+//! decoder. Pair them with the attributes documented on each module.
+
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
+
+/// `ForwardCompatibleOptional(T)`: a value that fails to decode drops the key.
+///
+/// Use with `#[serde(default, with = "forward_compatible_optional", skip_serializing_if = "Option::is_none")]`.
+pub mod forward_compatible_optional {
+    use super::{Deserialize, DeserializeOwned, Deserializer, Serialize, Serializer, Value};
+
+    /// Encodes a present value; `None` is skipped by `skip_serializing_if`.
+    pub fn serialize<T: Serialize, S: Serializer>(
+        value: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    /// Decodes the raw value as `T`, or `None` when it does not decode.
+    pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<T>, D::Error> {
+        let raw = Value::deserialize(deserializer)?;
+        Ok(serde_json::from_value(raw).ok())
+    }
+}
+
+/// `OmittedWhenNull(T)`: missing or unknown values decode to `None`, and `None` encodes as absent.
+///
+/// Same attributes as [`forward_compatible_optional`]; only the TS type differs (`null` vs `undefined`).
+pub use forward_compatible_optional as omitted_when_null;
+
+/// `ForwardCompatibleNullable(T)`: the key is required; a value that fails to decode becomes `null`.
+///
+/// Use with `#[serde(with = "forward_compatible_nullable")]` and no `default`.
+pub mod forward_compatible_nullable {
+    use super::{Deserialize, DeserializeOwned, Deserializer, Serialize, Serializer, Value};
+
+    /// Encodes the value, or `null` for `None`.
+    pub fn serialize<T: Serialize, S: Serializer>(
+        value: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    /// Decodes the raw value as `T`, or `None` when it does not decode.
+    pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<T>, D::Error> {
+        let raw = Value::deserialize(deserializer)?;
+        Ok(serde_json::from_value(raw).ok())
+    }
+}
+
+/// `ForwardCompatibleArray(T)`: must be an array; elements that fail to decode are dropped.
+///
+/// Use with `#[serde(with = "forward_compatible_array")]`.
+pub mod forward_compatible_array {
+    use super::{Deserialize, DeserializeOwned, Deserializer, Serialize, Serializer, Value};
+
+    /// Encodes every element.
+    pub fn serialize<T: Serialize, S: Serializer>(
+        values: &[T],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        values.serialize(serializer)
+    }
+
+    /// Decodes an array, keeping only the elements that decode as `T`.
+    pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<T>, D::Error> {
+        let raw = Vec::<Value>::deserialize(deserializer)?;
+        Ok(raw
+            .into_iter()
+            .filter_map(|value| serde_json::from_value(value).ok())
+            .collect())
+    }
+}
+
+/// `Schema.optionalKey(T)`: the key may be missing, but a present `null` is rejected.
+///
+/// Use with `#[serde(default, with = "optional_key", skip_serializing_if = "Option::is_none")]`.
+pub mod optional_key {
+    use super::{Deserialize, Deserializer, Serialize, Serializer};
+
+    /// Encodes a present value; `None` is skipped by `skip_serializing_if`.
+    pub fn serialize<T: Serialize, S: Serializer>(
+        value: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    /// Decodes a present key strictly as `T`.
+    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<T>, D::Error> {
+        T::deserialize(deserializer).map(Some)
+    }
+}
+
+/// `Schema.optional(T)` and `Schema.optionalKey(Schema.NullOr(T))` on the JSON wire: missing stays
+/// missing, `null` stays `null`, anything else must decode as `T`.
+///
+/// Use with `#[serde(default, with = "optional_nullable", skip_serializing_if = "Option::is_none")]`
+/// on an `Option<Option<T>>` field.
+pub mod optional_nullable {
+    use super::{Deserialize, Deserializer, Serialize, Serializer};
+
+    /// Encodes `Some(None)` as `null` and `Some(Some(v))` as `v`.
+    pub fn serialize<T: Serialize, S: Serializer>(
+        value: &Option<Option<T>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    /// Keeps a present `null` as `Some(None)`.
+    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Option<T>>, D::Error> {
+        Option::<T>::deserialize(deserializer).map(Some)
+    }
+}
+
+/// `Schema.NullOr(T)` as a required key: unlike serde's default for `Option`, a missing key fails.
+///
+/// Use with `#[serde(with = "required_nullable")]` and no `default`.
+pub mod required_nullable {
+    use super::{Deserialize, Deserializer, Serialize, Serializer};
+
+    /// Encodes `None` as `null`.
+    pub fn serialize<T: Serialize, S: Serializer>(
+        value: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    /// Decodes `null` as `None`; a missing key is a serde "missing field" error.
+    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<T>, D::Error> {
+        Option::<T>::deserialize(deserializer)
+    }
+}
+
+/// A tagged union whose members carry a string discriminator, for the forward-compatible union codecs.
+pub trait TaggedUnion: DeserializeOwned {
+    /// The discriminator key, for example `"type"` or `"_tag"`.
+    const TAG_KEY: &'static str;
+    /// True when this build knows the member with `tag`.
+    fn is_known_tag(tag: &str) -> bool;
+}
+
+/// Reads a member's discriminator: `Ok(None)` for an unknown tag, an error for a malformed value.
+fn read_tag<T: TaggedUnion>(value: &Value) -> Result<Option<&str>, String> {
+    let tag = value
+        .as_object()
+        .and_then(|object| object.get(T::TAG_KEY))
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("expected an object with a string `{}`", T::TAG_KEY))?;
+    Ok(T::is_known_tag(tag).then_some(tag))
+}
+
+/// `ForwardCompatibleUnion`: a known member, or an unknown member kept only by its tag.
+///
+/// Known tags must decode in full. Unknown members are decode-only: encoding one fails.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ForwardCompatibleUnion<T> {
+    /// A member this build knows.
+    Known(T),
+    /// A member from a newer peer, identified by its tag.
+    Unknown {
+        /// The unknown discriminator value.
+        tag: String,
+    },
+}
+
+impl<'de, T: TaggedUnion> Deserialize<'de> for ForwardCompatibleUnion<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Value::deserialize(deserializer)?;
+        if read_tag::<T>(&raw).map_err(D::Error::custom)?.is_some() {
+            return serde_json::from_value(raw)
+                .map(Self::Known)
+                .map_err(D::Error::custom);
+        }
+        let tag = raw
+            .get(T::TAG_KEY)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        Ok(Self::Unknown { tag })
+    }
+}
+
+impl<T: Serialize> Serialize for ForwardCompatibleUnion<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Known(value) => value.serialize(serializer),
+            Self::Unknown { tag } => Err(serde::ser::Error::custom(format!(
+                "unknown union member {tag:?} is never sent"
+            ))),
+        }
+    }
+}
+
+/// `ForwardCompatibleUnionArray`: unknown members are dropped, known members must decode in full,
+/// and an element without a string tag fails the whole array.
+///
+/// Use with `#[serde(with = "forward_compatible_union_array")]`.
+pub mod forward_compatible_union_array {
+    use super::{Deserialize, Deserializer, Serialize, Serializer, TaggedUnion, Value, read_tag};
+    use serde::de::Error as _;
+
+    /// Encodes every member.
+    pub fn serialize<T: Serialize, S: Serializer>(
+        values: &[T],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        values.serialize(serializer)
+    }
+
+    /// Decodes an array, dropping unknown members.
+    pub fn deserialize<'de, T: TaggedUnion, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<T>, D::Error> {
+        let raw = Vec::<Value>::deserialize(deserializer)?;
+        let mut out = Vec::with_capacity(raw.len());
+        for value in raw {
+            if read_tag::<T>(&value).map_err(D::Error::custom)?.is_some() {
+                out.push(serde_json::from_value(value).map_err(D::Error::custom)?);
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, Deserialize, Serialize, PartialEq)]
+    #[serde(tag = "kind", rename_all = "lowercase")]
+    enum Member {
+        A { n: u32 },
+        B { s: String },
+    }
+
+    impl TaggedUnion for Member {
+        const TAG_KEY: &'static str = "kind";
+        fn is_known_tag(tag: &str) -> bool {
+            matches!(tag, "a" | "b")
+        }
+    }
+
+    #[derive(Debug, Deserialize, Serialize)]
+    struct Probe {
+        #[serde(
+            default,
+            with = "forward_compatible_optional",
+            skip_serializing_if = "Option::is_none"
+        )]
+        optional: Option<u32>,
+        #[serde(with = "forward_compatible_nullable")]
+        nullable: Option<String>,
+        #[serde(with = "forward_compatible_array")]
+        array: Vec<u32>,
+        #[serde(with = "forward_compatible_union_array")]
+        members: Vec<Member>,
+    }
+
+    fn roundtrip(input: &str) -> Result<String, serde_json::Error> {
+        let probe: Probe = serde_json::from_str(input)?;
+        serde_json::to_string(&probe)
+    }
+
+    #[test]
+    fn unreadable_values_degrade_instead_of_failing() {
+        let out = roundtrip(
+            r#"{"optional":"x","nullable":5,"array":[1,"x",2],"members":[{"kind":"a","n":1},{"kind":"z"}]}"#,
+        )
+        .ok();
+        assert_eq!(
+            out.as_deref(),
+            Some(r#"{"nullable":null,"array":[1,2],"members":[{"kind":"a","n":1}]}"#)
+        );
+    }
+
+    #[test]
+    fn required_shapes_still_fail() {
+        assert!(roundtrip(r#"{"array":[],"members":[]}"#).is_err());
+        assert!(roundtrip(r#"{"nullable":null,"array":{},"members":[]}"#).is_err());
+        assert!(roundtrip(r#"{"nullable":null,"array":[],"members":[{"kind":"a"}]}"#).is_err());
+        assert!(roundtrip(r#"{"nullable":null,"array":[],"members":[{"other":1}]}"#).is_err());
+    }
+
+    #[derive(Debug, Deserialize, Serialize)]
+    struct Presence {
+        #[serde(
+            default,
+            with = "optional_key",
+            skip_serializing_if = "Option::is_none"
+        )]
+        key: Option<u32>,
+        #[serde(
+            default,
+            with = "optional_nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        nullable: Option<Option<u32>>,
+        #[serde(with = "required_nullable")]
+        required: Option<u32>,
+    }
+
+    #[test]
+    fn presence_helpers_keep_null_and_missing_apart() {
+        let render = |input: &str| {
+            serde_json::from_str::<Presence>(input)
+                .ok()
+                .and_then(|value| serde_json::to_string(&value).ok())
+        };
+        assert_eq!(
+            render(r#"{"required":null}"#).as_deref(),
+            Some(r#"{"required":null}"#)
+        );
+        assert_eq!(
+            render(r#"{"nullable":null,"required":1}"#).as_deref(),
+            Some(r#"{"nullable":null,"required":1}"#)
+        );
+        assert_eq!(render(r#"{"key":null,"required":1}"#), None);
+        assert_eq!(render(r#"{"key":2}"#), None);
+    }
+
+    #[test]
+    fn unknown_union_members_decode_but_never_encode() {
+        let member: Result<ForwardCompatibleUnion<Member>, _> =
+            serde_json::from_str(r#"{"kind":"future","x":1}"#);
+        assert!(matches!(&member, Ok(ForwardCompatibleUnion::Unknown { tag }) if tag == "future"));
+        if let Ok(member) = member {
+            assert!(serde_json::to_string(&member).is_err());
+        }
+    }
+}

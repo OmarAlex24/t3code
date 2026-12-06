@@ -894,6 +894,13 @@ dependencies = [
 [[package]]
 name = "t3-rpc"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "t3-contracts",
+ "t3-parity-harness",
+ "thiserror",
+]
 
 [[package]]
 name = "t3-server"

@@ -1,0 +1,4153 @@
+{
+  "generatedBy": "rust/scripts/export-wave1b-goldens.ts",
+  "sources": {
+    "node_modules/.pnpm/effect@4.2.0_patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca/node_modules/effect/src/rpc/RpcMessage.ts": "6b965587c1e7993ac6c8ed7b4d16b32af82a1c3be0e069a2c579ac7040af6509",
+    "node_modules/.pnpm/effect@4.2.0_patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca/node_modules/effect/src/rpc/RpcSerialization.ts": "e14793b025e3730784e2c49e88472e4bee66a961dfa99adfb1d5e5abdc58e280",
+    "packages/client-runtime/src/rpc/session.ts": "4e5ce8c31095e09926e1115d1da081f5043fee7f093ea5fe78d93e4ffcfae76d",
+    "packages/contracts/src/environmentHttp.ts": "95eaf63eeb0f56873eced9f700bfacf75979c9d7dca375681a1effbf0afcab07",
+    "packages/shared/src/desktopReadinessProof.ts": "b27d0f8813c81b6d1721d8153f62e6f59919f86f2c0cb775a09fb168ffee24a9",
+    "apps/server/src/http.ts": "2197b03fb4f4a1d11230b285b7649eb950947ae6fa8363d8efad17a5c6cb9c97"
+  },
+  "notes": [
+    "raw: scripted frames sent by a raw WebSocket to a real RpcServer.toHttpEffectWebsocket with RpcSerialization.layerJson, and every frame the server answered, in order.",
+    "client: frames the real RpcClient.layerProtocolSocket wrote (sent) and read (received) for echo, fail, a 2-chunk stream and an interrupted call. traceId/spanId are pinned to placeholders.",
+    "envelopes: every distinct parseable frame. A frame is one JSON message or an array batch; reencoded is JSON.stringify of each message, which is what layerJson writes.",
+    "http.errors/queries use the case format of contracts/auth_server.json. http.readiness mirrors the desktop readiness route's 404/200 decision; challenge length counts UTF-16 units.",
+    "Regenerate with: node rust/scripts/export-wave1b-goldens.ts rpc"
+  ],
+  "constants": {
+    "DESKTOP_READINESS_PROOF_PATH": "/.well-known/t3/desktop-readiness",
+    "DESKTOP_READINESS_CHALLENGE_PARAM": "challenge",
+    "DESKTOP_READINESS_CHALLENGE_MAX_LENGTH": 128
+  },
+  "raw": {
+    "ping": {
+      "sent": ["{\"_tag\":\"Ping\"}"],
+      "received": ["{\"_tag\":\"Pong\"}"]
+    },
+    "echo": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"1\",\"tag\":\"echo\",\"payload\":{\"text\":\"héllo 😀\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"héllo 😀\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":8}}}"
+      ]
+    },
+    "echoNumericId": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":2,\"tag\":\"echo\",\"payload\":{\"text\":\"\",\"at\":\"2026-03-04T07:06:07+02:00\"},\"headers\":[[\"x-a\",\"b\"]]}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":2,\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"\",\"at\":\"2026-03-04T05:06:07.000Z\",\"length\":0}}}"
+      ]
+    },
+    "echoBigId": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"18446744073709551615\",\"tag\":\"echo\",\"payload\":{\"text\":\"x\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"18446744073709551615\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"x\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":1}}}"
+      ]
+    },
+    "echoBatchArray": {
+      "sent": [
+        "[{\"_tag\":\"Request\",\"id\":\"3\",\"tag\":\"echo\",\"payload\":{\"text\":\"a\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]},{\"_tag\":\"Ping\"}]"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"3\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"a\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":1}}}",
+        "{\"_tag\":\"Pong\"}"
+      ]
+    },
+    "echoInvalidPayload": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"4\",\"tag\":\"echo\",\"payload\":{\"text\":1},\"headers\":[]}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"4\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Expected string\\n  at [\\\"text\\\"]\"}]}}"
+      ]
+    },
+    "fail": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"5\",\"tag\":\"fail\",\"payload\":{\"reason\":\"nope\"},\"headers\":[]}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"5\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"nope\",\"code\":7}}]}}"
+      ]
+    },
+    "dieString": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"6\",\"tag\":\"dieString\",\"payload\":null,\"headers\":[]}"
+      ],
+      "received": ["{\"_tag\":\"Defect\",\"defect\":\"kaput\"}"]
+    },
+    "dieObject": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"7\",\"tag\":\"dieObject\",\"payload\":null,\"headers\":[]}"
+      ],
+      "received": ["{\"_tag\":\"Defect\",\"defect\":{\"message\":\"kaput\",\"detail\":[1,2]}}"]
+    },
+    "stream": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"8\",\"tag\":\"count\",\"payload\":{\"n\":3},\"headers\":[]}",
+        "{\"_tag\":\"Ack\",\"requestId\":\"8\"}"
+      ],
+      "received": [
+        "{\"_tag\":\"Chunk\",\"requestId\":\"8\",\"values\":[1,2,3]}",
+        "{\"_tag\":\"Exit\",\"requestId\":\"8\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    "streamEmpty": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"10\",\"tag\":\"count\",\"payload\":{\"n\":0},\"headers\":[]}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"10\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    "streamFail": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"11\",\"tag\":\"countFail\",\"payload\":{\"n\":2},\"headers\":[]}",
+        "{\"_tag\":\"Ack\",\"requestId\":\"11\"}"
+      ],
+      "received": [
+        "{\"_tag\":\"Chunk\",\"requestId\":\"11\",\"values\":[1,2]}",
+        "{\"_tag\":\"Exit\",\"requestId\":\"11\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"late\",\"code\":9}}]}}"
+      ]
+    },
+    "interrupt": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"9\",\"tag\":\"never\",\"payload\":null,\"headers\":[]}",
+        "{\"_tag\":\"Interrupt\",\"requestId\":\"9\"}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"9\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":33}]}}"
+      ]
+    },
+    "unit": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"12\",\"tag\":\"unit\",\"payload\":null,\"headers\":[]}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"12\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    "discard": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"13\",\"tag\":\"unit\",\"payload\":null,\"headers\":[],\"discard\":true}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"13\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    "notification": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"14\",\"tag\":\"unit\",\"payload\":null,\"headers\":[],\"isNotification\":true}"
+      ],
+      "received": []
+    },
+    "unknownTag": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"15\",\"tag\":\"nope\",\"payload\":{},\"headers\":[]}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"15\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Unknown request tag: nope\"}]}}"
+      ]
+    },
+    "traced": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"16\",\"tag\":\"unit\",\"payload\":null,\"headers\":[],\"traceId\":\"0af7651916cd43dd8448eb211c80319c\",\"spanId\":\"b7ad6b7169203331\",\"sampled\":true}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"16\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    "voidWithObjectPayload": {
+      "sent": [
+        "{\"_tag\":\"Request\",\"id\":\"17\",\"tag\":\"unit\",\"payload\":{},\"headers\":[]}"
+      ],
+      "received": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"17\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Expected null\"}]}}"
+      ]
+    },
+    "eof": {
+      "sent": ["{\"_tag\":\"Eof\"}"],
+      "received": []
+    },
+    "malformed": {
+      "sent": ["not json"],
+      "received": [
+        "{\"_tag\":\"Defect\",\"defect\":{\"name\":\"SyntaxError\",\"message\":\"Unexpected token 'o', \\\"not json\\\" is not valid JSON\"}}"
+      ]
+    },
+    "unknownEnvelope": {
+      "sent": ["{\"_tag\":\"Hello\"}"],
+      "received": ["{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: Hello\"}"]
+    }
+  },
+  "client": {
+    "sent": [
+      "{\"_tag\":\"Request\",\"id\":0,\"tag\":\"echo\",\"payload\":{\"text\":\"from client\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}",
+      "{\"_tag\":\"Request\",\"id\":1,\"tag\":\"fail\",\"payload\":{\"reason\":\"client\"},\"headers\":[]}",
+      "{\"_tag\":\"Request\",\"id\":2,\"tag\":\"count\",\"payload\":{\"n\":2},\"headers\":[]}",
+      "{\"_tag\":\"Ack\",\"requestId\":2}",
+      "{\"_tag\":\"Request\",\"id\":3,\"tag\":\"never\",\"payload\":null,\"headers\":[]}",
+      "{\"_tag\":\"Interrupt\",\"requestId\":3}"
+    ],
+    "received": [
+      "{\"_tag\":\"Exit\",\"requestId\":0,\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"from client\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":11}}}",
+      "{\"_tag\":\"Exit\",\"requestId\":1,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"client\",\"code\":7}}]}}",
+      "{\"_tag\":\"Chunk\",\"requestId\":2,\"values\":[1,2]}",
+      "{\"_tag\":\"Exit\",\"requestId\":2,\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
+      "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":56}]}}"
+    ]
+  },
+  "envelopes": [
+    {
+      "frame": "{\"_tag\":\"Ping\"}",
+      "messages": [
+        {
+          "_tag": "Ping"
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Ping\"}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Pong\"}",
+      "messages": [
+        {
+          "_tag": "Pong"
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Pong\"}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"1\",\"tag\":\"echo\",\"payload\":{\"text\":\"héllo 😀\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "1",
+          "tag": "echo",
+          "payload": {
+            "text": "héllo 😀",
+            "at": "2026-03-04T05:06:07.890Z"
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"1\",\"tag\":\"echo\",\"payload\":{\"text\":\"héllo 😀\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"héllo 😀\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":8}}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "1",
+          "exit": {
+            "_tag": "Success",
+            "value": {
+              "text": "héllo 😀",
+              "at": "2026-03-04T05:06:07.890Z",
+              "length": 8
+            }
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"héllo 😀\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":8}}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":2,\"tag\":\"echo\",\"payload\":{\"text\":\"\",\"at\":\"2026-03-04T07:06:07+02:00\"},\"headers\":[[\"x-a\",\"b\"]]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": 2,
+          "tag": "echo",
+          "payload": {
+            "text": "",
+            "at": "2026-03-04T07:06:07+02:00"
+          },
+          "headers": [["x-a", "b"]]
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":2,\"tag\":\"echo\",\"payload\":{\"text\":\"\",\"at\":\"2026-03-04T07:06:07+02:00\"},\"headers\":[[\"x-a\",\"b\"]]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":2,\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"\",\"at\":\"2026-03-04T05:06:07.000Z\",\"length\":0}}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": 2,
+          "exit": {
+            "_tag": "Success",
+            "value": {
+              "text": "",
+              "at": "2026-03-04T05:06:07.000Z",
+              "length": 0
+            }
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":2,\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"\",\"at\":\"2026-03-04T05:06:07.000Z\",\"length\":0}}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"18446744073709551615\",\"tag\":\"echo\",\"payload\":{\"text\":\"x\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "18446744073709551615",
+          "tag": "echo",
+          "payload": {
+            "text": "x",
+            "at": "2026-03-04T05:06:07.890Z"
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"18446744073709551615\",\"tag\":\"echo\",\"payload\":{\"text\":\"x\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"18446744073709551615\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"x\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":1}}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "18446744073709551615",
+          "exit": {
+            "_tag": "Success",
+            "value": {
+              "text": "x",
+              "at": "2026-03-04T05:06:07.890Z",
+              "length": 1
+            }
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"18446744073709551615\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"x\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":1}}}"
+      ]
+    },
+    {
+      "frame": "[{\"_tag\":\"Request\",\"id\":\"3\",\"tag\":\"echo\",\"payload\":{\"text\":\"a\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]},{\"_tag\":\"Ping\"}]",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "3",
+          "tag": "echo",
+          "payload": {
+            "text": "a",
+            "at": "2026-03-04T05:06:07.890Z"
+          },
+          "headers": []
+        },
+        {
+          "_tag": "Ping"
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"3\",\"tag\":\"echo\",\"payload\":{\"text\":\"a\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}",
+        "{\"_tag\":\"Ping\"}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"3\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"a\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":1}}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "3",
+          "exit": {
+            "_tag": "Success",
+            "value": {
+              "text": "a",
+              "at": "2026-03-04T05:06:07.890Z",
+              "length": 1
+            }
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"3\",\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"a\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":1}}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"4\",\"tag\":\"echo\",\"payload\":{\"text\":1},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "4",
+          "tag": "echo",
+          "payload": {
+            "text": 1
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"4\",\"tag\":\"echo\",\"payload\":{\"text\":1},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"4\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Expected string\\n  at [\\\"text\\\"]\"}]}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "4",
+          "exit": {
+            "_tag": "Failure",
+            "cause": [
+              {
+                "_tag": "Die",
+                "defect": "Expected string\n  at [\"text\"]"
+              }
+            ]
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"4\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Expected string\\n  at [\\\"text\\\"]\"}]}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"5\",\"tag\":\"fail\",\"payload\":{\"reason\":\"nope\"},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "5",
+          "tag": "fail",
+          "payload": {
+            "reason": "nope"
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"5\",\"tag\":\"fail\",\"payload\":{\"reason\":\"nope\"},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"5\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"nope\",\"code\":7}}]}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "5",
+          "exit": {
+            "_tag": "Failure",
+            "cause": [
+              {
+                "_tag": "Fail",
+                "error": {
+                  "_tag": "Boom",
+                  "reason": "nope",
+                  "code": 7
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"5\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"nope\",\"code\":7}}]}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"6\",\"tag\":\"dieString\",\"payload\":null,\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "6",
+          "tag": "dieString",
+          "payload": null,
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"6\",\"tag\":\"dieString\",\"payload\":null,\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Defect\",\"defect\":\"kaput\"}",
+      "messages": [
+        {
+          "_tag": "Defect",
+          "defect": "kaput"
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Defect\",\"defect\":\"kaput\"}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"7\",\"tag\":\"dieObject\",\"payload\":null,\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "7",
+          "tag": "dieObject",
+          "payload": null,
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"7\",\"tag\":\"dieObject\",\"payload\":null,\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Defect\",\"defect\":{\"message\":\"kaput\",\"detail\":[1,2]}}",
+      "messages": [
+        {
+          "_tag": "Defect",
+          "defect": {
+            "message": "kaput",
+            "detail": [1, 2]
+          }
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Defect\",\"defect\":{\"message\":\"kaput\",\"detail\":[1,2]}}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"8\",\"tag\":\"count\",\"payload\":{\"n\":3},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "8",
+          "tag": "count",
+          "payload": {
+            "n": 3
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"8\",\"tag\":\"count\",\"payload\":{\"n\":3},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Ack\",\"requestId\":\"8\"}",
+      "messages": [
+        {
+          "_tag": "Ack",
+          "requestId": "8"
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Ack\",\"requestId\":\"8\"}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Chunk\",\"requestId\":\"8\",\"values\":[1,2,3]}",
+      "messages": [
+        {
+          "_tag": "Chunk",
+          "requestId": "8",
+          "values": [1, 2, 3]
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Chunk\",\"requestId\":\"8\",\"values\":[1,2,3]}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"8\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "8",
+          "exit": {
+            "_tag": "Success",
+            "value": null
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"8\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"10\",\"tag\":\"count\",\"payload\":{\"n\":0},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "10",
+          "tag": "count",
+          "payload": {
+            "n": 0
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"10\",\"tag\":\"count\",\"payload\":{\"n\":0},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"10\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "10",
+          "exit": {
+            "_tag": "Success",
+            "value": null
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"10\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"11\",\"tag\":\"countFail\",\"payload\":{\"n\":2},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "11",
+          "tag": "countFail",
+          "payload": {
+            "n": 2
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"11\",\"tag\":\"countFail\",\"payload\":{\"n\":2},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Ack\",\"requestId\":\"11\"}",
+      "messages": [
+        {
+          "_tag": "Ack",
+          "requestId": "11"
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Ack\",\"requestId\":\"11\"}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Chunk\",\"requestId\":\"11\",\"values\":[1,2]}",
+      "messages": [
+        {
+          "_tag": "Chunk",
+          "requestId": "11",
+          "values": [1, 2]
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Chunk\",\"requestId\":\"11\",\"values\":[1,2]}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"11\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"late\",\"code\":9}}]}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "11",
+          "exit": {
+            "_tag": "Failure",
+            "cause": [
+              {
+                "_tag": "Fail",
+                "error": {
+                  "_tag": "Boom",
+                  "reason": "late",
+                  "code": 9
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"11\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"late\",\"code\":9}}]}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"9\",\"tag\":\"never\",\"payload\":null,\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "9",
+          "tag": "never",
+          "payload": null,
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"9\",\"tag\":\"never\",\"payload\":null,\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Interrupt\",\"requestId\":\"9\"}",
+      "messages": [
+        {
+          "_tag": "Interrupt",
+          "requestId": "9"
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Interrupt\",\"requestId\":\"9\"}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"9\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":33}]}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "9",
+          "exit": {
+            "_tag": "Failure",
+            "cause": [
+              {
+                "_tag": "Interrupt",
+                "fiberId": 33
+              }
+            ]
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"9\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":33}]}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"12\",\"tag\":\"unit\",\"payload\":null,\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "12",
+          "tag": "unit",
+          "payload": null,
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"12\",\"tag\":\"unit\",\"payload\":null,\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"12\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "12",
+          "exit": {
+            "_tag": "Success",
+            "value": null
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"12\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"13\",\"tag\":\"unit\",\"payload\":null,\"headers\":[],\"discard\":true}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "13",
+          "tag": "unit",
+          "payload": null,
+          "headers": [],
+          "discard": true
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"13\",\"tag\":\"unit\",\"payload\":null,\"headers\":[],\"discard\":true}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"13\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "13",
+          "exit": {
+            "_tag": "Success",
+            "value": null
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"13\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"14\",\"tag\":\"unit\",\"payload\":null,\"headers\":[],\"isNotification\":true}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "14",
+          "tag": "unit",
+          "payload": null,
+          "headers": [],
+          "isNotification": true
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"14\",\"tag\":\"unit\",\"payload\":null,\"headers\":[],\"isNotification\":true}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"15\",\"tag\":\"nope\",\"payload\":{},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "15",
+          "tag": "nope",
+          "payload": {},
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"15\",\"tag\":\"nope\",\"payload\":{},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"15\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Unknown request tag: nope\"}]}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "15",
+          "exit": {
+            "_tag": "Failure",
+            "cause": [
+              {
+                "_tag": "Die",
+                "defect": "Unknown request tag: nope"
+              }
+            ]
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"15\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Unknown request tag: nope\"}]}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"16\",\"tag\":\"unit\",\"payload\":null,\"headers\":[],\"traceId\":\"0af7651916cd43dd8448eb211c80319c\",\"spanId\":\"b7ad6b7169203331\",\"sampled\":true}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "16",
+          "tag": "unit",
+          "payload": null,
+          "headers": [],
+          "traceId": "0af7651916cd43dd8448eb211c80319c",
+          "spanId": "b7ad6b7169203331",
+          "sampled": true
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"16\",\"tag\":\"unit\",\"payload\":null,\"headers\":[],\"traceId\":\"0af7651916cd43dd8448eb211c80319c\",\"spanId\":\"b7ad6b7169203331\",\"sampled\":true}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"16\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "16",
+          "exit": {
+            "_tag": "Success",
+            "value": null
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"16\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":\"17\",\"tag\":\"unit\",\"payload\":{},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": "17",
+          "tag": "unit",
+          "payload": {},
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":\"17\",\"tag\":\"unit\",\"payload\":{},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"17\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Expected null\"}]}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": "17",
+          "exit": {
+            "_tag": "Failure",
+            "cause": [
+              {
+                "_tag": "Die",
+                "defect": "Expected null"
+              }
+            ]
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":\"17\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Expected null\"}]}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Eof\"}",
+      "messages": [
+        {
+          "_tag": "Eof"
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Eof\"}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Defect\",\"defect\":{\"name\":\"SyntaxError\",\"message\":\"Unexpected token 'o', \\\"not json\\\" is not valid JSON\"}}",
+      "messages": [
+        {
+          "_tag": "Defect",
+          "defect": {
+            "name": "SyntaxError",
+            "message": "Unexpected token 'o', \"not json\" is not valid JSON"
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Defect\",\"defect\":{\"name\":\"SyntaxError\",\"message\":\"Unexpected token 'o', \\\"not json\\\" is not valid JSON\"}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Hello\"}",
+      "messages": [
+        {
+          "_tag": "Hello"
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Hello\"}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: Hello\"}",
+      "messages": [
+        {
+          "_tag": "Defect",
+          "defect": "Unknown request tag: Hello"
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: Hello\"}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":0,\"tag\":\"echo\",\"payload\":{\"text\":\"from client\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": 0,
+          "tag": "echo",
+          "payload": {
+            "text": "from client",
+            "at": "2026-03-04T05:06:07.890Z"
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":0,\"tag\":\"echo\",\"payload\":{\"text\":\"from client\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":1,\"tag\":\"fail\",\"payload\":{\"reason\":\"client\"},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": 1,
+          "tag": "fail",
+          "payload": {
+            "reason": "client"
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":1,\"tag\":\"fail\",\"payload\":{\"reason\":\"client\"},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":2,\"tag\":\"count\",\"payload\":{\"n\":2},\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": 2,
+          "tag": "count",
+          "payload": {
+            "n": 2
+          },
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":2,\"tag\":\"count\",\"payload\":{\"n\":2},\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Ack\",\"requestId\":2}",
+      "messages": [
+        {
+          "_tag": "Ack",
+          "requestId": 2
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Ack\",\"requestId\":2}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Request\",\"id\":3,\"tag\":\"never\",\"payload\":null,\"headers\":[]}",
+      "messages": [
+        {
+          "_tag": "Request",
+          "id": 3,
+          "tag": "never",
+          "payload": null,
+          "headers": []
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Request\",\"id\":3,\"tag\":\"never\",\"payload\":null,\"headers\":[]}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Interrupt\",\"requestId\":3}",
+      "messages": [
+        {
+          "_tag": "Interrupt",
+          "requestId": 3
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Interrupt\",\"requestId\":3}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":0,\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"from client\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":11}}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": 0,
+          "exit": {
+            "_tag": "Success",
+            "value": {
+              "text": "from client",
+              "at": "2026-03-04T05:06:07.890Z",
+              "length": 11
+            }
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":0,\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"from client\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":11}}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":1,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"client\",\"code\":7}}]}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": 1,
+          "exit": {
+            "_tag": "Failure",
+            "cause": [
+              {
+                "_tag": "Fail",
+                "error": {
+                  "_tag": "Boom",
+                  "reason": "client",
+                  "code": 7
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":1,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"client\",\"code\":7}}]}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Chunk\",\"requestId\":2,\"values\":[1,2]}",
+      "messages": [
+        {
+          "_tag": "Chunk",
+          "requestId": 2,
+          "values": [1, 2]
+        }
+      ],
+      "reencoded": ["{\"_tag\":\"Chunk\",\"requestId\":2,\"values\":[1,2]}"]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":2,\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": 2,
+          "exit": {
+            "_tag": "Success",
+            "value": null
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":2,\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+      ]
+    },
+    {
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":56}]}}",
+      "messages": [
+        {
+          "_tag": "Exit",
+          "requestId": 3,
+          "exit": {
+            "_tag": "Failure",
+            "cause": [
+              {
+                "_tag": "Interrupt",
+                "fiberId": 56
+              }
+            ]
+          }
+        }
+      ],
+      "reencoded": [
+        "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":56}]}}"
+      ]
+    }
+  ],
+  "http": {
+    "routes": [
+      {
+        "name": "descriptor",
+        "method": "GET",
+        "path": "/.well-known/t3/environment"
+      },
+      {
+        "name": "session",
+        "method": "GET",
+        "path": "/api/auth/session"
+      },
+      {
+        "name": "browserSession",
+        "method": "POST",
+        "path": "/api/auth/browser-session"
+      },
+      {
+        "name": "token",
+        "method": "POST",
+        "path": "/oauth/token"
+      },
+      {
+        "name": "webSocketTicket",
+        "method": "POST",
+        "path": "/api/auth/websocket-ticket"
+      },
+      {
+        "name": "webSocketTicketFor",
+        "method": "POST",
+        "path": "/api/auth/websocket-ticket/:use"
+      },
+      {
+        "name": "pairingCredential",
+        "method": "POST",
+        "path": "/api/auth/pairing-token"
+      },
+      {
+        "name": "revokePairingLink",
+        "method": "POST",
+        "path": "/api/auth/pairing-links/revoke"
+      },
+      {
+        "name": "revokeClient",
+        "method": "POST",
+        "path": "/api/auth/clients/revoke"
+      },
+      {
+        "name": "approveConnectDevice",
+        "method": "POST",
+        "path": "/api/auth/connect-devices/approve"
+      },
+      {
+        "name": "revokeConnectDevice",
+        "method": "POST",
+        "path": "/api/auth/connect-devices/revoke"
+      },
+      {
+        "name": "revokeOtherClients",
+        "method": "POST",
+        "path": "/api/auth/clients/revoke-others"
+      },
+      {
+        "name": "protectedResource",
+        "method": "GET",
+        "path": "/.well-known/oauth-protected-resource"
+      },
+      {
+        "name": "mcpProtectedResource",
+        "method": "GET",
+        "path": "/.well-known/oauth-protected-resource/mcp"
+      },
+      {
+        "name": "authorizationServer",
+        "method": "GET",
+        "path": "/.well-known/oauth-authorization-server"
+      },
+      {
+        "name": "register",
+        "method": "POST",
+        "path": "/oauth/mcp/register"
+      },
+      {
+        "name": "authorize",
+        "method": "GET",
+        "path": "/oauth/mcp/authorize"
+      },
+      {
+        "name": "approval",
+        "method": "POST",
+        "path": "/oauth/mcp/approval"
+      },
+      {
+        "name": "decision",
+        "method": "POST",
+        "path": "/oauth/mcp/decision"
+      },
+      {
+        "name": "token",
+        "method": "POST",
+        "path": "/oauth/mcp/token"
+      },
+      {
+        "name": "revoke",
+        "method": "POST",
+        "path": "/oauth/mcp/revoke"
+      },
+      {
+        "name": "shellSnapshot",
+        "method": "GET",
+        "path": "/api/orchestration/shell"
+      },
+      {
+        "name": "threadSnapshot",
+        "method": "GET",
+        "path": "/api/orchestration/threads/:threadId"
+      },
+      {
+        "name": "threadTranscript",
+        "method": "GET",
+        "path": "/api/orchestration/threads/:threadId/transcript"
+      },
+      {
+        "name": "threadBoundedSnapshot",
+        "method": "GET",
+        "path": "/api/orchestration/threads/:threadId/bounded"
+      },
+      {
+        "name": "threadHistoryPage",
+        "method": "GET",
+        "path": "/api/orchestration/threads/:threadId/history"
+      },
+      {
+        "name": "snapshot",
+        "method": "GET",
+        "path": "/api/projects"
+      },
+      {
+        "name": "mutate",
+        "method": "POST",
+        "path": "/api/projects/mutate"
+      },
+      {
+        "name": "diff",
+        "method": "POST",
+        "path": "/api/pull-requests/diff"
+      },
+      {
+        "name": "cloudKeys",
+        "method": "GET",
+        "path": "/api/voice/cloud/keys"
+      },
+      {
+        "name": "setCloudKey",
+        "method": "POST",
+        "path": "/api/voice/cloud/:provider/key"
+      },
+      {
+        "name": "cloudModels",
+        "method": "GET",
+        "path": "/api/voice/cloud/openrouter/models"
+      },
+      {
+        "name": "transcribeCloud",
+        "method": "POST",
+        "path": "/api/voice/cloud/:provider/transcribe"
+      },
+      {
+        "name": "status",
+        "method": "GET",
+        "path": "/api/voice/status"
+      },
+      {
+        "name": "prepareModel",
+        "method": "POST",
+        "path": "/api/voice/models/prepare"
+      },
+      {
+        "name": "unloadModel",
+        "method": "POST",
+        "path": "/api/voice/models/unload"
+      },
+      {
+        "name": "models",
+        "method": "GET",
+        "path": "/api/voice/models"
+      },
+      {
+        "name": "downloadModel",
+        "method": "POST",
+        "path": "/api/voice/models/download"
+      },
+      {
+        "name": "selectModel",
+        "method": "POST",
+        "path": "/api/voice/models/select"
+      },
+      {
+        "name": "cancelModelDownload",
+        "method": "POST",
+        "path": "/api/voice/models/cancel"
+      },
+      {
+        "name": "removeModel",
+        "method": "POST",
+        "path": "/api/voice/models/remove"
+      },
+      {
+        "name": "linkModels",
+        "method": "POST",
+        "path": "/api/voice/models/link"
+      },
+      {
+        "name": "updateAcceleration",
+        "method": "POST",
+        "path": "/api/voice/acceleration"
+      },
+      {
+        "name": "updateModelUnloadTimeout",
+        "method": "POST",
+        "path": "/api/voice/model-unload-timeout"
+      },
+      {
+        "name": "transcribe",
+        "method": "POST",
+        "path": "/api/voice/transcribe"
+      },
+      {
+        "name": "postProcess",
+        "method": "POST",
+        "path": "/api/voice/post-process"
+      },
+      {
+        "name": "linkProof",
+        "method": "POST",
+        "path": "/api/connect/link-proof"
+      },
+      {
+        "name": "relayConfig",
+        "method": "POST",
+        "path": "/api/connect/relay-config"
+      },
+      {
+        "name": "linkState",
+        "method": "GET",
+        "path": "/api/connect/link-state"
+      },
+      {
+        "name": "checkReachability",
+        "method": "POST",
+        "path": "/api/connect/reachability"
+      },
+      {
+        "name": "unlink",
+        "method": "POST",
+        "path": "/api/connect/unlink"
+      },
+      {
+        "name": "preferences",
+        "method": "POST",
+        "path": "/api/connect/preferences"
+      },
+      {
+        "name": "liveActivityPreference",
+        "method": "POST",
+        "path": "/api/connect/live-activity-preference"
+      },
+      {
+        "name": "health",
+        "method": "POST",
+        "path": "/api/t3-connect/health"
+      },
+      {
+        "name": "t3MintCredential",
+        "method": "POST",
+        "path": "/api/t3-connect/mint-credential"
+      },
+      {
+        "name": "clientPairing",
+        "method": "POST",
+        "path": "/api/peer-link/client-pairing"
+      }
+    ],
+    "errors": {
+      "EnvironmentRequestInvalidError": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "authored0",
+            "input": {
+              "_tag": "EnvironmentRequestInvalidError",
+              "code": "invalid_request",
+              "reason": "invalid_scope",
+              "traceId": "trace-1"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentRequestInvalidError",
+              "code": "invalid_request",
+              "reason": "invalid_scope",
+              "traceId": "trace-1"
+            }
+          },
+          {
+            "name": "sample0",
+            "input": {
+              "_tag": "EnvironmentRequestInvalidError",
+              "code": "invalid_request",
+              "reason": "thread_transcript_too_large",
+              "traceId": "C"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentRequestInvalidError",
+              "code": "invalid_request",
+              "reason": "thread_transcript_too_large",
+              "traceId": "C"
+            }
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "_tag": "EnvironmentRequestInvalidError",
+              "code": "invalid_request",
+              "reason": "invalid_history_cursor",
+              "traceId": "="
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentRequestInvalidError",
+              "code": "invalid_request",
+              "reason": "invalid_history_cursor",
+              "traceId": "="
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "_tag": "EnvironmentRequestInvalidError",
+              "code": "invalid_request",
+              "reason": "invalid_history_cursor",
+              "traceId": "bh"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentRequestInvalidError",
+              "code": "invalid_request",
+              "reason": "invalid_history_cursor",
+              "traceId": "bh"
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:_tag",
+            "base": 1,
+            "key": "_tag",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": "  EnvironmentRequestInvalidError  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:code",
+            "base": 1,
+            "key": "code",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:code",
+            "base": 1,
+            "key": "code",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:code",
+            "base": 1,
+            "key": "code",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:code",
+            "base": 1,
+            "key": "code",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:code",
+            "base": 1,
+            "key": "code",
+            "set": "  invalid_request  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:code",
+            "base": 1,
+            "key": "code",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:reason",
+            "base": 1,
+            "key": "reason",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:reason",
+            "base": 1,
+            "key": "reason",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:reason",
+            "base": 1,
+            "key": "reason",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:reason",
+            "base": 1,
+            "key": "reason",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:reason",
+            "base": 1,
+            "key": "reason",
+            "set": "  thread_transcript_too_large  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:reason",
+            "base": 1,
+            "key": "reason",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:traceId",
+            "base": 1,
+            "key": "traceId",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": "  C  ",
+            "ok": true
+          },
+          {
+            "name": "unknownLiteral:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "traceId": "__unknown_value__"
+            }
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 1,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      },
+      "EnvironmentAuthInvalidError": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "authored0",
+            "input": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "invalid_credential",
+              "dpopFailureReason": "invalid_proof",
+              "traceId": "trace-1"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "invalid_credential",
+              "dpopFailureReason": "invalid_proof",
+              "traceId": "trace-1"
+            }
+          },
+          {
+            "name": "authored1",
+            "input": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "missing_credential",
+              "traceId": "  t  "
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "missing_credential",
+              "traceId": "t"
+            }
+          },
+          {
+            "name": "sample0",
+            "input": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "missing_credential",
+              "traceId": "i"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "missing_credential",
+              "traceId": "i"
+            }
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "missing_credential",
+              "traceId": "W"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "missing_credential",
+              "traceId": "W"
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "invalid_credential",
+              "traceId": "😀"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentAuthInvalidError",
+              "code": "auth_invalid",
+              "reason": "invalid_credential",
+              "traceId": "😀"
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:_tag",
+            "base": 0,
+            "key": "_tag",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": "  EnvironmentAuthInvalidError  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:code",
+            "base": 0,
+            "key": "code",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:code",
+            "base": 0,
+            "key": "code",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:code",
+            "base": 0,
+            "key": "code",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:code",
+            "base": 0,
+            "key": "code",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:code",
+            "base": 0,
+            "key": "code",
+            "set": "  auth_invalid  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:code",
+            "base": 0,
+            "key": "code",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:reason",
+            "base": 0,
+            "key": "reason",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:reason",
+            "base": 0,
+            "key": "reason",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:reason",
+            "base": 0,
+            "key": "reason",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:reason",
+            "base": 0,
+            "key": "reason",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:reason",
+            "base": 0,
+            "key": "reason",
+            "set": "  invalid_credential  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:reason",
+            "base": 0,
+            "key": "reason",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:dpopFailureReason",
+            "base": 0,
+            "key": "dpopFailureReason",
+            "omit": true,
+            "ok": true,
+            "outputOmit": ["dpopFailureReason"]
+          },
+          {
+            "name": "null:dpopFailureReason",
+            "base": 0,
+            "key": "dpopFailureReason",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:dpopFailureReason",
+            "base": 0,
+            "key": "dpopFailureReason",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:dpopFailureReason",
+            "base": 0,
+            "key": "dpopFailureReason",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:dpopFailureReason",
+            "base": 0,
+            "key": "dpopFailureReason",
+            "set": "  invalid_proof  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:dpopFailureReason",
+            "base": 0,
+            "key": "dpopFailureReason",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:traceId",
+            "base": 0,
+            "key": "traceId",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": "  trace-1  ",
+            "ok": true
+          },
+          {
+            "name": "unknownLiteral:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "traceId": "__unknown_value__"
+            }
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 0,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      },
+      "EnvironmentScopeRequiredError": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "sample0",
+            "input": {
+              "_tag": "EnvironmentScopeRequiredError",
+              "code": "insufficient_scope",
+              "requiredScope": "terminal:read",
+              "traceId": "😀"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentScopeRequiredError",
+              "code": "insufficient_scope",
+              "requiredScope": "terminal:read",
+              "traceId": "😀"
+            }
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "_tag": "EnvironmentScopeRequiredError",
+              "code": "insufficient_scope",
+              "requiredScope": "preview:operate",
+              "traceId": "p0"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentScopeRequiredError",
+              "code": "insufficient_scope",
+              "requiredScope": "preview:operate",
+              "traceId": "p0"
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "_tag": "EnvironmentScopeRequiredError",
+              "code": "insufficient_scope",
+              "requiredScope": "source-control:write",
+              "traceId": ")<"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentScopeRequiredError",
+              "code": "insufficient_scope",
+              "requiredScope": "source-control:write",
+              "traceId": ")<"
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:_tag",
+            "base": 2,
+            "key": "_tag",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": "  EnvironmentScopeRequiredError  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:code",
+            "base": 2,
+            "key": "code",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:code",
+            "base": 2,
+            "key": "code",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:code",
+            "base": 2,
+            "key": "code",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:code",
+            "base": 2,
+            "key": "code",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:code",
+            "base": 2,
+            "key": "code",
+            "set": "  insufficient_scope  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:code",
+            "base": 2,
+            "key": "code",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:requiredScope",
+            "base": 2,
+            "key": "requiredScope",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:requiredScope",
+            "base": 2,
+            "key": "requiredScope",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:requiredScope",
+            "base": 2,
+            "key": "requiredScope",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:requiredScope",
+            "base": 2,
+            "key": "requiredScope",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:requiredScope",
+            "base": 2,
+            "key": "requiredScope",
+            "set": "  source-control:write  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:requiredScope",
+            "base": 2,
+            "key": "requiredScope",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:traceId",
+            "base": 2,
+            "key": "traceId",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": "  )<  ",
+            "ok": true
+          },
+          {
+            "name": "unknownLiteral:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "traceId": "__unknown_value__"
+            }
+          },
+          {
+            "name": "null:requiredPermission",
+            "base": 2,
+            "key": "requiredPermission",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:requiredPermission",
+            "base": 2,
+            "key": "requiredPermission",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 2,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      },
+      "EnvironmentConnectApprovalPendingError": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "sample0",
+            "input": {
+              "_tag": "EnvironmentConnectApprovalPendingError",
+              "code": "connect_approval_pending",
+              "traceId": "]"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentConnectApprovalPendingError",
+              "code": "connect_approval_pending",
+              "traceId": "]"
+            }
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "_tag": "EnvironmentConnectApprovalPendingError",
+              "code": "connect_approval_pending",
+              "traceId": "😀"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentConnectApprovalPendingError",
+              "code": "connect_approval_pending",
+              "traceId": "😀"
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "_tag": "EnvironmentConnectApprovalPendingError",
+              "code": "connect_approval_pending",
+              "traceId": "J;"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentConnectApprovalPendingError",
+              "code": "connect_approval_pending",
+              "traceId": "J;"
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:_tag",
+            "base": 1,
+            "key": "_tag",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": "  EnvironmentConnectApprovalPendingError  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:_tag",
+            "base": 1,
+            "key": "_tag",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:code",
+            "base": 1,
+            "key": "code",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:code",
+            "base": 1,
+            "key": "code",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:code",
+            "base": 1,
+            "key": "code",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:code",
+            "base": 1,
+            "key": "code",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:code",
+            "base": 1,
+            "key": "code",
+            "set": "  connect_approval_pending  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:code",
+            "base": 1,
+            "key": "code",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:traceId",
+            "base": 1,
+            "key": "traceId",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": "  😀  ",
+            "ok": true
+          },
+          {
+            "name": "unknownLiteral:traceId",
+            "base": 1,
+            "key": "traceId",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "traceId": "__unknown_value__"
+            }
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 1,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      },
+      "EnvironmentOperationForbiddenError": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "sample0",
+            "input": {
+              "_tag": "EnvironmentOperationForbiddenError",
+              "code": "operation_forbidden",
+              "reason": "current_session_revoke_not_allowed",
+              "traceId": ")"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentOperationForbiddenError",
+              "code": "operation_forbidden",
+              "reason": "current_session_revoke_not_allowed",
+              "traceId": ")"
+            }
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "_tag": "EnvironmentOperationForbiddenError",
+              "code": "operation_forbidden",
+              "reason": "current_session_revoke_not_allowed",
+              "traceId": "j"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentOperationForbiddenError",
+              "code": "operation_forbidden",
+              "reason": "current_session_revoke_not_allowed",
+              "traceId": "j"
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "_tag": "EnvironmentOperationForbiddenError",
+              "code": "operation_forbidden",
+              "reason": "current_session_revoke_not_allowed",
+              "traceId": "\"["
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentOperationForbiddenError",
+              "code": "operation_forbidden",
+              "reason": "current_session_revoke_not_allowed",
+              "traceId": "\"["
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:_tag",
+            "base": 2,
+            "key": "_tag",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": "  EnvironmentOperationForbiddenError  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:_tag",
+            "base": 2,
+            "key": "_tag",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:code",
+            "base": 2,
+            "key": "code",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:code",
+            "base": 2,
+            "key": "code",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:code",
+            "base": 2,
+            "key": "code",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:code",
+            "base": 2,
+            "key": "code",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:code",
+            "base": 2,
+            "key": "code",
+            "set": "  operation_forbidden  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:code",
+            "base": 2,
+            "key": "code",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:reason",
+            "base": 2,
+            "key": "reason",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:reason",
+            "base": 2,
+            "key": "reason",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:reason",
+            "base": 2,
+            "key": "reason",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:reason",
+            "base": 2,
+            "key": "reason",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:reason",
+            "base": 2,
+            "key": "reason",
+            "set": "  current_session_revoke_not_allowed  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:reason",
+            "base": 2,
+            "key": "reason",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:traceId",
+            "base": 2,
+            "key": "traceId",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": "  \"[  ",
+            "ok": true
+          },
+          {
+            "name": "unknownLiteral:traceId",
+            "base": 2,
+            "key": "traceId",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "traceId": "__unknown_value__"
+            }
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 2,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      },
+      "EnvironmentInternalError": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "authored0",
+            "input": {
+              "_tag": "EnvironmentInternalError",
+              "code": "internal_error",
+              "reason": "websocket_ticket_issuance_failed",
+              "traceId": "trace-1"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentInternalError",
+              "code": "internal_error",
+              "reason": "websocket_ticket_issuance_failed",
+              "traceId": "trace-1"
+            }
+          },
+          {
+            "name": "sample0",
+            "input": {
+              "_tag": "EnvironmentInternalError",
+              "code": "internal_error",
+              "reason": "orchestration_thread_history_failed",
+              "traceId": ">"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentInternalError",
+              "code": "internal_error",
+              "reason": "orchestration_thread_history_failed",
+              "traceId": ">"
+            }
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "_tag": "EnvironmentInternalError",
+              "code": "internal_error",
+              "reason": "pairing_credential_issuance_failed",
+              "traceId": "}j"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentInternalError",
+              "code": "internal_error",
+              "reason": "pairing_credential_issuance_failed",
+              "traceId": "}j"
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "_tag": "EnvironmentInternalError",
+              "code": "internal_error",
+              "reason": "client_session_revoke_failed",
+              "traceId": "b"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentInternalError",
+              "code": "internal_error",
+              "reason": "client_session_revoke_failed",
+              "traceId": "b"
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:_tag",
+            "base": 0,
+            "key": "_tag",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": "  EnvironmentInternalError  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:code",
+            "base": 0,
+            "key": "code",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:code",
+            "base": 0,
+            "key": "code",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:code",
+            "base": 0,
+            "key": "code",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:code",
+            "base": 0,
+            "key": "code",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:code",
+            "base": 0,
+            "key": "code",
+            "set": "  internal_error  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:code",
+            "base": 0,
+            "key": "code",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:reason",
+            "base": 0,
+            "key": "reason",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:reason",
+            "base": 0,
+            "key": "reason",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:reason",
+            "base": 0,
+            "key": "reason",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:reason",
+            "base": 0,
+            "key": "reason",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:reason",
+            "base": 0,
+            "key": "reason",
+            "set": "  websocket_ticket_issuance_failed  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:reason",
+            "base": 0,
+            "key": "reason",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:traceId",
+            "base": 0,
+            "key": "traceId",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": "  trace-1  ",
+            "ok": true
+          },
+          {
+            "name": "unknownLiteral:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "traceId": "__unknown_value__"
+            }
+          },
+          {
+            "name": "null:detail",
+            "base": 0,
+            "key": "detail",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:detail",
+            "base": 0,
+            "key": "detail",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 0,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      },
+      "EnvironmentResourceNotFoundError": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "sample0",
+            "input": {
+              "_tag": "EnvironmentResourceNotFoundError",
+              "code": "not_found",
+              "reason": "thread_not_found",
+              "traceId": "-1"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentResourceNotFoundError",
+              "code": "not_found",
+              "reason": "thread_not_found",
+              "traceId": "-1"
+            }
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "_tag": "EnvironmentResourceNotFoundError",
+              "code": "not_found",
+              "reason": "thread_not_found",
+              "traceId": "J"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentResourceNotFoundError",
+              "code": "not_found",
+              "reason": "thread_not_found",
+              "traceId": "J"
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "_tag": "EnvironmentResourceNotFoundError",
+              "code": "not_found",
+              "reason": "thread_not_found",
+              "traceId": "^,"
+            },
+            "ok": true,
+            "output": {
+              "_tag": "EnvironmentResourceNotFoundError",
+              "code": "not_found",
+              "reason": "thread_not_found",
+              "traceId": "^,"
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:_tag",
+            "base": 0,
+            "key": "_tag",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": "  EnvironmentResourceNotFoundError  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:_tag",
+            "base": 0,
+            "key": "_tag",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:code",
+            "base": 0,
+            "key": "code",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:code",
+            "base": 0,
+            "key": "code",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:code",
+            "base": 0,
+            "key": "code",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:code",
+            "base": 0,
+            "key": "code",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:code",
+            "base": 0,
+            "key": "code",
+            "set": "  not_found  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:code",
+            "base": 0,
+            "key": "code",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:reason",
+            "base": 0,
+            "key": "reason",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:reason",
+            "base": 0,
+            "key": "reason",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:reason",
+            "base": 0,
+            "key": "reason",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:reason",
+            "base": 0,
+            "key": "reason",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:reason",
+            "base": 0,
+            "key": "reason",
+            "set": "  thread_not_found  ",
+            "ok": false
+          },
+          {
+            "name": "unknownLiteral:reason",
+            "base": 0,
+            "key": "reason",
+            "set": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "omit:traceId",
+            "base": 0,
+            "key": "traceId",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": "  -1  ",
+            "ok": true
+          },
+          {
+            "name": "unknownLiteral:traceId",
+            "base": 0,
+            "key": "traceId",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "traceId": "__unknown_value__"
+            }
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 0,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      }
+    },
+    "literals": {
+      "EnvironmentRequestInvalidReason": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "literals": [
+          "invalid_scope",
+          "scope_not_granted",
+          "invalid_command",
+          "invalid_history_cursor",
+          "thread_transcript_too_large",
+          "invalid_audio",
+          "speech_unavailable",
+          "speech_busy"
+        ],
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "literal:\"invalid_scope\"",
+            "input": "invalid_scope",
+            "ok": true,
+            "output": "invalid_scope"
+          },
+          {
+            "name": "literal:\"scope_not_granted\"",
+            "input": "scope_not_granted",
+            "ok": true,
+            "output": "scope_not_granted"
+          },
+          {
+            "name": "literal:\"invalid_command\"",
+            "input": "invalid_command",
+            "ok": true,
+            "output": "invalid_command"
+          },
+          {
+            "name": "literal:\"invalid_history_cursor\"",
+            "input": "invalid_history_cursor",
+            "ok": true,
+            "output": "invalid_history_cursor"
+          },
+          {
+            "name": "literal:\"thread_transcript_too_large\"",
+            "input": "thread_transcript_too_large",
+            "ok": true,
+            "output": "thread_transcript_too_large"
+          },
+          {
+            "name": "literal:\"invalid_audio\"",
+            "input": "invalid_audio",
+            "ok": true,
+            "output": "invalid_audio"
+          },
+          {
+            "name": "literal:\"speech_unavailable\"",
+            "input": "speech_unavailable",
+            "ok": true,
+            "output": "speech_unavailable"
+          },
+          {
+            "name": "literal:\"speech_busy\"",
+            "input": "speech_busy",
+            "ok": true,
+            "output": "speech_busy"
+          },
+          {
+            "name": "literal:\"__unknown_value__\"",
+            "input": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "literal:\"\"",
+            "input": "",
+            "ok": false
+          },
+          {
+            "name": "literal:\" invalid_scope\"",
+            "input": " invalid_scope",
+            "ok": false
+          },
+          {
+            "name": "literal:\"INVALID_SCOPE\"",
+            "input": "INVALID_SCOPE",
+            "ok": false
+          },
+          {
+            "name": "literal:null",
+            "input": null,
+            "ok": false
+          },
+          {
+            "name": "literal:1",
+            "input": 1,
+            "ok": false
+          }
+        ],
+        "mutations": []
+      },
+      "EnvironmentAuthInvalidReason": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "literals": ["missing_credential", "invalid_credential"],
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "literal:\"missing_credential\"",
+            "input": "missing_credential",
+            "ok": true,
+            "output": "missing_credential"
+          },
+          {
+            "name": "literal:\"invalid_credential\"",
+            "input": "invalid_credential",
+            "ok": true,
+            "output": "invalid_credential"
+          },
+          {
+            "name": "literal:\"__unknown_value__\"",
+            "input": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "literal:\"\"",
+            "input": "",
+            "ok": false
+          },
+          {
+            "name": "literal:\" missing_credential\"",
+            "input": " missing_credential",
+            "ok": false
+          },
+          {
+            "name": "literal:\"MISSING_CREDENTIAL\"",
+            "input": "MISSING_CREDENTIAL",
+            "ok": false
+          },
+          {
+            "name": "literal:null",
+            "input": null,
+            "ok": false
+          },
+          {
+            "name": "literal:1",
+            "input": 1,
+            "ok": false
+          }
+        ],
+        "mutations": []
+      },
+      "EnvironmentOperationForbiddenReason": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "literals": ["current_session_revoke_not_allowed"],
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "literal:\"current_session_revoke_not_allowed\"",
+            "input": "current_session_revoke_not_allowed",
+            "ok": true,
+            "output": "current_session_revoke_not_allowed"
+          },
+          {
+            "name": "literal:\"__unknown_value__\"",
+            "input": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "literal:\"\"",
+            "input": "",
+            "ok": false
+          },
+          {
+            "name": "literal:\" current_session_revoke_not_allowed\"",
+            "input": " current_session_revoke_not_allowed",
+            "ok": false
+          },
+          {
+            "name": "literal:\"CURRENT_SESSION_REVOKE_NOT_ALLOWED\"",
+            "input": "CURRENT_SESSION_REVOKE_NOT_ALLOWED",
+            "ok": false
+          },
+          {
+            "name": "literal:null",
+            "input": null,
+            "ok": false
+          },
+          {
+            "name": "literal:1",
+            "input": 1,
+            "ok": false
+          }
+        ],
+        "mutations": []
+      },
+      "EnvironmentInternalErrorReason": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "literals": [
+          "bootstrap_validation_failed",
+          "browser_session_issuance_failed",
+          "browser_session_cookie_failed",
+          "access_token_issuance_failed",
+          "websocket_ticket_issuance_failed",
+          "pairing_credential_issuance_failed",
+          "pairing_links_load_failed",
+          "pairing_link_revoke_failed",
+          "client_sessions_load_failed",
+          "client_session_revoke_failed",
+          "connect_device_approve_failed",
+          "connect_device_revoke_failed",
+          "project_snapshot_failed",
+          "project_mutation_failed",
+          "orchestration_snapshot_failed",
+          "orchestration_thread_snapshot_failed",
+          "orchestration_thread_bounded_snapshot_failed",
+          "orchestration_thread_history_failed",
+          "internal_error"
+        ],
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "literal:\"bootstrap_validation_failed\"",
+            "input": "bootstrap_validation_failed",
+            "ok": true,
+            "output": "bootstrap_validation_failed"
+          },
+          {
+            "name": "literal:\"browser_session_issuance_failed\"",
+            "input": "browser_session_issuance_failed",
+            "ok": true,
+            "output": "browser_session_issuance_failed"
+          },
+          {
+            "name": "literal:\"browser_session_cookie_failed\"",
+            "input": "browser_session_cookie_failed",
+            "ok": true,
+            "output": "browser_session_cookie_failed"
+          },
+          {
+            "name": "literal:\"access_token_issuance_failed\"",
+            "input": "access_token_issuance_failed",
+            "ok": true,
+            "output": "access_token_issuance_failed"
+          },
+          {
+            "name": "literal:\"websocket_ticket_issuance_failed\"",
+            "input": "websocket_ticket_issuance_failed",
+            "ok": true,
+            "output": "websocket_ticket_issuance_failed"
+          },
+          {
+            "name": "literal:\"pairing_credential_issuance_failed\"",
+            "input": "pairing_credential_issuance_failed",
+            "ok": true,
+            "output": "pairing_credential_issuance_failed"
+          },
+          {
+            "name": "literal:\"pairing_links_load_failed\"",
+            "input": "pairing_links_load_failed",
+            "ok": true,
+            "output": "pairing_links_load_failed"
+          },
+          {
+            "name": "literal:\"pairing_link_revoke_failed\"",
+            "input": "pairing_link_revoke_failed",
+            "ok": true,
+            "output": "pairing_link_revoke_failed"
+          },
+          {
+            "name": "literal:\"client_sessions_load_failed\"",
+            "input": "client_sessions_load_failed",
+            "ok": true,
+            "output": "client_sessions_load_failed"
+          },
+          {
+            "name": "literal:\"client_session_revoke_failed\"",
+            "input": "client_session_revoke_failed",
+            "ok": true,
+            "output": "client_session_revoke_failed"
+          },
+          {
+            "name": "literal:\"connect_device_approve_failed\"",
+            "input": "connect_device_approve_failed",
+            "ok": true,
+            "output": "connect_device_approve_failed"
+          },
+          {
+            "name": "literal:\"connect_device_revoke_failed\"",
+            "input": "connect_device_revoke_failed",
+            "ok": true,
+            "output": "connect_device_revoke_failed"
+          },
+          {
+            "name": "literal:\"project_snapshot_failed\"",
+            "input": "project_snapshot_failed",
+            "ok": true,
+            "output": "project_snapshot_failed"
+          },
+          {
+            "name": "literal:\"project_mutation_failed\"",
+            "input": "project_mutation_failed",
+            "ok": true,
+            "output": "project_mutation_failed"
+          },
+          {
+            "name": "literal:\"orchestration_snapshot_failed\"",
+            "input": "orchestration_snapshot_failed",
+            "ok": true,
+            "output": "orchestration_snapshot_failed"
+          },
+          {
+            "name": "literal:\"orchestration_thread_snapshot_failed\"",
+            "input": "orchestration_thread_snapshot_failed",
+            "ok": true,
+            "output": "orchestration_thread_snapshot_failed"
+          },
+          {
+            "name": "literal:\"orchestration_thread_bounded_snapshot_failed\"",
+            "input": "orchestration_thread_bounded_snapshot_failed",
+            "ok": true,
+            "output": "orchestration_thread_bounded_snapshot_failed"
+          },
+          {
+            "name": "literal:\"orchestration_thread_history_failed\"",
+            "input": "orchestration_thread_history_failed",
+            "ok": true,
+            "output": "orchestration_thread_history_failed"
+          },
+          {
+            "name": "literal:\"internal_error\"",
+            "input": "internal_error",
+            "ok": true,
+            "output": "internal_error"
+          },
+          {
+            "name": "literal:\"__unknown_value__\"",
+            "input": "__unknown_value__",
+            "ok": false
+          },
+          {
+            "name": "literal:\"\"",
+            "input": "",
+            "ok": false
+          },
+          {
+            "name": "literal:\" bootstrap_validation_failed\"",
+            "input": " bootstrap_validation_failed",
+            "ok": false
+          },
+          {
+            "name": "literal:\"BOOTSTRAP_VALIDATION_FAILED\"",
+            "input": "BOOTSTRAP_VALIDATION_FAILED",
+            "ok": false
+          },
+          {
+            "name": "literal:null",
+            "input": null,
+            "ok": false
+          },
+          {
+            "name": "literal:1",
+            "input": 1,
+            "ok": false
+          }
+        ],
+        "mutations": []
+      }
+    },
+    "queries": {
+      "EnvironmentOrchestrationShellSnapshotQuery": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "sample0",
+            "input": {},
+            "ok": true,
+            "output": {}
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "omitOlderSettled": "b",
+              "resumeFrom": ""
+            },
+            "ok": true,
+            "output": {
+              "omitOlderSettled": "b",
+              "resumeFrom": ""
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "omitIdleSubagents": ""
+            },
+            "ok": true,
+            "output": {
+              "omitIdleSubagents": ""
+            }
+          },
+          {
+            "name": "sample3",
+            "input": {
+              "omitOlderSettled": "",
+              "resumeFrom": "😀"
+            },
+            "ok": true,
+            "output": {
+              "omitOlderSettled": "",
+              "resumeFrom": "😀"
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:omitOlderSettled",
+            "base": 3,
+            "key": "omitOlderSettled",
+            "omit": true,
+            "ok": true,
+            "outputOmit": ["omitOlderSettled"]
+          },
+          {
+            "name": "null:omitOlderSettled",
+            "base": 3,
+            "key": "omitOlderSettled",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:omitOlderSettled",
+            "base": 3,
+            "key": "omitOlderSettled",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:omitOlderSettled",
+            "base": 3,
+            "key": "omitOlderSettled",
+            "set": "",
+            "ok": true
+          },
+          {
+            "name": "padded:omitOlderSettled",
+            "base": 3,
+            "key": "omitOlderSettled",
+            "set": "    ",
+            "ok": true,
+            "outputSet": {
+              "omitOlderSettled": "    "
+            }
+          },
+          {
+            "name": "unknownLiteral:omitOlderSettled",
+            "base": 3,
+            "key": "omitOlderSettled",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "omitOlderSettled": "__unknown_value__"
+            }
+          },
+          {
+            "name": "omit:resumeFrom",
+            "base": 3,
+            "key": "resumeFrom",
+            "omit": true,
+            "ok": true,
+            "outputOmit": ["resumeFrom"]
+          },
+          {
+            "name": "null:resumeFrom",
+            "base": 3,
+            "key": "resumeFrom",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:resumeFrom",
+            "base": 3,
+            "key": "resumeFrom",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:resumeFrom",
+            "base": 3,
+            "key": "resumeFrom",
+            "set": "",
+            "ok": true,
+            "outputSet": {
+              "resumeFrom": ""
+            }
+          },
+          {
+            "name": "padded:resumeFrom",
+            "base": 3,
+            "key": "resumeFrom",
+            "set": "  😀  ",
+            "ok": true,
+            "outputSet": {
+              "resumeFrom": "  😀  "
+            }
+          },
+          {
+            "name": "unknownLiteral:resumeFrom",
+            "base": 3,
+            "key": "resumeFrom",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "resumeFrom": "__unknown_value__"
+            }
+          },
+          {
+            "name": "null:omitIdleSubagents",
+            "base": 3,
+            "key": "omitIdleSubagents",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:omitIdleSubagents",
+            "base": 3,
+            "key": "omitIdleSubagents",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 3,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      },
+      "EnvironmentOrchestrationThreadBoundedSnapshotQuery": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "sample0",
+            "input": {
+              "deferWork": "",
+              "compactIds": ""
+            },
+            "ok": true,
+            "output": {
+              "deferWork": "",
+              "compactIds": ""
+            }
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "compactTurnItems": "\u0000"
+            },
+            "ok": true,
+            "output": {
+              "compactTurnItems": "\u0000"
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "dedupeBodies": ""
+            },
+            "ok": true,
+            "output": {
+              "dedupeBodies": ""
+            }
+          },
+          {
+            "name": "sample3",
+            "input": {
+              "compactTurnItems": "Y"
+            },
+            "ok": true,
+            "output": {
+              "compactTurnItems": "Y"
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:deferWork",
+            "base": 0,
+            "key": "deferWork",
+            "omit": true,
+            "ok": true,
+            "outputOmit": ["deferWork"]
+          },
+          {
+            "name": "null:deferWork",
+            "base": 0,
+            "key": "deferWork",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:deferWork",
+            "base": 0,
+            "key": "deferWork",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:deferWork",
+            "base": 0,
+            "key": "deferWork",
+            "set": "",
+            "ok": true
+          },
+          {
+            "name": "padded:deferWork",
+            "base": 0,
+            "key": "deferWork",
+            "set": "    ",
+            "ok": true,
+            "outputSet": {
+              "deferWork": "    "
+            }
+          },
+          {
+            "name": "unknownLiteral:deferWork",
+            "base": 0,
+            "key": "deferWork",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "deferWork": "__unknown_value__"
+            }
+          },
+          {
+            "name": "omit:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "omit": true,
+            "ok": true,
+            "outputOmit": ["compactIds"]
+          },
+          {
+            "name": "null:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": "",
+            "ok": true
+          },
+          {
+            "name": "padded:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": "    ",
+            "ok": true,
+            "outputSet": {
+              "compactIds": "    "
+            }
+          },
+          {
+            "name": "unknownLiteral:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "compactIds": "__unknown_value__"
+            }
+          },
+          {
+            "name": "null:compactTurnItems",
+            "base": 0,
+            "key": "compactTurnItems",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:compactTurnItems",
+            "base": 0,
+            "key": "compactTurnItems",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "null:dedupeBodies",
+            "base": 0,
+            "key": "dedupeBodies",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:dedupeBodies",
+            "base": 0,
+            "key": "dedupeBodies",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 0,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      },
+      "EnvironmentOrchestrationThreadHistoryQuery": {
+        "source": "packages/contracts/src/environmentHttp.ts",
+        "passthrough": {},
+        "samples": [
+          {
+            "name": "sample0",
+            "input": {
+              "cursor": "_",
+              "compactIds": ""
+            },
+            "ok": true,
+            "output": {
+              "cursor": "_",
+              "compactIds": ""
+            }
+          },
+          {
+            "name": "sample1",
+            "input": {
+              "cursor": "z;"
+            },
+            "ok": true,
+            "output": {
+              "cursor": "z;"
+            }
+          },
+          {
+            "name": "sample2",
+            "input": {
+              "cursor": "*k"
+            },
+            "ok": true,
+            "output": {
+              "cursor": "*k"
+            }
+          },
+          {
+            "name": "sample3",
+            "input": {
+              "cursor": "5z"
+            },
+            "ok": true,
+            "output": {
+              "cursor": "5z"
+            }
+          }
+        ],
+        "mutations": [
+          {
+            "name": "omit:cursor",
+            "base": 0,
+            "key": "cursor",
+            "omit": true,
+            "ok": false
+          },
+          {
+            "name": "null:cursor",
+            "base": 0,
+            "key": "cursor",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:cursor",
+            "base": 0,
+            "key": "cursor",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:cursor",
+            "base": 0,
+            "key": "cursor",
+            "set": "",
+            "ok": false
+          },
+          {
+            "name": "padded:cursor",
+            "base": 0,
+            "key": "cursor",
+            "set": "  _  ",
+            "ok": true
+          },
+          {
+            "name": "unknownLiteral:cursor",
+            "base": 0,
+            "key": "cursor",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "cursor": "__unknown_value__"
+            }
+          },
+          {
+            "name": "omit:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "omit": true,
+            "ok": true,
+            "outputOmit": ["compactIds"]
+          },
+          {
+            "name": "null:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "empty:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": "",
+            "ok": true
+          },
+          {
+            "name": "padded:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": "    ",
+            "ok": true,
+            "outputSet": {
+              "compactIds": "    "
+            }
+          },
+          {
+            "name": "unknownLiteral:compactIds",
+            "base": 0,
+            "key": "compactIds",
+            "set": "__unknown_value__",
+            "ok": true,
+            "outputSet": {
+              "compactIds": "__unknown_value__"
+            }
+          },
+          {
+            "name": "null:throughEntryId",
+            "base": 0,
+            "key": "throughEntryId",
+            "set": null,
+            "ok": true,
+            "outputSet": {
+              "throughEntryId": null
+            }
+          },
+          {
+            "name": "wrongType:throughEntryId",
+            "base": 0,
+            "key": "throughEntryId",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "null:view",
+            "base": 0,
+            "key": "view",
+            "set": null,
+            "ok": true,
+            "outputSet": {
+              "view": null
+            }
+          },
+          {
+            "name": "wrongType:view",
+            "base": 0,
+            "key": "view",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "null:deferWork",
+            "base": 0,
+            "key": "deferWork",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:deferWork",
+            "base": 0,
+            "key": "deferWork",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "null:detach",
+            "base": 0,
+            "key": "detach",
+            "set": null,
+            "ok": false
+          },
+          {
+            "name": "wrongType:detach",
+            "base": 0,
+            "key": "detach",
+            "set": 12345,
+            "ok": false
+          },
+          {
+            "name": "extra:__futureField__",
+            "base": 0,
+            "key": "__futureField__",
+            "set": {
+              "nested": [1, "two", null]
+            },
+            "ok": true
+          }
+        ]
+      }
+    },
+    "readiness": [
+      {
+        "secretPresent": true,
+        "challenge": "",
+        "status": 404
+      },
+      {
+        "secretPresent": true,
+        "challenge": "abc",
+        "status": 200
+      },
+      {
+        "secretPresent": true,
+        "challenge": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "status": 200
+      },
+      {
+        "secretPresent": true,
+        "challenge": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "status": 404
+      },
+      {
+        "secretPresent": true,
+        "challenge": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "status": 200
+      },
+      {
+        "secretPresent": true,
+        "challenge": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "status": 404
+      },
+      {
+        "secretPresent": true,
+        "challenge": null,
+        "status": 404
+      },
+      {
+        "secretPresent": false,
+        "challenge": "",
+        "status": 404
+      },
+      {
+        "secretPresent": false,
+        "challenge": "abc",
+        "status": 404
+      },
+      {
+        "secretPresent": false,
+        "challenge": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "status": 404
+      },
+      {
+        "secretPresent": false,
+        "challenge": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "status": 404
+      },
+      {
+        "secretPresent": false,
+        "challenge": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "status": 404
+      },
+      {
+        "secretPresent": false,
+        "challenge": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "status": 404
+      },
+      {
+        "secretPresent": false,
+        "challenge": null,
+        "status": 404
+      }
+    ]
+  }
+}

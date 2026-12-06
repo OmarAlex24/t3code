@@ -52,3 +52,5 @@ must_use_candidate = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 doc_markdown = "allow"
+# Wire fields distinguish an omitted key (None) from an explicit null (Some(None)).
+option_option = "allow"

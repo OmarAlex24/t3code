@@ -2,7 +2,11 @@
 //!
 //! Fixtures come from `rust/scripts/export-wave1a-goldens.ts`; regenerate them instead of editing.
 
+pub mod vectors;
+
 use std::path::PathBuf;
+
+pub use vectors::{VectorReport, check_vectors};
 
 use serde::de::DeserializeOwned;
 
