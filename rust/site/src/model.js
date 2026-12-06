@@ -19,28 +19,31 @@
     },
     {
       id: "F2",
-      title: "Orchestrator",
+      title: "Orchestrator + NDJSON replay",
       weight: 20,
-      summary: "Event-sourced orchestration: Orchestrator, EventSink and EffectWorker.",
+      summary:
+        "Event-sourced orchestration (Orchestrator, EventSink, EffectWorker), accepted when it replays the TypeScript testkit's NDJSON provider transcripts.",
     },
     {
       id: "F3",
-      title: "Providers/CLI",
+      title: "Pure providers + CLI drop-in",
       weight: 20,
-      summary: "Provider adapters plus the t3 server binary and CLI.",
+      summary:
+        "Provider adapters in pure Rust and the t3 binary, launched by apps/desktop in place of the Node server.",
     },
     {
       id: "F4",
-      title: "Rune Native UI",
+      title: "Native UI on Rune",
       weight: 20,
-      summary: "Native client UI on anomalyco/rune, checked with headless PNG renders.",
+      summary:
+        "Client UI on anomalyco/rune over t3-client-runtime, checked against apps/web with headless PNG renders.",
     },
     {
       id: "F5",
-      title: "Nightly 3h",
+      title: "Nightly 3h + upstream tracker",
       weight: 5,
       summary:
-        "Builds, Rust tests and golden vectors every 3 hours, plus the upstream drift tracker.",
+        "Builds, Rust tests and golden vectors every 3 hours, plus drift against everdoc's stable and nightly snapshots.",
     },
   ];
 
@@ -140,18 +143,86 @@
 
   var LAYERS = ["Interface", "Runtimes", "Domain + transport", "Storage", "Foundation"];
 
+  // The surfaces the total is measured on. `baseline` names the upstreamBaseline count used as
+  // the denominator; migrations have no everdoc entity, so their total comes from `parity`.
+  var SURFACES = [
+    {
+      id: "migrations",
+      label: "SQLite migrations",
+      short: "SQL",
+      baseline: null,
+      criterion: "Migration runs in t3-sqlite and the schema matches the TypeScript reference.",
+    },
+    {
+      id: "schemas",
+      label: "Schemas",
+      short: "Schemas",
+      baseline: "schemas",
+      criterion: "Rust re-encodes the schema's golden samples byte for byte.",
+    },
+    {
+      id: "rpc",
+      label: "RPC methods",
+      short: "RPC",
+      baseline: "rpc",
+      criterion: "Method is served live over WebSocket by the Rust server.",
+    },
+    {
+      id: "http",
+      label: "HTTP routes",
+      short: "HTTP",
+      baseline: "http",
+      criterion: "Route is served by the Rust server with the same responses.",
+    },
+    {
+      id: "mcp",
+      label: "MCP tools",
+      short: "MCP",
+      baseline: "mcp",
+      criterion: "Tool is exposed by the Rust MCP server with the same schema.",
+    },
+    {
+      id: "cli",
+      label: "CLI commands",
+      short: "CLI",
+      baseline: "cli",
+      criterion: "Command runs from the Rust t3 binary with the same flags.",
+    },
+    {
+      id: "flows",
+      label: "Traced flows",
+      short: "Flows",
+      baseline: "flows",
+      criterion: "End-to-end flow from everdoc passes against the Rust server.",
+    },
+    {
+      id: "processes",
+      label: "External processes",
+      short: "Proc",
+      baseline: "processes",
+      criterion: "Spawned by Rust with the same arguments and environment.",
+    },
+    {
+      id: "env",
+      label: "Environment variables",
+      short: "Env",
+      baseline: "env",
+      criterion: "Read and honored by the Rust server.",
+    },
+  ];
+
   var PIPELINE = [
     {
       role: "architect",
-      label: "Architect",
+      label: "Architect + adversarial review",
       model: "Gemini 4 Neon",
-      does: "Plans phases, cuts waves into tickets and sets acceptance criteria.",
+      does: "Plans phases, cuts waves into tickets, then attacks each wave from another provider before it closes.",
     },
     {
       role: "foreman",
       label: "Foreman + UI",
       model: "Claude Opus 5.5",
-      does: "Reviews and integrates worker output, and builds the UI itself.",
+      does: "Writes lane skeletons, integrates and escalates worker output, designs this site and owns the Rune UI.",
     },
     {
       role: "workers",
@@ -167,6 +238,8 @@
     completed: "done",
     merged: "done",
     passed: "done",
+    closed: "done",
+    sealed: "done",
     in_progress: "in_progress",
     "in-progress": "in_progress",
     inprogress: "in_progress",
@@ -175,6 +248,7 @@
     wip: "in_progress",
     started: "in_progress",
     review: "in_progress",
+    open: "in_progress",
   };
 
   function isObj(v) {
@@ -193,14 +267,9 @@
     if (typeof v === "string" && v.trim() !== "" && isFinite(Number(v))) return Number(v);
     return null;
   }
-  function clamp01(v) {
-    return Math.max(0, Math.min(1, v));
-  }
-  // Accepts 0..1 or 0..100.
-  function fraction(v) {
+  function count(v) {
     var n = num(v);
-    if (n === null || n < 0) return null;
-    return clamp01(n > 1 ? n / 100 : n);
+    return n === null || n < 0 ? null : n;
   }
   function status(v) {
     var key = typeof v === "string" ? v.trim().toLowerCase().replace(/\s+/g, "_") : "";
@@ -236,6 +305,41 @@
     var s = str(v);
     return s ? s.slice(0, 10) : null;
   }
+  function sum(list, key) {
+    return list.reduce(function (s, x) {
+      return s + (x[key] || 0);
+    }, 0);
+  }
+  // cacheRead / (cacheRead + input): the same definition as the per-ticket promptCacheHitRatio.
+  function cacheHit(cacheRead, input) {
+    return cacheRead === null || input === null || cacheRead + input === 0
+      ? null
+      : cacheRead / (cacheRead + input);
+  }
+
+  function normalizeReview(r, waveHint) {
+    if (!isObj(r)) return null;
+    var id = str(r.id, "review");
+    var m = id.match(/(\d+[a-z])$/i);
+    var p0 = count(r.p0Closed);
+    var p1 = count(r.p1Closed);
+    return {
+      id: id,
+      wave: str(r.wave) || waveHint || (m ? m[1].toUpperCase() : null),
+      status: status(r.status),
+      adversarial: /adversarial/i.test(id) || r.adversarial === true,
+      p0: p0,
+      p1: p1,
+      closed: p0 === null && p1 === null ? null : (p0 || 0) + (p1 || 0),
+      commits: arr(r.closedIn).map(shortSha).filter(Boolean),
+      evidence: arr(r.evidence)
+        .map(function (e) {
+          return str(e);
+        })
+        .filter(Boolean),
+      fixes: [],
+    };
+  }
 
   function normalizeTicket(t, i, waveId) {
     if (typeof t === "string") t = { id: t };
@@ -246,6 +350,7 @@
       status: status(t.status),
       worker: str(t.worker),
       crate: str(t.crate),
+      commit: shortSha(t.commit),
       golden: ratio(t.golden),
       tests: ratio(t.tests),
     };
@@ -267,6 +372,7 @@
       title: str(w.title),
       status: st,
       tickets: tickets,
+      review: normalizeReview(w.review, id),
       progress: st === "done" ? 1 : tickets.length ? done / tickets.length : 0,
     };
   }
@@ -305,33 +411,14 @@
       .filter(function (d) {
         return d.title;
       });
-    var st = status(p.status);
     var weight = num(p.weight);
     if (weight === null || weight <= 0) weight = defaults.weight || 1;
-
-    var progress = fraction(p.progress);
-    if (progress === null) {
-      if (st === "done") progress = 1;
-      else if (st === "pending") progress = 0;
-      else if (waves.length)
-        progress =
-          waves.reduce(function (s, w) {
-            return s + w.progress;
-          }, 0) / waves.length;
-      else if (deliverables.length)
-        progress =
-          deliverables.filter(function (d) {
-            return d.status === "done";
-          }).length / deliverables.length;
-      else progress = 0;
-    }
 
     return {
       id: id,
       title: str(p.title, defaults.title || id),
-      status: st,
+      status: status(p.status),
       weight: weight,
-      progress: progress,
       commit: shortSha(p.commit),
       summary: str(p.summary, defaults.summary || ""),
       deliverables: deliverables,
@@ -382,6 +469,204 @@
       );
   }
 
+  // Reviews live on a wave (`waves[].review`) or at the top level as `review` with an optional
+  // `previous`. Review-fix tickets (ids like R1A-A) are moved under the review they answer.
+  function attachReviews(phases, src) {
+    var loose = [];
+    if (isObj(src.review)) {
+      loose.push(normalizeReview(src.review.previous));
+      loose.push(normalizeReview(src.review));
+    }
+    arr(src.reviews).forEach(function (r) {
+      loose.push(normalizeReview(r));
+    });
+    phases.forEach(function (p) {
+      p.waves.forEach(function (w) {
+        if (!w.review)
+          w.review =
+            loose.filter(function (r) {
+              return r && r.wave === w.id;
+            })[0] || null;
+        if (!w.review) return;
+        var fixPrefix = new RegExp("^R" + w.id.replace(/[^A-Za-z0-9]/g, "") + "\\b", "i");
+        w.review.fixes = w.tickets.filter(function (t) {
+          return fixPrefix.test(t.id);
+        });
+        w.tickets = w.tickets.filter(function (t) {
+          return !fixPrefix.test(t.id);
+        });
+      });
+    });
+  }
+
+  // A wave whose tickets are merged but whose review is still open shows as in progress.
+  function stepsOf(p) {
+    if (!p.waves.length)
+      return p.deliverables.map(function (d) {
+        return { status: d.status };
+      });
+    var steps = [];
+    p.waves.forEach(function (w) {
+      w.display =
+        w.status === "done" && w.review && w.review.status !== "done" ? "in_progress" : w.status;
+      steps.push({ status: w.display });
+      if (w.review) steps.push({ status: w.review.status });
+    });
+    return steps;
+  }
+
+  function normalizeParity(src) {
+    var parity = isObj(src.parity) ? src.parity : null;
+    var baseline = isObj(src.upstreamBaseline) ? src.upstreamBaseline : null;
+    var byId = {};
+    arr(parity && parity.surfaces).forEach(function (s) {
+      if (isObj(s) && str(s.id)) byId[str(s.id)] = s;
+    });
+    var surfaces = SURFACES.map(function (d) {
+      var s = byId[d.id] || {};
+      var total = d.baseline ? (baseline ? count(baseline[d.baseline]) : null) : count(s.total);
+      var ported = parity ? count(s.ported) : null;
+      if (ported !== null && total !== null) ported = Math.min(ported, total);
+      var f = ported !== null && total ? ported / total : null;
+      return {
+        id: d.id,
+        label: d.label,
+        short: d.short,
+        total: total,
+        ported: ported,
+        fraction: f,
+        status: f === null ? "pending" : f >= 1 ? "done" : f > 0 ? "in_progress" : "pending",
+        criterion: str(s.criterion, d.criterion),
+        note: str(s.note),
+      };
+    });
+    var complete = surfaces.every(function (s) {
+      return s.total !== null && s.ported !== null;
+    });
+    var units = sum(surfaces, "total");
+    var ported = sum(surfaces, "ported");
+    var start = 0;
+    surfaces.forEach(function (s) {
+      s.share = units ? (s.total || 0) / units : 0;
+      s.start = start;
+      start += s.share;
+    });
+    var excluded = arr(parity && parity.excluded)
+      .filter(isObj)
+      .map(function (e) {
+        return { label: str(e.label, str(e.kind, "other")), count: count(e.count) };
+      })
+      .filter(function (e) {
+        return e.count !== null;
+      });
+    var blocks = arr(parity && parity.blocks)
+      .filter(isObj)
+      .map(function (b, i) {
+        var g = isObj(b.gate) ? b.gate : {};
+        var gate = ratio(g);
+        return {
+          id: str(b.id, "block-" + (i + 1)),
+          title: str(b.title, "Untitled block"),
+          phase: str(b.phase),
+          status: status(b.status),
+          body: str(b.body, ""),
+          gate: gate
+            ? {
+                passed: gate.passed,
+                total: gate.total,
+                label: str(g.label, ""),
+                source: str(g.source),
+              }
+            : null,
+        };
+      });
+    return {
+      present: !!parity,
+      complete: complete && units > 0,
+      overall: complete && units > 0 ? ported / units : null,
+      ported: ported,
+      units: units,
+      surfaces: surfaces,
+      excluded: excluded,
+      excludedUnits: sum(excluded, "count"),
+      blocks: blocks,
+      rule: str(parity && parity.rule),
+      measuredAt: date(parity && parity.measuredAt),
+      commit: shortSha(parity && parity.commit),
+      baseline: baseline
+        ? {
+            channel: str(baseline.channel),
+            ref: str(baseline.ref),
+            commit: shortSha(baseline.commit),
+            fetchedAt: date(baseline.fetchedAt),
+            stale: baseline.stale === true,
+            hash: str(baseline.contentHash),
+            hashMatches:
+              !parity || !str(parity.baselineContentHash)
+                ? null
+                : str(parity.baselineContentHash) === str(baseline.contentHash),
+          }
+        : null,
+    };
+  }
+
+  function normalizeTelemetry(src) {
+    var tel = isObj(src.telemetry) ? src.telemetry : {};
+    var t = isObj(tel.totals) ? tel.totals : {};
+    var lines = isObj(src.totals) ? src.totals : {};
+    var passes = isObj(tel.passes)
+      ? Object.keys(tel.passes).map(function (id) {
+          var p = isObj(tel.passes[id]) ? tel.passes[id] : {};
+          var m = id.match(/^([a-z]+)-(.+)$/i);
+          return {
+            id: id,
+            label: m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) + " " + m[2].toUpperCase() : id,
+            tickets: count(p.tickets),
+            turns: count(p.turns),
+            toolCalls: count(p.toolCalls),
+            input: count(p.inputTokens),
+            output: count(p.outputTokens),
+            reasoning: count(p.reasoningTokens),
+            cacheRead: count(p.cacheReadTokens),
+            hit: cacheHit(count(p.cacheReadTokens), count(p.inputTokens)),
+            wallSeconds: count(p.waveWallSeconds),
+          };
+        })
+      : [];
+    var escalations = arr(tel.escalations).filter(isObj);
+    var byWorkers = count(lines.rustLinesByPiWorkers);
+    var byCoordinator = count(lines.rustLinesByCoordinator);
+    var attributed =
+      byWorkers !== null && byCoordinator !== null ? byWorkers + byCoordinator : null;
+    return {
+      tickets: count(t.tickets),
+      attempts: count(t.attempts),
+      turns: count(t.turns),
+      toolCalls: count(t.toolCalls),
+      input: count(t.inputTokens),
+      output: count(t.outputTokens),
+      reasoning: count(t.reasoningTokens),
+      cacheRead: count(t.cacheReadTokens),
+      hit: cacheHit(count(t.cacheReadTokens), count(t.inputTokens)),
+      laneSeconds: count(t.workerWallSecondsSum),
+      wallSeconds: count(t.waveWallSeconds),
+      breakerTrips: count(t.circuitBreakerTrips),
+      passes: passes,
+      escalations: escalations.length,
+      escalationLines: escalations.reduce(function (s, e) {
+        return s + (count(e.lines) || 0);
+      }, 0),
+      lines: {
+        workers: byWorkers,
+        coordinator: byCoordinator,
+        attributed: attributed,
+        workerShare: attributed ? byWorkers / attributed : null,
+        generated: count(lines.rustLinesGeneratedByPiTools),
+        inCrates: count(lines.rustLinesInCrates),
+      },
+    };
+  }
+
   function normalize(raw) {
     var src = isObj(raw) ? raw : {};
     var repo = isObj(src.repo) ? src.repo : {};
@@ -390,9 +675,20 @@
     var cadence = isObj(src.cadence) ? src.cadence : {};
 
     var phases = mergeById(PHASES, src.phases, normalizePhase);
+    attachReviews(phases, src);
     var phaseById = {};
     phases.forEach(function (p) {
       phaseById[p.id] = p;
+      var steps = stepsOf(p);
+      p.steps = {
+        total: steps.length,
+        done: steps.filter(function (s) {
+          return s.status === "done";
+        }).length,
+        active: steps.filter(function (s) {
+          return s.status === "in_progress";
+        }).length,
+      };
     });
 
     var crates = mergeById(CRATES, src.crates, normalizeCrate)
@@ -408,14 +704,13 @@
     var workers = arr(src.workers)
       .filter(isObj)
       .map(function (w, i) {
-        var cost = num(w.costPerToken);
         return {
           id: str(w.id, "worker-" + (i + 1)),
           model: str(w.model, "Unknown model"),
           runtime: str(w.runtime),
           accelerator: str(w.accelerator),
           local: w.local === true,
-          costPerToken: cost,
+          costPerToken: num(w.costPerToken),
         };
       });
 
@@ -439,24 +734,15 @@
     );
 
     var tickets = [];
+    var reviews = [];
     phases.forEach(function (p) {
       p.waves.forEach(function (w) {
-        w.tickets.forEach(function (t) {
+        w.tickets.concat(w.review ? w.review.fixes : []).forEach(function (t) {
           tickets.push({ ticket: t, wave: w, phase: p });
         });
+        if (w.review) reviews.push(w.review);
       });
     });
-
-    var totalWeight =
-      phases.reduce(function (s, p) {
-        return s + p.weight;
-      }, 0) || 1;
-    var overall = fraction(metrics.overallProgress);
-    if (overall === null)
-      overall =
-        phases.reduce(function (s, p) {
-          return s + p.weight * p.progress;
-        }, 0) / totalWeight;
 
     var rustTests = ratio(metrics.rustTests);
     var golden = ratio(metrics.goldenVectors);
@@ -468,24 +754,6 @@
       tickets.forEach(function (x) {
         golden = addRatio(golden, x.ticket.golden);
       });
-
-    var workerById = {};
-    workers.forEach(function (w) {
-      workerById[w.id] = w;
-    });
-    var assigned = tickets.filter(function (x) {
-      return x.ticket.worker;
-    });
-    var localAssigned = assigned.filter(function (x) {
-      var w = workerById[x.ticket.worker];
-      return w && w.local;
-    });
-    var localShare = fraction(metrics.localShare);
-    var localShareDerived = false;
-    if (localShare === null && assigned.length) {
-      localShare = localAssigned.length / assigned.length;
-      localShareDerived = true;
-    }
 
     var currentPhase =
       phaseById[str(current.phase)] ||
@@ -507,11 +775,12 @@
           return w.status === "in_progress";
         })[0] || null;
 
-    var start = 0;
+    var totalWeight =
+      phases.reduce(function (s, p) {
+        return s + p.weight;
+      }, 0) || 1;
     phases.forEach(function (p) {
       p.share = p.weight / totalWeight;
-      p.start = start;
-      start += p.share;
       p.crates = crates
         .filter(function (c) {
           return c.phase === p.id;
@@ -519,6 +788,10 @@
         .map(function (c) {
           return c.label;
         });
+    });
+
+    var closedReviews = reviews.filter(function (r) {
+      return r.status === "done";
     });
 
     return {
@@ -538,15 +811,17 @@
       workers: workers,
       pipeline: pipeline,
       tickets: tickets,
+      reviews: reviews,
+      parity: normalizeParity(src),
+      telemetry: normalizeTelemetry(src),
       metrics: {
-        overall: overall,
-        overallFromInput: fraction(metrics.overallProgress) !== null,
         rustTests: rustTests,
         golden: golden,
-        localShare: localShare,
-        localShareDerived: localShareDerived,
-        localAssigned: localAssigned.length,
-        assigned: assigned.length,
+        findingsClosed: closedReviews.length
+          ? closedReviews.reduce(function (s, r) {
+              return s + (r.closed || 0);
+            }, 0)
+          : null,
       },
       cadence: {
         nightlyEveryHours: num(cadence.nightlyEveryHours) || 3,
@@ -558,5 +833,10 @@
     };
   }
 
-  root.T3RustModel = { normalize: normalize, PHASES: PHASES, CRATES: CRATES };
+  root.T3RustModel = {
+    normalize: normalize,
+    PHASES: PHASES,
+    CRATES: CRATES,
+    SURFACES: SURFACES,
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);

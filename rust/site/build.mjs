@@ -20,7 +20,7 @@ const DIST = join(SITE, "dist");
 const DOMAIN = "t3-rust.omaralex.dev";
 const CANONICAL = `https://${DOMAIN}/`;
 const DESCRIPTION =
-  "Unofficial, public progress of the T3 Code port from TypeScript to Rust: phases, crates, golden parity and the local-model pipeline writing it.";
+  "Unofficial, public progress of the T3 Code port from TypeScript to Rust: total parity measured unit by unit against t3code, the plan, and the three-model pipeline writing it.";
 
 const { values: args } = NodeUtil.parseArgs({ options: { source: { type: "string" } } });
 
@@ -95,12 +95,12 @@ await Promise.all([
   ].map((f) => copyFile(join(SRC, "fonts", f), join(DIST, "fonts", f))),
 ]);
 
-const m = model.metrics;
+const parity = model.parity;
 console.log(
   [
     `source   ${sourceLabel}`,
     `phase    ${model.current.phase.id} ${model.current.phase.title}${model.current.wave ? ` · wave ${model.current.wave.id}` : ""}`,
-    `overall  ${T3RustRender.pct(m.overall)}  tickets ${model.tickets.length}  workers ${model.workers.length}`,
+    `total    ${T3RustRender.pct1(parity.overall)}  (${parity.ported} / ${parity.units} units)  tickets ${model.tickets.length}  workers ${model.workers.length}`,
     `output   ${relative(process.cwd(), DIST) || "."}/`,
   ].join("\n"),
 );

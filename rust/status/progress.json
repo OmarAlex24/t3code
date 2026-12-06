@@ -48,7 +48,7 @@
       "waves": [
         {
           "id": "1A",
-          "title": "Contracts, shared, SQLite + adversarial review 1A (2 P0, 8 P1 closed)",
+          "title": "Foundation: contracts, shared utilities, SQLite",
           "status": "done",
           "tickets": [
             {
@@ -281,7 +281,7 @@
         },
         {
           "id": "1B",
-          "title": "Contracts, RPC wire and SQLite schema",
+          "title": "Contracts, Effect RPC v4.2 wire, 131 SQLite migrations",
           "status": "done",
           "tickets": [
             {
@@ -429,7 +429,7 @@
         },
         {
           "id": "1C",
-          "title": "Server shell",
+          "title": "Live WebSocket vertical slice",
           "status": "pending",
           "tickets": [
             {
@@ -772,7 +772,10 @@
       "status": "closed",
       "p0Closed": 2,
       "p1Closed": 8,
-      "closedIn": ["770e461988", "46846cbb44", "3528628e20", "b25cfebe02", "a0bd99f453"]
+      "closedIn": ["770e461988", "46846cbb44", "3528628e20", "b25cfebe02", "a0bd99f453"],
+      "evidence": [
+        "DateTimeUtc parity checked by a 161k-input differential fuzz against V8 (R1A-A)"
+      ]
     }
   },
   "toolchain": {
@@ -785,6 +788,89 @@
       "sharedSccacheDir": "~/.cache/sccache",
       "privateTargetDirs": "~/.cache/t3-rust-target/<lane>"
     }
+  },
+  "parity": {
+    "measuredAt": "2026-12-06T04:10:00Z",
+    "commit": "6fdd934a75",
+    "baselineContentHash": "c8d85e15d6313252b56091f68313eaed",
+    "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
+    "surfaces": [
+      {
+        "id": "migrations",
+        "ported": 131,
+        "total": 131,
+        "criterion": "statev2 migrations 1..=131 run by t3-sqlite, and the resulting schema matches the TypeScript reference.",
+        "evidence": "rust/golden/sqlite/migrations_sql.json"
+      },
+      {
+        "id": "schemas",
+        "ported": 78,
+        "criterion": "everdoc schema entities, matched by name and source file, whose golden samples Rust re-encodes byte for byte.",
+        "note": "Entity IDs and union variants have golden coverage too but are not separate everdoc entities, so they are not counted.",
+        "evidence": "rust/golden/contracts/*.json, rust/golden/wire/rpc_v4.json"
+      },
+      {
+        "id": "rpc",
+        "ported": 0,
+        "note": "The Effect RPC v4.2 wire codec passes 509 of 509 vectors. No method is served until Wave 1C."
+      },
+      {
+        "id": "http",
+        "ported": 0,
+        "note": "t3-rpc has the environment HTTP route types. No route is served yet."
+      },
+      { "id": "mcp", "ported": 0 },
+      { "id": "cli", "ported": 0 },
+      { "id": "flows", "ported": 0 },
+      { "id": "processes", "ported": 0 },
+      { "id": "env", "ported": 0 }
+    ],
+    "excluded": [
+      { "kind": "ipc-channel", "label": "desktop IPC channels", "count": 163 },
+      { "kind": "route", "label": "web routes", "count": 47 },
+      { "kind": "event", "label": "events", "count": 7 }
+    ],
+    "blocks": [
+      {
+        "id": "orchestration-v2",
+        "title": "Orchestration V2",
+        "phase": "F2",
+        "status": "pending",
+        "body": "The event-sourced Orchestrator, EventSink and EffectWorker. It ships when Rust replays the TypeScript testkit's provider transcripts to the same events.",
+        "gate": {
+          "label": "NDJSON transcripts replayed",
+          "passed": 0,
+          "total": 161,
+          "source": "98 scenarios in apps/server/src/orchestration-v2/testkit/fixtures"
+        }
+      },
+      {
+        "id": "providers",
+        "title": "Pure providers",
+        "phase": "F3",
+        "status": "pending",
+        "body": "Provider adapters as pure Rust over the same CLIs and agents, plus the t3 binary as a drop-in for the Node server.",
+        "gate": {
+          "label": "provider adapters ported",
+          "passed": 0,
+          "total": 10,
+          "source": "Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code and fx (AGENTS.md)"
+        }
+      },
+      {
+        "id": "rune-ui",
+        "title": "Native Rune UI",
+        "phase": "F4",
+        "status": "pending",
+        "body": "The client UI on anomalyco/rune, checked screen by screen against apps/web with headless PNG renders.",
+        "gate": {
+          "label": "web routes rendered natively",
+          "passed": 0,
+          "total": 47,
+          "source": "everdoc route entities in @t3tools/web"
+        }
+      }
+    ]
   },
   "upstreamBaseline": {
     "source": "https://t3code.everdoc.dev/stable/snapshot.json",

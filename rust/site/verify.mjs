@@ -11,6 +11,7 @@ import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
+import * as NodeVM from "node:vm";
 
 const { readFile, mkdir, readdir } = NodeFSP;
 const { dirname, extname, join, normalize, resolve } = NodePath;
@@ -37,6 +38,22 @@ async function loadPlaywright() {
     if (!dir) throw new Error("playwright-core not found in node_modules; run `vp i` first");
     return require(join(pnpm, dir, "node_modules/playwright-core"));
   }
+}
+
+// Independent of model.js: baseline counts are the denominators, migrations carry their own total.
+function expectedParity(data) {
+  const parity = data.parity;
+  const baseline = data.upstreamBaseline;
+  if (!parity || !baseline || !Array.isArray(parity.surfaces)) return null;
+  const rows = parity.surfaces.map((s) => ({
+    id: s.id,
+    ported: s.ported,
+    total: s.id === "migrations" ? s.total : baseline[s.id],
+  }));
+  if (rows.some((r) => typeof r.ported !== "number" || typeof r.total !== "number")) return null;
+  const ported = rows.reduce((n, r) => n + r.ported, 0);
+  const units = rows.reduce((n, r) => n + r.total, 0);
+  return { rows, ported, units, overall: ported / units };
 }
 
 const build = NodeChildProcess.spawnSync(
@@ -164,7 +181,14 @@ try {
     await context.close();
   }
 
-  // Interactions on desktop dark.
+  // Numbers: the hero total and every ledger row must equal an independent recomputation from
+  // the published progress.json, so a render bug cannot invent or inflate a figure.
+  const data = JSON.parse(await readFile(join(DIST, "progress.json"), "utf8"));
+  const expected = expectedParity(data);
+  const fmt1 = (v) => (v === 0 ? "0%" : v >= 1 ? "100%" : `${(v * 100).toFixed(1)}%`);
+  const fmtInt = (n) => n.toLocaleString("en-US");
+
+  // Interactions and content on desktop dark.
   {
     const { context, page, errors } = await open(base, DESKTOP, null);
     check(
@@ -176,13 +200,83 @@ try {
     );
     check(fetched, "http: progress.json fetched at runtime");
 
-    await page.click('.ms[data-phase="F2"]');
-    const ro = await page.textContent(".ro-title");
-    check(ro.trim() === "Orchestrator", `milestone F2 updates readout (${ro.trim()})`);
+    const total = await page.getAttribute(".tot-v", "data-total");
     check(
-      await page.isVisible('.seg[data-phase="F2"][data-focus="true"]'),
-      "milestone F2 highlights its rule segment",
+      expected !== null && total === fmt1(expected.overall),
+      `hero total ${total} = Σ ported / Σ units${expected ? ` = ${expected.ported} / ${expected.units} = ${fmt1(expected.overall)}` : " (no parity data)"}`,
     );
+    check(
+      expected !== null && expected.overall < 0.1,
+      `hero total is a single-digit share (${total})`,
+    );
+    check(
+      (await page.getAttribute("[data-ledger-total]", "data-ledger-total")) === total &&
+        (await page.textContent(".needle-tag")).trim() === total,
+      "ledger total and loupe needle match the hero",
+    );
+    const rows = await page.$$eval(".lg-row[data-surface]", (els) =>
+      els.map((e) => ({ id: e.dataset.surface, n: e.querySelector(".lg-n").textContent.trim() })),
+    );
+    const wrongRows = (expected ? expected.rows : []).filter((r) => {
+      const shown = rows.find((x) => x.id === r.id);
+      return !shown || shown.n.replace(/\s+/g, " ") !== `${fmtInt(r.ported)} / ${fmtInt(r.total)}`;
+    });
+    check(
+      expected !== null && rows.length === expected.rows.length && wrongRows.length === 0,
+      `ledger rows match progress.json (${rows.length} surfaces${wrongRows.length ? `; wrong: ${wrongRows.map((r) => r.id).join(", ")}` : ""})`,
+    );
+    check(
+      expected !== null &&
+        (await page.textContent(".formula")).includes(
+          `${fmtInt(expected.ported)} ÷ ${fmtInt(expected.units)}`,
+        ),
+      "formula shows Σ ported ÷ Σ units",
+    );
+    check(
+      !/\b25%/.test(await page.textContent(".hero")),
+      "hero no longer shows the phase-weighted 25%",
+    );
+
+    const tokensFor = async (role) =>
+      (await page.textContent(`.mdl[data-role="${role}"] [data-row="tokens"] dd`)).trim();
+    for (const role of ["architect", "foreman"]) {
+      const t = await tokensFor(role);
+      check(
+        t === "Not metered in repo" && !/\d/.test(t),
+        `${role} tokens read "Not metered in repo", no figure (${t})`,
+      );
+    }
+    const qTokens = await tokensFor("workers");
+    const tt = data.telemetry?.totals ?? {};
+    check(
+      qTokens.includes(fmtInt(tt.inputTokens)) && qTokens.includes(fmtInt(tt.outputTokens)),
+      `Qwen4 tokens come from telemetry.totals (${qTokens})`,
+    );
+    const lines = data.totals ?? {};
+    const share = (await page.textContent(".kpi:nth-child(3) .kpi-value")).trim();
+    const wantShare = `${(Math.round((lines.rustLinesByPiWorkers / (lines.rustLinesByPiWorkers + lines.rustLinesByCoordinator)) * 1000) / 10).toFixed(1)}%`;
+    check(share === wantShare, `Qwen4 line share is workers / (workers + coordinator) (${share})`);
+
+    const markOf = (kind, id) =>
+      page.getAttribute(
+        `.ck-row[data-kind="${kind}"]:has(.ck-id:text-is("${id}")) .ck`,
+        "data-status",
+      );
+    check(
+      (await markOf("wave", "Wave 1B")) === "in_progress",
+      "checklist: Wave 1B is [~] until review 1B closes",
+    );
+    check(
+      (
+        await page.textContent('.ck-row[data-kind="review"]:has(.ck-id:text-is("Review 1A")) .seal')
+      ).trim() === "Sealed" && (await markOf("review", "Review 1B")) === "pending",
+      "checklist: review 1A sealed, review 1B not started",
+    );
+    check((await page.$$(".ck-group")).length === 6, "checklist lists F0 through F5");
+
+    await page.click('.ms[data-phase="F2"]');
+    const ro = (await page.textContent(".ro-title")).trim();
+    check(ro.startsWith("Orchestrator"), `milestone F2 updates readout (${ro})`);
     check(
       (await page.getAttribute('.ms[data-phase="F2"]', "aria-pressed")) === "true",
       "milestone F2 is aria-pressed",
@@ -190,23 +284,33 @@ try {
 
     await page.click('.map-wide .cm-crate[data-phase="F4"] >> nth=0');
     check(
-      (await page.textContent(".ro-title")).trim() === "Rune Native UI",
+      (await page.textContent(".ro-title")).trim().startsWith("Native UI"),
       "crate block selects its phase",
     );
 
+    const allRows = await page.$$eval(".ck-list .ck-row", (els) => els.length);
     await page.click('[data-action="filter-status"][data-value="done"]');
-    const statuses = await page.$$eval(".ex-list .ex-status .st", (els) =>
+    const statuses = await page.$$eval(".ck-list .ck-row:not(.is-context)", (els) =>
       els.map((e) => e.dataset.status),
     );
     check(
       statuses.length > 0 && statuses.every((s) => s === "done"),
-      `status filter done shows only done rows (${statuses.length})`,
+      `status filter "Closed" shows only closed rows (${statuses.length})`,
     );
     await page.click('[data-action="filter-phase"][data-value="F2"]');
     check(await page.isVisible(".ex-empty"), "empty filter combination shows a way out");
     await page.click('[data-action="clear-filters"]');
-    const all = await page.$$eval(".ex-list .ex-row", (els) => els.length);
-    check(all >= 10, `clear filters restores all rows (${all})`);
+    const restored = await page.$$eval(".ck-list .ck-row", (els) => els.length);
+    check(
+      restored === allRows && restored >= 20,
+      `clear filters restores the whole plan (${restored})`,
+    );
+
+    check(
+      (await page.textContent(".tag")).trim() === "Unofficial" &&
+        (await page.$('.foot-legal a[href$="TRADEMARK.md"]')) !== null,
+      "Unofficial tag and TRADEMARK.md note present",
+    );
 
     await page.click("#theme-toggle");
     check(
@@ -229,11 +333,11 @@ try {
   {
     const url = NodeURL.pathToFileURL(join(DIST, "index.html")).href;
     const { context, page, errors } = await open(url, DESKTOP, null);
-    const kpi = await page.textContent(".kpi .kpi-value");
+    const total = await page.getAttribute(".tot-v", "data-total");
     const title = await page.textContent(".ro-title");
     check(
-      kpi.trim().length > 0 && title.trim().length > 0,
-      `file://: renders (overall ${kpi.trim()}, focus ${title.trim()})`,
+      expected !== null && total === fmt1(expected.overall) && title.trim().length > 0,
+      `file://: renders (total ${total}, focus ${title.trim()})`,
     );
     await page.click('.ms[data-phase="F0"]');
     check((await page.textContent(".ro-title")).trim() === "Infra", "file://: interactions work");
@@ -244,6 +348,22 @@ try {
       `file://: 0 console errors${errors.length ? ` (${errors.join(" | ")})` : ""}`,
     );
     await context.close();
+  }
+
+  // Without a parity block the hero says so instead of falling back to a phase-weighted figure.
+  {
+    const sandbox = NodeVM.createContext({});
+    for (const f of ["model.js", "render.js"])
+      NodeVM.runInContext(await readFile(join(SITE, "src", f), "utf8"), sandbox);
+    const withoutParity = Object.assign({}, data, { parity: undefined });
+    const model = sandbox.T3RustModel.normalize(withoutParity);
+    const out = sandbox.T3RustRender.regions(model, sandbox.T3RustRender.initialState(model), {});
+    check(
+      model.parity.overall === null &&
+        out.total.includes('data-total=""') &&
+        !/\d%/.test(out.total),
+      "no parity block: hero shows — and no percentage",
+    );
   }
 
   // Head metadata.

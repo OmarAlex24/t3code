@@ -6,6 +6,7 @@ The site at `https://t3-rust.omaralex.dev` renders one JSON file. The migration 
 node rust/site/build.mjs                    # rust/status/progress.json, else data/progress.initial.json
 node rust/site/build.mjs --source file.json # any other file
 node rust/site/verify.mjs                   # build + headless Chrome checks, PNGs in /tmp/rust-site-preview
+                                            # (recomputes the total from dist/progress.json and checks every ledger row)
 ```
 
 `dist/` is self-contained static output: `index.html` (prerendered, with the source JSON embedded), `styles.css`, `app.js`, `progress.json`, `favicon.svg`, `fonts/`, `CNAME`. It works from `file://` and from any static host. Over HTTP the page also fetches `progress.json` with `no-store` and re-renders if the deployed copy differs from the embedded one. That means you can refresh the data by replacing only `dist/progress.json`, without rebuilding.
@@ -32,8 +33,7 @@ Every field is optional. The values below are examples.
       "id": "F1", // F0..F5 are canonical, see below
       "title": "Core/RPC/SQLite",
       "status": "in_progress",
-      "weight": 30, // relative effort, any positive number
-      "progress": 0.4, // 0..1 or 0..100. Overrides the derived value.
+      "weight": 30, // planning estimate of relative effort, any positive number
       "commit": "f8c8b4c5a3",
       "summary": "One sentence shown in the phase readout.",
       "deliverables": [{ "title": "sccache build cache", "status": "done" }],
@@ -41,6 +41,15 @@ Every field is optional. The values below are examples.
         {
           "id": "1A",
           "status": "in_progress", // default: derived from its tickets
+          // optional; or top-level `review` / `review.previous` / `reviews[]` matched by id suffix (adversarial-1a → 1A)
+          "review": {
+            "id": "adversarial-1a",
+            "status": "closed",
+            "p0Closed": 2,
+            "p1Closed": 8,
+            "closedIn": ["770e461988"],
+            "evidence": ["..."],
+          },
           "tickets": [
             {
               "id": "F1-01",
@@ -79,10 +88,76 @@ Every field is optional. The values below are examples.
   ],
 
   "metrics": {
-    "overallProgress": 0.12, // overrides the weighted value
     "rustTests": { "passed": 1204, "total": 1250 },
     "goldenVectors": { "passed": 412, "total": 430 },
-    "localShare": 0.87, // share of generated code from local workers
+  },
+
+  // Denominators: written by rust/scripts/sync-everdoc-counts.mjs, which replaces this key wholesale.
+  "upstreamBaseline": {
+    "schemas": 4202,
+    "rpc": 299,
+    "http": 117,
+    "cli": 151,
+    "mcp": 99,
+    "processes": 72,
+    "env": 370,
+    "flows": 767,
+    "commit": "c0eed7328d…",
+    "ref": "v0.1.14",
+    "channel": "stable",
+    "fetchedAt": "…",
+    "stale": false,
+    "contentHash": "…",
+  },
+
+  // Numerators. A separate key so the baseline sync never overwrites it.
+  "parity": {
+    "baselineContentHash": "…", // the upstreamBaseline these counts were measured against
+    "surfaces": [
+      // ids: migrations, schemas, rpc, http, mcp, cli, flows, processes, env
+      { "id": "migrations", "ported": 131, "total": 131, "criterion": "…", "note": "…" }, // only migrations carries `total`
+      { "id": "schemas", "ported": 78, "criterion": "…" },
+    ],
+    "excluded": [{ "kind": "ipc-channel", "label": "desktop IPC channels", "count": 163 }], // listed, not counted
+    "blocks": [
+      {
+        "id": "orchestration-v2",
+        "title": "Orchestration V2",
+        "phase": "F2",
+        "status": "pending",
+        "body": "…",
+        "gate": {
+          "label": "NDJSON transcripts replayed",
+          "passed": 0,
+          "total": 161,
+          "source": "…",
+        },
+      },
+    ],
+  },
+
+  "totals": {
+    "rustLinesByPiWorkers": 16170,
+    "rustLinesByCoordinator": 809,
+    "rustLinesGeneratedByPiTools": 6088,
+    "rustLinesInCrates": 22849,
+  },
+  "telemetry": {
+    "totals": {
+      "tickets": 11,
+      "attempts": 11,
+      "turns": 982,
+      "toolCalls": 1056,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 0,
+      "workerWallSecondsSum": 0,
+      "waveWallSeconds": 0,
+      "circuitBreakerTrips": 0,
+    },
+    "passes": { "wave-1a": { "…": "same fields as totals" } },
+    "escalations": [{ "ticket": "F1-03", "lines": 13, "reason": "…" }],
   },
 
   "cadence": {
@@ -97,11 +172,12 @@ Every field is optional. The values below are examples.
 
 ## Rules the page applies
 
-- **Status** is `done`, `in_progress` or `pending`. Aliases are accepted (`complete`, `merged`, `active`, `running`, `wip`, `review`, `in-progress`…). Anything unknown counts as `pending`.
-- **Phases** `F0`–`F5` are always shown in order, even if absent, with default titles and weights (5 / 30 / 20 / 20 / 20 / 5). Phases are merged by `id`. Extra ids are appended after `F5`.
-- **Phase progress** comes from `progress` when given. Otherwise `done` is 1 and `pending` is 0. An `in_progress` phase takes the mean of its waves, where each wave counts done tickets over total tickets. With no waves it uses its deliverables, and with nothing to count it is 0.
-- **Overall progress** comes from `metrics.overallProgress`, else Σ(weight × progress) / Σ weight.
+- **Status** is `done`, `in_progress` or `pending`. Aliases are accepted (`complete`, `merged`, `closed`, `sealed`, `active`, `running`, `wip`, `review`, `open`, `in-progress`…). Anything unknown counts as `pending`.
+- **Total** (the hero figure) is Σ `parity.surfaces[].ported` ÷ Σ totals, where each total is the matching `upstreamBaseline` count and migrations use their own `total`. Every unit weighs the same. A `ported` above its total is clamped. If `parity` is missing, or any surface lacks a number, the hero shows "—"; nothing falls back to phase weights. There is no override field.
+- **Phases** `F0`–`F5` are always shown in order, even if absent, with default titles and weights (5 / 30 / 20 / 20 / 20 / 5). Phases are merged by `id`. Extra ids are appended after `F5`. Weights only appear as a "planning estimate".
+- **Steps** (roadmap milestones) are a phase's waves plus each wave's review, or its deliverables when it has no waves. A wave whose status is `done` but whose review is not shows as open (`[~]`). Review-fix tickets whose id starts with `R` + the wave id (`R1A-A`) are listed under that review.
 - **Rust tests** and **golden vectors** come from `metrics`, else the sum of the ticket-level `tests` and `golden` values. With neither, the KPI shows "—" and says no run has been reported.
-- **Local share** comes from `metrics.localShare`, else the share of assigned tickets whose worker has `local: true`. The KPI note says which of the two it is.
+- **Qwen4 share** is `totals.rustLinesByPiWorkers` ÷ (`rustLinesByPiWorkers` + `rustLinesByCoordinator`). Generated lines are shown apart.
+- **Tokens** come only from `telemetry`. Prompt cache hit is `cacheReadTokens` ÷ (`cacheReadTokens` + `inputTokens`), the same definition as the per-ticket `promptCacheHitRatio`. Models without telemetry show "Not metered in repo", never an estimate.
 - **Crates** inherit their status from their phase unless they set `status`. Crate `col`/`row`/`colSpan`/`rowSpan` place a block on the 3-column, 5-row section drawing. An extra crate without a position is skipped.
 - Every string is HTML-escaped before rendering, and the embedded copy escapes `<`.

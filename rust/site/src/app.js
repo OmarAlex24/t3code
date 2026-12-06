@@ -23,8 +23,8 @@
     regionEls[el.dataset.region] = el;
   });
 
-  const FOCUS_REGIONS = ["readout", "rule", "milestones", "map-wide", "map-narrow"];
-  const FILTER_REGIONS = ["filters", "explorer"];
+  const FOCUS_REGIONS = ["readout", "milestones", "map-wide", "map-narrow"];
+  const FILTER_REGIONS = ["filters", "checklist"];
 
   function paint(names) {
     const active = document.activeElement;
