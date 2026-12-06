@@ -25,6 +25,12 @@ fn main() {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
-    let code = runtime().block_on(t3_server::run(std::env::args().skip(1)));
+    // The bootstrap envelope is read before the runtime exists: its own descriptors would reuse
+    // the descriptor number the desktop app passes.
+    let prepared = match t3_server::prepare(std::env::args().skip(1)) {
+        Ok(prepared) => prepared,
+        Err(error) => std::process::exit(t3_server::report_startup_error(&error)),
+    };
+    let code = runtime().block_on(t3_server::serve(prepared));
     std::process::exit(code);
 }

@@ -17,6 +17,8 @@ use crate::handlers::ServerContext;
 
 /// The environment descriptor route.
 pub const ENVIRONMENT_DESCRIPTOR_PATH: &str = "/.well-known/t3/environment";
+/// The largest request body every route accepts.
+pub const MAX_REQUEST_BODY_BYTES: usize = 1024 * 1024;
 
 /// What the HTTP routes share.
 #[derive(Clone)]
@@ -24,14 +26,17 @@ struct AppState {
     ctx: Arc<ServerContext>,
 }
 
-/// The app: the readiness proof, the environment descriptor, then the RPC transport routes.
+/// The app: the readiness proof, the environment descriptor, the RPC transport routes, then the
+/// body limit and the browser API CORS layer over the whole router.
 pub fn app(ctx: Arc<ServerContext>, rpc: t3_rpc::ws::RpcState) -> axum::Router {
     let state = AppState { ctx };
-    axum::Router::new()
+    let router = axum::Router::new()
         .route(DESKTOP_READINESS_PROOF_PATH, get(readiness_proof))
         .route(ENVIRONMENT_DESCRIPTOR_PATH, get(environment_descriptor))
         .with_state(state)
-        .merge(t3_rpc::ws::rpc_routes(rpc))
+        .merge(t3_rpc::ws::rpc_routes(rpc));
+    let router = router.layer(axum::extract::DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES));
+    t3_rpc::cors::with_browser_api_cors(router)
 }
 
 /// `layerDesktopReadinessProofRoute`: the proof only for a launch that was handed a secret.
@@ -86,14 +91,13 @@ fn not_found() -> Response {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use axum::body::Body;
     use http_body_util::BodyExt;
     use t3_contracts::EnvironmentId;
     use t3_contracts::base::WireString as _;
-    use t3_shared::crypto::desktop_readiness_proof::is_valid_desktop_readiness_proof;
-
-    use super::*;
     use t3_shared::crypto::desktop_readiness_proof::DESKTOP_READINESS_CHALLENGE_MAX_LENGTH;
+    use t3_shared::crypto::desktop_readiness_proof::is_valid_desktop_readiness_proof;
 
     fn test_context(secret: Option<&str>) -> Arc<ServerContext> {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -190,5 +194,98 @@ mod tests {
         );
         let (status, _) = get(Some("secret"), "/nope").await;
         assert_eq!(status, StatusCode::NOT_FOUND, "case unknown path");
+    }
+
+    async fn send(method: axum::http::Method, path: &str, body: Body) -> axum::response::Response {
+        let router = app(test_context(Some("secret")), rpc_state());
+        tower::ServiceExt::oneshot(
+            router,
+            axum::http::Request::builder()
+                .method(method)
+                .uri(path)
+                .body(body)
+                .expect("request"),
+        )
+        .await
+        .expect("response")
+    }
+
+    async fn send_with_length(path: &str, length: u64, body: Vec<u8>) -> axum::response::Response {
+        let router = app(test_context(Some("secret")), rpc_state());
+        tower::ServiceExt::oneshot(
+            router,
+            axum::http::Request::builder()
+                .method(axum::http::Method::POST)
+                .uri(path)
+                .header(axum::http::header::CONTENT_LENGTH, length)
+                .header(
+                    axum::http::header::CONTENT_TYPE,
+                    "application/x-www-form-urlencoded",
+                )
+                .body(Body::from(body))
+                .expect("request"),
+        )
+        .await
+        .expect("response")
+    }
+
+    #[tokio::test]
+    async fn cors_covers_every_route_and_the_body_limit_answers_413() {
+        let preflight = send(axum::http::Method::OPTIONS, "/oauth/token", Body::empty()).await;
+        assert_eq!(
+            preflight.status(),
+            StatusCode::NO_CONTENT,
+            "case the oauth preflight"
+        );
+        assert_eq!(
+            preflight
+                .headers()
+                .get(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|value| value.to_str().ok()),
+            Some("*"),
+            "case the oauth preflight origin"
+        );
+
+        let descriptor = send(
+            axum::http::Method::GET,
+            ENVIRONMENT_DESCRIPTOR_PATH,
+            Body::empty(),
+        )
+        .await;
+        assert_eq!(
+            descriptor.status(),
+            StatusCode::OK,
+            "case the descriptor status"
+        );
+        assert_eq!(
+            descriptor
+                .headers()
+                .get(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|value| value.to_str().ok()),
+            Some("*"),
+            "case the descriptor origin"
+        );
+
+        let fallback = send(axum::http::Method::GET, "/nope", Body::empty()).await;
+        assert_eq!(
+            fallback
+                .headers()
+                .get(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|value| value.to_str().ok()),
+            Some("*"),
+            "case the unknown path origin"
+        );
+
+        let oversized = send_with_length(
+            "/oauth/token",
+            MAX_REQUEST_BODY_BYTES as u64 * 2,
+            vec![b'x'; MAX_REQUEST_BODY_BYTES * 2],
+        )
+        .await;
+        assert_eq!(
+            oversized.status(),
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "case a 2 MiB body"
+        );
     }
 }

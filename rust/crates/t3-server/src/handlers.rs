@@ -91,7 +91,7 @@ pub fn build_server_config(inputs: &ConfigInputs) -> Result<ServerConfig, Server
             arch: host_arch(),
             machine: None,
         },
-        server_version: trimmed("the server version", env!("CARGO_PKG_VERSION"))?,
+        server_version: trimmed("the server version", env!("T3_SERVER_VERSION"))?,
         orchestration_protocol_version: Some(safe_int(
             "the orchestration protocol version",
             ORCHESTRATION_PROTOCOL_VERSION,
@@ -240,6 +240,39 @@ fn observability(logs_dir: &std::path::Path) -> Result<ServerObservability, Serv
     })
 }
 
+/// The `server.getConfig` and `server.probe` payload: `Schema.Struct({})`, so any JSON object
+/// decodes and anything else does not.
+#[derive(Debug, serde::Deserialize)]
+struct EmptyPayload {}
+
+/// The `subscribeServerConfig` payload: every flag is optional and may be `null`.
+#[derive(Debug, Default, serde::Deserialize)]
+// The server publishes one static snapshot, so the flags are decoded but not read yet.
+#[allow(dead_code)]
+#[serde(default, rename_all = "camelCase")]
+struct SubscribeServerConfigPayload {
+    /// Omit the keybinding snapshot.
+    omit_keybindings: Option<bool>,
+    /// Send environment themes.
+    environment_themes: Option<bool>,
+    /// Send usage limit sources.
+    usage_limit_sources: Option<bool>,
+    /// Send host pressure.
+    host_pressure: Option<bool>,
+    /// Run the usage limits command.
+    usage_limits_command: Option<bool>,
+    /// Snapshot workspaces on demand.
+    workspace_snapshots_on_demand: Option<bool>,
+    /// List provider catalogs on demand.
+    provider_catalogs_on_demand: Option<bool>,
+    /// Send provider catalog digests.
+    provider_catalog_digests: Option<bool>,
+    /// Send provider status deltas.
+    provider_status_deltas: Option<bool>,
+    /// Send model capability profiles.
+    model_capability_profiles: Option<bool>,
+}
+
 /// The handlers the RPC transport serves. The shell snapshot RPCs stay unserved until the
 /// shell-thread projection is ported; the transport fails them closed.
 #[must_use]
@@ -247,16 +280,33 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let config_context = Arc::clone(ctx);
     let stream_context = Arc::clone(ctx);
     RpcRouter::new()
-        .unary("server.getConfig", move |_context| {
-            let ctx = Arc::clone(&config_context);
-            async move { config_value(&ctx).map_err(|error| rpc_defect(&error)) }
-        })
-        .unary("server.probe", |_context| async move {
-            probe().map_err(|error| rpc_defect(&error))
-        })
-        .stream("subscribeServerConfig", move |_context| {
-            subscribe_server_config(Arc::clone(&stream_context))
-        })
+        .typed_unary(
+            "server.getConfig",
+            move |_context, _payload: EmptyPayload| {
+                let ctx = Arc::clone(&config_context);
+                async move {
+                    match config_value(&ctx) {
+                        Ok(value) => Ok(value),
+                        Err(error) => Err(rpc_defect(&error)),
+                    }
+                }
+            },
+        )
+        .typed_unary(
+            "server.probe",
+            |_context, _payload: EmptyPayload| async move {
+                match probe() {
+                    Ok(value) => Ok(value),
+                    Err(error) => Err(rpc_defect(&error)),
+                }
+            },
+        )
+        .typed_stream(
+            "subscribeServerConfig",
+            move |_context, _payload: SubscribeServerConfigPayload| {
+                subscribe_server_config(Arc::clone(&stream_context))
+            },
+        )
 }
 
 fn config_value(ctx: &ServerContext) -> Result<Value, ServerError> {
@@ -502,6 +552,114 @@ mod tests {
                 .await
                 .is_err(),
             "case the stream stays pending after the snapshot"
+        );
+    }
+
+    /// Every payload the TS schemas of the three served methods accept.
+    fn accepted_payloads() -> Vec<(&'static str, Value)> {
+        vec![
+            ("server.getConfig", json!({})),
+            ("server.getConfig", json!({ "a": 1 })),
+            ("server.getConfig", json!([])),
+            ("server.probe", json!({})),
+            ("server.probe", json!({ "a": 1 })),
+            ("server.probe", json!([])),
+            ("subscribeServerConfig", json!({})),
+            (
+                "subscribeServerConfig",
+                json!({ "omitKeybindings": true, "hostPressure": null }),
+            ),
+            ("subscribeServerConfig", json!({ "unknownKey": 3 })),
+        ]
+    }
+
+    /// Every payload the TS schemas of the three served methods reject.
+    fn rejected_payloads() -> Vec<(&'static str, Value)> {
+        vec![
+            ("server.getConfig", Value::Null),
+            ("server.getConfig", json!("text")),
+            ("server.getConfig", json!(1)),
+            ("server.probe", Value::Null),
+            ("server.probe", json!("text")),
+            ("server.probe", json!(1)),
+            ("subscribeServerConfig", Value::Null),
+            ("subscribeServerConfig", json!({ "omitKeybindings": "bad" })),
+            ("subscribeServerConfig", json!({ "hostPressure": 1 })),
+            (
+                "subscribeServerConfig",
+                json!({ "modelCapabilityProfiles": "yes" }),
+            ),
+        ]
+    }
+
+    #[tokio::test]
+    async fn every_rpc_payload_is_validated_against_its_schema() {
+        let (_dir, ctx) = context();
+        let router = rpc_router(&ctx);
+        let mut checked = 0;
+        for (method, payload) in accepted_payloads() {
+            assert!(
+                router.validate(method, &payload).is_ok(),
+                "case {method} accepts {payload}"
+            );
+            checked += 1;
+        }
+        for (method, payload) in rejected_payloads() {
+            let reason = router
+                .validate(method, &payload)
+                .expect_err(&format!("case {method} rejects {payload}"));
+            assert!(
+                reason.contains(method),
+                "case {method} names the method, got {reason}"
+            );
+            checked += 1;
+        }
+        assert!(checked >= 19, "case {checked} payloads were checked");
+    }
+
+    #[tokio::test]
+    async fn an_invalid_payload_is_answered_before_the_handler_runs() {
+        let (_dir, ctx) = context();
+        let router = rpc_router(&ctx);
+        let failure = unary(&router, "server.probe")(request_context(json!("nope")))
+            .await
+            .expect_err("a string payload does not decode");
+        match failure {
+            RpcFailure::Die(cause) => {
+                assert!(
+                    cause.to_string().contains("server.probe"),
+                    "case the die cause names the method, got {cause}"
+                );
+            }
+            RpcFailure::Fail(cause) => panic!("case the transport fails closed, got {cause:?}"),
+        }
+    }
+
+    #[test]
+    fn the_server_version_is_the_typescript_package_version() {
+        let package_json = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../apps/server/package.json");
+        let raw = std::fs::read_to_string(&package_json).expect("the TS server package.json");
+        let expected = raw
+            .parse::<Value>()
+            .expect("parse package.json")
+            .get("version")
+            .and_then(Value::as_str)
+            .expect("the version string")
+            .to_owned();
+        assert_eq!(
+            env!("T3_SERVER_VERSION"),
+            expected,
+            "case the build version"
+        );
+        assert_ne!(expected, "0.0.0", "case the real server version");
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = build_server_config(&config_inputs(dir.path())).expect("server config");
+        assert_eq!(
+            config.environment.server_version.as_str(),
+            expected,
+            "case the built server version"
         );
     }
 }

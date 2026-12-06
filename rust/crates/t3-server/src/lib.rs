@@ -19,23 +19,57 @@ use crate::handlers::{ConfigInputs, ServerContext, build_server_config, rpc_rout
 /// How long upgraded WebSockets may keep the server from stopping after a signal.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
-/// Parses the command line, starts the server and returns the process exit code.
-pub async fn run(args: impl Iterator<Item = String>) -> i32 {
-    match start(args).await {
+/// Everything `serve` needs after the bootstrap envelope was read: the parsed CLI and the
+/// envelope, if one arrived.
+pub struct Prepared {
+    cli: bootstrap::Cli,
+    envelope: Option<t3_contracts::desktop_bootstrap::DesktopBackendBootstrap>,
+}
+
+/// Reports a startup failure on stderr, printing the usage for a usage error, and returns the
+/// exit code the failure asks for.
+#[must_use]
+pub fn report_startup_error(error: &BootstrapError) -> i32 {
+    eprintln!("{error}");
+    if matches!(error, BootstrapError::Usage(_)) {
+        eprintln!("{}", bootstrap::usage());
+    }
+    error.exit_code()
+}
+
+/// Parses the command line, claims the bootstrap descriptor and reads the envelope. This runs
+/// before any tokio runtime exists: a runtime's own epoll and eventfd descriptors reuse the
+/// descriptor number the desktop app hands us.
+///
+/// # Errors
+/// Any [`BootstrapError`] the command line or the bootstrap envelope raised.
+pub fn prepare(args: impl Iterator<Item = String>) -> Result<Prepared, BootstrapError> {
+    let cli = bootstrap::parse_args(args)?;
+    let envelope = bootstrap::read_bootstrap_envelope(cli.delivery)?;
+    Ok(Prepared { cli, envelope })
+}
+
+/// Serves requests until a signal, and returns the process exit code.
+///
+/// # Errors
+/// Never: a startup failure exits the process from inside instead.
+pub async fn serve(prepared: Prepared) -> i32 {
+    match start(prepared).await {
         Ok(code) => code,
-        Err(error) => {
-            eprintln!("{error}");
-            if matches!(error, BootstrapError::Usage(_)) {
-                eprintln!("{}", bootstrap::usage());
-            }
-            error.exit_code()
-        }
+        Err(error) => report_startup_error(&error),
     }
 }
 
-async fn start(args: impl Iterator<Item = String>) -> Result<i32, BootstrapError> {
-    let cli = bootstrap::parse_args(args)?;
-    let envelope = bootstrap::read_bootstrap_envelope(cli.delivery)?;
+/// Prepares and serves in one call, for in-process callers.
+pub async fn run(args: impl Iterator<Item = String>) -> i32 {
+    match prepare(args) {
+        Ok(prepared) => serve(prepared).await,
+        Err(error) => report_startup_error(&error),
+    }
+}
+
+async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
+    let Prepared { cli, envelope } = prepared;
     let (host, port) = match &envelope {
         Some(envelope) => (envelope.host.clone(), envelope.port.get()),
         None => (cli.host.clone(), cli.port),
