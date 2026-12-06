@@ -332,11 +332,16 @@ fn http_vectors(fixture: &Value) -> VectorReport {
 }
 
 fn routes_and_readiness(fixture: &Value) -> usize {
+    let fixture_routes = fixture["http"]["routes"].as_array().expect("routes array");
     assert_eq!(
-        serde_json::to_value(ROUTES).expect("routes"),
-        fixture["http"]["routes"],
-        "ROUTES must equal http.routes"
+        ROUTES.len(),
+        fixture_routes.len(),
+        "ROUTES length must equal http.routes"
     );
+    for (index, (route, expected)) in ROUTES.iter().zip(fixture_routes).enumerate() {
+        let actual = serde_json::to_value(route).expect("route");
+        assert_eq!(actual, *expected, "route[{index}] {:?}", route.name);
+    }
     let constants = &fixture["constants"];
     assert_eq!(
         DESKTOP_READINESS_PROOF_PATH,

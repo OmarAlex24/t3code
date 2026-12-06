@@ -361,6 +361,162 @@ pub struct EnvironmentResourceNotFoundError {
     pub trace_id: TrimmedNonEmptyString,
 }
 
+/// The `_tag` discriminator of [`EnvironmentHttpBadRequestError`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HttpBadRequestTag {
+    /// The only valid tag.
+    #[serde(rename = "EnvironmentHttpBadRequestError")]
+    Tag,
+}
+
+/// A generic bad request (HTTP 400).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvironmentHttpBadRequestError {
+    /// The error tag.
+    #[serde(rename = "_tag")]
+    pub tag: HttpBadRequestTag,
+    /// The human-readable message.
+    pub message: String,
+}
+
+/// The `_tag` discriminator of [`EnvironmentHttpUnauthorizedError`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HttpUnauthorizedTag {
+    /// The only valid tag.
+    #[serde(rename = "EnvironmentHttpUnauthorizedError")]
+    Tag,
+}
+
+/// A generic unauthorized response (HTTP 401).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvironmentHttpUnauthorizedError {
+    /// The error tag.
+    #[serde(rename = "_tag")]
+    pub tag: HttpUnauthorizedTag,
+    /// The human-readable message.
+    pub message: String,
+}
+
+/// The `_tag` discriminator of [`EnvironmentHttpForbiddenError`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HttpForbiddenTag {
+    /// The only valid tag.
+    #[serde(rename = "EnvironmentHttpForbiddenError")]
+    Tag,
+}
+
+/// A generic forbidden response (HTTP 403).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvironmentHttpForbiddenError {
+    /// The error tag.
+    #[serde(rename = "_tag")]
+    pub tag: HttpForbiddenTag,
+    /// The human-readable message.
+    pub message: String,
+}
+
+/// The `_tag` discriminator of [`EnvironmentHttpConflictError`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HttpConflictTag {
+    /// The only valid tag.
+    #[serde(rename = "EnvironmentHttpConflictError")]
+    Tag,
+}
+
+/// A generic conflict response (HTTP 409).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvironmentHttpConflictError {
+    /// The error tag.
+    #[serde(rename = "_tag")]
+    pub tag: HttpConflictTag,
+    /// The human-readable message.
+    pub message: String,
+}
+
+/// The `_tag` discriminator of [`EnvironmentHttpInternalServerError`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HttpInternalServerTag {
+    /// The only valid tag.
+    #[serde(rename = "EnvironmentHttpInternalServerError")]
+    Tag,
+}
+
+/// A generic internal server error (HTTP 500).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvironmentHttpInternalServerError {
+    /// The error tag.
+    #[serde(rename = "_tag")]
+    pub tag: HttpInternalServerTag,
+    /// The human-readable message.
+    pub message: String,
+}
+
+/// The union of environment errors every endpoint may answer with.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum EnvironmentHttpCommonError {
+    /// [`EnvironmentRequestInvalidError`].
+    RequestInvalid(EnvironmentRequestInvalidError),
+    /// [`EnvironmentAuthInvalidError`].
+    AuthInvalid(EnvironmentAuthInvalidError),
+    /// [`EnvironmentScopeRequiredError`].
+    ScopeRequired(EnvironmentScopeRequiredError),
+    /// [`EnvironmentOperationForbiddenError`].
+    OperationForbidden(EnvironmentOperationForbiddenError),
+    /// [`EnvironmentResourceNotFoundError`].
+    ResourceNotFound(EnvironmentResourceNotFoundError),
+    /// [`EnvironmentInternalError`].
+    Internal(EnvironmentInternalError),
+    /// [`EnvironmentConnectApprovalPendingError`].
+    ConnectApprovalPending(EnvironmentConnectApprovalPendingError),
+}
+
+impl EnvironmentHttpCommonError {
+    /// The HTTP status the TS `httpApiStatus` annotates this error with.
+    #[must_use]
+    pub fn status_code(&self) -> u16 {
+        match self {
+            Self::RequestInvalid(_) => 400,
+            Self::AuthInvalid(_) => 401,
+            Self::ScopeRequired(_)
+            | Self::OperationForbidden(_)
+            | Self::ConnectApprovalPending(_) => 403,
+            Self::ResourceNotFound(_) => 404,
+            Self::Internal(_) => 500,
+        }
+    }
+}
+
+/// The union of generic HTTP errors carrying only a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum EnvironmentHttpGenericError {
+    /// [`EnvironmentHttpBadRequestError`].
+    BadRequest(EnvironmentHttpBadRequestError),
+    /// [`EnvironmentHttpUnauthorizedError`].
+    Unauthorized(EnvironmentHttpUnauthorizedError),
+    /// [`EnvironmentHttpForbiddenError`].
+    Forbidden(EnvironmentHttpForbiddenError),
+    /// [`EnvironmentHttpConflictError`].
+    Conflict(EnvironmentHttpConflictError),
+    /// [`EnvironmentHttpInternalServerError`].
+    InternalServerError(EnvironmentHttpInternalServerError),
+}
+
+impl EnvironmentHttpGenericError {
+    /// The HTTP status the TS `httpApiStatus` annotates this error with.
+    #[must_use]
+    pub fn status_code(&self) -> u16 {
+        match self {
+            Self::BadRequest(_) => 400,
+            Self::Unauthorized(_) => 401,
+            Self::Forbidden(_) => 403,
+            Self::Conflict(_) => 409,
+            Self::InternalServerError(_) => 500,
+        }
+    }
+}
+
 /// The `view` literal of [`EnvironmentOrchestrationThreadHistoryQuery`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ThreadHistoryView {
@@ -795,14 +951,10 @@ pub const ROUTES: &[Route] = &[
     },
 ];
 
-/// Where a backend launched without a control channel proves which launch it belongs to.
-pub const DESKTOP_READINESS_PROOF_PATH: &str = "/.well-known/t3/desktop-readiness";
-
-/// The query parameter carrying the readiness challenge.
-pub const DESKTOP_READINESS_CHALLENGE_PARAM: &str = "challenge";
-
-/// The largest challenge length, counted in UTF-16 code units.
-pub const DESKTOP_READINESS_CHALLENGE_MAX_LENGTH: usize = 128;
+pub use t3_shared::crypto::desktop_readiness_proof::{
+    DESKTOP_READINESS_CHALLENGE_MAX_LENGTH, DESKTOP_READINESS_CHALLENGE_PARAM,
+    DESKTOP_READINESS_PROOF_PATH,
+};
 
 /// The desktop readiness route's status: 404 unless a secret is present and the challenge is
 /// non-empty and at most [`DESKTOP_READINESS_CHALLENGE_MAX_LENGTH`] UTF-16 code units, else 200.
@@ -818,6 +970,125 @@ pub fn desktop_readiness_status(secret_present: bool, challenge: Option<&str>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn common_error_status_codes() {
+        let cases: Vec<(serde_json::Value, u16)> = vec![
+            (
+                serde_json::json!({
+                    "_tag": "EnvironmentRequestInvalidError",
+                    "code": "invalid_request",
+                    "reason": "invalid_scope",
+                    "traceId": "trace-1"
+                }),
+                400,
+            ),
+            (
+                serde_json::json!({
+                    "_tag": "EnvironmentAuthInvalidError",
+                    "code": "auth_invalid",
+                    "reason": "missing_credential",
+                    "traceId": "trace-1"
+                }),
+                401,
+            ),
+            (
+                serde_json::json!({
+                    "_tag": "EnvironmentScopeRequiredError",
+                    "code": "insufficient_scope",
+                    "requiredScope": "orchestration:read",
+                    "traceId": "trace-1"
+                }),
+                403,
+            ),
+            (
+                serde_json::json!({
+                    "_tag": "EnvironmentOperationForbiddenError",
+                    "code": "operation_forbidden",
+                    "reason": "current_session_revoke_not_allowed",
+                    "traceId": "trace-1"
+                }),
+                403,
+            ),
+            (
+                serde_json::json!({
+                    "_tag": "EnvironmentResourceNotFoundError",
+                    "code": "not_found",
+                    "reason": "thread_not_found",
+                    "traceId": "trace-1"
+                }),
+                404,
+            ),
+            (
+                serde_json::json!({
+                    "_tag": "EnvironmentInternalError",
+                    "code": "internal_error",
+                    "reason": "internal_error",
+                    "traceId": "trace-1"
+                }),
+                500,
+            ),
+            (
+                serde_json::json!({
+                    "_tag": "EnvironmentConnectApprovalPendingError",
+                    "code": "connect_approval_pending",
+                    "traceId": "trace-1"
+                }),
+                403,
+            ),
+        ];
+        let mut checked = 0;
+        for (input, expected_status) in cases {
+            let error: EnvironmentHttpCommonError =
+                serde_json::from_value(input.clone()).expect("decode common error");
+            assert_eq!(error.status_code(), expected_status, "case {input}");
+            checked += 1;
+        }
+        assert_eq!(checked, 7);
+    }
+
+    #[test]
+    fn common_error_rejects_unknown_tag() {
+        let input = serde_json::json!({
+            "_tag": "EnvironmentSomethingElseError",
+            "code": "nope",
+            "traceId": "trace-1"
+        });
+        assert!(
+            serde_json::from_value::<EnvironmentHttpCommonError>(input.clone()).is_err(),
+            "case {input}"
+        );
+    }
+
+    #[test]
+    fn generic_error_status_codes() {
+        let cases: Vec<(&str, u16)> = vec![
+            ("EnvironmentHttpBadRequestError", 400),
+            ("EnvironmentHttpUnauthorizedError", 401),
+            ("EnvironmentHttpForbiddenError", 403),
+            ("EnvironmentHttpConflictError", 409),
+            ("EnvironmentHttpInternalServerError", 500),
+        ];
+        let mut checked = 0;
+        for (tag, expected_status) in cases {
+            let input = serde_json::json!({"_tag": tag, "message": "boom"});
+            let error: EnvironmentHttpGenericError =
+                serde_json::from_value(input.clone()).expect("decode generic error");
+            assert_eq!(error.status_code(), expected_status, "case {input}");
+            checked += 1;
+        }
+        assert_eq!(checked, 5);
+    }
+
+    #[test]
+    fn readiness_constants_match_ts() {
+        assert_eq!(
+            DESKTOP_READINESS_PROOF_PATH,
+            "/.well-known/t3/desktop-readiness"
+        );
+        assert_eq!(DESKTOP_READINESS_CHALLENGE_PARAM, "challenge");
+        assert_eq!(DESKTOP_READINESS_CHALLENGE_MAX_LENGTH, 128);
+    }
 
     #[test]
     fn readiness_status_matches_utf16_rule() {
