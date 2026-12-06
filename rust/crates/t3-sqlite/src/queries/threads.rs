@@ -94,12 +94,30 @@ pub fn list_thread_rows(conn: &rusqlite::Connection) -> Result<Vec<ThreadRow>, S
 pub fn read_shell_thread_index(
     conn: &rusqlite::Connection,
 ) -> Result<ShellThreadIndex, SqliteError> {
+    // Both SELECTs must share one snapshot, so an autocommit connection gets a read transaction;
+    // a connection already inside a transaction keeps using its existing one.
+    let transaction = if conn.is_autocommit() {
+        Some(conn.unchecked_transaction()?)
+    } else {
+        None
+    };
     let snapshot_sequence: Option<i64> = conn.query_row(
         "SELECT MAX(sequence) FROM orchestration_events \
          WHERE application_event_version = 2 AND aggregate_kind = 'thread'",
         [],
         |row| row.get(0),
     )?;
+    let index = collect_shell_thread_index(conn, snapshot_sequence.unwrap_or(0))?;
+    if let Some(transaction) = transaction {
+        transaction.commit()?;
+    }
+    Ok(index)
+}
+
+fn collect_shell_thread_index(
+    conn: &rusqlite::Connection,
+    snapshot_sequence: i64,
+) -> Result<ShellThreadIndex, SqliteError> {
     let mut stmt = conn.prepare(
         "SELECT t.thread_id, t.project_id, t.payload_json \
          FROM orchestration_v2_projection_threads t \
@@ -116,7 +134,7 @@ pub fn read_shell_thread_index(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut index = ShellThreadIndex {
-        snapshot_sequence: snapshot_sequence.unwrap_or(0),
+        snapshot_sequence,
         threads: Vec::new(),
         archived_threads: Vec::new(),
     };
@@ -139,4 +157,92 @@ pub fn read_shell_thread_index(
         }
     }
     Ok(index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_shell_thread_index;
+
+    fn seed(conn: &rusqlite::Connection) {
+        conn.execute_batch(
+            "CREATE TABLE orchestration_events (
+                sequence INTEGER PRIMARY KEY,
+                event_id TEXT NOT NULL,
+                aggregate_kind TEXT NOT NULL,
+                stream_id TEXT NOT NULL,
+                stream_version INTEGER NOT NULL,
+                event_type TEXT NOT NULL,
+                occurred_at TEXT NOT NULL,
+                actor_kind TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                metadata_json TEXT NOT NULL,
+                application_event_version INTEGER NOT NULL DEFAULT 1
+             );
+             CREATE TABLE orchestration_v2_projection_threads (
+                thread_id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                archived_at TEXT,
+                deleted_at TEXT,
+                payload_json TEXT NOT NULL
+             );
+             INSERT INTO orchestration_events (sequence, event_id, aggregate_kind, stream_id, stream_version, \
+                event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version) \
+                VALUES (7, 'e-7', 'thread', 'thread-live', 1, 'thread.created', \
+                '2026-01-01T00:00:00.000Z', 'user', '{}', '{}', 2);
+             INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, created_at, updated_at, payload_json) \
+                VALUES ('thread-live', 'project-alpha', '2026-01-01T00:00:00.000Z', \
+                '2026-01-01T00:00:00.000Z', '{\"id\":\"thread-live\"}');
+             INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, created_at, updated_at, archived_at, payload_json) \
+                VALUES ('thread-old', 'project-alpha', '2026-01-01T00:00:00.000Z', \
+                '2026-01-02T00:00:00.000Z', '2026-01-03T00:00:00.000Z', '{\"id\":\"thread-old\",\"archivedAt\":\"2026-01-03T00:00:00.000Z\"}');",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_autocommit_connection_reads_the_index() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        seed(&conn);
+        let index = read_shell_thread_index(&conn).unwrap();
+        assert_eq!(
+            index.snapshot_sequence, 7,
+            "case autocommit snapshot_sequence"
+        );
+        assert_eq!(index.threads.len(), 1, "case autocommit live threads");
+        assert_eq!(
+            index.archived_threads.len(),
+            1,
+            "case autocommit archived threads"
+        );
+        assert!(
+            !index.threads[0].payload.is_empty(),
+            "case autocommit payload"
+        );
+    }
+
+    #[test]
+    fn the_index_reads_inside_an_open_transaction() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        seed(&conn);
+        let transaction = conn.unchecked_transaction().unwrap();
+        let index = read_shell_thread_index(&conn).unwrap();
+        assert_eq!(
+            index.snapshot_sequence, 7,
+            "case in-transaction snapshot_sequence"
+        );
+        assert_eq!(index.threads.len(), 1, "case in-transaction live threads");
+        assert_eq!(
+            index.archived_threads.len(),
+            1,
+            "case in-transaction archived threads"
+        );
+        transaction.commit().unwrap();
+        assert_eq!(
+            read_shell_thread_index(&conn).unwrap().threads.len(),
+            1,
+            "case in-transaction still readable after commit"
+        );
+    }
 }

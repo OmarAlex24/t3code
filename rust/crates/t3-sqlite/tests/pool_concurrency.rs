@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use t3_sqlite::error::SqliteError;
 use t3_sqlite::pool::{OpenOptions, READER_POOL_SIZE, SqlitePool, SqliteWorker};
+use t3_sqlite::queries::threads::read_shell_thread_index;
 
 fn copy_wave1b(dir: &std::path::Path) -> PathBuf {
     let source = t3_parity_harness::golden_path("sqlite/wave1b_queries.sqlite");
@@ -204,4 +205,109 @@ async fn a_cancelled_read_does_not_leak_its_slot() {
 
     release_tx.send(()).unwrap();
     writer.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shell_thread_reads_never_tear_across_a_write_transaction() {
+    const WRITES: usize = 200;
+    let dir = tempfile::tempdir().unwrap();
+    let pool =
+        std::sync::Arc::new(SqlitePool::open(copy_wave1b(dir.path()), READER_POOL_SIZE).unwrap());
+    assert!(pool.reader_count() > 0, "the pool has readers");
+
+    let baseline = tokio::time::timeout(
+        Duration::from_secs(10),
+        pool.read(|conn| read_shell_thread_index(conn)),
+    )
+    .await
+    .expect("baseline read finished")
+    .unwrap();
+    let base_seq = baseline.snapshot_sequence;
+    let base_threads = baseline.threads.len() + baseline.archived_threads.len();
+
+    let writer_pool = pool.clone();
+    let writer = tokio::spawn(async move {
+        writer_pool
+            .write(move |conn| {
+                conn.execute_batch("BEGIN IMMEDIATE")?;
+                for round in 0..WRITES {
+                    let sequence = i64::try_from(round + 1)
+                        .expect("sequence counts fit in an i64");
+                    let thread_id = format!("thread-race-{round}");
+                    conn.execute(
+                        "INSERT INTO orchestration_events (sequence, event_id, aggregate_kind, stream_id, \
+                         stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, \
+                         application_event_version) \
+                         VALUES (?1, ?2, 'thread', ?3, ?4, 'thread.created', ?5, 'user', '{}', '{}', 2)",
+                        rusqlite::params![
+                            sequence,
+                            format!("event-race-{round}"),
+                            thread_id,
+                            sequence,
+                            "2026-01-01T00:00:00.000Z"
+                        ],
+                    )?;
+                    conn.execute(
+                        "INSERT INTO orchestration_v2_projection_threads (project_id, title, default_provider, \
+                         runtime_mode, interaction_mode, created_at, updated_at, payload_json, thread_id) \
+                         VALUES ('project-alpha', 'race', 'none', 'full-access', 'plan', \
+                         '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '{}', ?1)",
+                        rusqlite::params![thread_id],
+                    )?;
+                }
+                conn.execute_batch("COMMIT")?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    });
+
+    let mut reads = tokio::task::JoinSet::new();
+    for round in 0..WRITES {
+        let read_pool = pool.clone();
+        reads.spawn(async move {
+            let index = read_pool
+                .read(|conn| read_shell_thread_index(conn))
+                .await
+                .unwrap_or_else(|error| panic!("read {round} failed: {error}"));
+            (round, index)
+        });
+    }
+
+    let mut checked = 0usize;
+    while let Some(joined) = reads.join_next().await {
+        let (round, index) = joined.expect("read task did not panic");
+        let seen_threads = index.threads.len() + index.archived_threads.len();
+        assert_eq!(
+            usize::try_from(index.snapshot_sequence - base_seq)
+                .expect("the snapshot sequence never goes backwards"),
+            seen_threads - base_threads,
+            "read {round}: snapshot sequence and thread rows came from different database versions"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, WRITES, "every concurrent read was checked");
+
+    tokio::time::timeout(Duration::from_secs(10), writer)
+        .await
+        .expect("writer finished")
+        .unwrap();
+
+    let final_index = tokio::time::timeout(
+        Duration::from_secs(10),
+        pool.read(|conn| read_shell_thread_index(conn)),
+    )
+    .await
+    .expect("final read finished")
+    .unwrap();
+    assert_eq!(
+        final_index.snapshot_sequence,
+        base_seq + i64::try_from(WRITES).expect("WRITES fits in an i64"),
+        "the committed sequence is visible"
+    );
+    assert_eq!(
+        final_index.threads.len() + final_index.archived_threads.len(),
+        base_threads + WRITES,
+        "the committed threads are visible"
+    );
 }
