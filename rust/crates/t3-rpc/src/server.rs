@@ -3,12 +3,15 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::PoisonError;
+use std::sync::{Arc, Mutex};
 
-use futures_util::Stream;
+use futures_util::{Stream, StreamExt};
 use serde_json::Value;
+use tokio::sync::mpsc;
 
-use crate::auth::AuthSession;
+use crate::auth::{AuthSession, AuthorizationError, authorization_error, required_scopes_for_call};
+use crate::codec::{Message, RequestId, decode_from_client, encode_message};
 
 /// How a handler ends a request other than with a success value.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,5 +98,344 @@ impl RpcRouter {
         let mut methods: Vec<&str> = self.handlers.keys().map(String::as_str).collect();
         methods.sort_unstable();
         methods
+    }
+}
+
+/// One in-flight request: its task handle and, for streams, the Ack latch sender.
+struct InFlight {
+    handle: tokio::task::JoinHandle<()>,
+    ack_tx: Option<mpsc::UnboundedSender<()>>,
+}
+
+/// The state one WebSocket connection shares with its request tasks.
+struct ConnectionState {
+    outgoing: mpsc::Sender<String>,
+    in_flight: Arc<Mutex<HashMap<String, InFlight>>>,
+    done_tx: mpsc::UnboundedSender<()>,
+    router: Arc<RpcRouter>,
+    session: Arc<AuthSession>,
+}
+
+fn request_key(id: &RequestId) -> String {
+    match id {
+        RequestId::Number(number) => number.to_string(),
+        RequestId::String(text) => text.clone(),
+    }
+}
+
+async fn send_message(outgoing: &mpsc::Sender<String>, message: &Message) -> Result<(), ()> {
+    let text = encode_message(message).map_err(|_| ())?;
+    outgoing.send(text).await.map_err(|_closed| ())
+}
+
+fn die_message(id: RequestId, reason: impl Into<String>) -> Message {
+    Message::exit_die(id, Value::String(reason.into()))
+}
+
+impl ConnectionState {
+    fn abort_all(&self) {
+        if let Ok(mut in_flight) = self.in_flight.lock() {
+            for entry in in_flight.values() {
+                entry.handle.abort();
+            }
+            in_flight.clear();
+        }
+    }
+
+    fn acknowledge(&self, request_id: &RequestId) {
+        let key = request_key(request_id);
+        let ack_tx = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .and_then(|entry| entry.ack_tx.clone());
+        if let Some(ack_tx) = ack_tx {
+            let _ = ack_tx.send(());
+        }
+    }
+
+    async fn interrupt(&self, request_id: RequestId) -> Result<(), ()> {
+        let key = request_key(&request_id);
+        if let Some(entry) = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&key)
+        {
+            entry.handle.abort();
+        }
+        send_message(&self.outgoing, &Message::exit_interrupt(request_id, None)).await
+    }
+
+    async fn handle_request(
+        &self,
+        id: RequestId,
+        tag: &str,
+        payload: &Value,
+        headers: Vec<(String, String)>,
+        is_notification: bool,
+        discard: bool,
+    ) -> Result<(), ()> {
+        let key = request_key(&id);
+        if self
+            .in_flight
+            .lock()
+            .is_ok_and(|map| map.contains_key(&key))
+        {
+            return Ok(());
+        }
+        // A notification, or a discarded call once it has been acknowledged, gets no reply.
+        let silent = is_notification || discard;
+        match required_scopes_for_call(tag, payload) {
+            Ok(scopes) => {
+                if let Some(scope) = scopes
+                    .iter()
+                    .find(|scope| !self.session.scopes.contains(scope))
+                {
+                    if !silent {
+                        send_message(
+                            &self.outgoing,
+                            &Message::exit_fail(id, authorization_error(*scope)),
+                        )
+                        .await?;
+                    }
+                    return Ok(());
+                }
+            }
+            Err(error) => {
+                let reason = match error {
+                    AuthorizationError::Unsupported(_) => {
+                        format!("RPC method {tag} is not served by this server yet.")
+                    }
+                    AuthorizationError::InvalidPayload(reason) => reason,
+                    AuthorizationError::UnknownMethod(_) => {
+                        format!("Unknown request tag: {tag}")
+                    }
+                };
+                if !silent {
+                    send_message(&self.outgoing, &die_message(id, reason)).await?;
+                }
+                return Ok(());
+            }
+        }
+        let Some(handler) = self.router.get(tag).cloned() else {
+            if !silent {
+                send_message(
+                    &self.outgoing,
+                    &die_message(
+                        id,
+                        format!("RPC method {tag} is not served by this server yet."),
+                    ),
+                )
+                .await?;
+            }
+            return Ok(());
+        };
+        if discard && !is_notification {
+            send_message(
+                &self.outgoing,
+                &Message::exit_success(id.clone(), Value::Null),
+            )
+            .await?;
+        }
+        let context = RpcRequestContext {
+            session: Arc::clone(&self.session),
+            payload: payload.clone(),
+            headers,
+        };
+        let (ack_tx, mut ack_rx) = mpsc::unbounded_channel();
+        let is_stream = matches!(handler, RpcHandler::Stream(_));
+        let outgoing = self.outgoing.clone();
+        let in_flight = Arc::clone(&self.in_flight);
+        let done_tx = self.done_tx.clone();
+        let key_for_task = key.clone();
+        let handle = tokio::spawn(async move {
+            run_handler(handler, context, id, silent, &mut ack_rx, &outgoing).await;
+            if let Ok(mut in_flight) = in_flight.lock() {
+                in_flight.remove(&key_for_task);
+            }
+            let _ = done_tx.send(());
+        });
+        if let Ok(mut in_flight) = self.in_flight.lock() {
+            in_flight.insert(
+                key,
+                InFlight {
+                    handle,
+                    ack_tx: is_stream.then_some(ack_tx),
+                },
+            );
+        }
+        Ok(())
+    }
+}
+
+async fn run_handler(
+    handler: RpcHandler,
+    context: RpcRequestContext,
+    id: RequestId,
+    silent: bool,
+    ack_rx: &mut mpsc::UnboundedReceiver<()>,
+    outgoing: &mpsc::Sender<String>,
+) {
+    match handler {
+        RpcHandler::Unary(handler) => {
+            let message = match handler(context).await {
+                Ok(value) => Message::exit_success(id, value),
+                Err(RpcFailure::Fail(error)) => Message::exit_fail(id, error),
+                Err(RpcFailure::Die(defect)) => Message::exit_die(id, defect),
+            };
+            if !silent {
+                let _ = send_message(outgoing, &message).await;
+            }
+        }
+        RpcHandler::Stream(handler) => {
+            let mut stream = handler(context);
+            let mut ended = false;
+            while !ended {
+                match stream.next().await {
+                    None => {
+                        ended = true;
+                        if !silent {
+                            let _ = send_message(
+                                outgoing,
+                                &Message::exit_success(id.clone(), Value::Null),
+                            )
+                            .await;
+                        }
+                    }
+                    Some(Ok(value)) => {
+                        if silent {
+                            continue;
+                        }
+                        if send_message(outgoing, &Message::chunk(id.clone(), vec![value]))
+                            .await
+                            .is_err()
+                            || ack_rx.recv().await.is_none()
+                        {
+                            ended = true;
+                        }
+                    }
+                    Some(Err(RpcFailure::Fail(error))) => {
+                        ended = true;
+                        if !silent {
+                            let _ = send_message(outgoing, &Message::exit_fail(id.clone(), error))
+                                .await;
+                        }
+                    }
+                    Some(Err(RpcFailure::Die(defect))) => {
+                        ended = true;
+                        if !silent {
+                            let _ = send_message(outgoing, &Message::exit_die(id.clone(), defect))
+                                .await;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Runs one Effect RPC v4.2 connection: decodes each incoming text frame, authorizes and
+/// dispatches requests through `router`, and answers through `outgoing`. The function returns
+/// when the input ends, the output closes, or an `Eof` leaves nothing in flight; every spawned
+/// task is aborted before returning.
+///
+/// # Panics
+/// Never; a poisoned in-flight map is recovered from.
+pub async fn serve_session<I>(
+    router: Arc<RpcRouter>,
+    session: Arc<AuthSession>,
+    incoming: I,
+    outgoing: mpsc::Sender<String>,
+) where
+    I: Stream<Item = String> + Unpin + Send,
+{
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<()>();
+    let state = ConnectionState {
+        outgoing: outgoing.clone(),
+        in_flight: Arc::new(Mutex::new(HashMap::new())),
+        done_tx,
+        router,
+        session,
+    };
+    let mut incoming = incoming;
+    let mut ended = false;
+    loop {
+        if ended
+            && state
+                .in_flight
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_empty()
+        {
+            return;
+        }
+        tokio::select! {
+            frame = incoming.next() => {
+                let Some(frame) = frame else {
+                    state.abort_all();
+                    return;
+                };
+                let messages = match decode_from_client(&frame) {
+                    Ok(messages) => messages,
+                    Err(error) => {
+                        if send_message(&state.outgoing, &Message::defect(Value::String(error.to_string()))).await.is_err() {
+                            state.abort_all();
+                            return;
+                        }
+                        continue;
+                    }
+                };
+                for message in messages {
+                    match message {
+                        Message::Ping => {
+                            if send_message(&state.outgoing, &Message::pong()).await.is_err() {
+                                state.abort_all();
+                                return;
+                            }
+                        }
+                        Message::Request {
+                            id,
+                            tag,
+                            payload,
+                            headers,
+                            is_notification,
+                            discard,
+                            ..
+                        } => {
+                            if ended {
+                                continue;
+                            }
+                            if state
+                                .handle_request(
+                                    id,
+                                    &tag,
+                                    &payload,
+                                    headers,
+                                    is_notification.is_some(),
+                                    discard.is_some(),
+                                )
+                                .await
+                                .is_err()
+                            {
+                                state.abort_all();
+                                return;
+                            }
+                        }
+                        Message::Ack { request_id } => state.acknowledge(&request_id),
+                        Message::Interrupt { request_id } => {
+                            if state.interrupt(request_id).await.is_err() {
+                                state.abort_all();
+                                return;
+                            }
+                        }
+                        Message::Eof => ended = true,
+                        _ => {}
+                    }
+                }
+            }
+            _ = done_rx.recv() => {}
+        }
     }
 }
