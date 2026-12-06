@@ -93,14 +93,18 @@
   function clamp01(v) {
     return Math.max(0, Math.min(1, v));
   }
+  // A non-zero amount under half a cent reads "<$0.01", never "$0.00".
   function usd(n) {
     if (n === null || n === undefined) return "—";
+    if (n > 0 && n < 0.005) return "<$0.01";
     const [whole, cents] = (Math.round(n * 100) / 100).toFixed(2).split(".");
     return "$" + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + cents;
   }
-  // Per-1M rates as list prices are written: $4, $0.20, $20.
+  // Per-1M rates as list prices are written: $4, $0.20, $0.003.
   function rate(n) {
-    return Number.isInteger(n) ? "$" + int(n) : usd(n);
+    if (Number.isInteger(n)) return "$" + int(n);
+    const places = Math.min(4, Math.max(2, (String(n).split(".")[1] || "").length));
+    return "$" + n.toFixed(places);
   }
   function plural(n, one, many) {
     return `${int(n)} ${n === 1 ? one : many || one + "s"}`;
@@ -444,19 +448,17 @@
       .join("");
   }
 
-  function cost(model, state) {
+  function cost(model) {
     const c = model.cost;
     const q = c.qwen;
+    const e = q.equivalent;
     const phase = c.phases.length
       ? `Phase${c.phases.length > 1 ? "s" : ""} ${c.phases.join(", ")}`
       : null;
-    const eqs = q.equivalents.filter(Boolean);
-    const short = (m) => m.replace(/^Claude /, "");
-    const pick = Math.min(state.rate || 0, Math.max(eqs.length - 1, 0));
-    const rates = (r) =>
-      `${rate(r.input)} in · ${rate(r.cacheRead)} cache · ${rate(r.output)} out /1M`;
-    const card = (key, value, label, sub, cls) =>
-      `<li class="cc${cls ? ` ${cls}` : ""}" data-cost="${attr(key)}">
+    const name = q.model ? q.model.replace(/-.*$/, "") : "Local";
+    const fixed = (n) => (Math.round(n * 100) / 100).toFixed(2);
+    const card = (key, value, label, sub) =>
+      `<li class="cc" data-cost="${attr(key)}">
         ${value}
         <p class="cc-k">${label}</p>
         <p class="cc-s">${sub}</p>
@@ -465,56 +467,57 @@
       card(
         "local",
         `<p class="cc-v" data-tokens="${attr(q.volume === null ? "" : q.volume)}" title="${attr(`${int(q.volume)} tokens`)}">${esc(mtok(q.volume))}<span class="cc-u"> tokens</span></p>`,
-        `Local Mac${q.model ? ` · ${esc(q.model.replace(/-.*$/, ""))}` : ""}`,
+        `Local Mac · ${esc(name)}`,
         `${int(q.volume)} in + cache + out`,
-        "is-local",
       ) +
-      eqs
-        .map((e) =>
-          card(
-            e.model,
-            `<p class="cc-v" data-usd="${attr((Math.round(e.total * 100) / 100).toFixed(2))}">${usd(e.total)}</p>`,
-            `${esc(short(e.model))} API eq.`,
-            esc(rates(e.rate)),
-          ),
-        )
-        .join("");
+      (e
+        ? card(
+            "hosted",
+            `<p class="cc-v" data-usd="${attr(fixed(e.total))}">${esc(usd(e.total))}</p>`,
+            `Hosted ${esc(name)} API eq.`,
+            `Same model, hosted list price`,
+          )
+        : card(
+            "hosted",
+            `<p class="cc-v is-empty">—</p>`,
+            `Hosted ${esc(name)} API eq.`,
+            "No hosted rate on file for this model",
+          ));
     const LINES = [
       ["input", "Input"],
       ["cacheRead", "Cache read"],
       ["output", "Output"],
     ];
-    const breakdown = (e, i) => {
-      const rows = LINES.map(
-        ([k, label]) => `<li class="bd-row" data-line="${k}">
-          <span class="bd-l">${label}</span>
-          <span class="bd-t" title="${attr(`${int(q.tokens[k])} tokens`)}">${esc(mtok(q.tokens[k]))}<span class="bd-x"> × ${rate(e.rate[k])}</span></span>
-          <span class="bd-bar">${meter(e.total ? e.lines[k] / e.total : 0)}</span>
-          <span class="bd-v">${usd(e.lines[k])}</span>
-        </li>`,
-      ).join("");
-      return `<div class="bd" data-model="${attr(e.model)}" data-active="${i === pick}">
-          <ul class="bd-list">${rows}</ul>
-          <p class="bd-total"><span>Total at ${esc(short(e.model))} API rates</span><b data-total-usd="${attr((Math.round(e.total * 100) / 100).toFixed(2))}">${usd(e.total)}</b></p>
-        </div>`;
-    };
-    const toggle =
-      eqs.length > 1
-        ? `<div class="segctl" role="group" aria-label="Price at">${eqs
-            .map(
-              (e, i) =>
-                `<button type="button" data-action="rate" data-value="${i}" aria-pressed="${i === pick}">${esc(short(e.model))} API</button>`,
-            )
-            .join("")}</div>`
-        : "";
+    const breakdown = e
+      ? `<div class="bd" data-model="${attr(e.model)}">
+          <p class="bd-k">${phase ? `${esc(phase)} · ` : ""}hosted ${esc(name)} rates, per 1M tokens</p>
+          <ul class="bd-list">${LINES.map(
+            ([k, label]) => `<li class="bd-row" data-line="${k}">
+              <span class="bd-l">${label}</span>
+              <span class="bd-t" title="${attr(`${int(q.tokens[k])} tokens`)}">${esc(mtok(q.tokens[k]))}<span class="bd-x"> × ${rate(e.rate[k])}</span></span>
+              <span class="bd-bar">${meter(e.total ? e.lines[k] / e.total : 0)}</span>
+              <span class="bd-v">${esc(usd(e.lines[k]))}</span>
+            </li>`,
+          ).join("")}</ul>
+          <p class="bd-total"><span>Total at hosted ${esc(name)} rates</span><b data-total-usd="${attr(fixed(e.total))}">${esc(usd(e.total))}</b></p>
+        </div>`
+      : "";
     const frontier = c.frontier
       .map((f) => {
         let eq = `<span class="nm">${NOT_METERED}</span>`;
-        if (f.equivalent) eq = `<b>${usd(f.equivalent.total)}</b>`;
+        if (f.equivalent)
+          eq = `<b>${esc(usd(f.equivalent.total))}</b> <span class="nm">at ${esc(f.model)} rates</span>`;
         else if (f.tokens) eq = `<span class="nm">Metered, no API rate on file</span>`;
-        return `<li data-model="${attr(f.model)}"><span class="fr-name">${esc(f.model)}</span><span class="badge">Subscription</span><span class="fr-eq">${eq}</span></li>`;
+        return `<li data-model="${attr(f.model)}"><span class="fr-name">${esc(f.model)}</span><span class="badge">Subscription (frontier)</span><span class="fr-eq">${eq}</span></li>`;
       })
       .join("");
+    const claude = c.frontierRates.map(
+      (r) =>
+        `${esc(r.model.replace(/^Claude /, ""))} ${rate(r.input)} / ${rate(r.cacheRead)} / ${rate(r.output)}`,
+    );
+    const links = [e && e.rate, c.frontierRates[0]]
+      .filter((r) => r && r.url)
+      .map((r) => `<a href="${attr(r.url)}" rel="noopener">${esc(r.source || r.model)}</a>`);
     const passes = model.telemetry.passes;
     const passTable = passes.length
       ? `<div class="tbl-scroll"><table class="passes">
@@ -530,21 +533,18 @@
             .join("")}</tbody>
         </table></div>`
       : "";
+    if (q.volume === null && !c.frontier.some((f) => f.tokens))
+      return `<p class="empty">progress.json has no token totals to price yet.</p>`;
     return `
-      ${eqs.length || q.volume !== null ? `<ul class="cc-grid">${cards}</ul>` : `<p class="empty">progress.json has no Qwen4 token totals to price yet.</p>`}
-      ${
-        eqs.length
-          ? `<div class="bd-wrap">
-          <div class="bd-head"><p class="bd-k">${phase ? `${esc(phase)} · ` : ""}priced per token type</p>${toggle}</div>
-          ${eqs.map(breakdown).join("")}
-        </div>`
-          : ""
-      }
+      <div class="cost-top">
+        <ul class="cc-grid">${cards}</ul>
+        ${breakdown}
+      </div>
       <div class="fr">
         <ul class="fr-list">${frontier}</ul>
-        <p class="fr-note">Frontier ${phase ? `${esc(phase)} ` : ""}tokens weren&rsquo;t recorded in this repo, so no API equivalent is shown. Boat sandbox runs are billed separately.</p>
+        <p class="fr-note">${claude.length ? `${claude.join(" and ")} per 1M apply once their tokens are metered. ` : ""}Boat runs are billed separately.</p>
       </div>
-      <p class="cost-src">Rates: <a href="${attr(c.url)}" rel="noopener">${esc(c.source)}</a>, USD per 1M tokens. A reference figure, not a bill.</p>
+      ${links.length ? `<p class="cost-src">Rates: ${links.join(" · ")}. USD, a reference figure, not a bill.</p>` : ""}
       <div class="more-row">
         <details class="more" data-key="cost-notes"><summary>Reasoning &amp; cache writes</summary>
           <div class="more-body">
@@ -990,7 +990,7 @@
       activity: activity(model),
       ledger: ledger(model),
       blocks: blocks(model),
-      cost: cost(model, state),
+      cost: cost(model),
       plan: plan(model, state),
       "map-wide": crateMap(model, state, "wide"),
       "map-narrow": crateMap(model, state, "narrow"),
@@ -1001,7 +1001,7 @@
   }
 
   function initialState(model) {
-    return { focus: model.current.phase.id, status: "all", rate: 0 };
+    return { focus: model.current.phase.id, status: "all" };
   }
 
   root.T3RustRender = { regions, initialState, esc, pct, pct1, pctd, utc };

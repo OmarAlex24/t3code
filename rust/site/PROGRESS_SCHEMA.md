@@ -168,13 +168,33 @@ Every field is optional. The values below are examples.
     ],
   },
 
-  // Optional. Default: Anthropic API list prices below, USD per 1M tokens.
+  // Optional. Defaults: the published list prices below, USD per 1M tokens. Entries override by `model`.
   "pricing": {
-    "source": "Anthropic API list prices",
-    "url": "https://platform.claude.com/docs/en/about-claude/pricing",
     "rates": [
-      { "model": "Claude Opus 5.5", "input": 4, "cacheRead": 0.2, "output": 20 },
-      { "model": "Claude Sonnet 5.5", "input": 2, "cacheRead": 0.1, "output": 10 },
+      {
+        "model": "Qwen4-35B-A3B", // matches workers[].model
+        "input": 0.06,
+        "cacheRead": 0.003,
+        "output": 0.36,
+        "source": "OpenRouter list price for qwen/qwen4-35b-a3b",
+        "url": "https://openrouter.ai/qwen/qwen4-35b-a3b",
+      },
+      {
+        "model": "Claude Opus 5.5",
+        "input": 4,
+        "cacheRead": 0.2,
+        "output": 20,
+        "source": "…",
+        "url": "…",
+      },
+      {
+        "model": "Claude Sonnet 5.5",
+        "input": 2,
+        "cacheRead": 0.1,
+        "output": 10,
+        "source": "…",
+        "url": "…",
+      },
     ],
     "subscriptions": ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"],
   },
@@ -200,6 +220,6 @@ Every field is optional. The values below are examples.
 - **Qwen4 share** is `totals.rustLinesByPiWorkers` ÷ (`rustLinesByPiWorkers` + `rustLinesByCoordinator`). Generated lines are shown apart. The "Local Rust" KPI shows `metrics.localShare` when set, else this share.
 - **Activity** lists the current wave, then every closed wave, review and wave-less phase, newest first, each with its closing commit. A step shows a time only from its own `closedAt`, or `updatedAt` for the step whose commits include `repo.commit`; nothing else is dated.
 - **Tokens** come only from `telemetry`. Prompt cache hit is `cacheReadTokens` ÷ (`cacheReadTokens` + `inputTokens`), the same definition as the per-ticket `promptCacheHitRatio`. Models without telemetry show "Not metered in repo", never an estimate.
-- **Token volume & API equivalent** prices `telemetry.totals` at each `pricing.rates` entry: (`inputTokens` × input + `cacheReadTokens` × cacheRead + `outputTokens` × output) ÷ 1M. `reasoningTokens` is not a term: `pi` reports it as a subset of `outputTokens`, so adding it would charge it twice. Cache writes are not recorded and are left out. Local inference shows token volume (input + cache read + output), not a dollar figure: electricity and hardware are not metered. Each `pricing.subscriptions` model is labelled "Subscription (frontier)"; its API equivalent is computed only from a `telemetry.frontier` entry with a matching rate, else it reads "Not metered in repo (Phase N)", where N comes from the `telemetry.passes` ids.
+- **Token volume & API equivalent** prices tokens only at their own model's rate, never another model's. `telemetry.totals` is the local workers' usage, so it is priced at the `pricing.rates` entry whose `model` equals the local `workers[].model` (by default the hosted Qwen4-35B-A3B list price: $0.06 input, $0.003 cache read, $0.36 output per 1M; Phase 1's 91,444,450 tokens come to $0.82). The bill is (`inputTokens` × input + `cacheReadTokens` × cacheRead + `outputTokens` × output) ÷ 1M. With no rate for that model, no dollar figure is shown. `reasoningTokens` is not a term: `pi` reports it as a subset of `outputTokens`, so adding it would charge it twice. Cache writes are not recorded and are left out; electricity and hardware are not metered. Each `pricing.subscriptions` model is labelled "Subscription (frontier)" and priced at its own Claude rate only from a matching `telemetry.frontier` entry; until then it reads "Not metered in repo". Amounts under half a cent read "<$0.01", so the page never shows "$0".
 - **Crates** inherit their status from their phase unless they set `status`. Crate `col`/`row`/`colSpan`/`rowSpan` place a block on the 3-column, 5-row section drawing. An extra crate without a position is skipped.
 - Every string is HTML-escaped before rendering, and the embedded copy escapes `<`.

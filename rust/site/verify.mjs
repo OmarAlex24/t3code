@@ -58,29 +58,38 @@ function expectedParity(data) {
   return { rows, ported, units, overall: ported / units };
 }
 
-// Independent of model.js: Anthropic API list prices, USD per 1M tokens, unless progress.json sets `pricing.rates`.
+// Independent of model.js: published list prices, USD per 1M tokens. A model's tokens are only
+// ever priced at that same model's rate; `pricing.rates` in progress.json overrides by model.
 const LIST_RATES = [
+  { model: "Qwen4-35B-A3B", input: 0.06, cacheRead: 0.003, output: 0.36 },
   { model: "Claude Opus 5.5", input: 4, cacheRead: 0.2, output: 20 },
   { model: "Claude Sonnet 5.5", input: 2, cacheRead: 0.1, output: 10 },
 ];
 // Reasoning is not a term: pi reports it as a subset of output.
+function priceAt(t, r) {
+  const lines = {
+    input: (t.inputTokens * r.input) / 1e6,
+    cacheRead: (t.cacheReadTokens * r.cacheRead) / 1e6,
+    output: (t.outputTokens * r.output) / 1e6,
+  };
+  return {
+    model: r.model,
+    rate: r,
+    lines,
+    usd: (lines.input + lines.cacheRead + lines.output).toFixed(2),
+  };
+}
+function rateFor(data, model) {
+  const rates = new Map(LIST_RATES.map((r) => [r.model, r]));
+  for (const r of data.pricing?.rates ?? []) if (r?.model) rates.set(r.model, r);
+  return rates.get(model) ?? null;
+}
+// The local workers' tokens, at the hosted rate for the same model.
 function expectedCost(data) {
   const t = data.telemetry?.totals;
-  if (!t) return null;
-  const rates = Array.isArray(data.pricing?.rates) ? data.pricing.rates : LIST_RATES;
-  return rates.map((r) => {
-    const lines = {
-      input: (t.inputTokens * r.input) / 1e6,
-      cacheRead: (t.cacheReadTokens * r.cacheRead) / 1e6,
-      output: (t.outputTokens * r.output) / 1e6,
-    };
-    return {
-      model: r.model,
-      rate: r,
-      lines,
-      usd: (lines.input + lines.cacheRead + lines.output).toFixed(2),
-    };
-  });
+  const model = (data.workers ?? []).find((w) => w.local)?.model;
+  const r = model ? rateFor(data, model) : null;
+  return t && r ? priceAt(t, r) : null;
 }
 
 const DONE = ["done", "complete", "completed", "merged", "passed", "closed", "sealed"];
@@ -618,8 +627,8 @@ try {
       "Gemini card summarizes each review on one line, evidence closed by default",
     );
 
-    // API equivalent: every dollar figure equals tokens × rate recomputed here.
-    const wantCost = expectedCost(data);
+    // API equivalent: same model only. Qwen4 tokens at the hosted Qwen4 rate, recomputed here.
+    const want = expectedCost(data);
     check(
       tt.reasoningTokens === undefined || tt.reasoningTokens <= tt.outputTokens,
       `reasoning tokens (${fmtInt(tt.reasoningTokens ?? 0)}) fit inside output (${fmtInt(tt.outputTokens ?? 0)}), so pricing output alone does not drop them`,
@@ -635,73 +644,74 @@ try {
       !zeroClaims,
       `page makes no "$0" cost claims${zeroClaims ? ` (${zeroClaims.join(", ")})` : ""}`,
     );
-    for (const w of wantCost ?? []) {
-      const card = await page.getAttribute(`.cc[data-cost="${w.model}"] .cc-v`, "data-usd");
-      const bdTotal = await page.getAttribute(
-        `.bd[data-model="${w.model}"] [data-total-usd]`,
-        "data-total-usd",
-      );
-      const bdLines = await page.$$eval(`.bd[data-model="${w.model}"] .bd-row`, (els) =>
+    const rate = (n) =>
+      Number.isInteger(n)
+        ? `$${n}`
+        : `$${n.toFixed(Math.min(4, Math.max(2, (String(n).split(".")[1] ?? "").length)))}`;
+    if (want) {
+      const card = await page.getAttribute('.cc[data-cost="hosted"] .cc-v', "data-usd");
+      const bd = `.bd[data-model="${want.model}"]`;
+      const bdTotal = await page.getAttribute(`${bd} [data-total-usd]`, "data-total-usd");
+      const rows = await page.$$eval(`${bd} .bd-row`, (els) =>
         Object.fromEntries(
-          els.map((e) => [e.dataset.line, e.querySelector(".bd-v").textContent.trim()]),
+          els.map((e) => [
+            e.dataset.line,
+            {
+              v: e.querySelector(".bd-v").textContent.trim(),
+              t: e.querySelector(".bd-t").textContent.trim(),
+            },
+          ]),
         ),
       );
-      const linesOk = ["input", "cacheRead", "output"].every(
-        (k) => bdLines[k] === fmtUsd(w.lines[k]),
-      );
-      const rateText = (await page.textContent(`.cc[data-cost="${w.model}"] .cc-s`)).trim();
-      const rate = (n) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
+      const keys = ["input", "cacheRead", "output"];
+      const linesOk = keys.every((k) => rows[k]?.v === fmtUsd(want.lines[k]));
+      const ratesOk = keys.every((k) => rows[k]?.t.endsWith(`× ${rate(want.rate[k])}`));
       check(
-        card === w.usd && bdTotal === w.usd && linesOk,
-        `cost: ${w.model} $${card} = ${fmtInt(tt.inputTokens)} in × ${rate(w.rate.input)} + ${fmtInt(tt.cacheReadTokens)} cache × ${rate(w.rate.cacheRead)} + ${fmtInt(tt.outputTokens)} out × ${rate(w.rate.output)} = $${w.usd} (lines ${Object.values(bdLines).join(" + ")})`,
-      );
-      check(
-        rateText.startsWith(
-          `${rate(w.rate.input)} in · ${rate(w.rate.cacheRead)} cache · ${rate(w.rate.output)} out`,
-        ),
-        `cost: ${w.model} card states its list rates (${rateText})`,
+        card === want.usd && bdTotal === want.usd && linesOk && ratesOk,
+        `cost: hosted ${want.model} $${card} = ${fmtInt(tt.inputTokens)} in × ${rate(want.rate.input)} + ${fmtInt(tt.cacheReadTokens)} cache × ${rate(want.rate.cacheRead)} + ${fmtInt(tt.outputTokens)} out × ${rate(want.rate.output)} = $${want.usd} (lines ${keys.map((k) => rows[k]?.v).join(" + ")})`,
       );
     }
     check(
-      wantCost !== null && wantCost.length === 2,
-      "cost: Opus 5.5 and Sonnet 5.5 equivalents rendered",
+      want !== null && (await page.$$(".cc-v[data-usd]")).length === 1,
+      `cost: the only dollar card prices local tokens at their own model's hosted rate (${want?.model})`,
     );
-    const activeBd = () =>
-      page.$$eval(".bd", (els) => els.filter((e) => e.offsetParent).map((e) => e.dataset.model));
-    const before = await activeBd();
-    await page.click('[data-action="rate"][data-value="1"]');
-    const after = await activeBd();
+    // Apples to apples: Claude rates never price Qwen4 tokens.
+    const crossed = LIST_RATES.filter((r) => r.model !== want?.model)
+      .map((r) => fmtUsd(Number(priceAt(tt, r).usd)))
+      .filter((usd) => bodyText.includes(usd));
     check(
-      before.length === 1 &&
-        before[0] === "Claude Opus 5.5" &&
-        after.length === 1 &&
-        after[0] === "Claude Sonnet 5.5" &&
-        (await page.getAttribute('[data-action="rate"][data-value="1"]', "aria-pressed")) ===
-          "true",
-      `cost: breakdown toggle switches Opus → Sonnet (${before} → ${after})`,
+      crossed.length === 0 &&
+        (await page.$('.cc[data-cost^="Claude"], .bd[data-model^="Claude"]')) === null,
+      `cost: Qwen4 tokens are not priced at Claude rates${crossed.length ? ` (found ${crossed.join(", ")})` : ""}`,
     );
-    await page.click('[data-action="rate"][data-value="0"]');
     const frontier = await page.$$eval(".fr-list li", (els) =>
       els.map((e) => ({ model: e.dataset.model, text: e.textContent.replace(/\s+/g, " ").trim() })),
     );
-    const meteredFrontier = new Set((data.telemetry?.frontier ?? []).map((f) => f.model));
+    const metered = new Map((data.telemetry?.frontier ?? []).map((f) => [f.model, f]));
     check(
       ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"].every((mm) =>
         frontier.some((f) => f.model === mm),
       ) &&
-        frontier.every(
-          (f) =>
-            f.text.includes("Subscription") &&
-            (meteredFrontier.has(f.model) ||
-              (f.text.includes("Not metered in repo") && !/\$/.test(f.text))),
-        ),
-      `cost: frontier strip reads "Subscription" with no invented API figure (${frontier.map((f) => f.text).join(" | ")})`,
+        frontier.every((f) => {
+          if (!f.text.includes("Subscription (frontier)")) return false;
+          const m = metered.get(f.model);
+          const r = rateFor(data, f.model);
+          if (!m) return f.text.includes("Not metered in repo") && !/\$/.test(f.text);
+          return r ? f.text.includes(fmtUsd(Number(priceAt(m, r).usd))) : !/\$/.test(f.text);
+        }),
+      `cost: frontier strip reads "Subscription (frontier)", priced only from its own metered tokens (${frontier.map((f) => f.text).join(" | ")})`,
+    );
+    const note = (await page.textContent(".fr-note")).replace(/\s+/g, " ").trim();
+    check(
+      note.includes("Opus 5.5 $4 / $0.20 / $20") && note.includes("Sonnet 5.5 $2 / $0.10 / $10"),
+      `cost: Claude rates are stated for frontier tokens only (${note})`,
     );
     check(
-      (await page.$(
-        '.cost-src a[href^="https://platform.claude.com/docs/en/about-claude/pricing"]',
-      )) !== null,
-      "cost: links Anthropic's pricing page",
+      (await page.$('.cost-src a[href="https://openrouter.ai/qwen/qwen4-35b-a3b"]')) !== null &&
+        (await page.$(
+          '.cost-src a[href^="https://platform.claude.com/docs/en/about-claude/pricing"]',
+        )) !== null,
+      "cost: links the hosted Qwen4 price (OpenRouter) and Anthropic's pricing page",
     );
     check(
       !(await page.$eval('details[data-key="cost-notes"]', (d) => d.open)) &&
@@ -986,6 +996,40 @@ try {
         !/\d%/.test(withoutParity.out.total),
       "no parity block: hero shows — and no percentage",
     );
+    // Once a frontier model is metered it is priced at its own rate; Qwen4 stays at Qwen4's.
+    const opusTokens = { inputTokens: 1e6, cacheReadTokens: 0, outputTokens: 1e6 };
+    const metered = render(
+      Object.assign({}, data, {
+        telemetry: Object.assign({}, data.telemetry, {
+          frontier: [Object.assign({ model: "Claude Opus 5.5" }, opusTokens)],
+        }),
+      }),
+    ).out.cost;
+    const opusRow = metered.match(/<li data-model="Claude Opus 5\.5">.*?<\/li>/s)?.[0] ?? "";
+    const hosted = expectedCost(data);
+    check(
+      opusRow.includes(`$${priceAt(opusTokens, LIST_RATES[1]).usd}`) &&
+        metered.includes(`data-usd="${hosted?.usd}"`),
+      `metered frontier: Opus 5.5 tokens price at Opus rates ($${priceAt(opusTokens, LIST_RATES[1]).usd}), Qwen4 stays $${hosted?.usd}`,
+    );
+    // A non-zero amount too small to round to a cent never reads "$0.00".
+    const tiny = render(
+      Object.assign({}, data, {
+        telemetry: Object.assign({}, data.telemetry, {
+          totals: Object.assign({}, data.telemetry.totals, {
+            inputTokens: 10,
+            cacheReadTokens: 10,
+            outputTokens: 10,
+          }),
+        }),
+      }),
+    ).out.cost;
+    zeroClaim.lastIndex = 0;
+    check(
+      tiny.includes("&lt;$0.01") && !zeroClaim.test(tiny),
+      'tiny token counts read "<$0.01", never "$0.00"',
+    );
+    zeroClaim.lastIndex = 0;
     const broken = [
       null,
       [],

@@ -133,9 +133,6 @@
       paint(["plan"], { restore: false });
       const first = document.querySelector('[data-action="filter-status"]');
       if (first) first.focus({ preventScroll: true });
-    } else if (action === "rate") {
-      state.rate = Number(el.dataset.value) || 0;
-      paint(["cost"]);
     } else if (action === "focus") {
       state.focus = el.dataset.phase;
       if (state.status !== "all") {

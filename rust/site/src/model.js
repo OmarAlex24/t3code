@@ -241,13 +241,27 @@
     },
   ];
 
-  // Anthropic API list prices, USD per 1M tokens. `pricing` in progress.json replaces them.
-  var PRICING = {
+  // Published API list prices, USD per 1M tokens. Tokens are only ever priced at their own
+  // model's rate: Qwen4 at hosted Qwen4, Claude at Claude. `pricing.rates` overrides by model.
+  var ANTHROPIC = {
     source: "Anthropic API list prices",
     url: "https://platform.claude.com/docs/en/about-claude/pricing",
+  };
+  var PRICING = {
     rates: [
-      { model: "Claude Opus 5.5", input: 4, cacheRead: 0.2, output: 20 },
-      { model: "Claude Sonnet 5.5", input: 2, cacheRead: 0.1, output: 10 },
+      {
+        model: "Qwen4-35B-A3B",
+        input: 0.06,
+        cacheRead: 0.003,
+        output: 0.36,
+        source: "OpenRouter list price for qwen/qwen4-35b-a3b",
+        url: "https://openrouter.ai/qwen/qwen4-35b-a3b",
+      },
+      Object.assign({ model: "Claude Opus 5.5", input: 4, cacheRead: 0.2, output: 20 }, ANTHROPIC),
+      Object.assign(
+        { model: "Claude Sonnet 5.5", input: 2, cacheRead: 0.1, output: 10 },
+        ANTHROPIC,
+      ),
     ],
     subscriptions: ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"],
   };
@@ -698,6 +712,8 @@
       input: count(r.input),
       cacheRead: count(r.cacheRead),
       output: count(r.output),
+      source: str(r.source),
+      url: str(r.url),
     };
     return rate.input === null || rate.cacheRead === null || rate.output === null ? null : rate;
   }
@@ -722,15 +738,13 @@
   function normalizeCost(src, telemetry, workers) {
     var p = isObj(src.pricing) ? src.pricing : {};
     var tel = isObj(src.telemetry) ? src.telemetry : {};
-    var rates = (Array.isArray(p.rates) ? p.rates : PRICING.rates)
-      .map(normalizeRate)
-      .filter(Boolean);
+    var byModel = {};
+    PRICING.rates.concat(arr(p.rates)).forEach(function (r) {
+      var rate = normalizeRate(r);
+      if (rate) byModel[rate.model] = rate;
+    });
     var rateFor = function (model) {
-      return (
-        rates.filter(function (r) {
-          return r.model === model;
-        })[0] || null
-      );
+      return (model && byModel[model]) || null;
     };
     var phases = [];
     telemetry.passes.forEach(function (x) {
@@ -755,9 +769,7 @@
           ? null
           : telemetry.input + telemetry.cacheRead + telemetry.output,
     };
-    qwen.equivalents = rates.map(function (r) {
-      return bill(qwen.tokens, r);
-    });
+    qwen.equivalent = bill(qwen.tokens, rateFor(qwen.model));
     var metered = {};
     arr(tel.frontier)
       .filter(isObj)
@@ -781,8 +793,11 @@
       };
     });
     return {
-      source: str(p.source, PRICING.source),
-      url: str(p.url, PRICING.url),
+      frontierRates: frontier
+        .map(function (f) {
+          return rateFor(f.model);
+        })
+        .filter(Boolean),
       phases: phases,
       qwen: qwen,
       frontier: frontier,

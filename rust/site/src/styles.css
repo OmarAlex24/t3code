@@ -1145,9 +1145,14 @@ h1 {
 }
 
 /* Token volume & API equivalent */
+.cost-top {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: 10px;
+}
 .cc-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: 1fr 1fr;
   gap: 10px;
 }
 .cc {
@@ -1157,9 +1162,6 @@ h1 {
   border: 1px solid var(--line);
   border-radius: var(--r);
   background: var(--bg-raised);
-}
-.cc.is-local {
-  border-color: var(--line-strong);
 }
 .cc-v {
   font-size: 34px;
@@ -1180,35 +1182,25 @@ h1 {
   font-size: 13.5px;
   font-weight: 600;
 }
+.cc-v.is-empty {
+  color: var(--steel);
+  font-weight: 400;
+}
 .cc-s {
   font-family: var(--mono);
   font-size: 10.5px;
   font-stretch: 88%;
   color: var(--muted);
 }
-.bd-wrap {
-  margin-top: 10px;
+.bd {
   padding: 14px 18px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r);
 }
-.bd-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-bottom: 6px;
-}
 .bd-k {
+  margin-bottom: 4px;
   font-size: 13px;
   color: var(--muted);
-}
-.js .bd[data-active="false"] {
-  display: none;
-}
-.bd + .bd {
-  margin-top: 12px;
 }
 .bd-list {
   display: grid;
@@ -2111,20 +2103,22 @@ h1 {
       "m m";
     gap: 2px 12px;
   }
+  .cost-top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
   .cc-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
     gap: 8px;
   }
   .cc {
     padding: 14px;
   }
-  .cc.is-local {
-    grid-column: 1 / -1;
-  }
   .cc-v {
     font-size: 28px;
   }
-  .bd-wrap,
+  .bd,
   .fr {
     padding-inline: 14px;
   }
