@@ -1845,6 +1845,9 @@ h1 {
   .readout {
     position: static;
   }
+  .dec-lead dl {
+    border-bottom: 0;
+  }
   .models {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;

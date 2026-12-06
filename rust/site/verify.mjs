@@ -56,6 +56,42 @@ function expectedParity(data) {
   return { rows, ported, units, overall: ported / units };
 }
 
+const DONE = ["done", "complete", "completed", "merged", "passed", "closed", "sealed"];
+const OPEN = [
+  "in_progress",
+  "in-progress",
+  "active",
+  "running",
+  "wip",
+  "started",
+  "review",
+  "open",
+];
+const statusOf = (s) => {
+  const k = String(s ?? "").toLowerCase();
+  return DONE.includes(k) ? "done" : OPEN.includes(k) ? "in_progress" : "pending";
+};
+
+// Every review the data records, with the raw status of the wave it closes.
+function expectedReviews(data) {
+  const waves = (data.phases ?? []).flatMap((p) => p.waves ?? []);
+  const loose = [data.review?.previous, data.review, ...(data.reviews ?? [])];
+  const byWave = new Map();
+  for (const w of waves) if (w.review) byWave.set(w.id, w.review);
+  for (const r of loose) {
+    const wave =
+      r?.wave ??
+      String(r?.id ?? "")
+        .match(/(\d+[a-z])$/i)?.[1]
+        ?.toUpperCase();
+    if (wave && !byWave.has(wave)) byWave.set(wave, r);
+  }
+  return [...byWave].map(([wave, r]) => {
+    const w = waves.find((x) => x.id === wave);
+    return { wave, status: statusOf(r.status), waveStatus: w ? statusOf(w.status) : null };
+  });
+}
+
 const build = NodeChildProcess.spawnSync(
   process.execPath,
   [join(SITE, "build.mjs"), ...(args.source ? ["--source", args.source] : [])],
@@ -185,7 +221,15 @@ try {
   // the published progress.json, so a render bug cannot invent or inflate a figure.
   const data = JSON.parse(await readFile(join(DIST, "progress.json"), "utf8"));
   const expected = expectedParity(data);
-  const fmt1 = (v) => (v === 0 ? "0%" : v >= 1 ? "100%" : `${(v * 100).toFixed(1)}%`);
+  // Same rounding the page promises: one decimal below 10%, whole percent above.
+  const fmt1 = (v) =>
+    v === 0
+      ? "0%"
+      : v >= 1
+        ? "100%"
+        : v < 0.1
+          ? `${(v * 100).toFixed(1)}%`
+          : `${Math.round(v * 100)}%`;
   const fmtInt = (n) => n.toLocaleString("en-US");
 
   // Interactions and content on desktop dark.
@@ -205,14 +249,12 @@ try {
       expected !== null && total === fmt1(expected.overall),
       `hero total ${total} = Σ ported / Σ units${expected ? ` = ${expected.ported} / ${expected.units} = ${fmt1(expected.overall)}` : " (no parity data)"}`,
     );
-    check(
-      expected !== null && expected.overall < 0.1,
-      `hero total is a single-digit share (${total})`,
-    );
+    // The loupe (and its needle tag) only exists while the total is small enough to need zooming.
+    const needleTag = await page.$(".needle-tag");
     check(
       (await page.getAttribute("[data-ledger-total]", "data-ledger-total")) === total &&
-        (await page.textContent(".needle-tag")).trim() === total,
-      "ledger total and loupe needle match the hero",
+        (!needleTag || (await needleTag.textContent()).trim() === total),
+      `ledger total${needleTag ? " and loupe needle" : ""} match the hero`,
     );
     const rows = await page.$$eval(".lg-row[data-surface]", (els) =>
       els.map((e) => ({ id: e.dataset.surface, n: e.querySelector(".lg-n").textContent.trim() })),
@@ -262,16 +304,21 @@ try {
         `.ck-row[data-kind="${kind}"]:has(.ck-id:text-is("${id}")) .ck`,
         "data-status",
       );
-    check(
-      (await markOf("wave", "Wave 1B")) === "in_progress",
-      "checklist: Wave 1B is [~] until review 1B closes",
-    );
-    check(
-      (
-        await page.textContent('.ck-row[data-kind="review"]:has(.ck-id:text-is("Review 1A")) .seal')
-      ).trim() === "Sealed" && (await markOf("review", "Review 1B")) === "pending",
-      "checklist: review 1A sealed, review 1B not started",
-    );
+    // A wave with merged tickets stays [~] until its review closes; reviews show [x] + "Sealed".
+    for (const r of expectedReviews(data)) {
+      const reviewMark = await markOf("review", `Review ${r.wave}`);
+      const seal = await page.textContent(
+        `.ck-row[data-kind="review"]:has(.ck-id:text-is("Review ${r.wave}")) .seal`,
+      );
+      check(
+        reviewMark === r.status && seal.trim() === (r.status === "done" ? "Sealed" : "Pending"),
+        `checklist: review ${r.wave} is ${r.status} (${reviewMark}, ${seal.trim()})`,
+      );
+      if (r.waveStatus === null) continue;
+      const waveMark = await markOf("wave", `Wave ${r.wave}`);
+      const want = r.waveStatus === "done" && r.status !== "done" ? "in_progress" : r.waveStatus;
+      check(waveMark === want, `checklist: wave ${r.wave} is ${want} (${waveMark})`);
+    }
     check((await page.$$(".ck-group")).length === 6, "checklist lists F0 through F5");
 
     await page.click('.ms[data-phase="F2"]');

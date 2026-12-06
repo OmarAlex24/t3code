@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Reproduces `parity.surfaces[schemas].ported` in rust/status/progress.json.
+// A schema counts when an everdoc schema entity matches a golden fixture entry by name and source
+// file. Unions whose variants are mostly kept as opaque JSON are left out.
+//
+//   node rust/site/count-schemas.mjs [--snapshot <everdoc snapshot.json>]
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+import * as NodeUtil from "node:util";
+
+const GOLDEN = NodePath.resolve(
+  NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
+  "../golden",
+);
+const { values: args } = NodeUtil.parseArgs({
+  options: {
+    snapshot: { type: "string", default: "https://t3code.everdoc.dev/stable/snapshot.json" },
+  },
+});
+
+const snapshot = /^https?:/.test(args.snapshot)
+  ? await (await fetch(args.snapshot, { signal: AbortSignal.timeout(30_000) })).json()
+  : JSON.parse(NodeFS.readFileSync(args.snapshot, "utf8"));
+const read = (path) => JSON.parse(NodeFS.readFileSync(NodePath.join(GOLDEN, path), "utf8"));
+const base = read("contracts/base_schemas.json");
+const auth = read("contracts/auth_server.json");
+const orch = read("contracts/orchestration_v2.json");
+const rpc = read("wire/rpc_v4.json");
+
+const everdoc = new Map();
+for (const e of snapshot.entities)
+  if (e.kind === "schema") everdoc.set(e.name, [...(everdoc.get(e.name) ?? []), e.source.path]);
+
+const entries = [];
+const add = (fixture, group, kind) => {
+  for (const [name, value] of Object.entries(group ?? {})) {
+    const own = typeof value?.source === "string" ? [value.source.split(":")[0]] : null;
+    entries.push({ name, value, kind, files: own ?? Object.keys(fixture.sources) });
+  }
+};
+add(base, base.schemas, "schema");
+add(base, base.literals, "literal");
+add(auth, auth.schemas, "schema");
+add(orch, orch.schemas, "schema");
+add(orch, orch.unions, "union");
+add(rpc, rpc.http.errors, "error");
+add(rpc, rpc.http.literals, "literal");
+add(rpc, rpc.http.queries, "query");
+
+const matched = entries.filter((e) => (everdoc.get(e.name) ?? []).some((p) => e.files.includes(p)));
+const unions = matched.filter((e) => e.kind === "union");
+const counted = matched.filter((e) => e.kind !== "union");
+const partial = counted.filter((e) => Object.keys(e.value?.passthrough ?? {}).length > 0);
+
+console.log(`matched by name + source file   ${matched.length}`);
+console.log(
+  `unions left out                 ${unions.length} (${unions.map((u) => `${u.name} ${u.value.typedTags.length}/${u.value.tags.length} typed`).join(", ")})`,
+);
+console.log(`ported schemas                  ${counted.length}`);
+console.log(
+  `  with opaque passthrough fields ${partial.length} (${partial.map((p) => p.name).join(", ")})`,
+);
+console.log(
+  `everdoc ${snapshot.meta?.ref ?? "?"} ${String(snapshot.meta?.commit).slice(0, 10)} · contentHash ${snapshot.contentHash}`,
+);

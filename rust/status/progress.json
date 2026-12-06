@@ -790,7 +790,7 @@
     }
   },
   "parity": {
-    "measuredAt": "2026-12-06T04:10:00Z",
+    "measuredAt": "2026-12-06T04:11:12Z",
     "commit": "6fdd934a75",
     "baselineContentHash": "c8d85e15d6313252b56091f68313eaed",
     "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
@@ -804,10 +804,10 @@
       },
       {
         "id": "schemas",
-        "ported": 78,
+        "ported": 75,
         "criterion": "everdoc schema entities, matched by name and source file, whose golden samples Rust re-encodes byte for byte.",
-        "note": "Entity IDs and union variants have golden coverage too but are not separate everdoc entities, so they are not counted.",
-        "evidence": "rust/golden/contracts/*.json, rust/golden/wire/rpc_v4.json"
+        "note": "11 of the 75 keep a few fields as opaque JSON. The three OrchestrationV2 unions are left out: 19 of their 136 variants are typed. The 29 entity IDs are not everdoc entities.",
+        "evidence": "node rust/site/count-schemas.mjs"
       },
       {
         "id": "rpc",

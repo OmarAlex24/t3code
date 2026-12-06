@@ -676,7 +676,7 @@
       <ul class="attr-legend">
         <li><span class="sw sw-q"></span>${esc(qName)} <b>${int(l.workers)}</b></li>
         <li><span class="sw sw-o"></span>${esc(oName)} <b>${int(l.coordinator)}</b></li>
-        <li><span class="sw"></span>${esc(nName)} <b>0</b> <span class="ex-dim">reviews, writes no crate code</span></li>
+        <li><span class="sw"></span>${esc(nName)} <span class="ex-dim">none attributed</span></li>
       </ul>
       ${l.generated !== null ? `<p class="attr-note">Not in the bar: ${int(l.generated)} lines a Qwen4 lane produced with a generator script (the SQLite migrations).${l.inCrates !== null ? ` The crates hold ${int(l.inCrates)} lines today.` : ""}</p>` : ""}`;
   }
