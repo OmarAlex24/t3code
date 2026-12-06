@@ -127,11 +127,23 @@ static MOCK_DIRS: LazyLock<[&str; 10]> = LazyLock::new(|| {
     ]
 });
 
+// JS `.` excludes \n, \r, U+2028 and U+2029 but Rust's `.` only excludes \n, and the regex
+// crate rejects U+2028/U+2029 in `(?i-u)` patterns. So the alternatives that use a bare
+// `.`/`.*`/`.+` are split into their own patterns, guarded by `has_js_line_terminator`:
+// Rust's `.` already excludes \n and the guard covers the other three. JS cannot match a name
+// containing those terminators through a `.` quantifier, and the unsplit alternatives contain
+// no bare `.`, so this keeps the JS semantics exactly.
+fn has_js_line_terminator(name: &str) -> bool {
+    name.contains(['\r', '\u{2028}', '\u{2029}'])
+}
+
 static TEST_NAME: LazyLock<Option<regex::bytes::Regex>> = LazyLock::new(|| {
     byte_regex(
-        r"(?i-u)(\.(test|spec|e2e|eval|stories)\.[^.]+$|\.(test|spec)-d\.[cm]?[jt]sx?$|\.cy\.[cm]?[jt]sx?$|_(tests?|spec)\.[^.]+$|^test_.+\.py$|^conftest\.py$|^(vitest|jest)\.setup\.[^.]+$)",
+        r"(?i-u)(\.(test|spec|e2e|eval|stories)\.[^.]+$|\.(test|spec)-d\.[cm]?[jt]sx?$|\.cy\.[cm]?[jt]sx?$|_(tests?|spec)\.[^.]+$|^conftest\.py$|^(vitest|jest)\.setup\.[^.]+$)",
     )
 });
+static TEST_PY_NAME: LazyLock<Option<regex::bytes::Regex>> =
+    LazyLock::new(|| byte_regex(r"(?i-u)^test_.+\.py$"));
 // Case-sensitive: `FooTest.java` is a test class, `Latest.java` is not.
 static CLASS_TEST_NAME: LazyLock<Option<regex::Regex>> =
     LazyLock::new(|| text_regex(r"(Tests?|Spec)\.(java|kt|kts|scala|groovy|cs|php|swift|m)$"));
@@ -151,10 +163,12 @@ static TEST_DIRS: LazyLock<[&str; 9]> = LazyLock::new(|| {
 
 static DOCS_NAME: LazyLock<Option<regex::bytes::Regex>> =
     LazyLock::new(|| byte_regex(r"(?i-u)\.(md|mdx|markdown|rst|adoc|txt)$"));
-// Plain-text files that tools read as config or input, not prose.
-static NOT_DOCS_NAME: LazyLock<Option<regex::bytes::Regex>> = LazyLock::new(|| {
-    byte_regex(r"(?i-u)^(requirements.*|constraints.*|CMakeLists|robots|llms)\.txt$")
-});
+// Plain-text files that tools read as config or input, not prose. The wildcard prefixes use
+// `.*`, so they need the JS line-terminator guard; the literal names cannot contain one.
+static NOT_DOCS_NAME: LazyLock<Option<regex::bytes::Regex>> =
+    LazyLock::new(|| byte_regex(r"(?i-u)^(requirements.*|constraints.*)\.txt$"));
+static NOT_DOCS_LITERAL: LazyLock<Option<regex::bytes::Regex>> =
+    LazyLock::new(|| byte_regex(r"(?i-u)^(CMakeLists|robots|llms)\.txt$"));
 
 /// Classifies one changed file by its path alone.
 #[must_use]
@@ -180,13 +194,15 @@ pub fn classify_changed_file(path: &str) -> ChangedFileKind {
         return ChangedFileKind::Mocks;
     }
     if byte_matches(TEST_NAME.as_ref(), name_bytes)
+        || (!has_js_line_terminator(name) && byte_matches(TEST_PY_NAME.as_ref(), name_bytes))
         || text_matches(CLASS_TEST_NAME.as_ref(), name)
         || in_dirs(&TEST_DIRS[..])
     {
         return ChangedFileKind::Tests;
     }
     if byte_matches(DOCS_NAME.as_ref(), name_bytes)
-        && !byte_matches(NOT_DOCS_NAME.as_ref(), name_bytes)
+        && !(byte_matches(NOT_DOCS_LITERAL.as_ref(), name_bytes)
+            || (!has_js_line_terminator(name) && byte_matches(NOT_DOCS_NAME.as_ref(), name_bytes)))
     {
         return ChangedFileKind::Docs;
     }
@@ -218,4 +234,34 @@ pub fn summarize_changed_files(files: &[ChangedFile]) -> ChangeBreakdown {
         bucket.deletions = bucket.deletions.saturating_add(file.deletions);
     }
     breakdown
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // JS `.` excludes \n, \r, U+2028 and U+2029; Rust's `.` excludes only \n.
+    // All four expectations below are the JS regex results, checked with node.
+    #[test]
+    fn dot_patterns_exclude_js_line_terminators() {
+        assert_eq!(
+            classify_changed_file("requirements\r.txt"),
+            ChangedFileKind::Docs
+        );
+        assert_eq!(
+            classify_changed_file("requirements\u{2028}.txt"),
+            ChangedFileKind::Docs
+        );
+        assert_eq!(
+            classify_changed_file("test_\u{2029}.py"),
+            ChangedFileKind::Code
+        );
+        assert_eq!(classify_changed_file("test_a\rb.py"), ChangedFileKind::Code);
+        // TS classifies `requirements.txt` as code: NOT_DOCS_NAME matches it.
+        assert_eq!(
+            classify_changed_file("requirements.txt"),
+            ChangedFileKind::Code
+        );
+        assert_eq!(classify_changed_file("test_a.py"), ChangedFileKind::Tests);
+    }
 }

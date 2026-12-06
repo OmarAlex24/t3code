@@ -284,9 +284,8 @@ pub fn verify_relay_jwt(input: &VerifyRelayJwtInput<'_>) -> Result<Claims, Relay
     if !audience_ok {
         return Err(claim_error("aud", "mismatch"));
     }
-    if let Some(header_typ) = parsed.header.get("typ").and_then(Value::as_str)
-        && media_type(header_typ) != media_type(input.typ)
-    {
+    let header_typ = parsed.header.get("typ").and_then(Value::as_str);
+    if header_typ.is_none_or(|header_typ| media_type(header_typ) != media_type(input.typ)) {
         return Err(claim_error("typ", "mismatch"));
     }
 
@@ -335,5 +334,60 @@ mod tests {
         );
         assert_eq!(normalize_relay_issuer("/"), "");
         assert_eq!(normalize_relay_issuer(""), "");
+    }
+
+    // Ed25519 seed bytes [0..32]; the token below is signed with this key.
+    const TEST_SIGNING_KEY_BYTES: [u8; 32] = [
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+        26, 27, 28, 29, 30, 31, 32,
+    ];
+
+    #[test]
+    fn verify_requires_typ_header() {
+        let signing_key = SigningKey::from_bytes(&TEST_SIGNING_KEY_BYTES);
+        let public_key = signing_key.verifying_key();
+        let header_segment = encode(br#"{"alg":"EdDSA"}"#);
+        let payload_segment =
+            encode(br#"{"iss":"https://relay.t3.codes","aud":"env","iat":1800000000}"#);
+        let signing_input = format!("{header_segment}.{payload_segment}");
+        let signature = signing_key.sign(signing_input.as_bytes());
+        let token = format!(
+            "{header_segment}.{payload_segment}.{}",
+            encode(&signature.to_bytes())
+        );
+        let result = verify_relay_jwt(&VerifyRelayJwtInput {
+            public_key: &public_key,
+            token: &token,
+            typ: RELAY_LINK_PROOF_TYP,
+            issuer: "https://relay.t3.codes",
+            audience: "env",
+            max_token_age_seconds: None,
+            now_ms: 1_800_000_100_000,
+        });
+        assert_eq!(result, Err(claim_error("typ", "mismatch")));
+    }
+
+    #[test]
+    fn verify_accepts_matching_typ_header() {
+        let signing_key = SigningKey::from_bytes(&TEST_SIGNING_KEY_BYTES);
+        let public_key = signing_key.verifying_key();
+        let payload: Claims = serde_json::from_value(serde_json::json!({
+            "iss": "https://relay.t3.codes",
+            "aud": "env",
+            "iat": 1_800_000_000,
+        }))
+        .expect("claims");
+        let token = sign_relay_jwt(&signing_key, RELAY_LINK_PROOF_TYP, &payload);
+        let claims = verify_relay_jwt(&VerifyRelayJwtInput {
+            public_key: &public_key,
+            token: &token,
+            typ: RELAY_LINK_PROOF_TYP,
+            issuer: "https://relay.t3.codes",
+            audience: "env",
+            max_token_age_seconds: None,
+            now_ms: 1_800_000_100_000,
+        })
+        .expect("verify");
+        assert_eq!(claims, payload);
     }
 }

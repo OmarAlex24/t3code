@@ -112,7 +112,13 @@ impl Hash for InternKey {
             }
             Self::Num(value) => {
                 state.write_u8(1);
-                value.to_bits().hash(state);
+                // Normalize -0.0 so it hashes identically to 0.0, matching `PartialEq`.
+                if *value == 0.0 {
+                    0f64.to_bits()
+                } else {
+                    value.to_bits()
+                }
+                .hash(state);
             }
         }
     }
@@ -121,7 +127,11 @@ impl Hash for InternKey {
 fn intern_key(value: &Value) -> Option<InternKey> {
     match value {
         Value::String(value) => Some(InternKey::Str(value.clone())),
-        Value::Number(value) => Some(InternKey::Num(value.as_f64()?)),
+        // Normalize -0.0 to 0.0 so both compare and hash identically.
+        Value::Number(value) => Some(InternKey::Num({
+            let n = value.as_f64()?;
+            if n == 0.0 { 0.0 } else { n }
+        })),
         _ => None,
     }
 }
@@ -291,4 +301,18 @@ fn expand_record_ids(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn negative_zero_interns_with_zero() {
+        let encoded = json!({"idTable": true, "items": [{"aId": -0.0, "bId": 0.0}]});
+        let out = encode_id_table(encoded, &RecordContainer::TopLevel);
+        let ids = out.get("ids").and_then(Value::as_array).expect("ids");
+        assert_eq!(ids.len(), 1, "-0.0 and 0.0 must intern to one entry");
+    }
 }

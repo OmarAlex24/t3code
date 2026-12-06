@@ -344,8 +344,8 @@ pub fn verify_dpop_proof(input: &DpopVerifyInput<'_>) -> DpopVerificationResult 
         return result;
     }
     let max_age = input.max_age_seconds.unwrap_or(DPOP_MAX_CLOCK_SKEW_SECONDS);
-    let max_age = u64::try_from(max_age).unwrap_or(u64::MAX);
-    if input.now_epoch_seconds.abs_diff(payload.iat) > max_age {
+    // A negative maxAge matches TS `Math.abs(now - iat) > maxAge`, which is always true.
+    if max_age < 0 || input.now_epoch_seconds.abs_diff(payload.iat) > max_age.unsigned_abs() {
         return failure(
             DpopVerificationFailureCode::TimeWindow,
             "DPoP proof is outside the allowed time window.",
@@ -355,5 +355,53 @@ pub fn verify_dpop_proof(input: &DpopVerifyInput<'_>) -> DpopVerificationResult 
         thumbprint: compute_dpop_jwk_thumbprint(&header.jwk),
         jti: payload.jti,
         iat: payload.iat,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use t3_parity_harness::load_golden_json;
+
+    fn golden_valid_proof() -> (serde_json::Value, serde_json::Value) {
+        let fixture = load_golden_json("wire/crypto.json");
+        let case = fixture["dpop"]["verify"]
+            .as_array()
+            .expect("verify cases")
+            .iter()
+            .find(|case| {
+                case["name"] == "valid" && case["expected"]["ok"] == serde_json::json!(true)
+            })
+            .expect("golden valid dpop case")
+            .clone();
+        (case["input"].clone(), case["expected"].clone())
+    }
+
+    #[test]
+    fn negative_max_age_always_fails_time_window() {
+        let (input, expected) = golden_valid_proof();
+        let proof = input["proof"].as_str().expect("proof");
+        let now = input["nowEpochSeconds"].as_i64().expect("now");
+        let iat = expected["iat"].as_i64().expect("iat");
+        assert_eq!(now, iat);
+        for max_age in [Some(-1i64), Some(i64::MIN)] {
+            let result = verify_dpop_proof(&DpopVerifyInput {
+                proof: Some(proof),
+                method: input["method"].as_str().expect("method"),
+                url: input["url"].as_str().expect("url"),
+                now_epoch_seconds: now,
+                expected_thumbprint: None,
+                expected_access_token: None,
+                max_age_seconds: max_age,
+            });
+            let DpopVerificationResult::Err { code, .. } = result else {
+                panic!("max_age {max_age:?}: expected failure, got {result:?}");
+            };
+            assert_eq!(
+                code,
+                DpopVerificationFailureCode::TimeWindow,
+                "max_age {max_age:?}"
+            );
+        }
     }
 }

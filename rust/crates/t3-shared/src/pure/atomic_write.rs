@@ -1,13 +1,17 @@
 //! Atomic writes that rename onto the resolved symlink target, so a linked file keeps its link.
 #![cfg(unix)]
 
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 const MAX_SYMLINK_HOPS: u32 = 40;
 const TEMP_DIR_PREFIX: &str = "t3-write-";
+const TEMP_DIR_MODE: u32 = 0o700;
+const TEMP_FILE_MODE: u32 = 0o600;
 
 /// Resolves symlink targets before renaming so writes preserve the link.
 pub fn resolve_symlink_target(path: &Path) -> io::Result<PathBuf> {
@@ -33,7 +37,9 @@ pub fn resolve_symlink_target(path: &Path) -> io::Result<PathBuf> {
         };
         if let Some((traversal, remainder)) = traversal_prefix(&raw_target) {
             let directory = fs::canonicalize(&traversal)?;
-            current = absolutize(&directory.join(format!(".{remainder}")));
+            let mut remainder_path = OsString::from(".");
+            remainder_path.push(&remainder);
+            current = absolutize(&directory.join(remainder_path));
             continue;
         }
         // A relative target is relative to where the link really lives, which differs from its
@@ -58,13 +64,22 @@ pub fn write_file_string_atomically(path: &Path, contents: &str) -> io::Result<(
     result
 }
 
+/// Creates a fresh temp file owner-only, before contents or final mode are applied.
+fn create_temp_file(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(TEMP_FILE_MODE)
+        .open(path)
+}
+
 fn write_via_temp_directory(
     temp_directory: &Path,
     target: &Path,
     contents: &str,
 ) -> io::Result<()> {
     let temp_path = temp_directory.join("contents.tmp");
-    let mut file = File::create(&temp_path)?;
+    let mut file = create_temp_file(&temp_path)?;
     file.write_all(contents.as_bytes())?;
     let mode = match fs::metadata(target) {
         Ok(metadata) => metadata.mode() & 0o777,
@@ -110,7 +125,7 @@ fn create_temp_directory(parent: &Path) -> io::Result<PathBuf> {
             "{TEMP_DIR_PREFIX}{}-{nanos}-{attempt}",
             std::process::id()
         ));
-        match DirBuilder::new().create(&candidate) {
+        match DirBuilder::new().mode(TEMP_DIR_MODE).create(&candidate) {
             Ok(()) => return Ok(candidate),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
@@ -149,25 +164,33 @@ fn parent_of(path: &Path) -> PathBuf {
 }
 
 /// The prefix of `path` up to and including the last `..` segment, plus what follows it, like
-/// the TS regex `/^.*\/\.\.(?=\/|$)/s`.
-fn traversal_prefix(path: &Path) -> Option<(PathBuf, String)> {
-    let text = path.to_string_lossy().into_owned();
-    let bytes = text.as_bytes();
+/// the TS regex `/^.*\/\.\.(?=\/|$)/s`. Works on raw bytes so non-UTF-8 paths survive.
+fn traversal_prefix(path: &Path) -> Option<(PathBuf, OsString)> {
+    let bytes = path.as_os_str().as_bytes();
     let mut last: Option<usize> = None;
     let mut index = 0;
-    while let Some(offset) = text[index..].find("/..") {
+    while let Some(offset) = find_slash_dotdot(&bytes[index..]) {
         let end = index + offset + 3;
-        let next = bytes.get(end);
-        if next.is_none_or(|next| *next == b'/') {
+        if bytes.get(end).is_none_or(|next| *next == b'/') {
             last = Some(end);
         }
         index = end;
     }
-    last.map(|end| (PathBuf::from(&text[..end]), text[end..].to_string()))
+    last.map(|end| {
+        (
+            PathBuf::from(OsStr::from_bytes(&bytes[..end])),
+            OsString::from(OsStr::from_bytes(&bytes[end..])),
+        )
+    })
+}
+
+fn find_slash_dotdot(bytes: &[u8]) -> Option<usize> {
+    bytes.windows(3).position(|window| window == b"/..")
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsStr;
 
     fn no_temp_dirs(dir: &Path) {
         let leftovers: Vec<String> = fs::read_dir(dir)
@@ -230,6 +253,41 @@ mod tests {
         }
         let error = resolve_symlink_target(&link).expect_err("41-link chain must fail");
         assert_eq!(error.to_string(), "Too many levels of symbolic links");
+        Ok(())
+    }
+
+    #[test]
+    fn temp_directory_and_file_are_owner_only() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let temp_dir = create_temp_directory(dir.path())?;
+        assert_eq!(fs::metadata(&temp_dir)?.permissions().mode() & 0o777, 0o700);
+        let temp_path = temp_dir.join("contents.tmp");
+        let temp_file = create_temp_file(&temp_path)?;
+        assert_eq!(
+            fs::metadata(&temp_path)?.permissions().mode() & 0o777,
+            0o600
+        );
+        drop(temp_file);
+        Ok(())
+    }
+
+    #[test]
+    fn non_utf8_symlink_target_writes_through() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        // Raw 0xFF bytes (not valid UTF-8) plus a `..` hop that goes through traversal_prefix.
+        let real_dir = dir.path().join(OsStr::from_bytes(b"real\xff-dir"));
+        fs::create_dir(&real_dir)?;
+        fs::create_dir(dir.path().join(OsStr::from_bytes(b"sub\xff")))?;
+        let target = real_dir.join("target.txt");
+        fs::write(&target, "old")?;
+        let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink(
+            OsStr::from_bytes(b"sub\xff/../real\xff-dir/target.txt"),
+            &link,
+        )?;
+        write_file_string_atomically(&link, "new")?;
+        assert_eq!(fs::read_to_string(&target)?, "new");
+        no_temp_dirs(dir.path());
         Ok(())
     }
 }

@@ -57,7 +57,10 @@ pub fn create_advertised_endpoint(input: &Map<String, Value>) -> Result<Value, E
             .ok_or(EndpointError::InvalidUrl)?,
     )?;
     let ws_base_url = derive_ws_base_url(&http_base_url)?;
-    let hosted_https_app = if let Some(value) = input.get("hostedHttpsCompatibility") {
+    let hosted_https_app = if let Some(value) = input
+        .get("hostedHttpsCompatibility")
+        .filter(|value| !value.is_null())
+    {
         value.clone()
     } else {
         let scheme = Url::parse(&http_base_url)
@@ -107,6 +110,7 @@ pub fn create_advertised_endpoint(input: &Map<String, Value>) -> Result<Value, E
         "status".to_string(),
         input
             .get("status")
+            .filter(|value| !value.is_null())
             .cloned()
             .unwrap_or_else(|| Value::String("available".to_string())),
     );
@@ -117,4 +121,30 @@ pub fn create_advertised_endpoint(input: &Map<String, Value>) -> Result<Value, E
         out.insert("description".to_string(), description.clone());
     }
     Ok(Value::Object(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // JS `??` treats an explicit null like a missing key.
+    #[test]
+    fn explicit_nulls_behave_like_missing_keys() {
+        let base: Map<String, Value> = serde_json::from_value(json!({
+            "httpBaseUrl": "https://example.com",
+            "id": "ep-1",
+        }))
+        .expect("input map");
+        let without = create_advertised_endpoint(&base).expect("base");
+        let with_nulls: Map<String, Value> = serde_json::from_value(json!({
+            "httpBaseUrl": "https://example.com",
+            "id": "ep-1",
+            "hostedHttpsCompatibility": null,
+            "status": null,
+        }))
+        .expect("input map with nulls");
+        let with_nulls_out = create_advertised_endpoint(&with_nulls).expect("nulls");
+        assert_eq!(with_nulls_out, without);
+    }
 }
