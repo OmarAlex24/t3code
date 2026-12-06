@@ -236,7 +236,7 @@ impl SqlitePool {
 }
 
 /// Holds a claimed reader slot and its admission permit until the read future ends, cancelled or not.
-pub struct SlotGuard<'a> {
+struct SlotGuard<'a> {
     claimed: &'a Mutex<Vec<bool>>,
     index: usize,
     _permit: tokio::sync::SemaphorePermit<'a>,
