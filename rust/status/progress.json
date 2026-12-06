@@ -2,16 +2,16 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-06T20:38:19Z",
+  "updatedAt": "2026-12-06T21:34:38Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "0f02b55580"
+    "commit": "625f378c76"
   },
   "current": {
-    "phase": "F1",
-    "wave": "1C"
+    "phase": "F2",
+    "wave": "2A"
   },
   "phases": [
     {
@@ -41,10 +41,10 @@
     },
     {
       "id": "F1",
-      "status": "in_progress",
+      "status": "done",
       "weight": 30,
-      "commit": "0f02b55580",
-      "summary": "Wave 1C puts a live Rust t3-server behind the real TypeScript RpcClient: auth, /ws, readiness, the ownership lock and 3 RPCs pass a 16-check differential E2E. Adversarial review 1C is next.",
+      "commit": "625f378c76",
+      "summary": "Phase 1 sealed: a live Rust t3-server passes a 29-check differential E2E against the real TS client, and adversarial review 1C closed 4 P0 + 7 P1.",
       "waves": [
         {
           "id": "1A",
@@ -553,7 +553,7 @@
         {
           "id": "1C",
           "title": "Live WebSocket vertical slice",
-          "status": "in_progress",
+          "status": "done",
           "tickets": [
             {
               "id": "F1-09",
@@ -659,11 +659,98 @@
                 "lines": 110,
                 "reason": "coordinator: JSON-codec decoding, Redacted ticket, client wired like client-runtime, session-replacement order, expected auth error from TS helpers"
               }
+            },
+            {
+              "id": "R1C-RPC",
+              "title": "WS revocation and expiry, panic-safe tasks, 1-slot Ack, request keys, single Exit, typed HTTP auth errors, percent-decoded /ws, WS limits",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-rpc",
+              "tests": {
+                "passed": 58,
+                "total": 58
+              },
+              "commit": "017441e0cf",
+              "commits": [
+                "984863263e",
+                "017441e0cf",
+                "3019e3bca1"
+              ],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 96,
+                "toolCalls": 98,
+                "inputTokens": 169060,
+                "outputTokens": 66979,
+                "reasoningTokens": 27436,
+                "cacheReadTokens": 5316704,
+                "promptCacheHitRatio": 0.969,
+                "wallSeconds": 1378,
+                "circuitBreakerTripped": false
+              },
+              "escalation": null,
+              "rustLinesAdded": 1463
+            },
+            {
+              "id": "R1C-SERVER",
+              "title": "fd3 socketpair via nix fcntl before the runtime, blank envelopes fail closed, typed payloads, real serverVersion, body limit and CORS",
+              "status": "done",
+              "worker": "pi-2",
+              "crate": "t3-server",
+              "tests": {
+                "passed": 34,
+                "total": 34
+              },
+              "commit": "0dadb28e88",
+              "commits": [
+                "984863263e",
+                "0dadb28e88",
+                "3019e3bca1"
+              ],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 68,
+                "toolCalls": 72,
+                "inputTokens": 81510,
+                "outputTokens": 34278,
+                "reasoningTokens": 11264,
+                "cacheReadTokens": 3625920,
+                "promptCacheHitRatio": 0.978,
+                "wallSeconds": 768,
+                "circuitBreakerTripped": false
+              },
+              "escalation": {
+                "lines": 34,
+                "reason": "coordinator: fallible AuthStore wired into t3-server; a lone newline envelope decoded as no envelope (TS fails it)"
+              },
+              "rustLinesAdded": 920
             }
           ],
           "review": {
             "id": "adversarial-1c",
-            "status": "pending"
+            "status": "done",
+            "p0Closed": 4,
+            "p1Closed": 7,
+            "closedIn": [
+              "984863263e",
+              "017441e0cf",
+              "0dadb28e88",
+              "3019e3bca1",
+              "625f378c76"
+            ],
+            "evidence": [
+              "4 P0 + 7 P1 closed",
+              "P0: revoked or expired sessions close open sockets; panicking handlers answer Die and free the id; fd3 socketpairs from Node deliver the envelope; the RNG fails closed",
+              "P1: one Ack per Chunk; number, string and notification ids never collide; one Exit per id; typed 401/400 auth bodies with no-store; %2E tickets; typed payloads; serverVersion 0.1.14",
+              "Premise check: with each P0 fix reverted its regression tests fail (revocation 3/3, panic 2/2, socketpair and Node fd3 2/2)",
+              "E2E: 29/29 checks against the live binary, spawned over fd3 like the desktop app"
+            ]
           }
         }
       ]
@@ -736,17 +823,17 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 204,
-      "total": 204
+      "passed": 237,
+      "total": 237
     },
     "goldenVectors": {
       "passed": 9183,
       "total": 9183
     },
-    "localShare": 0.913,
+    "localShare": 0.912,
     "e2eChecks": {
-      "passed": 16,
-      "total": 16,
+      "passed": 29,
+      "total": 29,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     }
   },
@@ -758,15 +845,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 204,
-    "rustTestBinaries": 15,
+    "rustTestsPassing": 237,
+    "rustTestBinaries": 17,
     "goldenFixtureFiles": 11,
     "goldenFixtureFilesVerified": 11,
     "goldenCasesVerified": 9183,
-    "rustLinesInCrates": 29364,
-    "rustLinesByPiWorkers": 21901,
-    "rustLinesByCoordinator": 2083,
-    "piShareOfRustLines": 0.913,
+    "rustLinesInCrates": 31617,
+    "rustLinesByPiWorkers": 24284,
+    "rustLinesByCoordinator": 2352,
+    "piShareOfRustLines": 0.912,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -1109,6 +1196,32 @@
         "modelMs": 1109954,
         "lastExitCode": 0,
         "cacheHitRatio": 0.974
+      },
+      "R1C-RPC": {
+        "attempts": 1,
+        "turns": 96,
+        "toolCalls": 98,
+        "inputTokens": 169060,
+        "outputTokens": 66979,
+        "cacheReadTokens": 5316704,
+        "reasoningTokens": 27436,
+        "wallSeconds": 1378,
+        "modelMs": 1139982,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.969
+      },
+      "R1C-SERVER": {
+        "attempts": 1,
+        "turns": 68,
+        "toolCalls": 72,
+        "inputTokens": 81510,
+        "outputTokens": 34278,
+        "cacheReadTokens": 3625920,
+        "reasoningTokens": 11264,
+        "wallSeconds": 768,
+        "modelMs": 705314,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.978
       }
     },
     "passes": {
@@ -1176,19 +1289,32 @@
         "workerWallSecondsSum": 5436,
         "waveWallSeconds": 2296,
         "circuitBreakerTrips": 0
+      },
+      "review-1c": {
+        "tickets": 2,
+        "attempts": 2,
+        "turns": 164,
+        "toolCalls": 170,
+        "inputTokens": 250570,
+        "outputTokens": 101257,
+        "reasoningTokens": 38700,
+        "cacheReadTokens": 8942624,
+        "workerWallSecondsSum": 2146,
+        "waveWallSeconds": 1378,
+        "circuitBreakerTrips": 0
       }
     },
     "totals": {
-      "tickets": 26,
-      "attempts": 28,
-      "turns": 1644,
-      "toolCalls": 1820,
-      "inputTokens": 2449011,
-      "outputTokens": 1004860,
-      "reasoningTokens": 484455,
-      "cacheReadTokens": 78696128,
-      "workerWallSecondsSum": 30431,
-      "waveWallSeconds": 12499,
+      "tickets": 28,
+      "attempts": 30,
+      "turns": 1808,
+      "toolCalls": 1990,
+      "inputTokens": 2699581,
+      "outputTokens": 1106117,
+      "reasoningTokens": 523155,
+      "cacheReadTokens": 87638752,
+      "workerWallSecondsSum": 32577,
+      "waveWallSeconds": 13877,
       "circuitBreakerTrips": 0
     },
     "escalations": [
@@ -1246,6 +1372,16 @@
         "ticket": "F1-09-base",
         "lines": 1097,
         "reason": "wave 1C dependencies, frozen t3-rpc API, RPC_REQUIRED_SCOPES generated from RpcAuthorization.ts (916 lines)"
+      },
+      {
+        "ticket": "R1C-base",
+        "lines": 235,
+        "reason": "typed RPC helpers and shared browser CORS frozen before the lanes"
+      },
+      {
+        "ticket": "R1C-SERVER",
+        "lines": 34,
+        "reason": "integration: fallible AuthStore in t3-server; blank envelope lines fail closed"
       }
     ],
     "sccache": {
@@ -1270,53 +1406,64 @@
         "cacheHits": 600,
         "cacheMisses": 296,
         "cacheSizeMiB": 180
+      },
+      "review1c": {
+        "compileRequests": 1698,
+        "executed": 1234,
+        "cacheHits": 755,
+        "cacheMisses": 469,
+        "cacheSizeMiB": 283
       }
     }
   },
   "review": {
-    "id": "adversarial-1b",
+    "id": "adversarial-1c",
     "status": "done",
     "p0Closed": 4,
-    "p1Closed": 5,
+    "p1Closed": 7,
     "closedIn": [
-      "7b8ee405b0",
-      "6459fb6986",
-      "9809b1669e",
-      "17ad2b6b7f",
-      "525e20fb54",
-      "f4cbf2ed3e",
-      "6ec64da0ae",
-      "e291a50f3a",
-      "8f1dad9880",
-      "07592dfa4b",
-      "b5e18ee84d",
-      "3280e0e1a1",
-      "d807af32ec",
-      "8437e6275d",
-      "4083ed75b3"
+      "984863263e",
+      "017441e0cf",
+      "0dadb28e88",
+      "3019e3bca1",
+      "625f378c76"
     ],
     "evidence": [
-      "4 P0 + 5 P1 closed",
-      "P0 scopes: peerLinks.pairLink now requires access:write plus mcpClientScopes(access); the payload branches of git.preparePullRequestThread and git.runStackedAction are ported; undecodable payloads fail closed",
-      "P0 RPC: a missing payload, headers, value, error or defect decodes as in Effect 4.2; servers may send Request and ClientProtocolError",
-      "P0 SQLite: reader-less pools read on the writer; reader slots are RAII and cancel-safe; the shell thread index reads one snapshot",
-      "Premise check: the cancel-leak and torn-read regression tests fail 3/3 against the pre-fix pool and query and pass after",
-      "Goldens: DesktopBackendBootstrap vectors now use Schema.fromJsonString (null rejected); rpc_v4 lists the 4 webhook routes"
+      "4 P0 + 7 P1 closed",
+      "P0: revoked or expired sessions close open sockets; panicking handlers answer Die and free the id; fd3 socketpairs from Node deliver the envelope; the RNG fails closed",
+      "P1: one Ack per Chunk; number, string and notification ids never collide; one Exit per id; typed 401/400 auth bodies with no-store; %2E tickets; typed payloads; serverVersion 0.1.14",
+      "Premise check: with each P0 fix reverted its regression tests fail (revocation 3/3, panic 2/2, socketpair and Node fd3 2/2)",
+      "E2E: 29/29 checks against the live binary, spawned over fd3 like the desktop app"
     ],
     "previous": {
-      "id": "adversarial-1a",
-      "status": "closed",
-      "p0Closed": 2,
-      "p1Closed": 8,
+      "id": "adversarial-1b",
+      "status": "done",
+      "p0Closed": 4,
+      "p1Closed": 5,
       "closedIn": [
-        "770e461988",
-        "46846cbb44",
-        "3528628e20",
-        "b25cfebe02",
-        "a0bd99f453"
+        "7b8ee405b0",
+        "6459fb6986",
+        "9809b1669e",
+        "17ad2b6b7f",
+        "525e20fb54",
+        "f4cbf2ed3e",
+        "6ec64da0ae",
+        "e291a50f3a",
+        "8f1dad9880",
+        "07592dfa4b",
+        "b5e18ee84d",
+        "3280e0e1a1",
+        "d807af32ec",
+        "8437e6275d",
+        "4083ed75b3"
       ],
       "evidence": [
-        "DateTimeUtc parity checked by a 161k-input differential fuzz against V8 (R1A-A)"
+        "4 P0 + 5 P1 closed",
+        "P0 scopes: peerLinks.pairLink now requires access:write plus mcpClientScopes(access); the payload branches of git.preparePullRequestThread and git.runStackedAction are ported; undecodable payloads fail closed",
+        "P0 RPC: a missing payload, headers, value, error or defect decodes as in Effect 4.2; servers may send Request and ClientProtocolError",
+        "P0 SQLite: reader-less pools read on the writer; reader slots are RAII and cancel-safe; the shell thread index reads one snapshot",
+        "Premise check: the cancel-leak and torn-read regression tests fail 3/3 against the pre-fix pool and query and pass after",
+        "Goldens: DesktopBackendBootstrap vectors now use Schema.fromJsonString (null rejected); rpc_v4 lists the 4 webhook routes"
       ]
     }
   },
@@ -1360,8 +1507,8 @@
       },
       {
         "id": "http",
-        "ported": 4,
-        "note": "GET /.well-known/t3/desktop-readiness, GET /ws, POST /oauth/token, POST /api/auth/websocket-ticket/:use. Also served but not counted until the E2E covers them: POST /api/auth/websocket-ticket, GET /.well-known/t3/environment.",
+        "ported": 6,
+        "note": "GET /.well-known/t3/desktop-readiness, GET /.well-known/t3/environment, GET /ws, POST /oauth/token, POST /api/auth/websocket-ticket and /api/auth/websocket-ticket/:use, with CORS and typed auth errors.",
         "criterion": "HTTP routes the Rust t3-server serves and the E2E drives with real TS clients and schemas.",
         "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
@@ -1462,5 +1609,23 @@
     "channel": "stable",
     "committedAt": "2026-12-05T06:38:12-08:00",
     "contentHash": "c8d85e15d6313252b56091f68313eaed"
-  }
+  },
+  "reviews": [
+    {
+      "id": "adversarial-1a",
+      "status": "closed",
+      "p0Closed": 2,
+      "p1Closed": 8,
+      "closedIn": [
+        "770e461988",
+        "46846cbb44",
+        "3528628e20",
+        "b25cfebe02",
+        "a0bd99f453"
+      ],
+      "evidence": [
+        "DateTimeUtc parity checked by a 161k-input differential fuzz against V8 (R1A-A)"
+      ]
+    }
+  ]
 }
