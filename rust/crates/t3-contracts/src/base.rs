@@ -94,6 +94,36 @@ macro_rules! string_newtype {
             }
         }
 
+        impl AsRef<str> for $name {
+            /// The wrapped string value.
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl std::borrow::Borrow<str> for $name {
+            /// The wrapped string value.
+            fn borrow(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl From<$name> for String {
+            /// The wrapped string value.
+            fn from(value: $name) -> String {
+                value.0
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            /// Decoding errors from the schema transform.
+            type Err = ContractError;
+            /// Decodes and validates a raw string via the schema transform.
+            fn from_str(raw: &str) -> Result<Self, Self::Err> {
+                <Self as WireString>::decode(raw)
+            }
+        }
+
         impl<'de> Deserialize<'de> for $name {
             fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
             where
@@ -228,6 +258,27 @@ macro_rules! int_newtype {
             /// Decodes a JSON integer within the JS safe range, then the schema range.
             fn decode_json(value: &serde_json::Value) -> Result<Self, ContractError> {
                 $transform(value)
+            }
+        }
+
+        impl $name {
+            /// The wrapped integer.
+            pub fn get(self) -> $inner {
+                self.0
+            }
+        }
+
+        impl From<$name> for $inner {
+            /// The wrapped integer.
+            fn from(value: $name) -> $inner {
+                value.0
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            /// Prints the wrapped integer.
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                std::fmt::Display::fmt(&self.0, f)
             }
         }
 
@@ -423,5 +474,18 @@ mod tests {
     fn string_deserialize_rejects_non_strings() {
         assert!(serde_json::from_str::<TrimmedString>("5").is_err());
         assert!(serde_json::from_str::<TrimmedString>("\"abc\"").is_ok());
+    }
+
+    #[test]
+    fn newtype_ergonomics() {
+        let port = Port::decode_json(&serde_json::json!(8080)).unwrap();
+        assert_eq!(port.get(), 8080);
+        assert_eq!(u16::from(port), 8080);
+        assert_eq!(port.to_string(), "8080");
+        assert_eq!(
+            "  a ".parse::<TrimmedNonEmptyString>().unwrap(),
+            TrimmedNonEmptyString::decode("a").unwrap()
+        );
+        assert!("   ".parse::<TrimmedNonEmptyString>().is_err());
     }
 }

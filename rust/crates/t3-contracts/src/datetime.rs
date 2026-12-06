@@ -6,6 +6,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::base::ContractError;
 
+/// The ECMAScript Date range limit in epoch milliseconds.
+pub const MAX_EPOCH_MILLIS: i64 = 8_640_000_000_000_000;
+
 /// A UTC instant stored as milliseconds since the Unix epoch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DateTimeUtc {
@@ -13,9 +16,12 @@ pub struct DateTimeUtc {
 }
 
 impl DateTimeUtc {
-    /// Wraps an epoch-millis value.
-    pub fn from_epoch_millis(epoch_millis: i64) -> Self {
-        Self { epoch_millis }
+    /// Wraps an epoch-millis value, rejecting values outside the ECMAScript Date range.
+    pub fn from_epoch_millis(epoch_millis: i64) -> Result<Self, ContractError> {
+        if !(-MAX_EPOCH_MILLIS..=MAX_EPOCH_MILLIS).contains(&epoch_millis) {
+            return Err(ContractError::InvalidDateTime(epoch_millis.to_string()));
+        }
+        Ok(Self { epoch_millis })
     }
 
     /// The stored milliseconds since the Unix epoch.
@@ -26,7 +32,7 @@ impl DateTimeUtc {
     /// Parses the two supported grammars (ISO-like and IMF-fixdate), failing on anything else.
     pub fn parse(raw: &str) -> Result<Self, ContractError> {
         match parse_iso_like(raw).or_else(|| parse_imf_fixdate(raw)) {
-            Some(epoch_millis) => Ok(Self::from_epoch_millis(epoch_millis)),
+            Some(epoch_millis) => Self::from_epoch_millis(epoch_millis),
             None => Err(ContractError::InvalidDateTime(raw.to_string())),
         }
     }
@@ -152,7 +158,9 @@ fn parse_imf_fixdate(raw: &str) -> Option<i64> {
     let (minute, rest) = take_digits(rest, 2)?;
     let rest = rest.strip_prefix(':')?;
     let (second, rest) = take_digits(rest, 2)?;
-    let _ = rest.strip_prefix(" GMT")?;
+    if rest != " GMT" {
+        return None;
+    }
     if !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 59 {
         return None;
     }
@@ -162,14 +170,53 @@ fn parse_imf_fixdate(raw: &str) -> Option<i64> {
     )
 }
 
+fn parse_offset_or_z(rest: &str) -> Option<(i64, &str)> {
+    match rest.as_bytes()[0] {
+        b'Z' | b'z' => Some((0, &rest[1..])),
+        b'+' | b'-' => {
+            let sign = if rest.starts_with('-') { -1 } else { 1 };
+            let r = &rest[1..];
+            let (oh, r) = take_digits(r, 2)?;
+            if oh > 23 {
+                return None;
+            }
+            let r = r.strip_prefix(':').unwrap_or(r);
+            let (om, r) = take_digits(r, 2)?;
+            if om > 59 {
+                return None;
+            }
+            Some((sign * (oh * 3600 + om * 60) * 1000, r))
+        }
+        _ => None,
+    }
+}
+
 fn parse_iso_like(raw: &str) -> Option<i64> {
-    let (year, rest) = parse_signed_year(raw)?;
-    let rest = rest.strip_prefix('-')?;
-    let (month, rest) = take_digits(rest, 2)?;
-    let rest = rest.strip_prefix('-')?;
-    let (day, rest) = take_digits(rest, 2)?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    if raw.starts_with("-000000") {
         return None;
+    }
+    let (year, rest) = parse_signed_year(raw)?;
+
+    let mut month = 1;
+    let mut day = 1;
+    let mut rest = rest;
+    if let Some(r) = rest.strip_prefix('-') {
+        let (m, r) = take_digits(r, 2)?;
+        if !(1..=12).contains(&m) {
+            return None;
+        }
+        month = m;
+        rest = match r.strip_prefix('-') {
+            Some(r) => {
+                let (d, r) = take_digits(r, 2)?;
+                if !(1..=31).contains(&d) {
+                    return None;
+                }
+                day = d;
+                r
+            }
+            None => r,
+        };
     }
 
     let mut hour = 0;
@@ -177,12 +224,23 @@ fn parse_iso_like(raw: &str) -> Option<i64> {
     let mut second = 0;
     let mut millis = 0;
     let mut offset_millis = 0;
-    let mut rest = rest;
     if !rest.is_empty() {
-        rest = match rest.chars().next() {
-            Some('T' | 't' | ' ') => &rest[1..],
+        match rest.chars().next() {
+            Some('T' | 't' | ' ') => rest = &rest[1..],
+            Some('Z' | 'z') => {
+                if rest.len() > 1 {
+                    return None;
+                }
+                // V8 parses date-only + `Z` with its legacy parser, which windows years 0..=99.
+                let year = match year {
+                    0..=49 => year + 2000,
+                    50..=99 => year + 1900,
+                    _ => year,
+                };
+                return Some(days_from_civil(year, month, day) * 86_400_000);
+            }
             _ => return None,
-        };
+        }
         let (h, r) = take_digits(rest, 2)?;
         if h > 24 {
             return None;
@@ -202,37 +260,24 @@ fn parse_iso_like(raw: &str) -> Option<i64> {
             }
             second = s;
             rest = r;
-        }
-        if let Some(r) = rest.strip_prefix('.') {
-            let digits = r.chars().take_while(char::is_ascii_digit).count();
-            if digits == 0 {
-                return None;
+            if let Some(r) = rest.strip_prefix('.') {
+                let digits = r.chars().take_while(char::is_ascii_digit).count();
+                if digits == 0 {
+                    return None;
+                }
+                let take = digits.min(3);
+                let (value, r) = take_digits(r, take)?;
+                millis = value * [1, 10, 100][3 - take];
+                rest = r.trim_start_matches(|c: char| c.is_ascii_digit());
             }
-            let take = digits.min(3);
-            let (value, r) = take_digits(r, take)?;
-            millis = value * [1, 10, 100][3 - take];
-            rest = r.trim_start_matches(|c: char| c.is_ascii_digit());
+        }
+        if hour == 24 && (minute != 0 || second != 0 || millis != 0) {
+            return None;
         }
         if !rest.is_empty() {
-            match rest.as_bytes()[0] {
-                b'Z' | b'z' => rest = &rest[1..],
-                b'+' | b'-' => {
-                    let sign = if rest.starts_with('-') { -1 } else { 1 };
-                    let r = &rest[1..];
-                    let (oh, r) = take_digits(r, 2)?;
-                    if oh > 23 {
-                        return None;
-                    }
-                    let r = r.strip_prefix(':')?;
-                    let (om, r) = take_digits(r, 2)?;
-                    if om > 59 {
-                        return None;
-                    }
-                    offset_millis = sign * (oh * 3600 + om * 60) * 1000;
-                    rest = r;
-                }
-                _ => return None,
-            }
+            let (offset, r) = parse_offset_or_z(rest)?;
+            offset_millis = offset;
+            rest = r;
         }
     }
     if !rest.is_empty() {
@@ -302,6 +347,70 @@ mod tests {
             1_767_323_045_000
         );
         assert!(DateTimeUtc::parse("Fri, 02 Jan 2026 03:04:05").is_err());
+    }
+
+    #[test]
+    fn v8_differential_cases() {
+        const CASES: &[(&str, Option<i64>)] = &[
+            ("Fri, 02 Jan 2026 03:04:05 GMTjunk", None),
+            ("Fri, 02 Jan 2026 03:04:05 GMT", Some(1_767_323_045_000)),
+            ("2026-01-02T24:00:01Z", None),
+            ("2026-01-02T24:01:00Z", None),
+            ("2026-01-02T24:00:00.001Z", None),
+            ("2026-01-02T24:00:00.000Z", Some(1_767_398_400_000)),
+            ("2026-01-02T24:00Z", Some(1_767_398_400_000)),
+            ("2026-01-02T03:04.5Z", None),
+            ("2026-01-02T03:04.123Z", None),
+            ("2026-01-02T03:04:05.5Z", Some(1_767_323_045_500)),
+            ("-000000-01-01T00:00:00Z", None),
+            ("+275760-09-13T00:00:00.000Z", Some(8_640_000_000_000_000)),
+            ("+275760-09-13T00:00:00.001Z", None),
+            ("-271821-04-20T00:00:00.000Z", Some(-8_640_000_000_000_000)),
+            ("-271821-04-19T23:59:59.999Z", None),
+            ("2026-01-02T03:04:05+0130", Some(1_767_317_645_000)),
+            ("2026-01-02T03:04:05-0130", Some(1_767_328_445_000)),
+            ("2026-01-02T03:04+0130", Some(1_767_317_640_000)),
+            ("2026", Some(1_767_225_600_000)),
+            ("2026-03", Some(1_772_323_200_000)),
+            ("2026-01-02Z", Some(1_767_312_000_000)),
+            ("2026-01-02z", Some(1_767_312_000_000)),
+            ("2026Z", Some(1_767_225_600_000)),
+            ("2026-03Z", Some(1_772_323_200_000)),
+            ("+002026-01-02", Some(1_767_312_000_000)),
+            ("2026-01-02T03:04:05+01", None),
+            ("2026-01-02T03:04:05+01:3", None),
+            ("2026-01-02T03:04:05.Z", None),
+            ("2026-01-02+01:00", None),
+            ("0000Z", Some(946_684_800_000)),
+            ("0050-03Z", Some(-626_054_400_000)),
+            ("0100Z", Some(-59_011_459_200_000)),
+            ("0000", Some(-62_167_219_200_000)),
+        ];
+        let mut checked = 0;
+        for (input, expected) in CASES {
+            checked += 1;
+            match expected {
+                Some(millis) => assert_eq!(
+                    DateTimeUtc::parse(input).map(DateTimeUtc::epoch_millis),
+                    Ok(*millis),
+                    "input {input}"
+                ),
+                None => assert!(
+                    DateTimeUtc::parse(input).is_err(),
+                    "input {input} must be NaN"
+                ),
+            }
+        }
+        assert_eq!(checked, CASES.len());
+        assert_ne!(checked, 0);
+    }
+
+    #[test]
+    fn from_epoch_millis_enforces_date_range() {
+        assert!(DateTimeUtc::from_epoch_millis(8_640_000_000_000_001).is_err());
+        assert!(DateTimeUtc::from_epoch_millis(-8_640_000_000_000_001).is_err());
+        assert!(DateTimeUtc::from_epoch_millis(8_640_000_000_000_000).is_ok());
+        assert!(DateTimeUtc::from_epoch_millis(-8_640_000_000_000_000).is_ok());
     }
 
     #[test]

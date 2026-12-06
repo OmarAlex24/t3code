@@ -59,6 +59,22 @@ macro_rules! define_entity_id {
                 <$crate::base::TrimmedNonEmptyString as $crate::base::WireString>::as_str(&self.0)
             }
         }
+
+        impl std::borrow::Borrow<str> for $name {
+            /// The wrapped string value.
+            fn borrow(&self) -> &str {
+                <$crate::base::TrimmedNonEmptyString as $crate::base::WireString>::as_str(&self.0)
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            /// Decoding errors from the schema transform.
+            type Err = $crate::base::ContractError;
+            /// Decodes and validates a raw string, trimming JS whitespace.
+            fn from_str(raw: &str) -> Result<Self, Self::Err> {
+                <$name as $crate::base::WireString>::decode(raw)
+            }
+        }
     };
 }
 
@@ -142,6 +158,17 @@ mod tests {
             PlanId::decode("p").unwrap()
         );
         assert!(serde_json::from_str::<PlanId>("\"\"").is_err());
+    }
+
+    #[test]
+    fn entity_id_borrow_and_from_str() {
+        let set: std::collections::HashSet<ThreadId> =
+            [ThreadId::decode("  x  ").unwrap()].into_iter().collect();
+        assert!(set.contains("x"));
+        let id: ThreadId = "  y  ".parse().unwrap();
+        assert_eq!(id.as_str(), "y");
+        assert_eq!(String::from(id), "y");
+        assert!("   ".parse::<ThreadId>().is_err());
     }
 
     #[test]
