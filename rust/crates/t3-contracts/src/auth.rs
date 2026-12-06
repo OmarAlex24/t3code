@@ -197,6 +197,46 @@ pub enum AuthWebSocketTicketUse {
     Media,
 }
 
+/// `AuthMcpClientAccess` from `packages/contracts/src/auth.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AuthMcpClientAccess {
+    /// `read-only`
+    #[serde(rename = "read-only")]
+    ReadOnly,
+    /// `approval-required`
+    #[serde(rename = "approval-required")]
+    ApprovalRequired,
+    /// `auto-accept-edits`
+    #[serde(rename = "auto-accept-edits")]
+    AutoAcceptEdits,
+    /// `auto`
+    #[serde(rename = "auto")]
+    Auto,
+    /// `full-access`
+    #[serde(rename = "full-access")]
+    FullAccess,
+}
+
+/// The scopes an agent session gets for an access level, per the TS `mcpClientScopes`.
+#[must_use]
+pub fn mcp_client_scopes(access: AuthMcpClientAccess) -> Vec<AuthEnvironmentScope> {
+    match access {
+        AuthMcpClientAccess::ReadOnly => vec![AuthEnvironmentScope::OrchestrationRead],
+        AuthMcpClientAccess::FullAccess => vec![
+            AuthEnvironmentScope::OrchestrationRead,
+            AuthEnvironmentScope::OrchestrationOperate,
+            AuthEnvironmentScope::SettingsWrite,
+            AuthEnvironmentScope::SourceControlWrite,
+        ],
+        AuthMcpClientAccess::ApprovalRequired
+        | AuthMcpClientAccess::AutoAcceptEdits
+        | AuthMcpClientAccess::Auto => vec![
+            AuthEnvironmentScope::OrchestrationRead,
+            AuthEnvironmentScope::OrchestrationOperate,
+        ],
+    }
+}
+
 /// `AuthTokenExchangeGrantType` from `packages/contracts/src/auth.ts`.
 pub const AUTH_TOKEN_EXCHANGE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
 

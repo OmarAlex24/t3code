@@ -315,7 +315,10 @@ fn client_rpc_permissions_match_golden() {
     {
         let method = vector["args"].as_str().expect("method string");
         assert_eq!(
-            serde_json::to_value(client_rpc_required_scopes(method)).expect("encode scopes"),
+            serde_json::to_value(
+                client_rpc_required_scopes(method, None).expect("required scopes")
+            )
+            .expect("encode scopes"),
             vector["output"],
             "case clientRpcRequiredScopes {method:?}"
         );

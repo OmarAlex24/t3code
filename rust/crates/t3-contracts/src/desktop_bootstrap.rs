@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::base::{Port, PositiveInt, TrimmedNonEmptyString};
-use crate::forward_compat::{optional_key, optional_nullable};
+use crate::forward_compat::optional_key;
 
 /// A supervisor must not restart a server refused by the state-directory owner.
 pub const SERVER_EXIT_CODE_STATE_DIR_OWNED: i64 = 78;
@@ -44,10 +44,10 @@ pub struct DesktopBackendBootstrap {
     /// Omit in WSL to use the Linux home instead of the mapped Windows directory.
     #[serde(
         default,
-        with = "optional_nullable",
+        with = "optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub t3_home: Option<Option<String>>,
+    pub t3_home: Option<String>,
     /// The address the server binds to.
     pub host: String,
     /// The bootstrap token the backend proves.
@@ -80,24 +80,24 @@ pub struct DesktopBackendBootstrap {
     /// The OTLP traces endpoint.
     #[serde(
         default,
-        with = "optional_nullable",
+        with = "optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub otlp_traces_url: Option<Option<String>>,
+    pub otlp_traces_url: Option<String>,
     /// The OTLP metrics endpoint.
     #[serde(
         default,
-        with = "optional_nullable",
+        with = "optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub otlp_metrics_url: Option<Option<String>>,
+    pub otlp_metrics_url: Option<String>,
     /// The OTLP logs endpoint.
     #[serde(
         default,
-        with = "optional_nullable",
+        with = "optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub otlp_logs_url: Option<Option<String>>,
+    pub otlp_logs_url: Option<String>,
     /// The file descriptor for telemetry.
     #[serde(
         default,
