@@ -124,9 +124,10 @@ mod tests {
 
     fn rpc_state() -> t3_rpc::ws::RpcState {
         t3_rpc::ws::RpcState {
-            auth: Arc::new(t3_rpc::auth::AuthStore::new(
-                t3_rpc::auth::AuthConfig::default(),
-            )),
+            auth: Arc::new(
+                t3_rpc::auth::AuthStore::new(t3_rpc::auth::AuthConfig::default())
+                    .expect("auth store"),
+            ),
             router: Arc::new(t3_rpc::server::RpcRouter::new()),
         }
     }

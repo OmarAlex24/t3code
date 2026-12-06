@@ -297,6 +297,8 @@ pub fn read_envelope_from_fd(
     let mut chunk = [0u8; ENVELOPE_READ_CHUNK];
     loop {
         match unistd::read(fd.raw(), &mut chunk) {
+            // EOF before any byte is the TS `close` without a line: no envelope.
+            Ok(0) if line.is_empty() => return Ok(None),
             Ok(0) => return decode_envelope_line(&line),
             Ok(read) => {
                 if line.len().saturating_add(read) > ENVELOPE_MAX_BYTES {
@@ -330,17 +332,11 @@ pub fn read_envelope_from_fd(
     }
 }
 
-/// One line a delivery carried, decoded like the TS `readline` plus `decodeJsonResult`: an empty
-/// buffer means nothing arrived, everything else must decode.
+/// One line a delivery carried, decoded like the TS `readline` plus `decodeJsonResult`: every
+/// line must decode, so an empty or blank line fails closed like TS `BootstrapEnvelopeDecodeError`.
 fn decode_envelope_line(line: &[u8]) -> Result<Option<DesktopBackendBootstrap>, BootstrapError> {
-    if line.is_empty() {
-        return Ok(None);
-    }
-    let trimmed = if line.last() == Some(&b'\r') {
-        &line[..line.len() - 1]
-    } else {
-        line
-    };
+    let line = line.strip_suffix(b"\n").unwrap_or(line);
+    let trimmed = line.strip_suffix(b"\r").unwrap_or(line);
     let text = std::str::from_utf8(trimmed).map_err(|cause| {
         BootstrapError::Envelope(format!(
             "the bootstrap envelope is not valid UTF-8: {cause}"
@@ -870,5 +866,18 @@ mod tests {
             DesktopBackendBootstrapMode::Desktop,
             "case envelope mode"
         );
+    }
+
+    #[test]
+    fn empty_and_blank_envelope_lines_fail_closed_like_ts() {
+        for line in ["", "\n", "\r\n", "   ", "   \n"] {
+            assert!(
+                matches!(
+                    decode_envelope_line(line.as_bytes()),
+                    Err(BootstrapError::Envelope(_))
+                ),
+                "case {line:?}"
+            );
+        }
     }
 }

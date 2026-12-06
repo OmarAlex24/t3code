@@ -127,14 +127,17 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
             .and_then(|envelope| envelope.desktop_readiness_secret.clone()),
     });
     let rpc = RpcState {
-        auth: Arc::new(AuthStore::new(AuthConfig {
-            desktop_bootstrap_token: envelope
-                .as_ref()
-                .map(|envelope| envelope.desktop_bootstrap_token.clone()),
-            desktop_bootstrap_secret: envelope
-                .as_ref()
-                .and_then(|envelope| envelope.desktop_bootstrap_secret.clone()),
-        })),
+        auth: Arc::new(
+            AuthStore::new(AuthConfig {
+                desktop_bootstrap_token: envelope
+                    .as_ref()
+                    .map(|envelope| envelope.desktop_bootstrap_token.clone()),
+                desktop_bootstrap_secret: envelope
+                    .as_ref()
+                    .and_then(|envelope| envelope.desktop_bootstrap_secret.clone()),
+            })
+            .map_err(|cause| startup("create the auth store", cause))?,
+        ),
         router: Arc::new(rpc_router(&ctx)),
     };
 
