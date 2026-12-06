@@ -467,36 +467,34 @@ impl<'de> Deserialize<'de> for OrchestrationV2Command {
         D: Deserializer<'de>,
     {
         use serde::de::Error as _;
-        let value = Value::deserialize(deserializer)?;
-        let object = value
-            .as_object()
-            .ok_or_else(|| D::Error::custom("expected an object with a string `type`"))?
-            .clone();
-        let tag = object
+        let Value::Object(map) = Value::deserialize(deserializer)? else {
+            return Err(D::Error::custom("expected an object with a string `type`"));
+        };
+        let tag = map
             .get("type")
             .and_then(Value::as_str)
-            .map(str::to_string)
-            .ok_or_else(|| D::Error::custom("expected a string `type`"))?;
+            .ok_or_else(|| D::Error::custom("expected a string `type`"))?
+            .to_string();
         match tag.as_str() {
-            "thread.create" => serde_json::from_value(value)
+            "thread.create" => serde_json::from_value(Value::Object(map))
                 .map(Self::ThreadCreate)
                 .map_err(D::Error::custom),
-            "thread.archive" => serde_json::from_value(value)
+            "thread.archive" => serde_json::from_value(Value::Object(map))
                 .map(Self::ThreadArchive)
                 .map_err(D::Error::custom),
-            "thread.unarchive" => serde_json::from_value(value)
+            "thread.unarchive" => serde_json::from_value(Value::Object(map))
                 .map(Self::ThreadUnarchive)
                 .map_err(D::Error::custom),
-            "thread.delete" => serde_json::from_value(value)
+            "thread.delete" => serde_json::from_value(Value::Object(map))
                 .map(Self::ThreadDelete)
                 .map_err(D::Error::custom),
-            "message.dispatch" => serde_json::from_value(value)
+            "message.dispatch" => serde_json::from_value(Value::Object(map))
                 .map(Self::MessageDispatch)
                 .map_err(D::Error::custom),
-            "run.interrupt" => serde_json::from_value(value)
+            "run.interrupt" => serde_json::from_value(Value::Object(map))
                 .map(Self::RunInterrupt)
                 .map_err(D::Error::custom),
-            _ if COMMAND_TAGS.contains(&tag.as_str()) => Ok(Self::Other(object)),
+            _ if COMMAND_TAGS.contains(&tag.as_str()) => Ok(Self::Other(map)),
             _ => Err(D::Error::custom(format!("unknown union member {tag:?}"))),
         }
     }

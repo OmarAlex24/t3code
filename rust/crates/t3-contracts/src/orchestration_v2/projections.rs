@@ -494,16 +494,156 @@ mod lenient_tags {
     }
 }
 
-/// `Schema.optional(LenientThreadOpens)`: absent stays absent; `null` and every non-object
-/// decode as `null` (`catchDecoding`), objects pass through.
+/// Serializes `f64` fields with `crate::js::JsNumber` output (integral values print without `.0`).
+mod finite_js_number {
+    use serde::{Serialize, Serializer};
+
+    use crate::js::JsNumber;
+
+    /// Encodes a finite number the way JS `JSON.stringify` prints it.
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde `serialize_with` passes the field by reference.
+    pub fn serialize<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        JsNumber(*value).serialize(serializer)
+    }
+
+    /// Encodes `Some(v)` as a JS number and `None` as JSON `null`.
+    #[allow(clippy::ref_option)] // serde `serialize_with` on an `Option<f64>` field passes `&Option<f64>`.
+    pub fn serialize_option<S>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        match value {
+            Some(inner) => serialize(inner, serializer),
+            None => serializer.serialize_none(),
+        }
+    }
+}
+
+/// The `picks` element of `OrchestrationV2ThreadOpens`: a lowercase palette query and its open time.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrchestrationV2ThreadOpenPick {
+    /// The palette query, at most 32 UTF-16 code units.
+    pub query: String,
+    /// The open instant in epoch milliseconds.
+    #[serde(serialize_with = "finite_js_number::serialize")]
+    pub at: f64,
+}
+
+impl<'de> Deserialize<'de> for OrchestrationV2ThreadOpenPick {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct PickWire {
+            query: String,
+            at: f64,
+        }
+        let wire = PickWire::deserialize(deserializer)?;
+        if crate::js::js_length(&wire.query) > 32 {
+            return Err(D::Error::custom(
+                "query is longer than 32 UTF-16 code units",
+            ));
+        }
+        if !wire.at.is_finite() {
+            return Err(D::Error::custom("expected a finite number for `at`"));
+        }
+        Ok(Self {
+            query: wire.query,
+            at: wire.at,
+        })
+    }
+}
+
+/// `OrchestrationV2ThreadOpens` from `packages/contracts/src/orchestrationV2.ts`: open stats
+/// that rank search results; unknown keys are dropped.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrchestrationV2ThreadOpens {
+    /// The latest open time for recency sorting, in epoch milliseconds.
+    #[serde(serialize_with = "finite_js_number::serialize")]
+    pub opened_at: f64,
+    /// The halving anchor; the score halves every two weeks as of `scored_at ?? opened_at`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "finite_js_number::serialize_option"
+    )]
+    pub scored_at: Option<f64>,
+    /// The open count, halved every two weeks, at least zero.
+    #[serde(serialize_with = "finite_js_number::serialize")]
+    pub score: f64,
+    /// Lowercase palette queries, newest first, at most three.
+    pub picks: Vec<OrchestrationV2ThreadOpenPick>,
+}
+
+impl<'de> Deserialize<'de> for OrchestrationV2ThreadOpens {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct OpensWire {
+            opened_at: f64,
+            #[serde(default)]
+            scored_at: Option<Value>,
+            score: f64,
+            picks: Vec<OrchestrationV2ThreadOpenPick>,
+        }
+        let wire = OpensWire::deserialize(deserializer)?;
+        if !wire.opened_at.is_finite() {
+            return Err(D::Error::custom("expected a finite number for `openedAt`"));
+        }
+        let scored_at = match wire.scored_at {
+            None => None,
+            Some(Value::Null) => {
+                return Err(D::Error::custom("expected a finite number for `scoredAt`"));
+            }
+            Some(raw) => {
+                let value = serde_json::from_value::<f64>(raw)
+                    .map_err(|_| D::Error::custom("expected a finite number for `scoredAt`"))?;
+                if !value.is_finite() {
+                    return Err(D::Error::custom("expected a finite number for `scoredAt`"));
+                }
+                Some(value)
+            }
+        };
+        if !wire.score.is_finite() {
+            return Err(D::Error::custom("expected a finite number for `score`"));
+        }
+        if wire.score < 0.0 {
+            return Err(D::Error::custom("expected `score` >= 0"));
+        }
+        if wire.picks.len() > 3 {
+            return Err(D::Error::custom("expected at most 3 `picks`"));
+        }
+        Ok(Self {
+            opened_at: wire.opened_at,
+            scored_at,
+            score: wire.score,
+            picks: wire.picks,
+        })
+    }
+}
+
+/// `Schema.optional(LenientThreadOpens)`: absent stays absent; `null`, a wrong type, and any
+/// constraint violation decode as `null` (`catchDecoding`), valid objects decode in full.
 mod lenient_opens {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use serde_json::{Map, Value};
+    use serde_json::Value;
+
+    use super::OrchestrationV2ThreadOpens;
 
     /// Encodes the present value; absent stays absent via `skip_serializing_if`.
     #[allow(clippy::ref_option)] // serde `with` codegen passes `&Option<T>` directly.
     pub fn serialize<S>(
-        value: &Option<Option<Map<String, Value>>>,
+        value: &Option<Option<OrchestrationV2ThreadOpens>>,
         serializer: S,
     ) -> Result<S::Ok, S::Error>
     where
@@ -512,18 +652,15 @@ mod lenient_opens {
         value.serialize(serializer)
     }
 
-    /// Decodes objects; `null` and every other present value decode as `null`.
+    /// Decodes valid opens; `null`, wrong types, and failed constraints decode as `null`.
     pub fn deserialize<'de, D>(
         deserializer: D,
-    ) -> Result<Option<Option<Map<String, Value>>>, D::Error>
+    ) -> Result<Option<Option<OrchestrationV2ThreadOpens>>, D::Error>
     where
         D: Deserializer<'de>,
     {
         let raw = Value::deserialize(deserializer)?;
-        Ok(Some(match raw {
-            Value::Object(map) => Some(map),
-            _ => None,
-        }))
+        Ok(Some(serde_json::from_value(raw).ok()))
     }
 }
 
@@ -1193,7 +1330,7 @@ pub struct OrchestrationV2AppThread {
         with = "lenient_opens",
         skip_serializing_if = "Option::is_none"
     )]
-    pub opens: Option<Option<Map<String, Value>>>,
+    pub opens: Option<Option<OrchestrationV2ThreadOpens>>,
     /// The title regeneration record.
     #[serde(
         default,
@@ -1577,7 +1714,7 @@ pub struct OrchestrationV2ThreadShell {
         with = "lenient_opens",
         skip_serializing_if = "Option::is_none"
     )]
-    pub opens: Option<Option<Map<String, Value>>>,
+    pub opens: Option<Option<OrchestrationV2ThreadOpens>>,
     /// The title regeneration record.
     #[serde(
         default,
@@ -2231,33 +2368,31 @@ impl<'de> Deserialize<'de> for OrchestrationV2TurnItem {
     where
         D: Deserializer<'de>,
     {
-        let value = Value::deserialize(deserializer)?;
-        let object = value
-            .as_object()
-            .ok_or_else(|| D::Error::custom("expected an object with a string `type`"))?
-            .clone();
-        let tag = object
+        let Value::Object(map) = Value::deserialize(deserializer)? else {
+            return Err(D::Error::custom("expected an object with a string `type`"));
+        };
+        let tag = map
             .get("type")
             .and_then(Value::as_str)
-            .map(str::to_string)
-            .ok_or_else(|| D::Error::custom("expected a string `type`"))?;
+            .ok_or_else(|| D::Error::custom("expected a string `type`"))?
+            .to_string();
         match tag.as_str() {
-            "user_message" => serde_json::from_value(value)
+            "user_message" => serde_json::from_value(Value::Object(map))
                 .map(Self::UserMessage)
                 .map_err(D::Error::custom),
-            "assistant_message" => serde_json::from_value(value)
+            "assistant_message" => serde_json::from_value(Value::Object(map))
                 .map(Self::AssistantMessage)
                 .map_err(D::Error::custom),
-            "reasoning" => serde_json::from_value(value)
+            "reasoning" => serde_json::from_value(Value::Object(map))
                 .map(Self::Reasoning)
                 .map_err(D::Error::custom),
-            "checkpoint" => serde_json::from_value(value)
+            "checkpoint" => serde_json::from_value(Value::Object(map))
                 .map(Self::Checkpoint)
                 .map_err(D::Error::custom),
-            "error" => serde_json::from_value(value)
+            "error" => serde_json::from_value(Value::Object(map))
                 .map(Self::Error)
                 .map_err(D::Error::custom),
-            _ if TURN_ITEM_TAGS.contains(&tag.as_str()) => Ok(Self::Other(object)),
+            _ if TURN_ITEM_TAGS.contains(&tag.as_str()) => Ok(Self::Other(map)),
             _ => Err(D::Error::custom(format!("unknown union member {tag:?}"))),
         }
     }
@@ -2268,5 +2403,130 @@ impl TaggedUnion for OrchestrationV2TurnItem {
 
     fn is_known_tag(tag: &str) -> bool {
         TURN_ITEM_TAGS.contains(&tag)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{
+        OrchestrationV2ThreadOpenPick, OrchestrationV2ThreadOpens, OrchestrationV2TurnItem,
+    };
+    use crate::orchestration_v2::snapshots::OrchestrationV2ThreadProjection;
+
+    /// Probe applying the same lenient codec as the thread `opens` fields.
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct OpensProbe {
+        #[serde(
+            default,
+            with = "super::lenient_opens",
+            skip_serializing_if = "Option::is_none"
+        )]
+        opens: Option<Option<OrchestrationV2ThreadOpens>>,
+    }
+
+    fn opens_of(input: &Value) -> Option<Option<OrchestrationV2ThreadOpens>> {
+        serde_json::from_value::<OpensProbe>(json!({ "opens": input }))
+            .expect("probe decodes")
+            .opens
+    }
+
+    #[test]
+    fn invalid_opens_degrade_to_null() {
+        let cases: Vec<(&str, Value)> = vec![
+            ("null", Value::Null),
+            ("wrong type", json!("x")),
+            (
+                "negative score",
+                json!({"openedAt": 1, "score": -1, "picks": []}),
+            ),
+            (
+                "four picks",
+                json!({"openedAt": 1, "score": 0, "picks": [
+                    {"query": "a", "at": 1},
+                    {"query": "b", "at": 2},
+                    {"query": "c", "at": 3},
+                    {"query": "d", "at": 4}
+                ]}),
+            ),
+            (
+                "33-unit query",
+                json!({"openedAt": 1, "score": 0, "picks": [
+                    {"query": format!("{}a", "\u{1F600}".repeat(16)), "at": 1}
+                ]}),
+            ),
+            (
+                "non-numeric openedAt",
+                json!({"openedAt": "x", "score": 0, "picks": []}),
+            ),
+        ];
+        for (name, input) in cases {
+            assert_eq!(opens_of(&input), Some(None), "case {name}");
+        }
+    }
+
+    #[test]
+    fn valid_opens_round_trip_and_drop_unknown_keys() {
+        let probe: OpensProbe = serde_json::from_value(json!({"opens": {
+            "openedAt": 1.0,
+            "scoredAt": 2.5,
+            "score": 3,
+            "picks": [{"query": "ab", "at": 4}],
+            "extra": "dropped"
+        }}))
+        .expect("valid opens decode");
+        let opens = probe
+            .opens
+            .as_ref()
+            .and_then(Option::as_ref)
+            .expect("decodes");
+        assert_eq!(
+            opens,
+            &OrchestrationV2ThreadOpens {
+                opened_at: 1.0,
+                scored_at: Some(2.5),
+                score: 3.0,
+                picks: vec![OrchestrationV2ThreadOpenPick {
+                    query: "ab".to_string(),
+                    at: 4.0,
+                }],
+            }
+        );
+        let out = serde_json::to_value(&probe).expect("encodes");
+        assert_eq!(
+            out,
+            json!({"opens": {"openedAt": 1, "scoredAt": 2.5, "score": 3, "picks": [
+                {"query": "ab", "at": 4}
+            ]}}),
+            "unknown key dropped and 1.0 prints as 1"
+        );
+    }
+
+    #[test]
+    fn projection_turn_items_drop_unknown_tags() {
+        let golden = t3_parity_harness::load_golden_json("contracts/orchestration_v2.json");
+        let sample = &golden["schemas"]["OrchestrationV2ThreadProjection"]["samples"][1];
+        let mut input = sample["input"].as_object().expect("input object").clone();
+        let items = input["turnItems"].as_array().expect("turnItems array");
+        let known = items.len();
+        assert!(known > 0, "fixture sample carries known turn items");
+        let mut items = items.clone();
+        items.push(json!({"type": "future_item", "x": 1}));
+        input.insert("turnItems".to_string(), Value::Array(items));
+        let projection: OrchestrationV2ThreadProjection =
+            serde_json::from_value(Value::Object(input)).expect("projection decodes");
+        assert_eq!(
+            projection.turn_items.len(),
+            known,
+            "unknown-tag item dropped while the {known} known items decode"
+        );
+        assert!(
+            projection
+                .turn_items
+                .iter()
+                .all(|item| !matches!(item, OrchestrationV2TurnItem::Other(map)
+                if map.get("type").and_then(Value::as_str) == Some("future_item")))
+        );
     }
 }

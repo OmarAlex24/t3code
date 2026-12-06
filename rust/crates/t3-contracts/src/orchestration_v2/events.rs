@@ -552,42 +552,40 @@ impl<'de> Deserialize<'de> for OrchestrationV2DomainEvent {
         D: Deserializer<'de>,
     {
         use serde::de::Error as _;
-        let value = Value::deserialize(deserializer)?;
-        let object = value
-            .as_object()
-            .ok_or_else(|| D::Error::custom("expected an object with a string `type`"))?
-            .clone();
-        let tag = object
+        let Value::Object(map) = Value::deserialize(deserializer)? else {
+            return Err(D::Error::custom("expected an object with a string `type`"));
+        };
+        let tag = map
             .get("type")
             .and_then(Value::as_str)
-            .map(str::to_string)
-            .ok_or_else(|| D::Error::custom("expected a string `type`"))?;
+            .ok_or_else(|| D::Error::custom("expected a string `type`"))?
+            .to_string();
         match tag.as_str() {
-            "thread.created" => serde_json::from_value(value)
+            "thread.created" => serde_json::from_value(Value::Object(map))
                 .map(Self::ThreadCreated)
                 .map_err(D::Error::custom),
-            "thread.archived" => serde_json::from_value(value)
+            "thread.archived" => serde_json::from_value(Value::Object(map))
                 .map(Self::ThreadArchived)
                 .map_err(D::Error::custom),
-            "run.created" => serde_json::from_value(value)
+            "run.created" => serde_json::from_value(Value::Object(map))
                 .map(Self::RunCreated)
                 .map_err(D::Error::custom),
-            "run.updated" => serde_json::from_value(value)
+            "run.updated" => serde_json::from_value(Value::Object(map))
                 .map(Self::RunUpdated)
                 .map_err(D::Error::custom),
-            "message.updated" => serde_json::from_value(value)
+            "message.updated" => serde_json::from_value(Value::Object(map))
                 .map(Self::MessageUpdated)
                 .map_err(D::Error::custom),
-            "provider-turn.updated" => serde_json::from_value(value)
+            "provider-turn.updated" => serde_json::from_value(Value::Object(map))
                 .map(Self::ProviderTurnUpdated)
                 .map_err(D::Error::custom),
-            "turn-item.updated" => serde_json::from_value(value)
+            "turn-item.updated" => serde_json::from_value(Value::Object(map))
                 .map(Self::TurnItemUpdated)
                 .map_err(D::Error::custom),
-            "checkpoint.captured" => serde_json::from_value(value)
+            "checkpoint.captured" => serde_json::from_value(Value::Object(map))
                 .map(Self::CheckpointCaptured)
                 .map_err(D::Error::custom),
-            _ if DOMAIN_EVENT_TAGS.contains(&tag.as_str()) => Ok(Self::Other(object)),
+            _ if DOMAIN_EVENT_TAGS.contains(&tag.as_str()) => Ok(Self::Other(map)),
             _ => Err(D::Error::custom(format!("unknown union member {tag:?}"))),
         }
     }

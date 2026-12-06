@@ -11,7 +11,7 @@ use crate::ids::{
 use super::projections::{
     OrchestrationProjectShell, OrchestrationV2AppThread, OrchestrationV2CheckpointStatus,
     OrchestrationV2ConversationMessage, OrchestrationV2ProviderTurn, OrchestrationV2Run,
-    OrchestrationV2ThreadShell,
+    OrchestrationV2ThreadShell, OrchestrationV2TurnItem,
 };
 
 /// `Schema.NonEmptyString`: a non-empty string kept exactly as given (no trim).
@@ -208,8 +208,9 @@ pub struct OrchestrationV2ThreadProjection {
     pub messages: Vec<OrchestrationV2ConversationMessage>,
     /// The projected plan artifacts.
     pub plans: Vec<serde_json::Value>,
-    /// The projected turn items.
-    pub turn_items: Vec<serde_json::Value>,
+    /// The projected turn items; unknown members are dropped on decode.
+    #[serde(with = "crate::forward_compat::forward_compatible_union_array")]
+    pub turn_items: Vec<OrchestrationV2TurnItem>,
     /// The projected checkpoint scopes.
     pub checkpoint_scopes: Vec<serde_json::Value>,
     /// The projected checkpoints.
