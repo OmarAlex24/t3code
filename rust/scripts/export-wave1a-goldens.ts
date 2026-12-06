@@ -752,8 +752,21 @@ const dpopCases: Array<{
   {
     name: "header_base64_standard_alphabet",
     proof: (() => {
-      const [h, p, s] = goodProofToken.split(".");
-      return `${Buffer.from(h!, "base64url").toString("base64").replace(/=+$/, "")}.${p}.${s}`;
+      // Grow a `kid` until the header's base64url uses both `-` and `_`, so the standard
+      // alphabet rewrite really contains `+` and `/`.
+      let kid = "";
+      let proof = dpopProof();
+      while (!/-/.test(proof.split(".")[0]!) || !/_/.test(proof.split(".")[0]!)) {
+        if (kid.length > 64) throw new Error("could not build a header using - and _");
+        kid += "?>";
+        proof = dpopProof({ header: { kid } });
+      }
+      const [h, p, s] = proof.split(".");
+      const standard = Buffer.from(h!, "base64url").toString("base64").replace(/=+$/, "");
+      if (!standard.includes("+") || !standard.includes("/")) {
+        throw new Error("header_base64_standard_alphabet must contain '+' and '/'");
+      }
+      return `${standard}.${p}.${s}`;
     })(),
   },
   {
@@ -1383,8 +1396,10 @@ const repoPaths = NodeChildProcess.execFileSync("git", ["ls-files"], {
   .split("\n")
   .filter((path) => path !== "" && !path.startsWith(".repos/") && !path.startsWith("rust/"))
   .sort();
+// Sample by a stable per-path hash (~1/26 of paths) so adding or removing files elsewhere in
+// the repo does not reshuffle which paths are sampled.
 const sampledRepoPaths = repoPaths.filter(
-  (_, index) => index % Math.ceil(repoPaths.length / 400) === 0,
+  (path) => NodeCrypto.createHash("sha256").update(path).digest().readUInt32BE(0) % 26 === 0,
 );
 const classifyResults = [...CRAFTED_PATHS, ...sampledRepoPaths].map((path) => ({
   path,

@@ -79,10 +79,7 @@
         "typ": "t3-cloud-mint+jwt",
         "payload": {
           "iss": "https://relay.t3.codes",
-          "aud": [
-            "env_golden",
-            "other"
-          ],
+          "aud": ["env_golden", "other"],
           "sub": "link-request",
           "iat": 1800000090,
           "exp": 1800000390,
@@ -97,11 +94,7 @@
           "iat": 1800000100,
           "data": {
             "z": 1,
-            "a": [
-              true,
-              null,
-              "é😀\n\"quoted\" \\   </script>"
-            ]
+            "a": [true, null, "é😀\n\"quoted\" \\   </script>"]
           },
           "ratio": 1.5,
           "negative": -42
@@ -255,10 +248,7 @@
           "ok": true,
           "claims": {
             "iss": "https://relay.t3.codes",
-            "aud": [
-              "env_golden",
-              "other"
-            ],
+            "aud": ["env_golden", "other"],
             "sub": "link-request",
             "iat": 1800000090,
             "exp": 1800000390,
@@ -725,11 +715,7 @@
             "iat": 1800000100,
             "data": {
               "z": 1,
-              "a": [
-                true,
-                null,
-                "é😀\n\"quoted\" \\   </script>"
-              ]
+              "a": [true, null, "é😀\n\"quoted\" \\   </script>"]
             },
             "ratio": 1.5,
             "negative": -42
@@ -1854,16 +1840,15 @@
       {
         "name": "header_base64_standard_alphabet",
         "input": {
-          "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiSzJELTNwbm5vbmNHYkxyQ1J0ZjFKSmJ2VmxxeHVlX2tSa1J0ZFh3QkctbyIsInkiOiJzejQzOUpNSGxjZjNRdjlKUGZJTml3TGYyV2NqX0l4ZjZwZmFGUTJFeE1RIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9leGFtcGxlLmNvbS9vYXV0aC90b2tlbiIsImp0aSI6InByb29mLTEiLCJpYXQiOjE4MDAwMDAwMDB9.5nCVX-ZW8UfAGJQDThZoX2f0WWZBtEMYecguYelDhxhnuyU_AQ3RgDEMUi_oHXMmHAcMbKoaOMO0wQHW3MGptw",
+          "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiSzJELTNwbm5vbmNHYkxyQ1J0ZjFKSmJ2VmxxeHVlX2tSa1J0ZFh3QkctbyIsInkiOiJzejQzOUpNSGxjZjNRdjlKUGZJTml3TGYyV2NqX0l4ZjZwZmFGUTJFeE1RIn0sImtpZCI6Ij8+Pz4/PiJ9.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9leGFtcGxlLmNvbS9vYXV0aC90b2tlbiIsImp0aSI6InByb29mLTEiLCJpYXQiOjE4MDAwMDAwMDB9.NnZHZW-2H3acUnLzNvqZvSCSdHCnGbkqQ1omaKdUNdZ_yj8p7CRZ7lB7W05FP7SE8-I0ic6Kt4qjHhCz4cnURQ",
           "method": "POST",
           "url": "https://example.com/oauth/token",
           "nowEpochSeconds": 1800000000
         },
         "expected": {
-          "ok": true,
-          "thumbprint": "Dn3ncgd_Q0oyAvOXTDND_nGWeOjZde0255bJZFy_E7k",
-          "jti": "proof-1",
-          "iat": 1800000000
+          "ok": false,
+          "code": "invalid_proof",
+          "reason": "Invalid DPoP proof."
         }
       },
       {

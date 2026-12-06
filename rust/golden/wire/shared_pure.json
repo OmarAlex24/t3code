@@ -1624,21 +1624,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -1685,21 +1676,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  2,
-                  4,
-                  7,
-                  null,
-                  true
-                ],
+                "relatedIds": [2, 4, 7, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": 0
@@ -1708,16 +1690,7 @@
             "Id": "uppercase key is not an id",
             "sequence": 9
           },
-          "ids": [
-            "thread-1",
-            "project-1",
-            "msg-1",
-            "turn-1",
-            "msg-2",
-            42,
-            "ti-1",
-            5
-          ]
+          "ids": ["thread-1", "project-1", "msg-1", "turn-1", "msg-2", 42, "ti-1", 5]
         }
       },
       {
@@ -1734,10 +1707,7 @@
             },
             {
               "id": "b",
-              "childIds": [
-                "a",
-                "a"
-              ]
+              "childIds": ["a", "a"]
             }
           ],
           "cursor": {
@@ -1753,20 +1723,14 @@
             },
             {
               "id": 1,
-              "childIds": [
-                0,
-                0
-              ]
+              "childIds": [0, 0]
             }
           ],
           "cursor": {
             "nextId": 0
           },
           "hasMore": false,
-          "ids": [
-            "a",
-            "b"
-          ]
+          "ids": ["a", "b"]
         }
       },
       {
@@ -1825,21 +1789,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -1886,21 +1841,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -1955,21 +1901,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -2017,21 +1954,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -2051,17 +1979,11 @@
         "encoded": {
           "kind": "snapshot",
           "idTable": true,
-          "projection": [
-            1,
-            2
-          ]
+          "projection": [1, 2]
         },
         "wire": {
           "kind": "snapshot",
-          "projection": [
-            1,
-            2
-          ]
+          "projection": [1, 2]
         }
       },
       {
@@ -2070,16 +1992,8 @@
           "kind": "key",
           "key": "projection"
         },
-        "encoded": [
-          1,
-          2,
-          3
-        ],
-        "wire": [
-          1,
-          2,
-          3
-        ]
+        "encoded": [1, 2, 3],
+        "wire": [1, 2, 3]
       }
     ],
     "decode": [
@@ -2126,21 +2040,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  2,
-                  4,
-                  7,
-                  null,
-                  true
-                ],
+                "relatedIds": [2, 4, 7, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": 0
@@ -2149,16 +2054,7 @@
             "Id": "uppercase key is not an id",
             "sequence": 9
           },
-          "ids": [
-            "thread-1",
-            "project-1",
-            "msg-1",
-            "turn-1",
-            "msg-2",
-            42,
-            "ti-1",
-            5
-          ]
+          "ids": ["thread-1", "project-1", "msg-1", "turn-1", "msg-2", 42, "ti-1", 5]
         },
         "ok": true,
         "decoded": {
@@ -2198,21 +2094,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -2236,20 +2123,14 @@
             },
             {
               "id": 1,
-              "childIds": [
-                0,
-                0
-              ]
+              "childIds": [0, 0]
             }
           ],
           "cursor": {
             "nextId": 0
           },
           "hasMore": false,
-          "ids": [
-            "a",
-            "b"
-          ]
+          "ids": ["a", "b"]
         },
         "ok": true,
         "decoded": {
@@ -2260,10 +2141,7 @@
             },
             {
               "id": "b",
-              "childIds": [
-                "a",
-                "a"
-              ]
+              "childIds": ["a", "a"]
             }
           ],
           "cursor": {
@@ -2328,21 +2206,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -2390,21 +2259,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -2459,21 +2319,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -2522,21 +2373,12 @@
                     "threadId": "thread-1"
                   }
                 },
-                "relatedIds": [
-                  "msg-1",
-                  "msg-2",
-                  5,
-                  null,
-                  true
-                ],
+                "relatedIds": ["msg-1", "msg-2", 5, null, true],
                 "valid": true,
                 "squid": "not an id key"
               }
             ],
-            "childIds": [
-              "thread-2",
-              "thread-1"
-            ],
+            "childIds": ["thread-2", "thread-1"],
             "counts": {
               "total": 3,
               "threadId": "thread-1"
@@ -2555,18 +2397,12 @@
         },
         "raw": {
           "kind": "snapshot",
-          "projection": [
-            1,
-            2
-          ]
+          "projection": [1, 2]
         },
         "ok": true,
         "decoded": {
           "kind": "snapshot",
-          "projection": [
-            1,
-            2
-          ]
+          "projection": [1, 2]
         }
       },
       {
@@ -2577,10 +2413,7 @@
         },
         "raw": {
           "kind": "snapshot",
-          "ids": [
-            "x",
-            "y"
-          ],
+          "ids": ["x", "y"],
           "projection": {
             "thread": {
               "id": 5,
@@ -2589,12 +2422,7 @@
             },
             "rows": [
               {
-                "childIds": [
-                  0,
-                  9,
-                  "keep",
-                  1
-                ]
+                "childIds": [0, 9, "keep", 1]
               }
             ]
           }
@@ -2609,11 +2437,7 @@
         },
         "raw": {
           "kind": "snapshot",
-          "ids": [
-            "x",
-            "y",
-            42
-          ],
+          "ids": ["x", "y", 42],
           "projection": {
             "thread": {
               "id": 1,
@@ -2622,11 +2446,7 @@
             },
             "rows": [
               {
-                "childIds": [
-                  0,
-                  "keep",
-                  1
-                ],
+                "childIds": [0, "keep", 1],
                 "item": {
                   "messageId": 0,
                   "item": {
@@ -2648,11 +2468,7 @@
             },
             "rows": [
               {
-                "childIds": [
-                  "x",
-                  "keep",
-                  "y"
-                ],
+                "childIds": ["x", "keep", "y"],
                 "item": {
                   "messageId": "x",
                   "item": {
@@ -2717,9 +2533,7 @@
           "key": "projection"
         },
         "raw": {
-          "ids": [
-            "x"
-          ],
+          "ids": ["x"],
           "other": {
             "id": 0
           }
@@ -2737,16 +2551,11 @@
           "kind": "topLevel"
         },
         "raw": {
-          "ids": [
-            "x"
-          ],
+          "ids": ["x"],
           "items": [
             {
               "id": "0",
-              "fooIds": [
-                "0",
-                0
-              ]
+              "fooIds": ["0", 0]
             }
           ]
         },
@@ -2755,10 +2564,7 @@
           "items": [
             {
               "id": "0",
-              "fooIds": [
-                "0",
-                "x"
-              ]
+              "fooIds": ["0", "x"]
             }
           ]
         }
@@ -2774,208 +2580,137 @@
       {
         "frame": "",
         "partBytes": 1,
-        "parts": [
-          ""
-        ]
+        "parts": [""]
       },
       {
         "frame": "",
         "partBytes": 2,
-        "parts": [
-          ""
-        ]
+        "parts": [""]
       },
       {
         "frame": "",
         "partBytes": 3,
-        "parts": [
-          ""
-        ]
+        "parts": [""]
       },
       {
         "frame": "",
         "partBytes": 4,
-        "parts": [
-          ""
-        ]
+        "parts": [""]
       },
       {
         "frame": "",
         "partBytes": 5,
-        "parts": [
-          ""
-        ]
+        "parts": [""]
       },
       {
         "frame": "",
         "partBytes": 6,
-        "parts": [
-          ""
-        ]
+        "parts": [""]
       },
       {
         "frame": "",
         "partBytes": 7,
-        "parts": [
-          ""
-        ]
+        "parts": [""]
       },
       {
         "frame": "",
         "partBytes": 10,
-        "parts": [
-          ""
-        ]
+        "parts": [""]
       },
       {
         "frame": "",
         "partBytes": 16,
-        "parts": [
-          ""
-        ]
+        "parts": [""]
       },
       {
         "frame": "a",
         "partBytes": 1,
-        "parts": [
-          "\u001e",
-          "a"
-        ]
+        "parts": ["\u001e", "a"]
       },
       {
         "frame": "a",
         "partBytes": 2,
-        "parts": [
-          "a"
-        ]
+        "parts": ["a"]
       },
       {
         "frame": "a",
         "partBytes": 3,
-        "parts": [
-          "a"
-        ]
+        "parts": ["a"]
       },
       {
         "frame": "a",
         "partBytes": 4,
-        "parts": [
-          "a"
-        ]
+        "parts": ["a"]
       },
       {
         "frame": "a",
         "partBytes": 5,
-        "parts": [
-          "a"
-        ]
+        "parts": ["a"]
       },
       {
         "frame": "a",
         "partBytes": 6,
-        "parts": [
-          "a"
-        ]
+        "parts": ["a"]
       },
       {
         "frame": "a",
         "partBytes": 7,
-        "parts": [
-          "a"
-        ]
+        "parts": ["a"]
       },
       {
         "frame": "a",
         "partBytes": 10,
-        "parts": [
-          "a"
-        ]
+        "parts": ["a"]
       },
       {
         "frame": "a",
         "partBytes": 16,
-        "parts": [
-          "a"
-        ]
+        "parts": ["a"]
       },
       {
         "frame": "abcdef",
         "partBytes": 1,
-        "parts": [
-          "\u001e",
-          "\u001ea",
-          "\u001eb",
-          "\u001ec",
-          "\u001ed",
-          "\u001ee",
-          "f"
-        ]
+        "parts": ["\u001e", "\u001ea", "\u001eb", "\u001ec", "\u001ed", "\u001ee", "f"]
       },
       {
         "frame": "abcdef",
         "partBytes": 2,
-        "parts": [
-          "\u001ea",
-          "\u001eb",
-          "\u001ec",
-          "\u001ed",
-          "\u001ee",
-          "f"
-        ]
+        "parts": ["\u001ea", "\u001eb", "\u001ec", "\u001ed", "\u001ee", "f"]
       },
       {
         "frame": "abcdef",
         "partBytes": 3,
-        "parts": [
-          "\u001eab",
-          "\u001ecd",
-          "ef"
-        ]
+        "parts": ["\u001eab", "\u001ecd", "ef"]
       },
       {
         "frame": "abcdef",
         "partBytes": 4,
-        "parts": [
-          "\u001eabc",
-          "def"
-        ]
+        "parts": ["\u001eabc", "def"]
       },
       {
         "frame": "abcdef",
         "partBytes": 5,
-        "parts": [
-          "\u001eabcd",
-          "ef"
-        ]
+        "parts": ["\u001eabcd", "ef"]
       },
       {
         "frame": "abcdef",
         "partBytes": 6,
-        "parts": [
-          "\u001eabcde",
-          "f"
-        ]
+        "parts": ["\u001eabcde", "f"]
       },
       {
         "frame": "abcdef",
         "partBytes": 7,
-        "parts": [
-          "abcdef"
-        ]
+        "parts": ["abcdef"]
       },
       {
         "frame": "abcdef",
         "partBytes": 10,
-        "parts": [
-          "abcdef"
-        ]
+        "parts": ["abcdef"]
       },
       {
         "frame": "abcdef",
         "partBytes": 16,
-        "parts": [
-          "abcdef"
-        ]
+        "parts": ["abcdef"]
       },
       {
         "frame": "héllo wörld",
@@ -3029,383 +2764,212 @@
       {
         "frame": "héllo wörld",
         "partBytes": 4,
-        "parts": [
-          "\u001ehé",
-          "\u001ello",
-          "\u001e w",
-          "\u001eör",
-          "ld"
-        ]
+        "parts": ["\u001ehé", "\u001ello", "\u001e w", "\u001eör", "ld"]
       },
       {
         "frame": "héllo wörld",
         "partBytes": 5,
-        "parts": [
-          "\u001ehél",
-          "\u001elo w",
-          "\u001eörl",
-          "d"
-        ]
+        "parts": ["\u001ehél", "\u001elo w", "\u001eörl", "d"]
       },
       {
         "frame": "héllo wörld",
         "partBytes": 6,
-        "parts": [
-          "\u001ehéll",
-          "\u001eo wö",
-          "rld"
-        ]
+        "parts": ["\u001ehéll", "\u001eo wö", "rld"]
       },
       {
         "frame": "héllo wörld",
         "partBytes": 7,
-        "parts": [
-          "\u001ehéllo",
-          "\u001e wörl",
-          "d"
-        ]
+        "parts": ["\u001ehéllo", "\u001e wörl", "d"]
       },
       {
         "frame": "héllo wörld",
         "partBytes": 10,
-        "parts": [
-          "\u001ehéllo w",
-          "örld"
-        ]
+        "parts": ["\u001ehéllo w", "örld"]
       },
       {
         "frame": "héllo wörld",
         "partBytes": 16,
-        "parts": [
-          "héllo wörld"
-        ]
+        "parts": ["héllo wörld"]
       },
       {
         "frame": "€€€€",
         "partBytes": 1,
-        "parts": [
-          "\u001e",
-          "\u001e€",
-          "\u001e€",
-          "\u001e€",
-          "€"
-        ]
+        "parts": ["\u001e", "\u001e€", "\u001e€", "\u001e€", "€"]
       },
       {
         "frame": "€€€€",
         "partBytes": 2,
-        "parts": [
-          "\u001e",
-          "\u001e€",
-          "\u001e€",
-          "\u001e€",
-          "€"
-        ]
+        "parts": ["\u001e", "\u001e€", "\u001e€", "\u001e€", "€"]
       },
       {
         "frame": "€€€€",
         "partBytes": 3,
-        "parts": [
-          "\u001e",
-          "\u001e€",
-          "\u001e€",
-          "\u001e€",
-          "€"
-        ]
+        "parts": ["\u001e", "\u001e€", "\u001e€", "\u001e€", "€"]
       },
       {
         "frame": "€€€€",
         "partBytes": 4,
-        "parts": [
-          "\u001e€",
-          "\u001e€",
-          "\u001e€",
-          "€"
-        ]
+        "parts": ["\u001e€", "\u001e€", "\u001e€", "€"]
       },
       {
         "frame": "€€€€",
         "partBytes": 5,
-        "parts": [
-          "\u001e€",
-          "\u001e€",
-          "\u001e€",
-          "€"
-        ]
+        "parts": ["\u001e€", "\u001e€", "\u001e€", "€"]
       },
       {
         "frame": "€€€€",
         "partBytes": 6,
-        "parts": [
-          "\u001e€",
-          "\u001e€",
-          "\u001e€",
-          "€"
-        ]
+        "parts": ["\u001e€", "\u001e€", "\u001e€", "€"]
       },
       {
         "frame": "€€€€",
         "partBytes": 7,
-        "parts": [
-          "\u001e€€",
-          "€€"
-        ]
+        "parts": ["\u001e€€", "€€"]
       },
       {
         "frame": "€€€€",
         "partBytes": 10,
-        "parts": [
-          "\u001e€€€",
-          "€"
-        ]
+        "parts": ["\u001e€€€", "€"]
       },
       {
         "frame": "€€€€",
         "partBytes": 16,
-        "parts": [
-          "€€€€"
-        ]
+        "parts": ["€€€€"]
       },
       {
         "frame": "😀😀😀",
         "partBytes": 1,
-        "parts": [
-          "\u001e",
-          "\u001e😀",
-          "\u001e😀",
-          "😀"
-        ]
+        "parts": ["\u001e", "\u001e😀", "\u001e😀", "😀"]
       },
       {
         "frame": "😀😀😀",
         "partBytes": 2,
-        "parts": [
-          "\u001e",
-          "\u001e😀",
-          "\u001e😀",
-          "😀"
-        ]
+        "parts": ["\u001e", "\u001e😀", "\u001e😀", "😀"]
       },
       {
         "frame": "😀😀😀",
         "partBytes": 3,
-        "parts": [
-          "\u001e",
-          "\u001e😀",
-          "\u001e😀",
-          "😀"
-        ]
+        "parts": ["\u001e", "\u001e😀", "\u001e😀", "😀"]
       },
       {
         "frame": "😀😀😀",
         "partBytes": 4,
-        "parts": [
-          "\u001e",
-          "\u001e😀",
-          "\u001e😀",
-          "😀"
-        ]
+        "parts": ["\u001e", "\u001e😀", "\u001e😀", "😀"]
       },
       {
         "frame": "😀😀😀",
         "partBytes": 5,
-        "parts": [
-          "\u001e😀",
-          "\u001e😀",
-          "😀"
-        ]
+        "parts": ["\u001e😀", "\u001e😀", "😀"]
       },
       {
         "frame": "😀😀😀",
         "partBytes": 6,
-        "parts": [
-          "\u001e😀",
-          "\u001e😀",
-          "😀"
-        ]
+        "parts": ["\u001e😀", "\u001e😀", "😀"]
       },
       {
         "frame": "😀😀😀",
         "partBytes": 7,
-        "parts": [
-          "\u001e😀",
-          "\u001e😀",
-          "😀"
-        ]
+        "parts": ["\u001e😀", "\u001e😀", "😀"]
       },
       {
         "frame": "😀😀😀",
         "partBytes": 10,
-        "parts": [
-          "\u001e😀😀",
-          "😀"
-        ]
+        "parts": ["\u001e😀😀", "😀"]
       },
       {
         "frame": "😀😀😀",
         "partBytes": 16,
-        "parts": [
-          "😀😀😀"
-        ]
+        "parts": ["😀😀😀"]
       },
       {
         "frame": "a😀b€cd",
         "partBytes": 1,
-        "parts": [
-          "\u001e",
-          "\u001ea",
-          "\u001e😀",
-          "\u001eb",
-          "\u001e€",
-          "\u001ec",
-          "\u001e",
-          "d"
-        ]
+        "parts": ["\u001e", "\u001ea", "\u001e😀", "\u001eb", "\u001e€", "\u001ec", "\u001e", "d"]
       },
       {
         "frame": "a😀b€cd",
         "partBytes": 2,
-        "parts": [
-          "\u001ea",
-          "\u001e😀",
-          "\u001eb",
-          "\u001e€",
-          "\u001ec",
-          "\u001e",
-          "d"
-        ]
+        "parts": ["\u001ea", "\u001e😀", "\u001eb", "\u001e€", "\u001ec", "\u001e", "d"]
       },
       {
         "frame": "a😀b€cd",
         "partBytes": 3,
-        "parts": [
-          "\u001ea",
-          "\u001e😀",
-          "\u001eb",
-          "\u001e€",
-          "\u001ec",
-          "\u001e",
-          "d"
-        ]
+        "parts": ["\u001ea", "\u001e😀", "\u001eb", "\u001e€", "\u001ec", "\u001e", "d"]
       },
       {
         "frame": "a😀b€cd",
         "partBytes": 4,
-        "parts": [
-          "\u001ea",
-          "\u001e😀",
-          "\u001eb",
-          "\u001e€",
-          "\u001ec",
-          "d"
-        ]
+        "parts": ["\u001ea", "\u001e😀", "\u001eb", "\u001e€", "\u001ec", "d"]
       },
       {
         "frame": "a😀b€cd",
         "partBytes": 5,
-        "parts": [
-          "\u001ea",
-          "\u001e😀",
-          "\u001eb€",
-          "cd"
-        ]
+        "parts": ["\u001ea", "\u001e😀", "\u001eb€", "cd"]
       },
       {
         "frame": "a😀b€cd",
         "partBytes": 6,
-        "parts": [
-          "\u001ea😀",
-          "\u001eb€c",
-          "d"
-        ]
+        "parts": ["\u001ea😀", "\u001eb€c", "d"]
       },
       {
         "frame": "a😀b€cd",
         "partBytes": 7,
-        "parts": [
-          "\u001ea😀b",
-          "\u001e€c",
-          "d"
-        ]
+        "parts": ["\u001ea😀b", "\u001e€c", "d"]
       },
       {
         "frame": "a😀b€cd",
         "partBytes": 10,
-        "parts": [
-          "\u001ea😀b€",
-          "cd"
-        ]
+        "parts": ["\u001ea😀b€", "cd"]
       },
       {
         "frame": "a😀b€cd",
         "partBytes": 16,
-        "parts": [
-          "a😀b€cd"
-        ]
+        "parts": ["a😀b€cd"]
       },
       {
         "frame": "\u001e",
         "partBytes": 1,
-        "parts": [
-          "\u001e",
-          "\u001e"
-        ]
+        "parts": ["\u001e", "\u001e"]
       },
       {
         "frame": "\u001e",
         "partBytes": 2,
-        "parts": [
-          "\u001e"
-        ]
+        "parts": ["\u001e"]
       },
       {
         "frame": "\u001e",
         "partBytes": 3,
-        "parts": [
-          "\u001e"
-        ]
+        "parts": ["\u001e"]
       },
       {
         "frame": "\u001e",
         "partBytes": 4,
-        "parts": [
-          "\u001e"
-        ]
+        "parts": ["\u001e"]
       },
       {
         "frame": "\u001e",
         "partBytes": 5,
-        "parts": [
-          "\u001e"
-        ]
+        "parts": ["\u001e"]
       },
       {
         "frame": "\u001e",
         "partBytes": 6,
-        "parts": [
-          "\u001e"
-        ]
+        "parts": ["\u001e"]
       },
       {
         "frame": "\u001e",
         "partBytes": 7,
-        "parts": [
-          "\u001e"
-        ]
+        "parts": ["\u001e"]
       },
       {
         "frame": "\u001e",
         "partBytes": 10,
-        "parts": [
-          "\u001e"
-        ]
+        "parts": ["\u001e"]
       },
       {
         "frame": "\u001e",
         "partBytes": 16,
-        "parts": [
-          "\u001e"
-        ]
+        "parts": ["\u001e"]
       }
     ],
     "splitLarge": [
@@ -3536,55 +3100,23 @@
     ],
     "join": [
       {
-        "incoming": [
-          "plain"
-        ],
-        "outgoing": [
-          "plain"
-        ]
+        "incoming": ["plain"],
+        "outgoing": ["plain"]
       },
       {
-        "incoming": [
-          "\u001epart-1 ",
-          "\u001epart-2 ",
-          "last"
-        ],
-        "outgoing": [
-          "{\"_tag\":\"Pong\"}",
-          "{\"_tag\":\"Pong\"}",
-          "part-1 part-2 last"
-        ]
+        "incoming": ["\u001epart-1 ", "\u001epart-2 ", "last"],
+        "outgoing": ["{\"_tag\":\"Pong\"}", "{\"_tag\":\"Pong\"}", "part-1 part-2 last"]
       },
       {
-        "incoming": [
-          "\u001e",
-          "x"
-        ],
-        "outgoing": [
-          "{\"_tag\":\"Pong\"}",
-          "x"
-        ]
+        "incoming": ["\u001e", "x"],
+        "outgoing": ["{\"_tag\":\"Pong\"}", "x"]
       },
       {
-        "incoming": [
-          "\u001ehalf",
-          "whole",
-          "next"
-        ],
-        "outgoing": [
-          "{\"_tag\":\"Pong\"}",
-          "halfwhole",
-          "next"
-        ]
+        "incoming": ["\u001ehalf", "whole", "next"],
+        "outgoing": ["{\"_tag\":\"Pong\"}", "halfwhole", "next"]
       },
       {
-        "incoming": [
-          "\u001eabc",
-          "\u001e😀",
-          "\u001e€",
-          "def",
-          "after"
-        ],
+        "incoming": ["\u001eabc", "\u001e😀", "\u001e€", "def", "after"],
         "outgoing": [
           "{\"_tag\":\"Pong\"}",
           "{\"_tag\":\"Pong\"}",
@@ -3594,12 +3126,8 @@
         ]
       },
       {
-        "incoming": [
-          "\u001etrailing-part"
-        ],
-        "outgoing": [
-          "{\"_tag\":\"Pong\"}"
-        ]
+        "incoming": ["\u001etrailing-part"],
+        "outgoing": ["{\"_tag\":\"Pong\"}"]
       }
     ]
   },
@@ -4051,327 +3579,352 @@
         "isTest": true
       },
       {
-        "path": "\".repos/alchemy-effect/packages/integration-tests/test/Cloudflare/Website/vite-worker-\\342\\231\\253-fixture/configs/base.ts\"",
+        "path": ".github/actions/setup-apt-mirrors/action.yml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": ".github/workflows/desktop-macos-preview.yml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": ".github/workflows/mobile-fingerprint-check.yml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": ".github/workflows/windows-tests.yml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/gnome-extension/captureService.js",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/app/DesktopClerk.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/app/DesktopConnectionCatalogStore.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": ".agents/skills/launch-video/stagings/linked-environments/story.html",
+        "path": "apps/desktop/src/backend/DesktopBackendPool.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": ".github/VOUCHED.td",
+        "path": "apps/desktop/src/backend/DesktopServerExposure.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": ".github/scripts/thread-transfer-report.test.cjs",
+        "path": "apps/desktop/src/electron/ElectronProtocol.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": ".github/workflows/relay-preview-cleanup.yml",
+        "path": "apps/desktop/src/ipc/methods/serverExposure.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "SECURITY.md",
-        "kind": "docs",
-        "isTest": false
-      },
-      {
-        "path": "apps/desktop/scripts/start-electron.mjs",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/desktop/src/app/DesktopEnvironment.test.ts",
+        "path": "apps/desktop/src/ipc/methods/sshEnvironment.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/desktop/src/app/chromiumLocalStorage.ts",
+        "path": "apps/desktop/src/preview/BrowserImport/LinuxBrowserSecret.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/desktop/src/electron/ElectronApp.test.ts",
+        "path": "apps/desktop/src/preview/CdpRelay.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/desktop/src/preview/DesktopBrowserHost.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/desktop/src/electron/WindowsForegroundFocusWorker.ts",
+        "path": "apps/desktop/src/preview/FaviconCapture.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/desktop/src/ipc/methods/legacyLocalStorage.ts",
+        "path": "apps/desktop/src/preview/GuestProtocol.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/desktop/src/permissions/MacPermissionHelper.ts",
+        "path": "apps/desktop/src/preview/PickPreload.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/desktop/src/preview/BrowserImport/SafariCookies.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/desktop/src/preview/PasskeyBridge.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/desktop/src/settings/DesktopSavedEnvironments.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/desktop/src/snapShot/PortalCaptureShortcut.test.ts",
+        "path": "apps/desktop/src/preview/PickedElementPayload.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/desktop/src/updates/DesktopRemoteUpdates.test.ts",
+        "path": "apps/desktop/src/snapShot/ActiveWindow.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/desktop/src/wsl/DesktopWslBackend.test.ts",
+        "path": "apps/desktop/src/snapShot/DesktopSnapShot.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/marketing/public/95/providers/codex-320.webp",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/marketing/public/harnesses/meta.svg",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/marketing/scripts/stage-install-scripts.mjs",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/marketing/src/lib/releases.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/Modules/T3Clerk/.gitignore",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/Modules/T3Markdown/android/nitro-ui.gradle",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/Modules/T3Platform/ios/HybridT3WebSocket.swift",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/Modules/T3Terminal/android/nitro-ui.cmake",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/Modules/T3UIKit/android/src/main/java/com/margelo/nitro/app/t3uikit/HybridContextMenuView.kt",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/Modules/T3UIKit/ios/HybridKeyboardInsetView.swift",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/Modules/T3UIKit/src/MenuButton.nitro.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/android/app/src/debug/AndroidManifest.xml",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/android/app/src/main/res/drawable/ic_t3_menu.xml",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/android/gradle/wrapper/gradle-wrapper.jar",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/ios/ReactNitroWidgets/Assets.xcassets/T3Mark.imageset/Contents.json",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/src/connection/appStateWakeups.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile-nitro/src/features/devices/deviceStreamDocument.test.ts",
+        "path": "apps/desktop/src/snapShot/SnapShotAccessibilityProcess.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile-nitro/src/features/forge/ForgeMarkdown.tsx",
+        "path": "apps/marketing/public/pfps/AtharvaIngle7.webp",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/issues/IssueScreen.tsx",
+        "path": "apps/marketing/src/env.d.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/modelPicker/icons/codex-light.svg",
+        "path": "apps/marketing/src/i18n/de.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/newChat/useDraftGitMenu.ts",
+        "path": "apps/marketing/src/layouts/Layout.astro",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/pull-requests/PullRequestTimeline.tsx",
+        "path": "apps/marketing/vite.config.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/review/nativeReviewDiffTypes.ts",
+        "path": "apps/mobile-nitro/Modules/T3ReviewDiff/ios/ReviewDiffCodeLayout.swift",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/settings/ProvidersScreen.tsx",
+        "path": "apps/mobile-nitro/Modules/T3UIKit/android/src/main/java/com/margelo/nitro/app/t3uikit/HybridKeyboardInsetView.kt",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/settings/scheduledTaskForm.test.ts",
+        "path": "apps/mobile-nitro/Modules/T3UIKit/android/src/main/java/com/margelo/nitro/app/t3uikit/TunnelSocksListener.kt",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3UIKit/src/ActivityIndicatorView.nitro.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3UIKit/src/SegmentedControlView.nitro.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/Modules/T3UIKit/src/SwipeActionsView.nitro.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/android/app/src/main/res/values/colors.xml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/android/app/src/main/res/xml/agent_activity_widget_info.xml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/ios/ReactNitro/Assets.xcassets/T3Wordmark.imageset/wordmark.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/scripts/provider-icons.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/connection/storage.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/features/devices/threadDevicePreviews.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile-nitro/src/features/terminal/terminalInput.ts",
+        "path": "apps/mobile-nitro/src/features/home/ThreadArrangementSheet.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/thread/MessageMarkdown.tsx",
+        "path": "apps/mobile-nitro/src/features/modelPicker/icons/kiro-dark.svg",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/thread/dictation.ts",
+        "path": "apps/mobile-nitro/src/features/modelPicker/icons/pi-light.svg",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/thread/threadLinkChips.ts",
+        "path": "apps/mobile-nitro/src/features/newChat/NewChatEnvironmentScreen.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/features/voice/GlobalVoiceInputControl.tsx",
+        "path": "apps/mobile-nitro/src/features/notifications/pushRegistration.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/navigation/createSheetSplitNavigator.tsx",
+        "path": "apps/mobile-nitro/src/features/pull-requests/PullRequestListFilters.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/state/composerAttachments.ts",
+        "path": "apps/mobile-nitro/src/features/pull-requests/PullRequestScreen.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/state/shell.ts",
+        "path": "apps/mobile-nitro/src/features/review/reviewHighlightedToken.types.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/PdfView.tsx",
+        "path": "apps/mobile-nitro/src/features/settings/sourceControlIcons/forgejo.svg",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/icons/android/arrow-down-circle.svg",
+        "path": "apps/mobile-nitro/src/features/thread/ComposerFeedback.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/icons/android/chevron-left.svg",
+        "path": "apps/mobile-nitro/src/features/thread/git/GitBranchesScreen.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/icons/android/external-link.svg",
+        "path": "apps/mobile-nitro/src/features/usage/UsageLimits.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/icons/android/lock.svg",
+        "path": "apps/mobile-nitro/src/navigation/rootNavigation.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/icons/android/qrcode.svg",
+        "path": "apps/mobile-nitro/src/navigation/splitView.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/mobile-nitro/src/platform/intlPolyfills.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/icons/android/user-circle.svg",
+        "path": "apps/mobile-nitro/src/state/peerLinks.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/icons/files/database.svg",
+        "path": "apps/mobile-nitro/src/state/usage.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/icons/files/rolldown.svg",
+        "path": "apps/mobile-nitro/src/ui/QrScanner.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile-nitro/src/ui/icons/tabler-circle-dot.svg",
+        "path": "apps/mobile-nitro/src/ui/icons/android/layout-sidebar-right.svg",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/.swiftlint.yml",
+        "path": "apps/mobile-nitro/src/ui/icons/android/lock-filled.svg",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/assets/context-chip-icons/provider-fx.png",
+        "path": "apps/mobile-nitro/src/ui/icons/android/search.svg",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/assets/file-icons/pierre_font.png",
+        "path": "apps/mobile-nitro/src/ui/icons/android/text-decrease.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/browser-app.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/files/agents.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/files/browserslist.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/files/kotlin.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile-nitro/src/ui/icons/files/svgo.svg",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/assets/android-icon-background-dev.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/assets/context-chip-icons/provider-codex.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/assets/file-icons/pierre_mcp.png",
         "kind": "code",
         "isTest": false
       },
@@ -4381,222 +3934,222 @@
         "isTest": false
       },
       {
-        "path": "apps/mobile/assets/icons/file-diff.png",
+        "path": "apps/mobile/assets/file-icons/pierre_vscode.png",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/eas.json",
+        "path": "apps/mobile/assets/fonts/MesloLGS-NF-Bold.ttf",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/modules/t3-composer-editor/android/src/test/java/expo/modules/t3composereditor/ComposerContentWidthTest.kt",
+        "path": "apps/mobile/assets/icons/file-diff@2x.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-native-controls/android/src/main/res/drawable/t3_pull_requests.xml",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-review-diff/tests/android/README.md",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/modules/t3-highlights/android/src/main/cpp/cpp-adapter.cpp",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/modules/t3-highlights/src/T3Highlights.nitro.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/modules/t3-native-controls/ios/Resources/Icons/pull-request@2x.png",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/modules/t3-preview-tunnel/ios/T3SocksListener.swift",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/modules/t3-review-diff/tests/ios/anchor.swift",
+        "path": "apps/mobile/modules/t3-review-diff/tests/android/settings.gradle",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/modules/t3-source-text/src/T3SourceTextRunNativeComponent.ts",
+        "path": "apps/mobile/modules/t3-source-text/ios/T3SourceTextShadowNode.mm",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/mouse/event.h",
+        "path": "apps/mobile/modules/t3-subscription-widget/android/src/main/res/values/bools.xml",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/focus.h",
+        "path": "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/allocator.h",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64/Headers/ghostty/vt/types.h",
+        "path": "apps/mobile/modules/t3-terminal/Vendor/libghostty-vt/ghostty-vt.xcframework/ios-arm64-simulator/Headers/ghostty/vt/build_info.h",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/modules/t3-terminal/android/src/test/java/expo/modules/t3terminal/TerminalNavigationKeyListenerTest.kt",
+        "path": "apps/mobile/modules/t3-terminal/android/src/main/java/expo/modules/t3terminal/T3TerminalModule.kt",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/modules/t3-terminal/ios/VTTerminalViewport.swift",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/scripts/upload-sourcemaps.mts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ComposerEditor.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/Dialog.types.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/ErrorBanner.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/FilePreviewGallery.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/NativePresentation.android.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/NativeSwitch.types.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/SecretTextInput.types.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/components/ui/SheetIntro.types.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/browser/PreviewStreamWebView.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/cloud/ConnectOnboardingRouteScreen.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/files/WorkspaceFileWebPreview.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/files/nativeSourceFileAdapter.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/files/source-file-document.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/files/workspaceFileAssetUrl.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/files/zipTree.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/home/homeThreadList.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/modules/t3-voice-transcription/android/src/test/java/expo/modules/t3voicetranscription/PcmReplayTest.kt",
+        "path": "apps/mobile/src/features/home/thread-dismissal.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/plugins/withAndroidWindowDisplayMetrics.cjs",
+        "path": "apps/mobile/src/features/layout/workspace/useSelectWorkspaceTab.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/components/ComposerToolbar.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/components/ui/AppActivityIndicator.android.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/components/ui/FilePreviewModal.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/components/ui/ListRow.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/components/ui/PaneListItem.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/components/ui/SegmentedControl.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/components/ui/VideoPreviewModal.android.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/connection/runtime.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.test.tsx",
+        "path": "apps/mobile/src/features/layout/workspace/workspace-selection-store.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/features/cloud/linkEnvironment.ts",
+        "path": "apps/mobile/src/features/observability/ConnectionTracesSwitch.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/features/connection/environmentSections.test.ts",
+        "path": "apps/mobile/src/features/projects/AddProjectNewRoute.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/PullRequestDiscussionScreen.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/PullRequestLabelDot.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/PullRequestSearchSheet.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/guide/ReviewGuideExcerpt.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/pullRequestGlyphs.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/pull-requests/pullRequestNavigation.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/features/diagnostics/SettingsDiagnosticsRouteScreen.tsx",
+        "path": "apps/mobile/src/features/review/useReviewCommentSelectionController.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/features/files/ZipArchiveView.tsx",
+        "path": "apps/mobile/src/features/settings/ScheduledTaskPickerScreens.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/features/home/WorkspaceConnectionTitle.tsx",
+        "path": "apps/mobile/src/features/settings/components/ScheduledTaskPromptField.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/features/issues/IssueAssigneesScreen.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/layout/workspace/AndroidWorkspaceTabsProvider.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/layout/workspace/brand-header-options.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/projects/AddProjectDestinationRoute.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/pull-requests/PullRequestInlineCommentScreen.test.tsx",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/mobile/src/features/pull-requests/guide/GuideNotice.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/pull-requests/pullRequestEnvironmentFallback.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/pull-requests/usePullRequestCompletions.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/review/review-section-menu.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/settings/OutdatedServerUpdateSection.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/settings/SettingsThreadRowsRouteScreen.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/settings/components/DatabaseStorageNotice.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/settings/scheduledTaskPresentation.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/showcase/nativeShowcaseScene.ts",
+        "path": "apps/mobile/src/features/settings/scheduled-task-editor-state.ts",
         "kind": "code",
         "isTest": false
       },
@@ -4606,327 +4159,347 @@
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/features/threads/HandoffRequestCard.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/threads/SubagentStatusDot.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/features/threads/ThreadScreenHost.test.tsx",
+        "path": "apps/mobile/src/features/terminal/useTerminalExitNavigation.test.tsx",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/features/threads/git/GitBranchesSheet.occupancy.test.tsx",
+        "path": "apps/mobile/src/features/threads/McpSignInSheet.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/ProviderSubagentBar.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/QuestionAnswerHistory.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/ThreadAgentsSheet.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/ThreadHeader.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/incomingShareImport.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/features/threads/new-task-context-presentation.ts",
+        "path": "apps/mobile/src/features/threads/thread-settings-sheet-state.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/features/threads/thread-list-v2-row-appearance.android.ts",
+        "path": "apps/mobile/src/features/threads/useRememberThreadProject.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/features/threads/threadFeedEndFollow.ts",
+        "path": "apps/mobile/src/features/voice-input/usePlaybackAudioPlayer.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/features/threads/useFileChipShare.ts",
+        "path": "apps/mobile/src/features/workflows/WorkflowStepSheet.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/features/updates/app-updates.test.ts",
+        "path": "apps/mobile/src/features/workflows/WorkflowSubject.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/androidNavigationStyle.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/attachmentUpload.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/features/voice-input/voiceDestination.test.ts",
+        "path": "apps/mobile/src/lib/composerAttachmentFiles.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/contextChipIcons.generated.ts",
+        "kind": "generated",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/device-type.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/i18n/translations/ja.json",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/lib/attachmentDownload.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/lib/composerImageFit.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/lib/highlightLanguage.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/lib/markdownLinks.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/lib/modelOptions.test.ts",
+        "path": "apps/mobile/src/lib/filePreview.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/lib/pullRequestNavigation.ts",
+        "path": "apps/mobile/src/lib/followUpBehavior.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/lib/useUiRuntimeMemoryWarningGc.test.ts",
+        "path": "apps/mobile/src/lib/list-scroll-activity.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/native/ProjectChipIconImages.tsx",
+        "path": "apps/mobile/src/lib/localAttachmentPreview.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/native/nativeWebSocket.ios.test.ts",
+        "path": "apps/mobile/src/lib/markdownDocument.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/menu-action-colors.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/lib/openExternalUrl.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/native/HighlightedCodeBlock.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/native/NativeHeaderToolbar.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/native/NativeLayoutObserver.ios.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/native/T3ComposerEditor.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/native/T3KeyboardCommands.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/native/createV5StackNavigator.ios.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/native/voiceRecorder.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/mobile/src/native/voiceTranscription.ios.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/persistence/layer.ts",
+        "path": "apps/mobile/src/native/voiceTranscription.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/mobile/src/state/entities.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/state/project-has-threads.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/state/session.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/state/thread-triage-outbox-storage.test.ts",
+        "path": "apps/mobile/src/persistence/mobile-storage.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/mobile/src/state/use-thread-outbox.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/mobile/src/widgets/publishAgentActivityWidget.ios.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/scripts/acp-mock-agent.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/scripts/replayRecorderDeferredRegistry.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/auth/EnvironmentAuthAdmin.test.ts",
+        "path": "apps/mobile/src/state/edit-pending-thread-message.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/server/src/background/BackgroundPolicy.test.ts",
+        "path": "apps/mobile/src/state/preferences.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/server/src/cli/authScopes.ts",
+        "path": "apps/mobile/src/state/thread-outbox-removal.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/cli/policy.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/cli/update.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/cloud/http.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/cloud/traceRelayRequest.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/device/EasDeviceHost.test.ts",
+        "path": "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/server/src/diagnostics/TraceDiagnostics.test.ts",
+        "path": "apps/mobile/src/state/use-thread-pr.demand.test.tsx",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/server/src/git/GitManager.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/httpResponseErrorGuard.ts",
+        "path": "apps/mobile/src/state/workspace.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/mcp/McpGateway.ts",
+        "path": "apps/mobile/src/widgets/SubscriptionUsage.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/mcp/TaskCancelNativeSubagent.integration.test.ts",
+        "path": "apps/mobile/src/widgets/agentActivityWidgetTimeline.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/server/src/mcp/toolkits/device/handlers.ts",
+        "path": "apps/server/scripts/codexReplayRecordingRecords.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/mcp/toolkits/project/tools.ts",
+        "path": "apps/server/src/cli/install.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/milestones/MilestoneHub.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+        "path": "apps/server/src/cli/project.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/orchestration-v2/CheckpointRestoreSafety.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/EventSink.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/ProjectionControlReads.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.testkit.ts",
+        "path": "apps/server/src/cli/trace.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/ThreadSearch.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/deferredCommandMessage.ts",
+        "path": "apps/server/src/feedback/FeedbackTrace.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/orchestration-v2/testkit/DeterministicRuntime.ts",
+        "path": "apps/server/src/git/sharedCheckoutGuard.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_background_monitor_wake/claude_transcript.ndjson",
+        "path": "apps/server/src/mcp/toolkits/project/handlers.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/mcp/toolkits/workflow/handlers.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/mcpApps/McpAppRequests.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/observability/DefectReporter.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/observability/OtlpEndpointCheck.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/Adapters/KiroAdapterV2.testkit.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/AttachmentClaims.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/Orchestrator.pull-request-fold.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/ProviderCommitBatch.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/ThreadDeletion.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/ThreadFork.execution.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/TurnItemPositionStore.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/ClaudeReplayFixtures.integration.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/ThreadFork.integration.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/kiro_permission_modes/kiro_supervised_transcript.ndjson",
         "kind": "mocks",
         "isTest": true
       },
       {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_compact_after_peer_turn/output.ts",
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/muse_subagent_interrupt/output.ts",
         "kind": "mocks",
         "isTest": true
       },
       {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/codex_model_reroute/output.ts",
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_nested_background/opencode_transcript.ndjson",
         "kind": "mocks",
         "isTest": true
       },
       {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/kiro_message_steering/input.ts",
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/simple/fx_transcript.ndjson",
         "kind": "mocks",
         "isTest": true
       },
       {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/message_steering/input.ts",
-        "kind": "mocks",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/muse_subagent_interrupt/muse_transcript.ndjson",
-        "kind": "mocks",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_permission/input.ts",
-        "kind": "mocks",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode_background_wake/output.ts",
-        "kind": "mocks",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/provider_thread_resume/pi_output.ts",
-        "kind": "mocks",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/skill_invocation/cursor_output.ts",
-        "kind": "mocks",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/subagent_v2_approval/input.ts",
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/subagent/claude_output.ts",
         "kind": "mocks",
         "isTest": true
       },
@@ -4936,59 +4509,64 @@
         "isTest": true
       },
       {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/tool_call_read_only_on_request/kiro_transcript.ndjson",
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/tool_call_read_only_on_request/output.ts",
         "kind": "mocks",
         "isTest": true
       },
       {
-        "path": "apps/server/src/orchestration-v2/testkit/fixtures/turn_interrupt_mid_tool/codex_output.ts",
+        "path": "apps/server/src/orchestration-v2/testkit/fixtures/tool_call_workspace_never/claude_transcript.ndjson",
         "kind": "mocks",
         "isTest": true
       },
       {
-        "path": "apps/server/src/orchestration-v2/toolOutputImageBytes.test.ts",
+        "path": "apps/server/src/orchestration-v2/threadSnapshotBody.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/os-jank.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/AuthConnectDevices.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/013_ProjectionThreadProposedPlans.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/024_BackfillProjectionThreadShellSummary.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/041_AuthSessionClientConnection.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/102_ThreadItemCounts.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/107_DeferredSlashCommandIndex.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/persistence/Migrations/110_Workflows.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/policy/ManagedPolicy.test.ts",
         "kind": "tests",
         "isTest": true
-      },
-      {
-        "path": "apps/server/src/peer/RemoteDelegation.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/persistence/Migrations/001_OrchestrationEvents.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/persistence/Migrations/027_ProviderSessionRuntimeInstanceId.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/persistence/Migrations/052_ProjectionThreadTitleState.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/persistence/Migrations/073_ActiveTurnItemIndexes.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/persistence/Migrations/094_TurnItemMessageOrdinalIndex.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/persistence/Migrations/117_WorkflowMailSender.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/server/src/persistence/Migrations/legacyThreadPullRequestKey.ts",
-        "kind": "code",
-        "isTest": false
       },
       {
         "path": "apps/server/src/preview/DesktopBrowserChannel.test.ts",
@@ -5001,52 +4579,57 @@
         "isTest": true
       },
       {
-        "path": "apps/server/src/project/ProjectEnrichmentService.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/provider/AntigravityInstallation.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/provider/CodexManagedErrors.ts",
+        "path": "apps/server/src/project/T3ProjectFileLoader.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/provider/Drivers/ClaudeMaintenance.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/provider/ProviderAuthService.ts",
+        "path": "apps/server/src/provider/AntigravityProvider.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/provider/acp/AntigravityEditLocation.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/provider/codexModelCatalog.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/pullRequest/PullRequestProviderRegistry.ts",
+        "path": "apps/server/src/provider/ClaudeProvider.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/requestUrl.ts",
+        "path": "apps/server/src/provider/CodexChatGptSessionLock.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/scheduledTasks/webhookDedupe.ts",
+        "path": "apps/server/src/provider/CodexDeveloperInstructions.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/provider/DocumentText.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/provider/ModelManifest.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/provider/ModelManifest.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/provider/ProviderInstallationGate.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/server/src/pullRequest/pullRequestReviewGuideNormalize.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/serverLogger.ts",
         "kind": "code",
         "isTest": false
       },
@@ -5056,37 +4639,47 @@
         "isTest": true
       },
       {
-        "path": "apps/server/src/speech/CloudSpeech.test.ts",
+        "path": "apps/server/src/serverSettings.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/server/src/storageCleanup.test.ts",
+        "path": "apps/server/src/speech/SpeechModelStore.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/speech/nativeLanguage.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/terminal/Manager.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/server/src/terminal/nodePtyFlushDataAndCleanUp.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/server/src/testUtils/shardWeights.json",
+        "path": "apps/server/src/textGeneration/TextGenerationPresets.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/usage/UsageLimitSources.ts",
+        "path": "apps/server/src/usage/cliproxyApi.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/vcs/VcsDriverRegistry.ts",
+        "path": "apps/server/src/vcs/VcsProcess.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/server/src/workflows/WorkflowRuntime.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/server/src/workspace/WorkspaceFileSystem.ts",
+        "path": "apps/server/src/workflows/triggers.ts",
         "kind": "code",
         "isTest": false
       },
@@ -5096,164 +4689,124 @@
         "isTest": false
       },
       {
-        "path": "apps/web/src/branding.logic.ts",
+        "path": "apps/web/src/browser/webUrl.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/browser/browserViewportActions.test.ts",
+        "path": "apps/web/src/cloud/linkEnvironment.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/AddProjectToMachineDialog.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/BranchToolbarEnvironmentSelector.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/ChatView.logic.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/CommandPalette.drag.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/ReopenClosedViewShortcut.browser.test.tsx",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/browserHistoryStore.test.ts",
+        "path": "apps/web/src/components/StartTruncatedPath.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/PanelLayoutControls.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/SnapShotAttachmentDetails.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/ThreadActivityAnnouncer.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/cloud/useCloudLinkController.ts",
+        "path": "apps/web/src/components/chat/TimelineV2EventRow.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/ChatView.logic.test.ts",
+        "path": "apps/web/src/components/chat/UsageLimitRecoveryBanner.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/folderDrop.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
+        "path": "apps/web/src/components/chat/useComposerMenuState.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/useComposerSelection.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/useForceStopThread.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/chat/useRightPanelActions.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/clerk/BrowserManagedAuthShell.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/clerk/MobileClientsUserProfilePage.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/diffs/useCodeViewFileReveal.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/components/InstallT3Commands.tsx",
+        "path": "apps/web/src/components/files/BrowserDocumentFrame.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/PullRequestContextDetails.tsx",
+        "path": "apps/web/src/components/files/EpubMediaDialog.tsx",
         "kind": "code",
         "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/Sidebar.shiftGuard.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/ThreadStatusIndicators.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/AssistantSelectionToolbar.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/ComposerCommandMenuLayer.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/DiffStatLabel.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/LinkRequestCard.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/MessagesTimeline.logic.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/web/src/components/chat/ThreadDetailsPanel.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/ThreadVisitWatermark.browser.test.tsx",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/web/src/components/chat/V2LifecycleRow.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/composerCommandKey.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/copySnapshot.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/web/src/components/chat/modelPickerKeys.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/web/src/components/chat/useChatTerminalActions.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/useFocusComposerOnThreadOpen.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/chat/useTimelinePositionRestore.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/desktop/SshPasswordPromptDialog.browser.test.tsx",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "apps/web/src/components/device/deviceHubAtoms.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/diffs/diffFileTree.logic.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/files/FileBrowserPanel.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
-        "kind": "tests",
-        "isTest": true
       },
       {
         "path": "apps/web/src/components/files/fileSaveSessions.browser.test.tsx",
@@ -5261,17 +4814,22 @@
         "isTest": true
       },
       {
-        "path": "apps/web/src/components/files/office/presentation.worker.ts",
+        "path": "apps/web/src/components/files/officeEncryptedStreams.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/files/officePreview.worker.ts",
+        "path": "apps/web/src/components/files/projectFilesQueryState.picker.browser.test.tsx",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/components/files/sourceSelection.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/guest/guestTurnItemSource.ts",
+        "path": "apps/web/src/components/issue/IssueListFilterPickers.tsx",
         "kind": "code",
         "isTest": false
       },
@@ -5281,222 +4839,237 @@
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/preview/PreviewFaviconIcon.tsx",
+        "path": "apps/web/src/components/preview/PreviewPanelShell.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/preview/previewActionBus.ts",
+        "path": "apps/web/src/components/preview/PreviewRecentUrlCard.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/pullRequest/PullRequestActionsMenu.tsx",
+        "path": "apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/pullRequest/PullRequestListEmptyState.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/pullRequest/guide/useGuideDiffFiles.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/pullRequest/pullRequestReviewStore.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/settings/AddEnvironmentDialog.browser.test.tsx",
+        "path": "apps/web/src/components/pullRequest/LinkPullRequestDialog.browser.test.tsx",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/components/settings/CloudVoiceConfiguration.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/settings/IntegrationsSettings.logic.test.ts",
+        "path": "apps/web/src/components/pullRequest/PullRequestStackMenu.browser.test.tsx",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/components/settings/ProjectActionsSettings.tsx",
+        "path": "apps/web/src/components/pullRequest/usePullRequestFilesViewed.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/settings/ProviderSettingsPanel.logic.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/settings/SettingInheritance.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/settings/SourceControlAccountSettings.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/settings/ToolsSettingsPanel.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/settings/mcpServerForm.logic.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/components/settings/trackedFolders.logic.test.ts",
+        "path": "apps/web/src/components/search/ProjectContentSearchDialog.composition.browser.test.tsx",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/components/sidebar/SidebarThreadHeader.tsx",
+        "path": "apps/web/src/components/settings/AddUsageLimitSourceDialog.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/threadActionMenu.logic.test.ts",
+        "path": "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/components/ui/input.tsx",
+        "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/ui/switch.tsx",
+        "path": "apps/web/src/components/settings/EasDeviceHostEditor.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/components/usage/usagePriceTable.test.ts",
+        "path": "apps/web/src/components/settings/ProjectIconPickerDialog.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/ProjectSettingsPanel.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/StorageSettings.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/ThemeCssEditor.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/commitNumberFieldOnEnter.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/environmentsMap.logic.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/scopedSettings.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/composer-block-shortcuts.test.ts",
+        "path": "apps/web/src/components/settings/useAccessEnvironment.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/settings/useSettingsProjectGroups.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/ui/command.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/ui/middle-truncate.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/usage/UsageLimits.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/usage/UsagePage.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/components/workflows/WorkflowDefinitionEditor.logic.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/confirmDialog.ts",
+        "path": "apps/web/src/components/workflows/WorkflowThreadPane.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/editorMenuIcons.tsx",
+        "path": "apps/web/src/components/workflows/WorkflowsPage.tsx",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/hooks/useAttachmentUploadProgress.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/hooks/useLocalStorage.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/hooks/useSettings.test.ts",
+        "path": "apps/web/src/composer-code-languages.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/hostedPairing.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/lib/addProjectToMachine.test.ts",
+        "path": "apps/web/src/diffPanelStore.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/lib/composerContextReferences.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/lib/imageCanvas.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/lib/previewFocus.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/lib/snapShotSound.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/lib/utils.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/observability/clientTracer.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/previewStateStore.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/rightPanelLayout.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/routes/_chat.settings.keybindings.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/routes/welcome.tsx",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "apps/web/src/speech/browserVoiceInput.browser.test.ts",
+        "path": "apps/web/src/hooks/useDefaultTheme.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/state/desktopSnapShot.ts",
+        "path": "apps/web/src/hooks/usePullRequestLinking.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/state/portForwards.ts",
+        "path": "apps/web/src/hooks/useThreadVisitedMigration.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "apps/web/src/state/sourceControl.ts",
+        "path": "apps/web/src/lib/chunkReloadGuard.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/lib/composerDraftUploads.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/lib/terminalFocus.browser.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/lib/turnDiffTree.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/providerModels.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/reviewCommentContext.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/routes/_chat.settings.appearance.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/routes/_chat.settings.connections.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/routes/_chat.settings.integrations.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/routes/_chat.settings.maintenance.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/routes/_chat.settings.secrets.tsx",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/session-logic.runtime-diagnostics.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/speech/requestMicrophone.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "apps/web/src/state/managedPolicy.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/src/state/managedPolicy.ts",
         "kind": "code",
         "isTest": false
       },
@@ -5506,387 +5079,362 @@
         "isTest": false
       },
       {
-        "path": "apps/web/src/themePalette.test.ts",
+        "path": "apps/web/src/terminal/ghostty/renderer.browser.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "apps/web/src/worktreeLayoutApproval.ts",
+        "path": "apps/web/src/threadNotifications.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "apps/web/test/fixtures/file-passwords/locked.odt",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "assets/nightly/app-icon.icon/Assets/cloud-upper-right.svg",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "assets/README.md",
+        "path": "assets/prod/t3-black-web-favicon-16x16.png",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "docs/internals/16_performance-regressions.md",
         "kind": "docs",
         "isTest": false
       },
       {
-        "path": "assets/nightly/nightly-web-favicon.ico",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "docs/internals/08_product-analytics.md",
+        "path": "docs/internals/adding-a-provider.md",
         "kind": "docs",
         "isTest": false
       },
       {
-        "path": "docs/user/composer.md",
+        "path": "docs/user/images/drag-to-settle.webp",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "docs/user/portable-handoffs.md",
         "kind": "docs",
         "isTest": false
       },
       {
-        "path": "docs/user/providers-antigravity.md",
-        "kind": "docs",
-        "isTest": false
-      },
-      {
-        "path": "docs/user/updating.md",
-        "kind": "docs",
-        "isTest": false
-      },
-      {
-        "path": "evals/mcp-tool-use/compare-arms.ts",
+        "path": "evals/README.md",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "evals/thread-titles/cases.ts",
+        "path": "evals/mcp-tool-use/cases/background-wait.ndjson",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "infra/relay/migrations/postgres/20260603035812_managed_endpoint_allocations/snapshot.json",
+        "path": "infra/relay/migrations/postgres/20261004061459_hold_webhooks_while_offline/migration.sql",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "infra/relay/migrations/postgres/20261124174410_account_deletions/snapshot.json",
+        "path": "infra/relay/migrations/postgres/20261004061459_hold_webhooks_while_offline/snapshot.json",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "infra/relay/src/agentActivity/Devices.ts",
+        "path": "infra/relay/src/accounts/AccountEmails.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "infra/relay/src/db.ts",
+        "path": "infra/relay/src/agentActivity/DeliveryAttempts.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "infra/relay/src/hooks/HeldHooks.test.ts",
+        "path": "infra/relay/src/auth/DpopProofs.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "infra/relay/src/http/Api.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "infra/relay/src/previewStages.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "infra/task-cache/vendor/vite-plus-remote-cache-cloudflare/src/admission.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "native/libghostty-vt/LICENSE",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "native/libghostty-vt/include/ghostty/vt/device.h",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/connection/outdatedHostUpdate.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "infra/relay/src/t3chat/T3ChatAccounts.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "infra/task-cache/src/deploymentConfig.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "infra/task-cache/vendor/vite-plus-remote-cache-cloudflare/package.json",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "native/hyprland-snap-shot/src/protocols.rs",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "native/libghostty-vt/include/ghostty/vt/grid_ref_tracked.h",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "native/libghostty-vt/include/ghostty/vt/wasm.h",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "oxlint-plugin-t3code/rules/no-inline-schema-compile.test.ts",
+        "path": "packages/client-runtime/src/connection/resolver.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "oxlint-plugin-t3code/rules/no-sparkles-icon.test.ts",
+        "path": "packages/client-runtime/src/diffFileOrder.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/errors/translatable.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/feedbackRequest.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/imageAttachmentSize.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "oxlint-plugin-t3code/utils.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/client-runtime/src/connection/diagnosis.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/client-runtime/src/connection/wakeups.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/client-runtime/src/device/renderScheduler.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/client-runtime/src/filePreview.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/client-runtime/src/listFormat.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/client-runtime/src/platform/hostYield.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/client-runtime/src/pullRequestActivityFilter.test.ts",
+        "path": "packages/client-runtime/src/issuePresentation.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/client-runtime/src/pullRequestSelection.test.ts",
+        "path": "packages/client-runtime/src/relay/managedRelayState.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/client-runtime/src/rpc/http.test.ts",
+        "path": "packages/client-runtime/src/state/checkpointDiff.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/state/commandOutput.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/client-runtime/src/state/auth.test.ts",
+        "path": "packages/client-runtime/src/state/customSnooze.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/client-runtime/src/state/fileMetadata.test.ts",
+        "path": "packages/client-runtime/src/state/device.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/state/pendingUserInput.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/client-runtime/src/state/peerLinks.ts",
+        "path": "packages/client-runtime/src/state/projectRemoval.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/client-runtime/src/state/queryPersistence.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/client-runtime/src/state/shellSnapshotHttp.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/client-runtime/src/state/threadFeedback.test.ts",
+        "path": "packages/client-runtime/src/state/shell-sync.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/client-runtime/src/state/threadSearch.ts",
+        "path": "packages/client-runtime/src/state/threadState.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/client-runtime/src/state/turnItemPresentation.test.ts",
+        "path": "packages/client-runtime/src/state/threadTranscriptHttp.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/client-runtime/src/voice-input/controller.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/client-runtime/src/threadRowLayout.test.ts",
+        "path": "packages/client-runtime/src/zip/boundedZip.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/client-runtime/src/work-log/scrollAnchor.ts",
+        "path": "packages/contracts/src/threadMetadataMcp.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/contracts/src/assets.ts",
+        "path": "packages/contracts/src/threadPullRequest.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/contracts/src/git.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/contracts/src/project.test.ts",
+        "path": "packages/effect-acp/src/errors.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/contracts/src/server.test.ts",
+        "path": "packages/effect-acp/test/fixtures/antigravity-initialize.json",
+        "kind": "mocks",
+        "isTest": true
+      },
+      {
+        "path": "packages/provider-acp-registry/src/server/droidAcp.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-core/src/server/maintenance.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-core/src/server/runtimeInstructions.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/effect-acp/src/_generated/meta.gen.ts",
-        "kind": "generated",
+        "path": "packages/provider-cursor/src/server/accountCache.ts",
+        "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/effect-codex-app-server/src/_internal/stdio.test.ts",
+        "path": "packages/provider-cursor/src/server/credentialStore.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/issue-tracker-linear/src/server/LinearApi.graphql",
+        "path": "packages/provider-kiro/src/server/acpSupport.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/provider-acp-registry/src/server/kimiAcp.test.ts",
+        "path": "packages/provider-opencode/src/server/providerErrorMessage.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/provider-opencode/src/server/v2/usageLimits.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/appLinks.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/chatList.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/cliRelease.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/connectAuth.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/provider-acp/src/server/elicitationForm.ts",
+        "path": "packages/shared/src/connectAuth.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/provider-core/src/server/ProviderLatestVersions.ts",
+        "path": "packages/shared/src/desktopBootstrapToken.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/provider-core/src/server/notification.test.ts",
+        "path": "packages/shared/src/grepOutput.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/htmlRender.ts",
+        "kind": "code",
+        "isTest": false
+      },
+      {
+        "path": "packages/shared/src/inlineSkills.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/provider-core/src/server/threadTitleContext.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/provider-cursor/src/server/apiKey.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/provider-fx/src/server.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/provider-muse/package.json",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/provider-muse/src/settings.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/provider-opencode/src/server/textGeneration.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/provider-pi/src/server/commands.test.ts",
+        "path": "packages/shared/src/mcpApp.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/provider-testing/tsconfig.json",
+        "path": "packages/shared/src/png.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/shared/src/KeyedCoalescingWorker.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/shared/src/changedFileKind.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/shared/src/composerInlineTokens.test.ts",
+        "path": "packages/shared/src/relayJwt.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/shared/src/editor.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/shared/src/imageDimensions.test.ts",
+        "path": "packages/shared/src/relayUrl.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/shared/src/markdownMath.ts",
+        "path": "packages/shared/src/testing/providerEnv.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/shared/src/notebookOutput.ts",
+        "path": "packages/shared/src/threadTranscript.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/shared/src/path.ts",
+        "path": "packages/shared/src/usageMerge.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/shared/src/pullRequestComposerTrigger.ts",
+        "path": "packages/source-control-azure-devops/src/server/AzureDevOpsPullRequestCli.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/shared/src/serverSettings.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/shared/src/testing/longTempDir.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/shared/src/triagePrompt.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "packages/source-control-azure-devops/src/server/azureCliLauncher.test.ts",
+        "path": "packages/source-control-bitbucket/src/server/BitbucketApi.test.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "packages/source-control-bitbucket/src/server/bitbucketPullRequests.ts",
-        "kind": "code",
-        "isTest": false
+        "path": "packages/source-control-bitbucket/src/server/BitbucketPullRequestApi.test.ts",
+        "kind": "tests",
+        "isTest": true
       },
       {
-        "path": "packages/source-control-core/tsconfig.json",
+        "path": "packages/source-control-bitbucket/src/server/BitbucketPullRequestApi.ts",
         "kind": "code",
         "isTest": false
       },
@@ -5896,127 +5444,132 @@
         "isTest": false
       },
       {
-        "path": "packages/source-control-gitcafe/src/shared/icon.ts",
+        "path": "packages/source-control-gitcafe/src/server/driver.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/source-control-github/src/server/GitHubSourceControlProvider.ts",
+        "path": "packages/source-control-github/schema/github.graphql.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/source-control-github/src/server/githubStackRebase.ts",
+        "path": "packages/source-control-github/src/server/gitHubGraphQlClient.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/source-control-github/src/server/gitHubPullRequestEvents.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/source-control-gitlab/src/server/GitLabIssueTracker.test.ts",
+        "kind": "tests",
+        "isTest": true
+      },
+      {
+        "path": "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/source-control-gitlab/src/server/GitLabCli.ts",
+        "path": "packages/source-control-tanstack-source/src/server/TanStackSourceCredentials.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/source-control-tanstack-source/package.json",
+        "path": "packages/tailscale/package.json",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packages/source-control-tanstack-source/tsconfig.json",
+        "path": "packages/tailscale/tsconfig.json",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "packaging/aur/t3code-nightly-bin/PKGBUILD",
+        "path": "patches/@pierre__diffs@1.7.0-beta.4.patch",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "patches/expo-sharing@58.0.23.patch",
+        "path": "scripts/lib/windows-tar.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "scripts/build-cli-archive.test.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "scripts/lib/brand-assets.ts",
+        "path": "scripts/metrics/web/client-metrics.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "scripts/lib/sharded-tests.ts",
+        "path": "scripts/mobile-audit/annotate.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "scripts/metrics/server/report.ts",
+        "path": "scripts/mobile-audit/diff.ts",
         "kind": "code",
         "isTest": false
       },
       {
-        "path": "scripts/mobile-e2e/checks.ts",
-        "kind": "code",
-        "isTest": false
-      },
-      {
-        "path": "scripts/resolve-previous-release-tag.test.ts",
+        "path": "scripts/scenarios/acp-question-requires-enough-choices.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/auto-machine-keeps-new-base.e2e.ts",
+        "path": "scripts/scenarios/acp-session-list-keeps-full-pages.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/citation-skips-ambiguous-project-files.e2e.ts",
+        "path": "scripts/scenarios/composer-bom-fenced-thread-link.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/copied-email-link-keeps-its-address.e2e.ts",
+        "path": "scripts/scenarios/delete-keeps-new-worktree-owner.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/edit-from-here-keeps-thread-mention.e2e.ts",
+        "path": "scripts/scenarios/docx-contents-link-stays-cancelled-after-returning.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/fork-title-regenerates-from-inherited-history.e2e.ts",
+        "path": "scripts/scenarios/failed-commit-keeps-excluded-files.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/issues-failed-refresh-keeps-loaded-comments.e2e.ts",
+        "path": "scripts/scenarios/negated-pending-status-keeps-pull-request-results.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/machine-switch-reads-workspace-default.e2e.ts",
+        "path": "scripts/scenarios/padded-website-link-keeps-thread-url-label.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/notebook-recognizes-julia-kernel.e2e.ts",
+        "path": "scripts/scenarios/queued-edit-left-with-only-its-reply-stays-open.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/pi-catalog-gap-keeps-chosen-model.e2e.ts",
+        "path": "scripts/scenarios/queued-message-starts-after-checkpoint-write-fails.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/quoted-thread-search-finds-accents-inside-message-words.e2e.ts",
+        "path": "scripts/scenarios/scheduled-task-base-branch-finds-fetched-refs.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/restored-worktree-setup-after-failed-hook.e2e.ts",
+        "path": "scripts/scenarios/semicolon-csv-keeps-names-in-one-column.e2e.ts",
         "kind": "tests",
         "isTest": true
       },
@@ -6026,24 +5579,9 @@
         "isTest": true
       },
       {
-        "path": "scripts/scenarios/terminal-file-uri-opens-its-exact-file.e2e.ts",
+        "path": "scripts/scenarios/thread-find-large-row.e2e.ts",
         "kind": "tests",
         "isTest": true
-      },
-      {
-        "path": "scripts/scenarios/thread-search-finds-accented-message.e2e.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "scripts/scenarios/workflow-run-title-keeps-whole-characters.e2e.ts",
-        "kind": "tests",
-        "isTest": true
-      },
-      {
-        "path": "third-party-licenses.config.json",
-        "kind": "code",
-        "isTest": false
       }
     ],
     "summarize": {

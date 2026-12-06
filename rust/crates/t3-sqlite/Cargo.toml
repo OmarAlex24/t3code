@@ -11,9 +11,9 @@ rusqlite.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 t3-parity-harness.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["sync", "rt", "macros"] }
