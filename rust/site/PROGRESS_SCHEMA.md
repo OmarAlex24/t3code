@@ -9,7 +9,7 @@ node rust/site/verify.mjs                   # build + headless Chrome checks, PN
                                             # (recomputes the total and the API cost equivalents from dist/progress.json)
 ```
 
-`dist/` is self-contained static output: `index.html` (prerendered, with the source JSON embedded), `styles.css`, `app.js`, `progress.json`, `favicon.svg`, `fonts/`, `CNAME`. It works from `file://` and from any static host. Over HTTP the page also fetches `progress.json` with `no-store` and re-renders if the deployed copy differs from the embedded one. That means you can refresh the data by replacing only `dist/progress.json`, without rebuilding.
+`dist/` is self-contained static output: `index.html` (prerendered, with the source JSON embedded), `styles.css`, `app.js`, `progress.json`, `favicon.svg`, `fonts/`, `CNAME`. It works from `file://` (as a snapshot) and from any static host. Over HTTP the page polls `progress.json` with `no-store` every 30 seconds while the tab is visible (and on the topbar refresh button), re-renders when the deployed copy differs, and notes a new `repo.commit`. A failed or unreadable fetch keeps the data on screen and the topbar says "Offline". That means you can refresh the data by replacing only `dist/progress.json`, without rebuilding.
 
 A file that is not valid JSON fails the build so stale numbers are never published. Anything else is tolerated: missing fields get defaults, unknown fields are ignored, and wrong types are treated as missing.
 
@@ -41,6 +41,7 @@ Every field is optional. The values below are examples.
         {
           "id": "1A",
           "status": "in_progress", // default: derived from its tickets
+          "closedAt": "2026-12-05T16:02:00Z", // optional; dates the wave in the activity log
           // optional; or top-level `review` / `review.previous` / `reviews[]` matched by id suffix (adversarial-1a → 1A)
           "review": {
             "id": "adversarial-1a",
@@ -48,6 +49,7 @@ Every field is optional. The values below are examples.
             "p0Closed": 2,
             "p1Closed": 8,
             "closedIn": ["770e461988"],
+            "closedAt": "2026-12-05T18:20:00Z", // optional; dates the review in the activity log
             "evidence": ["..."],
           },
           "tickets": [
@@ -90,6 +92,8 @@ Every field is optional. The values below are examples.
   "metrics": {
     "rustTests": { "passed": 1204, "total": 1250 },
     "goldenVectors": { "passed": 412, "total": 430 },
+    "e2eChecks": { "passed": 29, "total": 29 }, // live TS client vs Rust server
+    "localShare": 0.912, // optional; default: the Qwen4 share of Rust lines below
   },
 
   // Denominators: written by rust/scripts/sync-everdoc-counts.mjs, which replaces this key wholesale.
@@ -193,7 +197,8 @@ Every field is optional. The values below are examples.
 - **Phases** `F0`–`F5` are always shown in order, even if absent, with default titles and weights (5 / 30 / 20 / 20 / 20 / 5). Phases are merged by `id`. Extra ids are appended after `F5`. Weights only appear as a "planning estimate".
 - **Steps** (roadmap milestones) are a phase's waves plus each wave's review, or its deliverables when it has no waves. A wave whose status is `done` but whose review is not shows as open (`[~]`). Review-fix tickets whose id starts with `R` + the wave id (`R1A-A`) are listed under that review.
 - **Rust tests** and **golden vectors** come from `metrics`, else the sum of the ticket-level `tests` and `golden` values. With neither, the KPI shows "—" and says no run has been reported.
-- **Qwen4 share** is `totals.rustLinesByPiWorkers` ÷ (`rustLinesByPiWorkers` + `rustLinesByCoordinator`). Generated lines are shown apart.
+- **Qwen4 share** is `totals.rustLinesByPiWorkers` ÷ (`rustLinesByPiWorkers` + `rustLinesByCoordinator`). Generated lines are shown apart. The "Local Rust" KPI shows `metrics.localShare` when set, else this share.
+- **Activity** lists the current wave, then every closed wave, review and wave-less phase, newest first, each with its closing commit. A step shows a time only from its own `closedAt`, or `updatedAt` for the step whose commits include `repo.commit`; nothing else is dated.
 - **Tokens** come only from `telemetry`. Prompt cache hit is `cacheReadTokens` ÷ (`cacheReadTokens` + `inputTokens`), the same definition as the per-ticket `promptCacheHitRatio`. Models without telemetry show "Not metered in repo", never an estimate.
 - **Token volume & API equivalent** prices `telemetry.totals` at each `pricing.rates` entry: (`inputTokens` × input + `cacheReadTokens` × cacheRead + `outputTokens` × output) ÷ 1M. `reasoningTokens` is not a term: `pi` reports it as a subset of `outputTokens`, so adding it would charge it twice. Cache writes are not recorded and are left out. Local inference shows token volume (input + cache read + output), not a dollar figure: electricity and hardware are not metered. Each `pricing.subscriptions` model is labelled "Subscription (frontier)"; its API equivalent is computed only from a `telemetry.frontier` entry with a matching rate, else it reads "Not metered in repo (Phase N)", where N comes from the `telemetry.passes` ids.
 - **Crates** inherit their status from their phase unless they set `status`. Crate `col`/`row`/`colSpan`/`rowSpan` place a block on the 3-column, 5-row section drawing. An extra crate without a position is skipped.

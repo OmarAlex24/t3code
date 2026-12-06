@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Builds the site, serves dist/ on an ephemeral port, and checks it in headless Chrome:
-// console errors, horizontal overflow, interactions, file:// parity. Writes PNGs outside git.
+// Builds the site, serves dist/ on an ephemeral port, and checks it in headless Chrome: numbers
+// recomputed from progress.json, console errors, horizontal overflow, text walls, interactions,
+// live sync (polling, errors, recovery), no-JS and file:// parity. Writes PNGs outside git.
 //
 //   node rust/site/verify.mjs [--out /tmp/rust-site-preview] [--chrome /usr/bin/google-chrome]
 import * as NodeChildProcess from "node:child_process";
@@ -8,12 +9,13 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 import * as NodeVM from "node:vm";
 
-const { readFile, mkdir, readdir } = NodeFSP;
+const { readFile, mkdir, readdir, writeFile, mkdtemp, rm } = NodeFSP;
 const { dirname, extname, join, normalize, resolve } = NodePath;
 
 const SITE = dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -66,13 +68,19 @@ function expectedCost(data) {
   const t = data.telemetry?.totals;
   if (!t) return null;
   const rates = Array.isArray(data.pricing?.rates) ? data.pricing.rates : LIST_RATES;
-  return rates.map((r) => ({
-    model: r.model,
-    usd: (
-      (t.inputTokens * r.input + t.cacheReadTokens * r.cacheRead + t.outputTokens * r.output) /
-      1e6
-    ).toFixed(2),
-  }));
+  return rates.map((r) => {
+    const lines = {
+      input: (t.inputTokens * r.input) / 1e6,
+      cacheRead: (t.cacheReadTokens * r.cacheRead) / 1e6,
+      output: (t.outputTokens * r.output) / 1e6,
+    };
+    return {
+      model: r.model,
+      rate: r,
+      lines,
+      usd: (lines.input + lines.cacheRead + lines.output).toFixed(2),
+    };
+  });
 }
 
 const DONE = ["done", "complete", "completed", "merged", "passed", "closed", "sealed"];
@@ -107,16 +115,21 @@ function expectedReviews(data) {
   }
   return [...byWave].map(([wave, r]) => {
     const w = waves.find((x) => x.id === wave);
-    return { wave, status: statusOf(r.status), waveStatus: w ? statusOf(w.status) : null };
+    return {
+      wave,
+      status: statusOf(r.status),
+      waveStatus: w ? statusOf(w.status) : null,
+      p0: r.p0Closed ?? 0,
+      p1: r.p1Closed ?? 0,
+      last: (r.closedIn ?? []).at(-1)?.slice(0, 10) ?? null,
+    };
   });
 }
 
 const build = NodeChildProcess.spawnSync(
   process.execPath,
   [join(SITE, "build.mjs"), ...(args.source ? ["--source", args.source] : [])],
-  {
-    stdio: "inherit",
-  },
+  { stdio: "inherit" },
 );
 if (build.status !== 0) process.exit(build.status ?? 1);
 
@@ -129,11 +142,18 @@ const TYPES = {
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
 };
+// The live-sync checks swap what /progress.json answers with.
+let progressOverride = null;
 const server = NodeHttp.createServer(async (req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(
     /^(\.\.[/\\])+/,
     "",
   );
+  if (path === "/progress.json" && progressOverride) {
+    res.writeHead(progressOverride.status, { "content-type": TYPES[".json"] });
+    res.end(progressOverride.body);
+    return;
+  }
   const file = join(DIST, path.endsWith("/") ? path + "index.html" : path);
   if (!file.startsWith(DIST) || !NodeFS.existsSync(file)) {
     res.writeHead(404).end("not found");
@@ -151,15 +171,17 @@ await mkdir(args.out, { recursive: true });
 
 const failures = [];
 const report = [];
+const heights = {};
 const check = (ok, label) => {
   report.push(`${ok ? "ok  " : "FAIL"} ${label}`);
   if (!ok) failures.push(label);
 };
 
-async function open(url, viewport, theme) {
+async function open(url, viewport, theme, opts = {}) {
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: viewport.width < 500 ? 3 : 1,
+    javaScriptEnabled: opts.js !== false,
   });
   if (theme) {
     await context.addInitScript((t) => {
@@ -168,36 +190,168 @@ async function open(url, viewport, theme) {
     }, theme);
   }
   const page = await context.newPage();
+  if (opts.clock) await page.clock.install();
   const errors = [];
+  const requests = [];
   page.on("console", (msg) => {
     if (msg.type() === "error") errors.push(msg.text());
   });
   page.on("pageerror", (err) => errors.push(String(err)));
   page.on("requestfailed", (req) => errors.push(`request failed: ${req.url()}`));
+  page.on("request", (req) => requests.push(req));
   await page.goto(url, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForFunction(() => document.documentElement.classList.contains("is-ready"));
-  // Let the one-shot rule fill transition settle before measuring or capturing.
-  await page.waitForTimeout(1000);
-  return { context, page, errors };
+  if (opts.js !== false) {
+    if (opts.clock) await page.clock.runFor(100);
+    await page.waitForFunction(() => document.documentElement.classList.contains("is-ready"));
+    // Let the one-shot rule fill transition and the first sync settle before measuring.
+    if (opts.clock) await page.clock.runFor(1000);
+    else await page.waitForTimeout(1000);
+  }
+  return { context, page, errors, requests };
 }
 
+// Both page checks skip content outside an open disclosure's summary: Chrome keeps layout boxes
+// inside a closed <details> (content-visibility: hidden), so they would otherwise count.
 const overflow = (page) =>
-  page.evaluate(() => ({
-    scroll: document.documentElement.scrollWidth,
-    inner: window.innerWidth,
-    offenders: Array.from(document.querySelectorAll("body *"))
-      .filter((el) => {
-        const r = el.getBoundingClientRect();
-        return (
-          r.width &&
-          (r.right > window.innerWidth + 0.5 || r.left < -0.5) &&
-          getComputedStyle(el).position !== "fixed"
-        );
-      })
-      .slice(0, 5)
-      .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}`),
+  page.evaluate(() => {
+    const hidden = (el) => {
+      for (let d = el.parentElement?.closest("details"); d; d = d.parentElement?.closest("details"))
+        if (!d.open && !d.querySelector(":scope > summary")?.contains(el)) return true;
+      return false;
+    };
+    return {
+      scroll: document.documentElement.scrollWidth,
+      inner: window.innerWidth,
+      offenders: Array.from(document.querySelectorAll("body *"))
+        .filter((el) => {
+          if (hidden(el)) return false;
+          const r = el.getBoundingClientRect();
+          return (
+            r.width &&
+            (r.right > window.innerWidth + 0.5 || r.left < -0.5) &&
+            getComputedStyle(el).position !== "fixed"
+          );
+        })
+        .slice(0, 5)
+        .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}`),
+    };
+  });
+
+// No visible text block in <main> may run past 3 lines while every disclosure is closed.
+const textWalls = (page) =>
+  page.evaluate(() => {
+    const hidden = (el) => {
+      for (let d = el.parentElement?.closest("details"); d; d = d.parentElement?.closest("details"))
+        if (!d.open && !d.querySelector(":scope > summary")?.contains(el)) return true;
+      return false;
+    };
+    const out = [];
+    for (const el of document.querySelectorAll("main *")) {
+      if (el.closest("svg") || !el.getClientRects().length || hidden(el)) continue;
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+      const cs = getComputedStyle(el);
+      const lh =
+        cs.lineHeight === "normal" ? parseFloat(cs.fontSize) * 1.2 : parseFloat(cs.lineHeight);
+      let lines;
+      if (cs.display.startsWith("inline") && cs.display !== "inline-block") {
+        lines = new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size;
+      } else {
+        const h =
+          el.getBoundingClientRect().height -
+          parseFloat(cs.paddingTop) -
+          parseFloat(cs.paddingBottom) -
+          parseFloat(cs.borderTopWidth) -
+          parseFloat(cs.borderBottomWidth);
+        lines = Math.round(h / lh);
+      }
+      out.push({
+        lines,
+        what: `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} "${el.textContent.trim().slice(0, 40)}"`,
+      });
+    }
+    const max = out.reduce((m, x) => Math.max(m, x.lines), 0);
+    return {
+      max,
+      walls: out.filter((x) => x.lines > 3).map((x) => `${x.what} (${x.lines} lines)`),
+    };
+  });
+
+// Chrome repeats tiles in any single capture taller than ~8k device pixels, so tall regions are
+// captured in strips and stitched on a canvas.
+async function capture(page, path, box) {
+  const CHUNK = 2000;
+  const parts = [];
+  for (let y = box.y; y < box.y + box.height - 0.5; y += CHUNK) {
+    const height = Math.min(CHUNK, box.y + box.height - y);
+    parts.push(
+      (
+        await page.screenshot({ clip: { x: box.x, y, width: box.width, height }, fullPage: true })
+      ).toString("base64"),
+    );
+  }
+  if (parts.length === 1) return writeFile(path, Buffer.from(parts[0], "base64"));
+  const helper = await browser.newPage();
+  const url = await helper.evaluate(async (list) => {
+    const imgs = await Promise.all(
+      list.map(
+        (b64) =>
+          new Promise((ok) => {
+            const img = new Image();
+            img.onload = () => ok(img);
+            img.src = `data:image/png;base64,${b64}`;
+          }),
+      ),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = imgs[0].width;
+    canvas.height = imgs.reduce((h, img) => h + img.height, 0);
+    const ctx = canvas.getContext("2d");
+    let y = 0;
+    for (const img of imgs) {
+      ctx.drawImage(img, 0, y);
+      y += img.height;
+    }
+    return canvas.toDataURL("image/png");
+  }, parts);
+  await helper.close();
+  await writeFile(path, Buffer.from(url.split(",")[1], "base64"));
+}
+
+async function fullShot(page, path) {
+  const size = await page.evaluate(() => ({
+    width: document.documentElement.clientWidth,
+    height: document.documentElement.scrollHeight,
   }));
+  await capture(page, path, { x: 0, y: 0, ...size });
+}
+
+async function sectionShots(page, name) {
+  const shot = async (sel, file) => {
+    const box = await page.evaluate((s) => {
+      const el = document.querySelector(s);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height };
+    }, sel);
+    if (box) await capture(page, join(args.out, `${name}-${file}.png`), box);
+  };
+  await shot("#progress", "1-hero");
+  await shot("#activity", "2-activity");
+  await shot("#surfaces", "3-surfaces");
+  await shot("#tokens", "4-tokens");
+  await shot("#plan", "5-plan-roadmap");
+  await page.click("#tab-crates");
+  await shot("#plan", "6-plan-crates");
+  await page.click("#tab-decisions");
+  await shot("#plan", "7-plan-decisions");
+  await page.click("#tab-roadmap");
+  await page.click('details.ph[data-phase="F1"] > summary');
+  await page.click('.ck-review[data-wave="1C"] .more > summary');
+  await shot("#plan", "8-plan-f1-expanded");
+  await page.click('.ck-review[data-wave="1C"] .more > summary');
+  await page.click('details.ph[data-phase="F1"] > summary');
+}
 
 const DESKTOP = { width: 1440, height: 900 };
 const MOBILE = { width: 390, height: 844 };
@@ -209,6 +363,22 @@ const runs = [
 ];
 
 try {
+  const data = JSON.parse(await readFile(join(DIST, "progress.json"), "utf8"));
+  const expected = expectedParity(data);
+  // Same rounding the page promises: one decimal below 10%, whole percent above.
+  const fmt1 = (v) =>
+    v === 0
+      ? "0%"
+      : v >= 1
+        ? "100%"
+        : v < 0.1
+          ? `${(v * 100).toFixed(1)}%`
+          : `${Math.round(v * 100)}%`;
+  const fmtInt = (n) => n.toLocaleString("en-US");
+  const fmtUsd = (n) =>
+    `$${(Math.round(n * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const zeroClaim = /\$0(?:\.00)?(?![\d.])|no cost|for free|\$0\s*\/\s*token/gi;
+
   for (const run of runs) {
     const { context, page, errors } = await open(base, run.viewport, run.theme);
     const theme = await page.evaluate(() => document.documentElement.dataset.theme);
@@ -225,10 +395,41 @@ try {
       fonts.some((f) => f.includes("Archivo")) && fonts.some((f) => f.includes("Martian")),
       `${run.name}: web fonts loaded (${[...new Set(fonts)].join(", ")})`,
     );
+    const walls = await textWalls(page);
+    check(
+      walls.walls.length === 0,
+      `${run.name}: no text block over 3 lines by default (max ${walls.max}${walls.walls.length ? `; ${walls.walls.slice(0, 4).join(" | ")}` : ""})`,
+    );
+    const anims = await page.evaluate(
+      () =>
+        document
+          .getAnimations()
+          .filter(
+            (a) =>
+              a.playState === "running" || a.effect?.getComputedTiming().iterations === Infinity,
+          ).length,
+    );
+    check(anims === 0, `${run.name}: nothing animates once settled (${anims} running)`);
+    heights[run.name] = await page.evaluate(() => document.documentElement.scrollHeight);
     if (!args["skip-shots"]) {
-      await page.screenshot({ path: join(args.out, `${run.name}-viewport.png`) });
-      await page.screenshot({ path: join(args.out, `${run.name}-full.png`), fullPage: true });
+      await page.screenshot({ path: join(args.out, `${run.name}-0-viewport.png`) });
+      await fullShot(page, join(args.out, `${run.name}-full.png`));
+      await sectionShots(page, run.name);
     }
+    // Every disclosure open, on every tab: still no horizontal overflow.
+    const wide = [];
+    for (const tab of ["roadmap", "crates", "decisions"]) {
+      await page.click(`#tab-${tab}`);
+      await page.evaluate(() =>
+        document.querySelectorAll("details").forEach((d) => (d.open = true)),
+      );
+      const x = await overflow(page);
+      if (x.scroll > x.inner || x.offenders.length) wide.push(`${tab}: ${x.offenders.join(", ")}`);
+    }
+    check(
+      wide.length === 0,
+      `${run.name}: no overflow with every disclosure open${wide.length ? ` (${wide.join("; ")})` : ""}`,
+    );
     check(
       errors.length === 0,
       `${run.name}: 0 console errors${errors.length ? ` (${errors.join(" | ")})` : ""}`,
@@ -236,55 +437,75 @@ try {
     await context.close();
   }
 
-  // Numbers: the hero total and every ledger row must equal an independent recomputation from
-  // the published progress.json, so a render bug cannot invent or inflate a figure.
-  const data = JSON.parse(await readFile(join(DIST, "progress.json"), "utf8"));
-  const expected = expectedParity(data);
-  // Same rounding the page promises: one decimal below 10%, whole percent above.
-  const fmt1 = (v) =>
-    v === 0
-      ? "0%"
-      : v >= 1
-        ? "100%"
-        : v < 0.1
-          ? `${(v * 100).toFixed(1)}%`
-          : `${Math.round(v * 100)}%`;
-  const fmtInt = (n) => n.toLocaleString("en-US");
-
-  // Interactions and content on desktop dark.
+  // Numbers and interactions on desktop, no stored theme.
   {
-    const { context, page, errors } = await open(base, DESKTOP, null);
+    const { context, page, errors, requests } = await open(base, DESKTOP, null);
     check(
       (await page.evaluate(() => document.documentElement.dataset.theme)) === "dark",
       "default theme is dark with no stored preference",
     );
-    const fetched = await page.evaluate(() =>
-      performance.getEntriesByType("resource").some((e) => e.name.endsWith("/progress.json")),
+    const poll = requests.find((r) => r.url().endsWith("/progress.json"));
+    const headers = poll ? await poll.allHeaders() : {};
+    check(
+      poll !== undefined &&
+        /no-cache/.test(`${headers["cache-control"] ?? ""} ${headers.pragma ?? ""}`),
+      `http: progress.json fetched with cache "no-store" (cache-control: ${headers["cache-control"] ?? "none"})`,
     );
-    check(fetched, "http: progress.json fetched at runtime");
+    const syncText = (await page.textContent("#sync-text")).trim();
+    check(
+      (await page.getAttribute("#sync", "data-state")) === "live" &&
+        /^Live · synced (just now|\d+s ago)$/.test(syncText),
+      `topbar shows live sync (${syncText})`,
+    );
+    check(
+      /^updated (just now|\d+[smhd] ago)$/.test((await page.textContent(".now-at time")).trim()),
+      `hero shows relative "updated" time (${(await page.textContent(".now-at time")).trim()})`,
+    );
 
     const total = await page.getAttribute(".tot-v", "data-total");
     check(
       expected !== null && total === fmt1(expected.overall),
       `hero total ${total} = Σ ported / Σ units${expected ? ` = ${expected.ported} / ${expected.units} = ${fmt1(expected.overall)}` : " (no parity data)"}`,
     );
-    // The loupe (and its needle tag) only exists while the total is small enough to need zooming.
+    const totOf = (await page.textContent(".tot-of")).replace(/\s+/g, " ").trim();
+    check(
+      expected !== null &&
+        totOf.startsWith(`${fmtInt(expected.ported)} / ${fmtInt(expected.units)}`) &&
+        totOf.includes("everdoc units"),
+      `hero reads "${totOf}"`,
+    );
     const needleTag = await page.$(".needle-tag");
     check(
       (await page.getAttribute("[data-ledger-total]", "data-ledger-total")) === total &&
         (!needleTag || (await needleTag.textContent()).trim() === total),
-      `ledger total${needleTag ? " and loupe needle" : ""} match the hero`,
+      `ledger formula${needleTag ? " and loupe needle" : ""} match the hero`,
     );
-    const rows = await page.$$eval(".lg-row[data-surface]", (els) =>
-      els.map((e) => ({ id: e.dataset.surface, n: e.querySelector(".lg-n").textContent.trim() })),
+    check(
+      !needleTag || (await page.textContent(".rule-k.is-loupe")).includes("×20"),
+      `loupe magnifies ×20 (${needleTag ? (await page.textContent(".rule-k.is-loupe")).trim() : "no loupe"})`,
+    );
+    const shown = await page.$$eval("[data-surface].sc, [data-surface].chip", (els) =>
+      els.map((e) => ({
+        id: e.dataset.surface,
+        n: e.querySelector(".sc-n, .chip-n").textContent.replace(/\s+/g, " ").trim(),
+      })),
     );
     const wrongRows = (expected ? expected.rows : []).filter((r) => {
-      const shown = rows.find((x) => x.id === r.id);
-      return !shown || shown.n.replace(/\s+/g, " ") !== `${fmtInt(r.ported)} / ${fmtInt(r.total)}`;
+      const s = shown.find((x) => x.id === r.id);
+      return !s || s.n !== `${fmtInt(r.ported)} / ${fmtInt(r.total)}`;
     });
     check(
-      expected !== null && rows.length === expected.rows.length && wrongRows.length === 0,
-      `ledger rows match progress.json (${rows.length} surfaces${wrongRows.length ? `; wrong: ${wrongRows.map((r) => r.id).join(", ")}` : ""})`,
+      expected !== null && shown.length === expected.rows.length && wrongRows.length === 0,
+      `surface cards match progress.json (${shown.map((s) => `${s.id} ${s.n}`).join(", ")}${wrongRows.length ? `; wrong: ${wrongRows.map((r) => r.id).join(", ")}` : ""})`,
+    );
+    const started = await page.$$eval(".sc[data-surface]", (els) =>
+      els.map((e) => e.dataset.surface),
+    );
+    check(
+      expected !== null &&
+        started.length === expected.rows.filter((r) => r.ported > 0).length &&
+        started.every((id) => expected.rows.find((r) => r.id === id).ported > 0),
+      `surfaces with ported units get cards, the rest share one row (${started.join(", ")})`,
     );
     check(
       expected !== null &&
@@ -295,128 +516,237 @@ try {
     );
     check(
       !/\b25%/.test(await page.textContent(".hero")),
-      "hero no longer shows the phase-weighted 25%",
+      "hero does not show the phase-weighted 25%",
     );
 
-    const tokensFor = async (role) =>
-      (await page.textContent(`.mdl[data-role="${role}"] [data-row="tokens"] dd`)).trim();
+    const gates = await page.$$eval(".blk", (els) =>
+      els.map((e) => e.textContent.replace(/\s+/g, " ").trim()),
+    );
+    const wantGates = (data.parity?.blocks ?? []).map((b) => `${b.gate.passed} / ${b.gate.total}`);
+    check(
+      gates.length === wantGates.length && wantGates.every((g, i) => gates[i].includes(g)),
+      `big blocks show their gates (${wantGates.join(", ")})`,
+    );
+
+    // KPI tiles.
+    const kpi = async (key) =>
+      (await page.textContent(`.kpi[data-kpi="${key}"] .kpi-value`)).replace(/\s+/g, "").trim();
+    const m = data.metrics ?? {};
+    check(
+      (await kpi("tests")) === `${fmtInt(m.rustTests.passed)}/${fmtInt(m.rustTests.total)}`,
+      `KPI Rust tests ${await kpi("tests")}`,
+    );
+    check(
+      (await kpi("golden")) === fmtInt(m.goldenVectors.passed),
+      `KPI golden vectors ${await kpi("golden")}`,
+    );
+    check(
+      (await kpi("e2e")) === `${m.e2eChecks.passed}/${m.e2eChecks.total}`,
+      `KPI live E2E ${await kpi("e2e")}`,
+    );
+    const lines = data.totals ?? {};
+    const share =
+      typeof m.localShare === "number"
+        ? m.localShare
+        : lines.rustLinesByPiWorkers / (lines.rustLinesByPiWorkers + lines.rustLinesByCoordinator);
+    const wantShare = `${(Math.round(share * 1000) / 10).toFixed(1)}%`;
+    check(
+      (await kpi("local")) === wantShare,
+      `KPI local Rust ${await kpi("local")} = ${wantShare}`,
+    );
+    const attrShare = `${(Math.round((lines.rustLinesByPiWorkers / (lines.rustLinesByPiWorkers + lines.rustLinesByCoordinator)) * 1000) / 10).toFixed(1)}%`;
+    check(
+      (await page.textContent(".attr-legend")).includes(attrShare),
+      `line attribution bar is workers / (workers + coordinator) = ${attrShare}`,
+    );
+
+    // Activity log.
+    const feed = await page.$$eval(".feed > .ev", (els) =>
+      els.map((e) => ({
+        kind: e.dataset.kind,
+        text: e.textContent.replace(/\s+/g, " ").trim(),
+        at: !!e.querySelector("time"),
+      })),
+    );
+    const visible = await page.$$eval("#activity > div > .feed > .ev", (els) => els.length);
+    const cur = `${data.current?.phase}${data.current?.wave ? ` · Wave ${data.current.wave}` : ""}`;
+    check(
+      feed[0]?.kind === "now" && feed[0].text.includes(cur) && visible <= 5,
+      `activity opens on the current step (${feed[0]?.text.slice(0, 60)}), ${visible} rows before "Earlier"`,
+    );
+    const reviewsWant = expectedReviews(data).filter((r) => r.status === "done");
+    const reviewRows = feed.filter((f) => f.kind === "review");
+    check(
+      reviewsWant.every((r) =>
+        reviewRows.some(
+          (f) =>
+            f.text.includes(`Review ${r.wave} sealed`) &&
+            f.text.includes(`${r.p0} P0 + ${r.p1} P1 closed`) &&
+            (!r.last || f.text.includes(r.last)),
+        ),
+      ),
+      `activity lists every sealed review with its P0/P1 count and closing commit (${reviewsWant.map((r) => r.wave).join(", ")})`,
+    );
+    const timed = feed.filter((f) => f.at);
+    const head = (data.repo?.commit ?? "").slice(0, 10);
+    const dated =
+      JSON.stringify(data.phases ?? []).includes('"closedAt"') ||
+      JSON.stringify(data.reviews ?? []).includes('"closedAt"');
+    check(
+      dated || timed.every((f) => f.text.includes(head)),
+      `activity times only what the data dates: the head-commit step via updatedAt (${timed.length} timed, head ${head})`,
+    );
+
+    // Models: frontier models say "Not metered in repo", no figure; Qwen4 tokens are from telemetry.
     for (const role of ["architect", "foreman"]) {
-      const t = await tokensFor(role);
+      const t = (await page.textContent(`.mdl[data-role="${role}"] .mdl-stats`)).replace(
+        /\s+/g,
+        " ",
+      );
       check(
-        t === "Not metered in repo" && !/\d/.test(t),
-        `${role} tokens read "Not metered in repo", no figure (${t})`,
+        t.includes("Subscription") && t.includes("Not metered in repo") && !/\$/.test(t),
+        `${role} card reads "Subscription · Not metered in repo", no dollar figure`,
       );
     }
-    const qTokens = await tokensFor("workers");
     const tt = data.telemetry?.totals ?? {};
+    const volume = tt.inputTokens + tt.cacheReadTokens + tt.outputTokens;
+    const neon = (await page.textContent('.mdl[data-role="architect"]')).replace(/\s+/g, " ");
     check(
-      qTokens.includes(fmtInt(tt.inputTokens)) && qTokens.includes(fmtInt(tt.outputTokens)),
-      `Qwen4 tokens come from telemetry.totals (${qTokens})`,
+      reviewsWant.every((r) =>
+        neon.includes(`Review ${r.wave} · ${r.p0} P0 + ${r.p1} P1 closed`),
+      ) && !(await page.$eval('.mdl[data-role="architect"] details', (d) => d.open)),
+      "Gemini card summarizes each review on one line, evidence closed by default",
     );
-    for (const role of ["architect", "foreman"]) {
-      const c = (await page.textContent(`.mdl[data-role="${role}"] [data-row="cost"] dd`)).trim();
-      check(c.startsWith("Subscription (frontier)") && !/\d/.test(c), `${role} cost reads "${c}"`);
-    }
 
-    // API cost panel: every dollar figure must equal tokens × rate recomputed here.
+    // API equivalent: every dollar figure equals tokens × rate recomputed here.
     const wantCost = expectedCost(data);
     check(
       tt.reasoningTokens === undefined || tt.reasoningTokens <= tt.outputTokens,
       `reasoning tokens (${fmtInt(tt.reasoningTokens ?? 0)}) fit inside output (${fmtInt(tt.outputTokens ?? 0)}), so pricing output alone does not drop them`,
     );
-    const volume = tt.inputTokens + tt.cacheReadTokens + tt.outputTokens;
     check(
-      (await page.textContent('.cost-fig[data-cost="local"] .cost-k')).trim() ===
-        "Local inference (Mac)" &&
-        (await page.getAttribute('.cost-fig[data-cost="local"] .cost-v', "data-tokens")) ===
-          String(volume),
-      `cost: local inference shows token volume ${fmtInt(volume)} = input + cache read + output`,
+      (await page.getAttribute('.cc[data-cost="local"] .cc-v', "data-tokens")) === String(volume) &&
+        (await page.textContent('.cc[data-cost="local"]')).includes(fmtInt(volume)),
+      `cost: local Mac card shows ${fmtInt(volume)} tokens = input + cache read + output`,
     );
-    // Feedback from the T3 Discord: no "$0" bragging anywhere; rates like $0.20 are fine.
-    const zeroClaims = (await page.textContent("body")).match(
-      /\$0(?:\.00)?(?![\d.])|no cost|for free|\$0\s*\/\s*token/gi,
-    );
+    const bodyText = await page.textContent("body");
+    const zeroClaims = bodyText.match(zeroClaim);
     check(
       !zeroClaims,
       `page makes no "$0" cost claims${zeroClaims ? ` (${zeroClaims.join(", ")})` : ""}`,
     );
     for (const w of wantCost ?? []) {
-      const shown = await page.getAttribute(
-        `.cost-fig[data-cost="${w.model}"] .cost-v`,
-        "data-usd",
+      const card = await page.getAttribute(`.cc[data-cost="${w.model}"] .cc-v`, "data-usd");
+      const bdTotal = await page.getAttribute(
+        `.bd[data-model="${w.model}"] [data-total-usd]`,
+        "data-total-usd",
       );
-      const totalCell = await page.textContent(
-        `.cost-tbl .is-total td[data-k="${w.model.replace(/^Claude /, "")}"]`,
+      const bdLines = await page.$$eval(`.bd[data-model="${w.model}"] .bd-row`, (els) =>
+        Object.fromEntries(
+          els.map((e) => [e.dataset.line, e.querySelector(".bd-v").textContent.trim()]),
+        ),
+      );
+      const linesOk = ["input", "cacheRead", "output"].every(
+        (k) => bdLines[k] === fmtUsd(w.lines[k]),
+      );
+      const rateText = (await page.textContent(`.cc[data-cost="${w.model}"] .cc-s`)).trim();
+      const rate = (n) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
+      check(
+        card === w.usd && bdTotal === w.usd && linesOk,
+        `cost: ${w.model} $${card} = ${fmtInt(tt.inputTokens)} in × ${rate(w.rate.input)} + ${fmtInt(tt.cacheReadTokens)} cache × ${rate(w.rate.cacheRead)} + ${fmtInt(tt.outputTokens)} out × ${rate(w.rate.output)} = $${w.usd} (lines ${Object.values(bdLines).join(" + ")})`,
       );
       check(
-        shown === w.usd &&
-          totalCell.trim() ===
-            `$${Number(w.usd).toLocaleString("en-US", { minimumFractionDigits: 2 })}`,
-        `cost: ${w.model} API equivalent $${shown} = (${fmtInt(tt.inputTokens)} in, ${fmtInt(tt.cacheReadTokens)} cache read, ${fmtInt(tt.outputTokens)} out) × rates = $${w.usd}`,
+        rateText.startsWith(
+          `${rate(w.rate.input)} in · ${rate(w.rate.cacheRead)} cache · ${rate(w.rate.output)} out`,
+        ),
+        `cost: ${w.model} card states its list rates (${rateText})`,
       );
     }
     check(
       wantCost !== null && wantCost.length === 2,
       "cost: Opus 5.5 and Sonnet 5.5 equivalents rendered",
     );
-    const frontier = await page.$$eval(".cf-list li", (els) =>
+    const activeBd = () =>
+      page.$$eval(".bd", (els) => els.filter((e) => e.offsetParent).map((e) => e.dataset.model));
+    const before = await activeBd();
+    await page.click('[data-action="rate"][data-value="1"]');
+    const after = await activeBd();
+    check(
+      before.length === 1 &&
+        before[0] === "Claude Opus 5.5" &&
+        after.length === 1 &&
+        after[0] === "Claude Sonnet 5.5" &&
+        (await page.getAttribute('[data-action="rate"][data-value="1"]', "aria-pressed")) ===
+          "true",
+      `cost: breakdown toggle switches Opus → Sonnet (${before} → ${after})`,
+    );
+    await page.click('[data-action="rate"][data-value="0"]');
+    const frontier = await page.$$eval(".fr-list li", (els) =>
       els.map((e) => ({ model: e.dataset.model, text: e.textContent.replace(/\s+/g, " ").trim() })),
     );
     const meteredFrontier = new Set((data.telemetry?.frontier ?? []).map((f) => f.model));
     check(
-      ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"].every((m) =>
-        frontier.some((f) => f.model === m),
+      ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"].every((mm) =>
+        frontier.some((f) => f.model === mm),
       ) &&
         frontier.every(
           (f) =>
-            f.text.includes("Subscription (frontier)") &&
+            f.text.includes("Subscription") &&
             (meteredFrontier.has(f.model) ||
               (f.text.includes("Not metered in repo") && !/\$/.test(f.text))),
         ),
-      `cost: frontier models read "Subscription (frontier)" with no invented API figure (${frontier.map((f) => f.text).join(" | ")})`,
+      `cost: frontier strip reads "Subscription" with no invented API figure (${frontier.map((f) => f.text).join(" | ")})`,
+    );
+    check(
+      (await page.$(
+        '.cost-src a[href^="https://platform.claude.com/docs/en/about-claude/pricing"]',
+      )) !== null,
+      "cost: links Anthropic's pricing page",
+    );
+    check(
+      !(await page.$eval('details[data-key="cost-notes"]', (d) => d.open)) &&
+        (await page.textContent('details[data-key="cost-notes"]')).includes(
+          "reasoning tokens are already inside output",
+        ),
+      "cost: reasoning and cache-write notes sit in a closed disclosure",
     );
 
-    const lines = data.totals ?? {};
-    const share = (await page.textContent(".kpi:nth-child(3) .kpi-value")).trim();
-    const wantShare = `${(Math.round((lines.rustLinesByPiWorkers / (lines.rustLinesByPiWorkers + lines.rustLinesByCoordinator)) * 1000) / 10).toFixed(1)}%`;
-    check(share === wantShare, `Qwen4 line share is workers / (workers + coordinator) (${share})`);
-
-    const markOf = (kind, id) =>
-      page.getAttribute(
-        `.ck-row[data-kind="${kind}"]:has(.ck-id:text-is("${id}")) .ck`,
-        "data-status",
-      );
-    // A wave with merged tickets stays [~] until its review closes; reviews show [x] + "Sealed".
+    // Roadmap: phases are disclosures, the current one open.
+    const phases = await page.$$eval("details.ph", (els) =>
+      els.map((d) => ({ id: d.dataset.phase, open: d.open })),
+    );
+    check(
+      phases.length === 6 && phases.every((p) => p.open === (p.id === data.current.phase)),
+      `roadmap lists F0–F5 with only ${data.current.phase} open (${phases.map((p) => `${p.id}${p.open ? "*" : ""}`).join(" ")})`,
+    );
     for (const r of expectedReviews(data)) {
-      const reviewMark = await markOf("review", `Review ${r.wave}`);
-      const seal = await page.textContent(
-        `.ck-row[data-kind="review"]:has(.ck-id:text-is("Review ${r.wave}")) .seal`,
-      );
+      const row = `.ck-review[data-wave="${r.wave}"]`;
+      const reviewMark = await page.getAttribute(`${row} > .ck`, "data-status");
+      const seal = (await page.textContent(`${row} .seal`)).trim();
       check(
-        reviewMark === r.status && seal.trim() === (r.status === "done" ? "Sealed" : "Pending"),
-        `checklist: review ${r.wave} is ${r.status} (${reviewMark}, ${seal.trim()})`,
+        reviewMark === r.status && seal === (r.status === "done" ? "Sealed" : "Pending"),
+        `checklist: review ${r.wave} is ${r.status} (${reviewMark}, ${seal})`,
       );
       if (r.waveStatus === null) continue;
-      const waveMark = await markOf("wave", `Wave ${r.wave}`);
+      const waveMark = await page.getAttribute(
+        `.ck-wave[data-wave="${r.wave}"] > .ck`,
+        "data-status",
+      );
       const want = r.waveStatus === "done" && r.status !== "done" ? "in_progress" : r.waveStatus;
       check(waveMark === want, `checklist: wave ${r.wave} is ${want} (${waveMark})`);
     }
-    check((await page.$$(".ck-group")).length === 6, "checklist lists F0 through F5");
-
-    await page.click('.ms[data-phase="F2"]');
-    const ro = (await page.textContent(".ro-title")).trim();
-    check(ro.startsWith("Orchestrator"), `milestone F2 updates readout (${ro})`);
+    await page.click('details.ph[data-phase="F1"] > summary');
     check(
-      (await page.getAttribute('.ms[data-phase="F2"]', "aria-pressed")) === "true",
-      "milestone F2 is aria-pressed",
+      await page.$eval('details.ph[data-phase="F1"]', (d) => d.open),
+      "roadmap: F1 opens in one click",
     );
-
-    await page.click('.map-wide .cm-crate[data-phase="F4"] >> nth=0');
+    const ev = '.ck-review[data-wave="1C"] .more';
+    const evClosed = !(await page.$eval(ev, (d) => d.open));
+    await page.click(`${ev} > summary`);
     check(
-      (await page.textContent(".ro-title")).trim().startsWith("Native UI"),
-      "crate block selects its phase",
+      evClosed && (await page.isVisible(`${ev} .evidence`)),
+      'roadmap: review evidence opens from "Inspect details"',
     );
-
     const allRows = await page.$$eval(".ck-list .ck-row", (els) => els.length);
     await page.click('[data-action="filter-status"][data-value="done"]');
     const statuses = await page.$$eval(".ck-list .ck-row:not(.is-context)", (els) =>
@@ -426,13 +756,56 @@ try {
       statuses.length > 0 && statuses.every((s) => s === "done"),
       `status filter "Closed" shows only closed rows (${statuses.length})`,
     );
-    await page.click('[data-action="filter-phase"][data-value="F2"]');
-    check(await page.isVisible(".ex-empty"), "empty filter combination shows a way out");
-    await page.click('[data-action="clear-filters"]');
+    const counts = await page.$$eval('[data-action="filter-status"] .segctl-n', (els) =>
+      els.map((e) => Number(e.textContent)),
+    );
+    const emptyFilter = ["in_progress", "pending"][[counts[2], counts[3]].indexOf(0)];
+    if (emptyFilter) {
+      await page.click(`[data-action="filter-status"][data-value="${emptyFilter}"]`);
+      check(await page.isVisible(".plan .empty"), `empty filter (${emptyFilter}) shows a way out`);
+      await page.click('[data-action="clear-filters"]');
+    } else {
+      await page.click('[data-action="filter-status"][data-value="all"]');
+    }
     const restored = await page.$$eval(".ck-list .ck-row", (els) => els.length);
     check(
       restored === allRows && restored >= 20,
-      `clear filters restores the whole plan (${restored})`,
+      `clearing the filter restores the whole plan (${restored})`,
+    );
+
+    // Tabs.
+    await page.click("#tab-crates");
+    check(
+      (await page.getAttribute("#tab-crates", "aria-selected")) === "true" &&
+        (await page.isVisible("#crates")) &&
+        !(await page.isVisible("#roadmap")),
+      "tab: Crates & pipeline shows its panel only",
+    );
+    await page.focus("#tab-crates");
+    await page.keyboard.press("ArrowRight");
+    check(
+      (await page.getAttribute("#tab-decisions", "aria-selected")) === "true" &&
+        (await page.evaluate(() => document.activeElement.id)) === "tab-decisions",
+      "tab: ArrowRight moves to Key decisions",
+    );
+    await page.keyboard.press("Home");
+    check(
+      (await page.getAttribute("#tab-roadmap", "aria-selected")) === "true",
+      "tab: Home returns to Roadmap",
+    );
+    await page.click("#tab-crates");
+    await page.click('.map-wide .cm-crate[data-phase="F4"] >> nth=0');
+    check(
+      (await page.getAttribute("#tab-roadmap", "aria-selected")) === "true" &&
+        (await page.$eval('details.ph[data-phase="F4"]', (d) => d.open)),
+      "crate block opens its phase in the roadmap",
+    );
+    await page.click("#tab-decisions");
+    const decs = await page.$$eval(".dec", (els) => els.map((e) => e.dataset.decision));
+    check(
+      decs.join(",") === "rune,strangler,nightly" &&
+        (await page.textContent(".decs")).includes("anomalyco/rune"),
+      `decisions: Rune UI, strangler-fig drop-in, nightly drift (${decs.join(", ")})`,
     );
 
     check(
@@ -458,20 +831,135 @@ try {
     await context.close();
   }
 
-  // file:// must render the same page from the embedded snapshot.
+  // Deep links reach panels inside tabs, including the pre-tabs #models anchor.
+  for (const [hash, tab] of [
+    ["decisions", "decisions"],
+    ["models", "crates"],
+  ]) {
+    const { context, page } = await open(`${base}#${hash}`, MOBILE, null);
+    check(
+      (await page.getAttribute(`#tab-${tab}`, "aria-selected")) === "true" &&
+        (await page.isVisible(`#${hash}`)),
+      `#${hash} opens the ${tab} tab`,
+    );
+    await context.close();
+  }
+
+  // Live sync: a 30 s poll picks up a new deploy, failures keep the page and say so, then recover.
+  {
+    const realBody = JSON.stringify(data);
+    const { context, page, errors } = await open(base, DESKTOP, null, { clock: true });
+    const state = () => page.getAttribute("#sync", "data-state");
+    const text = async () => (await page.textContent("#sync-text")).trim();
+    const next = structuredClone(data);
+    next.repo.commit = "abc1234def0";
+    next.updatedAt = new Date().toISOString();
+    const http = next.parity.surfaces.find((s) => s.id === "http");
+    http.ported += 1;
+    progressOverride = { status: 200, body: JSON.stringify(next) };
+    await page.clock.runFor(31000);
+    await page.waitForFunction(() => !document.getElementById("notice").hidden);
+    const notice = (await page.textContent("#notice-text")).trim();
+    check(
+      notice.includes("abc1234def") && (await state()) === "live",
+      `live: the 30 s poll picks up a new commit and says so (${notice})`,
+    );
+    check(
+      (await page.textContent('.sc[data-surface="http"] .sc-n')).replace(/\s+/g, " ").trim() ===
+        `${fmtInt(http.ported)} / ${fmtInt(data.upstreamBaseline.http)}`,
+      "live: the page re-renders from the fresh progress.json",
+    );
+    await page.click("#notice-dismiss");
+    check(await page.isHidden("#notice"), "live: the notice can be dismissed");
+
+    progressOverride = { status: 500, body: "boom" };
+    await page.click("#sync-refresh");
+    await page.waitForFunction(() => document.getElementById("sync").dataset.state === "error");
+    check(
+      /^Offline · last synced/.test(await text()) &&
+        (await page.textContent('.sc[data-surface="http"] .sc-n')).includes(fmtInt(http.ported)),
+      `live: HTTP 500 keeps the last good data and reads "${await text()}"`,
+    );
+    progressOverride = { status: 200, body: "{ not json" };
+    await page.click("#sync-refresh");
+    await page.waitForFunction(() => document.getElementById("sync").dataset.state === "error");
+    check((await state()) === "error", "live: malformed JSON is rejected, page unchanged");
+
+    progressOverride = { status: 200, body: JSON.stringify({ schemaVersion: 1 }) };
+    await page.click("#sync-refresh");
+    await page.waitForFunction(() => document.getElementById("sync").dataset.state === "live");
+    const sparse = await page.textContent("main");
+    check(
+      (await page.getAttribute(".tot-v", "data-total")) === "" &&
+        !/undefined|NaN|\[object Object\]/.test(sparse) &&
+        !zeroClaim.test(sparse),
+      "live: an incomplete progress.json renders empty states, no NaN or $0",
+    );
+    zeroClaim.lastIndex = 0;
+
+    progressOverride = { status: 200, body: realBody };
+    await page.click("#sync-refresh");
+    await page.waitForFunction(() => document.getElementById("sync").dataset.state === "live");
+    await page.waitForFunction(
+      (t) => document.querySelector(".tot-v")?.dataset.total === t,
+      fmt1(expected.overall),
+    );
+    check(/^Live · synced just now$/.test(await text()), `live: recovers to "${await text()}"`);
+    const unexpected = errors.filter((e) => !/status of 500/.test(e));
+    check(
+      unexpected.length === 0,
+      `live: no errors beyond the staged 500${unexpected.length ? ` (${unexpected.join(" | ")})` : ""}`,
+    );
+    progressOverride = null;
+    await context.close();
+  }
+
+  // Without JS the prerendered page is complete: every panel shows, disclosures work natively.
+  {
+    const { context, page } = await open(base, MOBILE, null, { js: false });
+    check(
+      (await page.isVisible("#roadmap")) &&
+        (await page.isVisible("#crates")) &&
+        (await page.isVisible("#decisions")) &&
+        !(await page.isVisible(".tablist")) &&
+        (await page.getAttribute(".tot-v", "data-total")) === fmt1(expected.overall),
+      "no JS: all three panels render stacked with the same total",
+    );
+    await page.click('details.ph[data-phase="F0"] > summary');
+    check(
+      await page.$eval('details.ph[data-phase="F0"]', (d) => d.open),
+      "no JS: disclosures open natively",
+    );
+    const o = await overflow(page);
+    check(o.scroll <= o.inner, `no JS: no horizontal overflow (${o.scroll} / ${o.inner})`);
+    await context.close();
+  }
+
+  // file:// must render the same page from the embedded snapshot and never fetch.
   {
     const url = NodeURL.pathToFileURL(join(DIST, "index.html")).href;
-    const { context, page, errors } = await open(url, DESKTOP, null);
+    const { context, page, errors, requests } = await open(url, DESKTOP, null);
     const total = await page.getAttribute(".tot-v", "data-total");
-    const title = await page.textContent(".ro-title");
     check(
-      expected !== null && total === fmt1(expected.overall) && title.trim().length > 0,
-      `file://: renders (total ${total}, focus ${title.trim()})`,
+      expected !== null && total === fmt1(expected.overall),
+      `file://: renders (total ${total})`,
     );
-    await page.click('.ms[data-phase="F0"]');
-    check((await page.textContent(".ro-title")).trim() === "Infra", "file://: interactions work");
-    const fonts = await page.evaluate(() => [...document.fonts].some((f) => f.status === "loaded"));
-    check(fonts, "file://: fonts load");
+    check(
+      /^Snapshot · updated/.test((await page.textContent("#sync-text")).trim()) &&
+        (await page.isHidden("#sync-refresh")) &&
+        !requests.some((r) => r.url().endsWith("progress.json")),
+      `file://: reads "${(await page.textContent("#sync-text")).trim()}" and does not poll`,
+    );
+    await page.click("#tab-decisions");
+    await page.click('.dec[data-decision="rune"] .more > summary');
+    check(
+      await page.isVisible('.dec[data-decision="rune"] .facts'),
+      "file://: tabs and disclosures work",
+    );
+    check(
+      await page.evaluate(() => [...document.fonts].some((f) => f.status === "loaded")),
+      "file://: fonts load",
+    );
     check(
       errors.length === 0,
       `file://: 0 console errors${errors.length ? ` (${errors.join(" | ")})` : ""}`,
@@ -479,20 +967,95 @@ try {
     await context.close();
   }
 
-  // Without a parity block the hero says so instead of falling back to a phase-weighted figure.
+  // Malformed or incomplete data never throws and never prints undefined, NaN or "$0".
   {
     const sandbox = NodeVM.createContext({});
     for (const f of ["model.js", "render.js"])
       NodeVM.runInContext(await readFile(join(SITE, "src", f), "utf8"), sandbox);
-    const withoutParity = Object.assign({}, data, { parity: undefined });
-    const model = sandbox.T3RustModel.normalize(withoutParity);
-    const out = sandbox.T3RustRender.regions(model, sandbox.T3RustRender.initialState(model), {});
+    const render = (raw) => {
+      const model = sandbox.T3RustModel.normalize(raw);
+      return {
+        model,
+        out: sandbox.T3RustRender.regions(model, sandbox.T3RustRender.initialState(model), {}),
+      };
+    };
+    const withoutParity = render(Object.assign({}, data, { parity: undefined }));
     check(
-      model.parity.overall === null &&
-        out.total.includes('data-total=""') &&
-        !/\d%/.test(out.total),
+      withoutParity.model.parity.overall === null &&
+        withoutParity.out.total.includes('data-total=""') &&
+        !/\d%/.test(withoutParity.out.total),
       "no parity block: hero shows — and no percentage",
     );
+    const broken = [
+      null,
+      [],
+      "x",
+      {},
+      { phases: "x", parity: { surfaces: [null, 1, { id: "rpc", ported: "abc" }] } },
+      { metrics: { localShare: 7, e2eChecks: "x", rustTests: { passed: "9" } } },
+      {
+        telemetry: { totals: { inputTokens: -5 }, passes: { "wave-9z": null } },
+        pricing: { rates: [null, { model: "X" }] },
+      },
+      {
+        current: { phase: "F9", wave: 3 },
+        reviews: [null, { id: "adversarial-9z", evidence: [null, 3] }],
+      },
+      {
+        phases: [
+          {
+            id: "F1",
+            status: "done",
+            waves: [
+              {
+                id: "1A",
+                status: "done",
+                tickets: [null, "x", { id: 5, commits: "y" }],
+                review: { status: "closed", closedIn: [null], closedAt: "nope" },
+              },
+            ],
+          },
+        ],
+        repo: { commit: 42 },
+        updatedAt: "not a date",
+      },
+    ];
+    const bad = [];
+    for (const raw of broken) {
+      try {
+        const { out } = render(raw);
+        const html = Object.values(out).join("");
+        if (/undefined|NaN|\[object Object\]/.test(html) || zeroClaim.test(html))
+          bad.push(JSON.stringify(raw).slice(0, 60));
+        zeroClaim.lastIndex = 0;
+      } catch (error) {
+        bad.push(`${JSON.stringify(raw).slice(0, 60)} threw ${error.message}`);
+      }
+    }
+    check(
+      bad.length === 0,
+      `malformed data: ${broken.length} shapes render cleanly${bad.length ? ` (${bad.join(" | ")})` : ""}`,
+    );
+
+    const dir = await mkdtemp(join(NodeOS.tmpdir(), "rust-site-bad-"));
+    await writeFile(join(dir, "bad.json"), "{ not json");
+    const failed = NodeChildProcess.spawnSync(
+      process.execPath,
+      [join(SITE, "build.mjs"), "--source", join(dir, "bad.json")],
+      { encoding: "utf8" },
+    );
+    await rm(dir, { recursive: true, force: true });
+    check(
+      failed.status !== 0 && NodeFS.existsSync(join(DIST, "index.html")),
+      "a corrupt progress.json fails the build and leaves dist/ in place",
+    );
+  }
+
+  // Static guards: no continuous animation, no gradients.
+  {
+    const css = await readFile(join(DIST, "styles.css"), "utf8");
+    check(!/@keyframes|infinite/.test(css), "styles.css has no keyframes or infinite animations");
+    check(!/gradient\(/.test(css), "styles.css has no gradients");
   }
 
   // Head metadata.
@@ -516,6 +1079,11 @@ try {
 }
 
 console.log(report.join("\n"));
+console.log(
+  `\npage height (CSS px): ${Object.entries(heights)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(", ")}`,
+);
 if (!args["skip-shots"]) console.log(`screenshots in ${args.out}`);
 if (failures.length) {
   console.error(`\n${failures.length} check(s) failed`);

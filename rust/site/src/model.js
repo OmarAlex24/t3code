@@ -22,28 +22,28 @@
       title: "Orchestrator + NDJSON replay",
       weight: 20,
       summary:
-        "Event-sourced orchestration (Orchestrator, EventSink, EffectWorker), accepted when it replays the TypeScript testkit's NDJSON provider transcripts.",
+        "Event-sourced Orchestrator, EventSink and EffectWorker, accepted when Rust replays the TypeScript testkit's NDJSON transcripts.",
     },
     {
       id: "F3",
       title: "Pure providers + CLI drop-in",
       weight: 20,
       summary:
-        "Provider adapters in pure Rust and the t3 binary, launched by apps/desktop in place of the Node server.",
+        "Provider adapters in pure Rust and a t3 binary that apps/desktop launches in place of Node.",
     },
     {
       id: "F4",
       title: "Native UI on Rune",
       weight: 20,
       summary:
-        "Client UI on anomalyco/rune over t3-client-runtime, checked against apps/web with headless PNG renders.",
+        "Client UI on anomalyco/rune over t3-client-runtime, checked against apps/web by headless PNG.",
     },
     {
       id: "F5",
       title: "Nightly 3h + upstream tracker",
       weight: 5,
       summary:
-        "Builds, Rust tests and golden vectors every 3 hours, plus drift against everdoc's stable and nightly snapshots.",
+        "Build, Rust tests and golden vectors every 3 hours, plus drift against everdoc snapshots.",
     },
   ];
 
@@ -148,6 +148,7 @@
   var SURFACES = [
     {
       id: "migrations",
+      chip: "SQLite",
       label: "SQLite migrations",
       short: "SQL",
       baseline: null,
@@ -155,6 +156,7 @@
     },
     {
       id: "schemas",
+      chip: "Schemas",
       label: "Schemas",
       short: "Schemas",
       baseline: "schemas",
@@ -162,6 +164,7 @@
     },
     {
       id: "rpc",
+      chip: "RPC",
       label: "RPC methods",
       short: "RPC",
       baseline: "rpc",
@@ -169,6 +172,7 @@
     },
     {
       id: "http",
+      chip: "HTTP",
       label: "HTTP routes",
       short: "HTTP",
       baseline: "http",
@@ -176,6 +180,7 @@
     },
     {
       id: "mcp",
+      chip: "MCP tools",
       label: "MCP tools",
       short: "MCP",
       baseline: "mcp",
@@ -183,6 +188,7 @@
     },
     {
       id: "cli",
+      chip: "CLI commands",
       label: "CLI commands",
       short: "CLI",
       baseline: "cli",
@@ -190,6 +196,7 @@
     },
     {
       id: "flows",
+      chip: "Flows",
       label: "Traced flows",
       short: "Flows",
       baseline: "flows",
@@ -197,6 +204,7 @@
     },
     {
       id: "processes",
+      chip: "Processes",
       label: "External processes",
       short: "Proc",
       baseline: "processes",
@@ -204,6 +212,7 @@
     },
     {
       id: "env",
+      chip: "Env vars",
       label: "Environment variables",
       short: "Env",
       baseline: "env",
@@ -343,6 +352,7 @@
       p1: p1,
       closed: p0 === null && p1 === null ? null : (p0 || 0) + (p1 || 0),
       commits: arr(r.closedIn).map(shortSha).filter(Boolean),
+      closedAt: date(r.closedAt),
       evidence: arr(r.evidence)
         .map(function (e) {
           return str(e);
@@ -362,6 +372,7 @@
       worker: str(t.worker),
       crate: str(t.crate),
       commit: shortSha(t.commit),
+      commits: arr(t.commits).map(shortSha).filter(Boolean),
       golden: ratio(t.golden),
       tests: ratio(t.tests),
     };
@@ -384,6 +395,7 @@
       status: st,
       tickets: tickets,
       review: normalizeReview(w.review, id),
+      closedAt: date(w.closedAt),
       progress: st === "done" ? 1 : tickets.length ? done / tickets.length : 0,
     };
   }
@@ -542,6 +554,7 @@
       return {
         id: d.id,
         label: d.label,
+        chip: d.chip,
         short: d.short,
         total: total,
         ported: ported,
@@ -776,6 +789,83 @@
     };
   }
 
+  function lastOf(list) {
+    return list.length ? list[list.length - 1] : null;
+  }
+
+  // Newest first: the current wave, then every closed wave, review and wave-less phase. A time is
+  // shown only when the data carries one: `closedAt`, or `updatedAt` for the step whose closing
+  // commit is the record's head commit.
+  function activityOf(phases, currentPhase, currentWave, headCommit, updatedAt) {
+    var log = [];
+    phases.forEach(function (p) {
+      if (!p.waves.length && p.status === "done")
+        log.push({
+          kind: "phase",
+          status: "done",
+          phase: p,
+          commits: p.commit ? [p.commit] : [],
+          at: null,
+        });
+      p.waves.forEach(function (w) {
+        var commits = [];
+        w.tickets.forEach(function (t) {
+          (t.commits.length ? t.commits : t.commit ? [t.commit] : []).forEach(function (c) {
+            if (commits.indexOf(c) < 0) commits.push(c);
+          });
+        });
+        var final = lastOf(
+          w.tickets
+            .map(function (t) {
+              return t.commit;
+            })
+            .filter(Boolean),
+        );
+        if (w.status === "done")
+          log.push({
+            kind: "wave",
+            status: "done",
+            phase: p,
+            wave: w,
+            commits: commits,
+            commit: final,
+            at: w.closedAt,
+          });
+        if (w.review && w.review.status === "done")
+          log.push({
+            kind: "review",
+            status: "done",
+            phase: p,
+            wave: w,
+            review: w.review,
+            commits: w.review.commits,
+            at: w.review.closedAt,
+          });
+      });
+    });
+    log.reverse();
+    log.forEach(function (e) {
+      if (e.commit === undefined) e.commit = lastOf(e.commits);
+      e.head = !!headCommit && e.commits.indexOf(headCommit) >= 0;
+    });
+    var head = log.filter(function (e) {
+      return e.head;
+    })[0];
+    if (head && !head.at) head.at = updatedAt;
+    var now = currentWave || currentPhase;
+    if (now && now.status !== "done")
+      log.unshift({
+        kind: "now",
+        status: now.status,
+        phase: currentPhase,
+        wave: currentWave,
+        commits: [],
+        commit: null,
+        at: null,
+      });
+    return log;
+  }
+
   function normalize(raw) {
     var src = isObj(raw) ? raw : {};
     var repo = isObj(src.repo) ? src.repo : {};
@@ -903,15 +993,20 @@
       return r.status === "done";
     });
     var telemetry = normalizeTelemetry(src);
+    var localShare = num(metrics.localShare);
+    if (localShare === null || localShare < 0 || localShare > 1)
+      localShare = telemetry.lines.workerShare;
+    var updatedAt = date(src.updatedAt);
+    var headCommit = shortSha(repo.commit);
 
     return {
       schemaVersion: num(src.schemaVersion) || 1,
       source: str(src.source, "unknown"),
-      updatedAt: date(src.updatedAt),
+      updatedAt: updatedAt,
       repo: {
         upstream: str(repo.upstream, "pingdotgg/t3code"),
         branch: str(repo.branch),
-        commit: shortSha(repo.commit),
+        commit: headCommit,
         url: str(repo.url),
       },
       current: { phase: currentPhase, wave: currentWave },
@@ -922,12 +1017,15 @@
       pipeline: pipeline,
       tickets: tickets,
       reviews: reviews,
+      activity: activityOf(phases, currentPhase, currentWave, headCommit, updatedAt),
       parity: normalizeParity(src),
       telemetry: telemetry,
       cost: normalizeCost(src, telemetry, workers),
       metrics: {
         rustTests: rustTests,
         golden: golden,
+        e2e: ratio(metrics.e2eChecks),
+        localShare: localShare,
         findingsClosed: closedReviews.length
           ? closedReviews.reduce(function (s, r) {
               return s + (r.closed || 0);
