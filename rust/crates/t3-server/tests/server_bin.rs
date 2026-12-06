@@ -2,10 +2,12 @@
 
 use std::io::{Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use command_fds::{CommandFdExt as _, FdMapping};
 use t3_contracts::base::WireString as _;
 use t3_contracts::environment::ExecutionEnvironmentDescriptor;
 use t3_shared::crypto::desktop_readiness_proof::{
@@ -150,6 +152,67 @@ fn spawn(line: &str, args: &[&str]) -> ChildGuard {
     ChildGuard(Some(child))
 }
 
+/// One GET of a port that may not be listening yet; `None` means the connection failed.
+fn status_of(port: u16, path: &str) -> Option<u16> {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    let _ = write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    );
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).ok()?;
+    let head = raw.split_once("\r\n\r\n")?.0;
+    head.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Polls `port` until `path` answers `expected`, or panics after [`READY_TIMEOUT`].
+fn wait_for_status(port: u16, path: &str, expected: u16) {
+    let deadline = Instant::now() + READY_TIMEOUT;
+    while Instant::now() < deadline {
+        if status_of(port, path) == Some(expected) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("port {port} never answered {expected} on {path}");
+}
+
+/// Spawns `t3-server` with one inherited descriptor at fd 3, `args` and no stdio beyond null.
+fn spawn_with_fd(end: OwnedFd, args: &[&str]) -> ChildGuard {
+    let mut command = Command::new(BIN);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command
+        .fd_mappings(vec![FdMapping {
+            parent_fd: end,
+            child_fd: 3,
+        }])
+        .expect("the descriptor mapping");
+    ChildGuard(Some(command.spawn().expect("spawn t3-server")))
+}
+
+/// Waits until the readiness proof of `secret` answers for a running server.
+fn wait_ready(running: &Running, secret: &str) {
+    let challenge = "ready";
+    let path =
+        format!("{DESKTOP_READINESS_PROOF_PATH}?{DESKTOP_READINESS_CHALLENGE_PARAM}={challenge}");
+    let deadline = Instant::now() + READY_TIMEOUT;
+    while Instant::now() < deadline {
+        if status_of(running.port, &path) == Some(200) {
+            let (_, proof) = running.get(&path);
+            if is_valid_desktop_readiness_proof(secret, challenge, &proof) {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the server did not listen on {}", running.port);
+}
+
 /// Starts a server for `home` on `port` and waits until the port answers.
 fn start_in(home: &Path, port: u16, secret: &str) -> Running {
     // A free port can be taken by a parallel test's server, so readiness is this server's own
@@ -170,20 +233,8 @@ fn start_in(home: &Path, port: u16, secret: &str) -> Running {
         home: home.to_path_buf(),
         secret: secret.to_owned(),
     };
-    let deadline = Instant::now() + READY_TIMEOUT;
-    let challenge = "ready";
-    while Instant::now() < deadline {
-        if TcpStream::connect(("127.0.0.1", running.port)).is_ok() {
-            let (status, proof) = running.get(&format!(
-                "{DESKTOP_READINESS_PROOF_PATH}?{DESKTOP_READINESS_CHALLENGE_PARAM}={challenge}"
-            ));
-            if status == 200 && is_valid_desktop_readiness_proof(secret, challenge, &proof) {
-                return running;
-            }
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    panic!("the server did not listen on {}", running.port);
+    wait_ready(&running, secret);
+    running
 }
 
 /// Starts a server in a fresh t3 home; the returned directory keeps it alive.
@@ -329,5 +380,221 @@ fn a_missing_t3_home_is_a_usage_error_and_a_bad_envelope_is_a_failure() {
         broken.wait_for_exit(),
         1,
         "case the envelope failure exit code"
+    );
+}
+
+#[test]
+fn an_inherited_socketpair_fd3_carries_the_bootstrap_envelope() {
+    let home = tempfile::tempdir().expect("the t3 home");
+    let port = free_port();
+    let secret = format!("socketpair-secret:{}", home.path().display());
+    let (mut writer, child) = std::os::unix::net::UnixStream::pair().expect("a socketpair");
+    writeln!(writer, "{}", envelope(home.path(), port, &secret)).expect("the envelope line");
+    drop(writer);
+    let child = spawn_with_fd(
+        OwnedFd::from(child),
+        &[
+            "--bootstrap-fd",
+            "3",
+            "--t3-home",
+            &home.path().display().to_string(),
+        ],
+    );
+    let running = Running {
+        child,
+        port,
+        home: home.path().to_path_buf(),
+        secret: secret.clone(),
+    };
+    wait_ready(&running, &secret);
+    let challenge = "0123456789abcdef";
+    let (status, proof) = running.get(&challenge_path(challenge));
+    assert_eq!(status, 200, "case the proof status, body {proof}");
+    assert!(
+        is_valid_desktop_readiness_proof(&secret, challenge, &proof),
+        "case a valid proof from the socketpair envelope, got {proof:?}"
+    );
+    assert_eq!(
+        running.persisted_environment_id().len(),
+        36,
+        "case the server used the envelope t3 home"
+    );
+}
+
+#[test]
+fn an_inherited_pipe3_carries_the_bootstrap_envelope() {
+    let home = tempfile::tempdir().expect("the t3 home");
+    let port = free_port();
+    let secret = format!("pipe-secret:{}", home.path().display());
+    let (reader, mut writer) = std::io::pipe().expect("a pipe");
+    writeln!(writer, "{}", envelope(home.path(), port, &secret)).expect("the envelope line");
+    drop(writer);
+    let child = spawn_with_fd(
+        OwnedFd::from(reader),
+        &[
+            "--bootstrap-fd",
+            "3",
+            "--t3-home",
+            &home.path().display().to_string(),
+        ],
+    );
+    let running = Running {
+        child,
+        port,
+        home: home.path().to_path_buf(),
+        secret: secret.clone(),
+    };
+    wait_ready(&running, &secret);
+    let challenge = "0123456789abcdef";
+    let (status, proof) = running.get(&challenge_path(challenge));
+    assert_eq!(status, 200, "case the proof status, body {proof}");
+    assert!(
+        is_valid_desktop_readiness_proof(&secret, challenge, &proof),
+        "case a valid proof from the pipe envelope, got {proof:?}"
+    );
+}
+
+/// The desktop app's own hand-off: Node spawns the server with a piped fd 3.
+const NODE_SPAWN_SCRIPT: &str = r#"
+const { spawn } = require("node:child_process");
+const child = spawn(process.env.T3_SERVER_BIN, ["--bootstrap-fd", "3"], {
+  stdio: ["ignore", "pipe", "pipe", "pipe"],
+});
+child.stdout.resume();
+child.stderr.resume();
+child.stdio[3].end(process.env.T3_ENVELOPE + "\n");
+const url =
+  "http://127.0.0.1:" + process.env.T3_PORT + "/.well-known/t3/desktop-readiness?challenge=ready";
+const deadline = Date.now() + 20000;
+(async () => {
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url);
+      if (response.status === 200) {
+        console.log("READY " + response.status);
+        child.kill();
+        process.exit(0);
+        return;
+      }
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  console.log("NOT_READY");
+  child.kill();
+  process.exit(1);
+})();
+"#;
+
+#[test]
+fn node_spawns_the_server_with_a_piped_fd3_like_the_desktop_app() {
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skipping the Node hand-off test: node is not on PATH");
+        return;
+    }
+    let home = tempfile::tempdir().expect("the t3 home");
+    let port = free_port();
+    let secret = format!("node-secret:{}", home.path().display());
+    let mut node = Command::new("node");
+    node.arg("-e")
+        .arg(NODE_SPAWN_SCRIPT)
+        .env("T3_SERVER_BIN", BIN)
+        .env("T3_PORT", port.to_string())
+        .env("T3_ENVELOPE", envelope(home.path(), port, &secret));
+    let output = node.output().expect("the node hand-off ran");
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    assert!(
+        stdout.contains("READY 200"),
+        "case the Node hand-off readiness, stdout {stdout:?} stderr {stderr:?}"
+    );
+}
+
+#[test]
+fn a_blank_bootstrap_line_is_a_failure() {
+    let home = tempfile::tempdir().expect("the t3 home");
+    let (mut writer, child) = std::os::unix::net::UnixStream::pair().expect("a socketpair");
+    writeln!(writer, "   ").expect("the blank line");
+    drop(writer);
+    let mut child = spawn_with_fd(
+        OwnedFd::from(child),
+        &[
+            "--bootstrap-fd",
+            "3",
+            "--t3-home",
+            &home.path().display().to_string(),
+        ],
+    );
+    assert_eq!(child.wait_for_exit(), 1, "case the blank line exit code");
+}
+
+#[test]
+fn a_missing_descriptor_3_starts_the_server_without_an_envelope() {
+    let home = tempfile::tempdir().expect("the t3 home");
+    let port = free_port();
+    let mut child = Command::new(BIN);
+    child
+        .args([
+            "--bootstrap-fd",
+            "3",
+            "--t3-home",
+            &home.path().display().to_string(),
+            "--port",
+            &port.to_string(),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let child = ChildGuard(Some(child.spawn().expect("spawn t3-server")));
+    wait_for_status(port, "/.well-known/t3/environment", 200);
+    let running = Running {
+        child,
+        port,
+        home: home.path().to_path_buf(),
+        secret: String::new(),
+    };
+    let (status, body) = running.get("/.well-known/t3/environment");
+    assert_eq!(status, 200, "case the descriptor status, body {body}");
+    let descriptor: ExecutionEnvironmentDescriptor =
+        serde_json::from_str(&body).expect("the descriptor decodes");
+    assert_eq!(
+        descriptor.environment_id.as_str(),
+        running.persisted_environment_id(),
+        "case the served environment id"
+    );
+}
+
+#[test]
+fn a_silent_descriptor_times_out_and_the_server_starts_without_an_envelope() {
+    let home = tempfile::tempdir().expect("the t3 home");
+    let port = free_port();
+    let (_silent, child) = std::os::unix::net::UnixStream::pair().expect("a socketpair");
+    let child = spawn_with_fd(
+        OwnedFd::from(child),
+        &[
+            "--bootstrap-fd",
+            "3",
+            "--t3-home",
+            &home.path().display().to_string(),
+            "--port",
+            &port.to_string(),
+        ],
+    );
+    wait_for_status(port, "/.well-known/t3/environment", 200);
+    let running = Running {
+        child,
+        port,
+        home: home.path().to_path_buf(),
+        secret: String::new(),
+    };
+    assert_eq!(
+        running.get("/.well-known/t3/environment").0,
+        200,
+        "case the descriptor answers after the timeout"
+    );
+    // The readiness route has no secret, so the launch really carried no envelope.
+    assert_eq!(
+        status_of(port, &challenge_path("ready")),
+        Some(404),
+        "case no readiness secret"
     );
 }
