@@ -53,13 +53,14 @@ pub fn apply_connection_pragmas(conn: &rusqlite::Connection) -> Result<(), Sqlit
 
 /// Sqlite.ts runs this after migrating: when `sqlite_stat1` exists, `DELETE FROM sqlite_stat1; ANALYZE sqlite_schema;`.
 pub fn refresh_stat1(conn: &rusqlite::Connection) -> Result<(), SqliteError> {
+    use rusqlite::OptionalExtension;
     let stat_table: Option<i64> = conn
         .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat1'",
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sqlite_stat1'",
             (),
             |row| row.get(0),
         )
-        .ok();
+        .optional()?;
     if stat_table.is_some() {
         conn.execute("DELETE FROM sqlite_stat1;", ())?;
         conn.execute("ANALYZE sqlite_schema;", ())?;
@@ -104,4 +105,31 @@ pub fn read_pragmas(conn: &rusqlite::Connection) -> Result<PragmaSnapshot, Sqlit
         temp_store: pragma("temp_store")?,
         journal_size_limit: pragma("journal_size_limit")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    // reason: tests may panic on unexpected SQLite failures.
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn corrupt_file_reports_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corrupt.sqlite");
+        let junk = b"not a sqlite db";
+        let mut bytes = Vec::new();
+        while bytes.len() < 4096 {
+            bytes.extend_from_slice(junk);
+        }
+        bytes.truncate(4096);
+        std::fs::write(&path, bytes).unwrap();
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let result = refresh_stat1(&conn);
+        assert!(
+            result.is_err(),
+            "expected Err for corrupt file, got {result:?}"
+        );
+    }
 }
