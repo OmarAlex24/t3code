@@ -1,7 +1,11 @@
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use crate::error::SqliteError;
 use crate::pragmas;
+
+/// Number of read-only worker connections the pool opens beside the writer (`READER_POOL_SIZE`).
+pub const READER_POOL_SIZE: usize = 4;
 
 /// Where to open a worker connection and whether to apply the Sqlite.ts PRAGMAs.
 pub struct OpenOptions {
@@ -9,6 +13,26 @@ pub struct OpenOptions {
     pub path: PathBuf,
     /// When true, `apply_connection_pragmas` runs on the worker thread before the first job.
     pub apply_pragmas: bool,
+    /// When true the connection opens read-only and refuses a database that is not in WAL mode.
+    pub read_only: bool,
+}
+
+/// Opens the read-only connection of a reader worker: busy_timeout, then a WAL check.
+fn open_reader(path: &std::path::Path) -> Result<rusqlite::Connection, SqliteError> {
+    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+        | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
+        | rusqlite::OpenFlags::SQLITE_OPEN_URI;
+    let conn = rusqlite::Connection::open_with_flags(path, flags)?;
+    // busy_timeout returns a row when set, so it needs query_row rather than execute.
+    conn.query_row("PRAGMA busy_timeout = 5000", (), |row| row.get::<_, i64>(0))
+        .map(|_| ())?;
+    let mode: String = conn.query_row("PRAGMA journal_mode", (), |row| row.get(0))?;
+    if mode != "wal" {
+        return Err(SqliteError::NotWal(format!(
+            "database uses journal_mode {mode}, not wal"
+        )));
+    }
+    Ok(conn)
 }
 
 type Job = Box<dyn FnOnce(&mut rusqlite::Connection) + Send + 'static>;
@@ -26,13 +50,18 @@ impl SqliteWorker {
         let (open_tx, open_rx) = std::sync::mpsc::sync_channel::<Result<(), SqliteError>>(1);
         let path = options.path;
         let apply_pragmas = options.apply_pragmas;
+        let read_only = options.read_only;
         let handle = std::thread::Builder::new()
             .name("t3-sqlite".to_string())
             .spawn(move || {
-                let mut conn = match rusqlite::Connection::open(&path) {
+                let mut conn = match if read_only {
+                    open_reader(&path)
+                } else {
+                    rusqlite::Connection::open(&path).map_err(SqliteError::Sqlite)
+                } {
                     Ok(conn) => conn,
                     Err(error) => {
-                        let _ = open_tx.send(Err(SqliteError::Sqlite(error)));
+                        let _ = open_tx.send(Err(error));
                         return;
                     }
                 };
@@ -71,6 +100,105 @@ impl SqliteWorker {
         sender.send(job).map_err(|_| SqliteError::WorkerGone)?;
         result_rx.await.map_err(|_| SqliteError::WorkerGone)?
     }
+}
+
+/// A writer connection plus its read-only reader pool; reads never wait for a write transaction.
+pub struct SqlitePool {
+    writer: SqliteWorker,
+    readers: Vec<SqliteWorker>,
+    /// One permit per reader slot, so a queued read waits instead of picking a busy slot.
+    admission: Arc<tokio::sync::Semaphore>,
+    claimed: Arc<Mutex<Vec<bool>>>,
+}
+
+impl SqlitePool {
+    /// Opens the writer first (it applies the Sqlite.ts PRAGMAs, which switch the file to WAL),
+    /// then `readers` read-only workers; a reader that is not WAL leaves the pool reader-less.
+    pub fn open(path: impl Into<PathBuf>, readers: usize) -> Result<Self, SqliteError> {
+        let path = path.into();
+        let writer = SqliteWorker::open(OpenOptions {
+            path: path.clone(),
+            apply_pragmas: true,
+            read_only: false,
+        })?;
+        let reader_slots = readers;
+        let mut pool_readers: Vec<SqliteWorker> = Vec::new();
+        for _ in 0..reader_slots {
+            match SqliteWorker::open(OpenOptions {
+                path: path.clone(),
+                apply_pragmas: false,
+                read_only: true,
+            }) {
+                Ok(reader) => pool_readers.push(reader),
+                // A reader outside WAL turns the whole pool off, like TS's `readerPool.unavailable`.
+                Err(SqliteError::NotWal(_)) => break,
+                Err(error) => return Err(error),
+            }
+        }
+        let slot_count = pool_readers.len();
+        Ok(Self {
+            writer,
+            readers: pool_readers,
+            admission: Arc::new(tokio::sync::Semaphore::new(slot_count)),
+            claimed: Arc::new(Mutex::new(vec![false; slot_count])),
+        })
+    }
+
+    /// Runs `job` on the writer connection.
+    pub async fn write<R, F>(&self, job: F) -> Result<R, SqliteError>
+    where
+        F: FnOnce(&mut rusqlite::Connection) -> Result<R, SqliteError> + Send + 'static,
+        R: Send + 'static,
+    {
+        self.writer.run(job).await
+    }
+
+    /// Runs `job` on the lowest-numbered idle reader, waiting for a free one when all are busy.
+    pub async fn read<R, F>(&self, job: F) -> Result<R, SqliteError>
+    where
+        F: FnOnce(&mut rusqlite::Connection) -> Result<R, SqliteError> + Send + 'static,
+        R: Send + 'static,
+    {
+        let admission = self.admission.clone();
+        let permit = admission
+            .acquire()
+            .await
+            .map_err(|_| SqliteError::WorkerGone)?;
+        let slot = self.claim_slot();
+        let Some(worker) = slot.and_then(|index| self.readers.get(index)) else {
+            // No slot means no readers: TS routes the read to the writer.
+            return self.writer.run(job).await;
+        };
+        let result = worker.run(job).await;
+        self.release_slot(slot);
+        drop(permit);
+        result
+    }
+
+    /// Number of read-only readers the pool actually opened.
+    pub fn reader_count(&self) -> usize {
+        self.readers.len()
+    }
+
+    fn claim_slot(&self) -> Option<usize> {
+        let mut claimed = lock(&self.claimed);
+        let index = claimed.iter().position(|slot| !*slot)?;
+        claimed[index] = true;
+        Some(index)
+    }
+
+    fn release_slot(&self, slot: Option<usize>) {
+        if let Some(index) = slot {
+            lock(&self.claimed)[index] = false;
+        }
+    }
+}
+
+// reason: a poisoned slot map still describes its slots, so jobs keep running.
+fn lock(claimed: &Mutex<Vec<bool>>) -> std::sync::MutexGuard<'_, Vec<bool>> {
+    claimed
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Drop for SqliteWorker {

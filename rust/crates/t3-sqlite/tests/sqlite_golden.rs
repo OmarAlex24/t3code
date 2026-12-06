@@ -316,6 +316,7 @@ async fn worker_runs_jobs_on_its_thread() {
     let worker = SqliteWorker::open(OpenOptions {
         path: dir.path().join("worker.sqlite"),
         apply_pragmas: true,
+        read_only: false,
     })
     .unwrap();
 

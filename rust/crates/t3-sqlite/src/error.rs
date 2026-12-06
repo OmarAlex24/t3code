@@ -21,4 +21,16 @@ pub enum SqliteError {
     /// The dedicated database worker thread has stopped.
     #[error("the database worker has stopped")]
     WorkerGone,
+    /// A read-only connection refused a database that is not in WAL mode.
+    #[error("{0}")]
+    NotWal(String),
+    /// A JSON projection column did not hold the JSON the store expects.
+    #[error("column {column} does not hold valid JSON: {source}")]
+    InvalidJson {
+        /// Name of the column that failed to parse.
+        column: String,
+        /// The underlying JSON parse failure.
+        #[source]
+        source: serde_json::Error,
+    },
 }
