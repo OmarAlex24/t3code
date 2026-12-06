@@ -24,6 +24,14 @@ pub enum SqliteError {
     /// A read-only connection refused a database that is not in WAL mode.
     #[error("{0}")]
     NotWal(String),
+    /// A column held a value the TypeScript schema would reject.
+    #[error("column {column}: {reason}")]
+    InvalidColumn {
+        /// Name of the column that failed to validate.
+        column: String,
+        /// Why the value is invalid.
+        reason: String,
+    },
     /// A JSON projection column did not hold the JSON the store expects.
     #[error("column {column} does not hold valid JSON: {source}")]
     InvalidJson {

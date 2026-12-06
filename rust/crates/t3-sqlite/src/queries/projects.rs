@@ -41,6 +41,18 @@ pub struct ProjectRow {
     pub tracked_folders_json: String,
 }
 
+/// Decodes a `Schema.BooleanFromBit` column: only the bit literals `0` or `1` are valid.
+fn bit(column: &str, value: i64) -> Result<bool, SqliteError> {
+    match value {
+        0 => Ok(false),
+        1 => Ok(true),
+        other => Err(SqliteError::InvalidColumn {
+            column: column.to_string(),
+            reason: format!("expected bit 0 or 1, got {other}"),
+        }),
+    }
+}
+
 /// Parses a JSON column that is always stored as text.
 fn parse_json(column: &str, text: &str) -> Result<Value, SqliteError> {
     serde_json::from_str(text).map_err(|source| SqliteError::InvalidJson {
@@ -126,7 +138,7 @@ pub fn list_project_shells(
         shell.insert("title".to_string(), Value::String(row.title));
         shell.insert(
             "hasCustomTitle".to_string(),
-            Value::Bool(row.has_custom_title != 0),
+            Value::Bool(bit("hasCustomTitle", row.has_custom_title)?),
         );
         shell.insert(
             "workspaceRoot".to_string(),
@@ -146,7 +158,10 @@ pub fn list_project_shells(
             row.default_thread_env_mode
                 .map_or(Value::Null, Value::String),
         );
-        shell.insert("autoPull".to_string(), Value::Bool(row.auto_pull != 0));
+        shell.insert(
+            "autoPull".to_string(),
+            Value::Bool(bit("autoPull", row.auto_pull)?),
+        );
         shell.insert(
             "faviconPath".to_string(),
             row.favicon_path.map_or(Value::Null, Value::String),

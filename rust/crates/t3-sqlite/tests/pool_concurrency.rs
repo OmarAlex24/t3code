@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use t3_sqlite::error::SqliteError;
 use t3_sqlite::pool::{OpenOptions, READER_POOL_SIZE, SqlitePool, SqliteWorker};
+use t3_sqlite::queries::projects::list_project_shells;
 use t3_sqlite::queries::threads::read_shell_thread_index;
 
 fn copy_wave1b(dir: &std::path::Path) -> PathBuf {
@@ -205,6 +206,54 @@ async fn a_cancelled_read_does_not_leak_its_slot() {
 
     release_tx.send(()).unwrap();
     writer.await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_open_read_only_pool_serves_reads_and_refuses_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy_wave1b(dir.path());
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "delete", "the copy switched to journal mode delete");
+    }
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o444)).unwrap();
+
+    let pool = SqlitePool::open_read_only(&path).unwrap();
+    assert_eq!(pool.reader_count(), 0, "the read-only pool has no readers");
+
+    let shells = tokio::time::timeout(
+        Duration::from_secs(5),
+        pool.read(|conn| list_project_shells(conn)),
+    )
+    .await
+    .expect("the read-only read finished")
+    .unwrap();
+    assert_eq!(shells.len(), 2, "shells read through the writer connection");
+
+    let write_error = pool
+        .write(|conn| {
+            conn.execute("DELETE FROM projection_projects", [])?;
+            Ok(())
+        })
+        .await
+        .expect_err("writes must fail on a read-only pool");
+    assert!(
+        matches!(write_error, SqliteError::Sqlite(_)),
+        "expected a SQLite error, got {write_error:?}"
+    );
+
+    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+        | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
+        | rusqlite::OpenFlags::SQLITE_OPEN_URI;
+    let conn = rusqlite::Connection::open_with_flags(&path, flags).unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, "delete", "the journal mode is still delete");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

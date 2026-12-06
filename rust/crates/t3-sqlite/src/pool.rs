@@ -35,6 +35,22 @@ fn open_reader(path: &std::path::Path) -> Result<rusqlite::Connection, SqliteErr
     Ok(conn)
 }
 
+/// Opens a read-only connection for a database that stays outside WAL: busy_timeout only.
+fn open_read_only_no_wal(path: &std::path::Path) -> Result<rusqlite::Connection, SqliteError> {
+    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+        | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
+        | rusqlite::OpenFlags::SQLITE_OPEN_URI;
+    let conn = rusqlite::Connection::open_with_flags(path, flags)?;
+    // busy_timeout returns a row when set, so it needs query_row rather than execute.
+    conn.query_row("PRAGMA busy_timeout = 5000", (), |row| row.get::<_, i64>(0))
+        .map(|_| ())?;
+    Ok(conn)
+}
+
+fn open_plain(path: &std::path::Path) -> Result<rusqlite::Connection, SqliteError> {
+    rusqlite::Connection::open(path).map_err(SqliteError::Sqlite)
+}
+
 type Job = Box<dyn FnOnce(&mut rusqlite::Connection) + Send + 'static>;
 
 /// A SQLite connection owned by one dedicated OS thread; jobs run there, off async threads.
@@ -46,19 +62,32 @@ pub struct SqliteWorker {
 impl SqliteWorker {
     /// Opens the connection on a dedicated OS thread (named "t3-sqlite") and applies the PRAGMAs there when asked.
     pub fn open(options: OpenOptions) -> Result<Self, SqliteError> {
+        let open: fn(&std::path::Path) -> Result<rusqlite::Connection, SqliteError> =
+            if options.read_only {
+                open_reader
+            } else {
+                open_plain
+            };
+        Self::start(options.path, options.apply_pragmas, open)
+    }
+
+    /// Opens a read-only connection that never requires WAL, on a dedicated OS thread.
+    fn open_read_only(path: PathBuf) -> Result<Self, SqliteError> {
+        Self::start(path, false, open_read_only_no_wal)
+    }
+
+    /// Spawns the worker thread, opens the connection with `open`, and waits until it is ready.
+    fn start(
+        path: PathBuf,
+        apply_pragmas: bool,
+        open: fn(&std::path::Path) -> Result<rusqlite::Connection, SqliteError>,
+    ) -> Result<Self, SqliteError> {
         let (sender, receiver) = std::sync::mpsc::channel::<Job>();
         let (open_tx, open_rx) = std::sync::mpsc::sync_channel::<Result<(), SqliteError>>(1);
-        let path = options.path;
-        let apply_pragmas = options.apply_pragmas;
-        let read_only = options.read_only;
         let handle = std::thread::Builder::new()
             .name("t3-sqlite".to_string())
             .spawn(move || {
-                let mut conn = match if read_only {
-                    open_reader(&path)
-                } else {
-                    rusqlite::Connection::open(&path).map_err(SqliteError::Sqlite)
-                } {
+                let mut conn = match open(&path) {
                     Ok(conn) => conn,
                     Err(error) => {
                         let _ = open_tx.send(Err(error));
@@ -141,6 +170,18 @@ impl SqlitePool {
             readers: pool_readers,
             admission: Arc::new(tokio::sync::Semaphore::new(slot_count)),
             claimed: Arc::new(Mutex::new(vec![false; slot_count])),
+        })
+    }
+
+    /// Opens one read-only connection for a database the process may not write: no PRAGMAs are
+    /// applied and WAL is not required. The writer serves reads, so there are zero readers.
+    pub fn open_read_only(path: impl Into<PathBuf>) -> Result<Self, SqliteError> {
+        let writer = SqliteWorker::open_read_only(path.into())?;
+        Ok(Self {
+            writer,
+            readers: Vec::new(),
+            admission: Arc::new(tokio::sync::Semaphore::new(0)),
+            claimed: Arc::new(Mutex::new(Vec::new())),
         })
     }
 

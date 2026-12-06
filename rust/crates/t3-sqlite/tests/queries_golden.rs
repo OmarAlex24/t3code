@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
+use t3_sqlite::error::SqliteError;
 use t3_sqlite::queries::projects::{self, ProjectRow};
 use t3_sqlite::queries::threads::{self, ThreadRow};
 
@@ -95,6 +96,33 @@ fn project_shells_serialize_byte_for_byte() {
             "shell {index} key order"
         );
     }
+}
+
+#[test]
+fn a_non_bit_boolean_column_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = database(dir.path());
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let changed = conn
+            .execute(
+                "UPDATE projection_projects SET auto_pull = 2 \
+                 WHERE project_id = (SELECT project_id FROM projection_projects \
+                                     WHERE deleted_at IS NULL ORDER BY created_at ASC, project_id ASC LIMIT 1)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(changed, 1, "one live project row was corrupted");
+    }
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let error = projects::list_project_shells(&conn).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            SqliteError::InvalidColumn { ref column, .. } if column == "autoPull"
+        ),
+        "expected InvalidColumn for autoPull, got {error:?}"
+    );
 }
 
 #[test]
