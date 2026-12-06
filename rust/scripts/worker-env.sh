@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Source from a worktree's rust/ dir: shared sccache, private target dir, capped jobs.
+# Source from a worktree's rust/ dir: private target dir, capped jobs, shared sccache when installed.
 # Usage: source rust/scripts/worker-env.sh <lane-name>
 lane="${1:?lane name}"
-export SCCACHE_DIR="${SCCACHE_DIR:-$HOME/.cache/sccache}"
 export CARGO_TARGET_DIR="$HOME/.cache/t3-rust-target/$lane"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
-export RUSTC_WRAPPER="$(command -v sccache || true)"
+if command -v sccache >/dev/null 2>&1; then
+  export SCCACHE_DIR="${SCCACHE_DIR:-$HOME/.cache/sccache}"
+  export RUSTC_WRAPPER="sccache"
+fi

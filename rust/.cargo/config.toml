@@ -1,5 +1,2 @@
 # Rust >= 1.90 already links x86_64-unknown-linux-gnu with the bundled rust-lld, so no linker override.
-# Parallel worktrees: share SCCACHE_DIR, give each its own CARGO_TARGET_DIR, and cap CARGO_BUILD_JOBS
-# (see rust/scripts/worker-env.sh).
-[build]
-rustc-wrapper = "sccache"
+# sccache is optional: rust/scripts/worker-env.sh enables it via RUSTC_WRAPPER only when installed.
