@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-05T23:30:08.040Z",
+  "updatedAt": "2026-12-06T00:06:52.950Z",
   "branch": "feat/rust-migration",
-  "head": null,
+  "head": "047b457021",
   "currentPhase": "F1",
-  "currentWave": "1A",
+  "currentWave": "1A complete; next 1B",
   "phases": [
     {
       "id": "F0",
@@ -83,53 +83,126 @@
       "title": "Branded IDs and base schemas",
       "crate": "t3-contracts",
       "lane": "lane-1",
-      "status": "pending",
-      "testsPassing": 0,
+      "status": "done",
+      "testsPassing": 25,
       "goldenFixtures": [
         "contracts/base_schemas.json"
       ],
-      "worker": null,
-      "escalation": null
+      "worker": {
+        "engine": "pi",
+        "model": "Qwen4-35B-A3B-Splash-DFlash2",
+        "thinking": "low",
+        "attempts": 1,
+        "turns": 57,
+        "toolCalls": 61,
+        "inputTokens": 86290,
+        "outputTokens": 55308,
+        "reasoningTokens": 27408,
+        "cacheReadTokens": 3265472,
+        "promptCacheHitRatio": 0.974,
+        "wallSeconds": 1477,
+        "circuitBreakerTripped": false
+      },
+      "escalation": null,
+      "goldenCasesVerified": 3338,
+      "rustLinesAdded": 1313,
+      "commit": "94013dd92f"
     },
     {
       "id": "F1-02",
       "title": "Relay JWT, desktop tokens, DPoP",
       "crate": "t3-shared::crypto",
       "lane": "lane-2",
-      "status": "pending",
-      "testsPassing": 0,
+      "status": "done",
+      "testsPassing": 19,
       "goldenFixtures": [
         "wire/crypto.json"
       ],
-      "worker": null,
-      "escalation": null
+      "worker": {
+        "engine": "pi",
+        "model": "Qwen4-35B-A3B-Splash-DFlash2",
+        "thinking": "low",
+        "attempts": 1,
+        "turns": 59,
+        "toolCalls": 70,
+        "inputTokens": 99495,
+        "outputTokens": 60421,
+        "reasoningTokens": 35480,
+        "cacheReadTokens": 3873504,
+        "promptCacheHitRatio": 0.975,
+        "wallSeconds": 1674,
+        "circuitBreakerTripped": false
+      },
+      "escalation": null,
+      "goldenCasesVerified": 177,
+      "rustLinesAdded": 1431,
+      "commit": "1a83c99778"
     },
     {
       "id": "F1-03",
       "title": "Deduped bodies, ID table, socket frames, changed files, endpoints, atomic write",
       "crate": "t3-shared::pure",
       "lane": "lane-3",
-      "status": "pending",
-      "testsPassing": 0,
+      "status": "done",
+      "testsPassing": 9,
       "goldenFixtures": [
         "wire/shared_pure.json"
       ],
-      "worker": null,
-      "escalation": null
+      "worker": {
+        "engine": "pi",
+        "model": "Qwen4-35B-A3B-Splash-DFlash2",
+        "thinking": "low",
+        "attempts": 1,
+        "turns": 94,
+        "toolCalls": 104,
+        "inputTokens": 162708,
+        "outputTokens": 73353,
+        "reasoningTokens": 32044,
+        "cacheReadTokens": 5392320,
+        "promptCacheHitRatio": 0.971,
+        "wallSeconds": 1978,
+        "circuitBreakerTripped": false
+      },
+      "escalation": {
+        "by": "coordinator",
+        "kind": "review-fix",
+        "lines": 13,
+        "summary": "resolve_symlink_target swallowed every read_link error; now only NotFound/EINVAL mean not-a-link, matching symlink.ts"
+      },
+      "goldenCasesVerified": 677,
+      "rustLinesAdded": 1661,
+      "commit": "5fd7433f81"
     },
     {
       "id": "F1-04",
       "title": "SQLite worker, PRAGMAs, migrator, schema inspection",
       "crate": "t3-sqlite",
       "lane": "lane-4",
-      "status": "pending",
-      "testsPassing": 0,
+      "status": "done",
+      "testsPassing": 11,
       "goldenFixtures": [
         "sqlite/schema_reference.json",
         "sqlite/reference_statev2.sqlite"
       ],
-      "worker": null,
-      "escalation": null
+      "worker": {
+        "engine": "pi",
+        "model": "Qwen4-35B-A3B-Splash-DFlash2",
+        "thinking": "low",
+        "attempts": 1,
+        "turns": 35,
+        "toolCalls": 44,
+        "inputTokens": 46822,
+        "outputTokens": 26081,
+        "reasoningTokens": 12793,
+        "cacheReadTokens": 1046208,
+        "promptCacheHitRatio": 0.957,
+        "wallSeconds": 850,
+        "circuitBreakerTripped": false
+      },
+      "escalation": null,
+      "goldenCasesVerified": 379,
+      "rustLinesAdded": 839,
+      "commit": "d0cf979f14"
     },
     {
       "id": "F1-05",
@@ -155,22 +228,102 @@
     }
   ],
   "totals": {
-    "rustTestsPassing": 2,
+    "rustTestsPassing": 64,
+    "rustTestBinaries": 7,
     "goldenFixtureFiles": 5,
-    "goldenFixtureFilesVerified": 0,
-    "goldenCasesVerified": 0
+    "goldenFixtureFilesVerified": 5,
+    "goldenCasesVerified": 4571,
+    "rustLinesInCrates": 5344,
+    "rustLinesByPiWorkers": 5244,
+    "rustLinesByCoordinator": 113,
+    "piShareOfRustLines": 0.979
   },
   "telemetry": {
     "engine": "pi + Qwen4-35B-A3B (Splash, local)",
-    "workers": {},
-    "totals": {
-      "turns": 0,
-      "inputTokens": 0,
-      "outputTokens": 0,
-      "cacheReadTokens": 0,
-      "wallSeconds": 0
+    "workers": {
+      "F1-01": {
+        "attempts": 1,
+        "turns": 57,
+        "toolCalls": 61,
+        "inputTokens": 86290,
+        "outputTokens": 55308,
+        "cacheReadTokens": 3265472,
+        "reasoningTokens": 27408,
+        "wallSeconds": 1477,
+        "modelMs": 1448059,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.974
+      },
+      "F1-02": {
+        "attempts": 1,
+        "turns": 59,
+        "toolCalls": 70,
+        "inputTokens": 99495,
+        "outputTokens": 60421,
+        "cacheReadTokens": 3873504,
+        "reasoningTokens": 35480,
+        "wallSeconds": 1674,
+        "modelMs": 1640335,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.975
+      },
+      "F1-03": {
+        "attempts": 1,
+        "turns": 94,
+        "toolCalls": 104,
+        "inputTokens": 162708,
+        "outputTokens": 73353,
+        "cacheReadTokens": 5392320,
+        "reasoningTokens": 32044,
+        "wallSeconds": 1978,
+        "modelMs": 1846627,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.971
+      },
+      "F1-04": {
+        "attempts": 1,
+        "turns": 35,
+        "toolCalls": 44,
+        "inputTokens": 46822,
+        "outputTokens": 26081,
+        "cacheReadTokens": 1046208,
+        "reasoningTokens": 12793,
+        "wallSeconds": 850,
+        "modelMs": 827038,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.957
+      }
     },
-    "escalations": []
+    "totals": {
+      "tickets": 4,
+      "attempts": 4,
+      "turns": 245,
+      "toolCalls": 279,
+      "inputTokens": 395315,
+      "outputTokens": 215163,
+      "reasoningTokens": 107725,
+      "cacheReadTokens": 13577504,
+      "workerWallSecondsSum": 5979,
+      "waveWallSeconds": 1978,
+      "circuitBreakerTrips": 0
+    },
+    "escalations": [
+      {
+        "ticket": "F1-03",
+        "lines": 13,
+        "reason": "review fix (symlink error handling)"
+      }
+    ],
+    "sccache": {
+      "afterCargoCleanFullGate": {
+        "compileRequests": 278,
+        "executed": 209,
+        "cacheHits": 207,
+        "cacheMisses": 0,
+        "hitRate": 1,
+        "cacheSizeMiB": 154
+      }
+    }
   },
   "toolchain": {
     "rustc": "1.97.1",
@@ -182,5 +335,6 @@
       "sharedSccacheDir": "~/.cache/sccache",
       "privateTargetDirs": "~/.cache/t3-rust-target/<lane>"
     }
-  }
+  },
+  "headNote": "Wave 1A integration merge; the commit carrying this file follows it."
 }
