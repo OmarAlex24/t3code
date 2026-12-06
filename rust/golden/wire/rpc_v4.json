@@ -1459,6 +1459,26 @@
         "name": "clientPairing",
         "method": "POST",
         "path": "/api/peer-link/client-pairing"
+      },
+      {
+        "name": "webhookPost",
+        "method": "POST",
+        "path": "/api/hooks/:hookId/:token"
+      },
+      {
+        "name": "webhookPut",
+        "method": "PUT",
+        "path": "/api/hooks/:hookId/:token"
+      },
+      {
+        "name": "webhookPatch",
+        "method": "PATCH",
+        "path": "/api/hooks/:hookId/:token"
+      },
+      {
+        "name": "webhookGet",
+        "method": "GET",
+        "path": "/api/hooks/:hookId/:token"
       }
     ],
     "errors": {

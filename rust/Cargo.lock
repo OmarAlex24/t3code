@@ -899,6 +899,7 @@ dependencies = [
  "serde_json",
  "t3-contracts",
  "t3-parity-harness",
+ "t3-shared",
  "thiserror",
 ]
 

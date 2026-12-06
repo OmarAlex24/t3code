@@ -5347,10 +5347,7 @@
           "base": 0,
           "key": "t3Home",
           "set": null,
-          "ok": true,
-          "outputSet": {
-            "t3Home": null
-          }
+          "ok": false
         },
         {
           "name": "wrongType:t3Home",
@@ -5694,10 +5691,7 @@
           "base": 0,
           "key": "otlpTracesUrl",
           "set": null,
-          "ok": true,
-          "outputSet": {
-            "otlpTracesUrl": null
-          }
+          "ok": false
         },
         {
           "name": "wrongType:otlpTracesUrl",
@@ -5751,10 +5745,7 @@
           "base": 0,
           "key": "otlpMetricsUrl",
           "set": null,
-          "ok": true,
-          "outputSet": {
-            "otlpMetricsUrl": null
-          }
+          "ok": false
         },
         {
           "name": "wrongType:otlpMetricsUrl",
@@ -5808,10 +5799,7 @@
           "base": 0,
           "key": "otlpLogsUrl",
           "set": null,
-          "ok": true,
-          "outputSet": {
-            "otlpLogsUrl": null
-          }
+          "ok": false
         },
         {
           "name": "wrongType:otlpLogsUrl",

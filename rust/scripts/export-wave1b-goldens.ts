@@ -70,24 +70,43 @@ const wellFormed = (value: unknown): boolean =>
 
 type Outcome = { ok: true; output: Json } | { ok: false };
 
+// Schemas whose real wire is Schema.fromJsonString (a JSON text decoded with the schema itself, so
+// optional keys reject null), not toCodecJson. DesktopBackendBootstrap travels this way over fd3/stdin.
+const JSON_STRING_WIRE = new WeakSet<object>();
+
+const wireCodec = (schema: any) => {
+  if (!JSON_STRING_WIRE.has(schema)) {
+    const codec = Schema.toCodecJson(schema);
+    return {
+      decode: (input: unknown) => Schema.decodeUnknownSync(codec)(input),
+      encode: (value: unknown) => Schema.encodeUnknownSync(codec)(value),
+    };
+  }
+  const codec = Schema.fromJsonString(schema);
+  return {
+    decode: (input: unknown) => Schema.decodeUnknownSync(codec)(JSON.stringify(input)),
+    encode: (value: unknown) => JSON.parse(Schema.encodeUnknownSync(codec)(value) as string),
+  };
+};
+
 const roundTrip = (schema: unknown, input: unknown): Outcome => {
-  const codec = Schema.toCodecJson(schema);
+  const codec = wireCodec(schema);
   let decoded: unknown;
   try {
-    decoded = Schema.decodeUnknownSync(codec)(input);
+    decoded = codec.decode(input);
   } catch (error) {
     if (process.env.DEBUG_ROUNDTRIP) console.error(String(error).slice(0, 600));
     return { ok: false };
   }
   try {
-    return { ok: true, output: wire(Schema.encodeUnknownSync(codec)(decoded)) };
+    return { ok: true, output: wire(codec.encode(decoded)) };
   } catch {
     return { ok: false };
   }
 };
 
 const sampleSchema = (schema: unknown, seed: number, count: number, size = 4): Json[] => {
-  const codec = Schema.toCodecJson(schema);
+  const codec = wireCodec(schema);
   let values: unknown[];
   try {
     values = Effect.runSync(
@@ -101,7 +120,7 @@ const sampleSchema = (schema: unknown, seed: number, count: number, size = 4): J
   for (const value of values) {
     let encoded: Json;
     try {
-      encoded = wire(Schema.encodeUnknownSync(codec)(value));
+      encoded = wire(codec.encode(value));
     } catch {
       continue;
     }
@@ -781,6 +800,7 @@ if (wants("auth")) {
   });
 
   lit("DesktopBackendBootstrapDelivery", Schema.Literals(["fd3", "stdin"]), DESKTOP_MANAGER_SOURCE);
+  JSON_STRING_WIRE.add(bootstrap.DesktopBackendBootstrap);
   struct("DesktopBackendBootstrap", {
     source: BOOTSTRAP_SOURCE,
     schema: bootstrap.DesktopBackendBootstrap,
@@ -1947,9 +1967,19 @@ if (wants("rpc")) {
     })),
   );
   const routeSource = NodeFS.readFileSync(NodePath.join(ROOT, ENV_HTTP_SOURCE), "utf8");
+  // Paths are literals or module-level string constants (WEBHOOK_PATH).
+  const pathConstants = new Map(
+    [...routeSource.matchAll(/^const (\w+) = "([^"]+)";$/gm)].map(([, name, value]) => [name!, value!]),
+  );
   const routes = [
-    ...routeSource.matchAll(/HttpApiEndpoint\.(get|post|put|patch|delete)\("(\w+)", "([^"]+)"/g),
-  ].map(([, method, name, path]) => ({ name, method: method!.toUpperCase(), path }));
+    ...routeSource.matchAll(
+      /HttpApiEndpoint\.(get|post|put|patch|delete)\("(\w+)", (?:"([^"]+)"|(\w+))/g,
+    ),
+  ].map(([, method, name, literal, constant]) => {
+    const path = literal ?? pathConstants.get(constant!);
+    if (path === undefined) throw new Error(`route ${name}: unresolved path constant ${constant}`);
+    return { name, method: method!.toUpperCase(), path };
+  });
 
   const fixture = {
     ...header([...RPC_SOURCES, ENV_HTTP_SOURCE, READINESS_SOURCE, HTTP_ROUTE_SOURCE]),
