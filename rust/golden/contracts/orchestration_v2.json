@@ -646,7 +646,11 @@
           "base": 2,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -874,7 +878,11 @@
           "base": 2,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -1629,7 +1637,11 @@
           "base": 3,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -2398,7 +2410,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -2983,7 +2999,11 @@
           "base": 1,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -4018,7 +4038,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -5557,7 +5581,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -5631,7 +5659,10 @@
             "latestUserMessageAt": "-172817-11-24T07:49:48.316Z",
             "hasActionableProposedPlan": false,
             "pendingBackgroundTasks": [],
-            "providerInstanceHistory": ["n", "e"],
+            "providerInstanceHistory": [
+              "n",
+              "e"
+            ],
             "goal": null,
             "itemCount": 3,
             "visibleItemCount": 2,
@@ -5690,7 +5721,10 @@
             "latestUserMessageAt": "-172817-11-24T07:49:48.316Z",
             "hasActionableProposedPlan": false,
             "pendingBackgroundTasks": [],
-            "providerInstanceHistory": ["n", "e"],
+            "providerInstanceHistory": [
+              "n",
+              "e"
+            ],
             "goal": null,
             "itemCount": 3,
             "visibleItemCount": 2,
@@ -5913,11 +5947,13 @@
             "autoSettleDisabledAt": null,
             "pinOrderKey": null,
             "activeOrderKey": null,
-            "tags": [">W"],
+            "tags": [
+              ">W"
+            ],
             "lastVisitedAt": null,
             "opens": {
-              "openedAt": -1.7976931348623137e308,
-              "score": 2.775871810336925e94,
+              "openedAt": -1.7976931348623137e+308,
+              "score": 2.775871810336925e+94,
               "picks": [
                 {
                   "query": "-1",
@@ -5994,11 +6030,13 @@
             "autoSettleDisabledAt": null,
             "pinOrderKey": null,
             "activeOrderKey": null,
-            "tags": [">W"],
+            "tags": [
+              ">W"
+            ],
             "lastVisitedAt": null,
             "opens": {
-              "openedAt": -1.7976931348623137e308,
-              "score": 2.775871810336925e94,
+              "openedAt": -1.7976931348623137e+308,
+              "score": 2.775871810336925e+94,
               "picks": [
                 {
                   "query": "-1",
@@ -6439,7 +6477,9 @@
           "key": "pullRequests",
           "omit": true,
           "ok": true,
-          "outputOmit": ["pullRequests"]
+          "outputOmit": [
+            "pullRequests"
+          ]
         },
         {
           "name": "null:pullRequests",
@@ -6530,7 +6570,9 @@
           "key": "linkOrigin",
           "omit": true,
           "ok": true,
-          "outputOmit": ["linkOrigin"]
+          "outputOmit": [
+            "linkOrigin"
+          ]
         },
         {
           "name": "null:linkOrigin",
@@ -6552,7 +6594,9 @@
           "key": "delegatedFrom",
           "omit": true,
           "ok": true,
-          "outputOmit": ["delegatedFrom"]
+          "outputOmit": [
+            "delegatedFrom"
+          ]
         },
         {
           "name": "null:delegatedFrom",
@@ -6574,7 +6618,9 @@
           "key": "handoff",
           "omit": true,
           "ok": true,
-          "outputOmit": ["handoff"]
+          "outputOmit": [
+            "handoff"
+          ]
         },
         {
           "name": "null:handoff",
@@ -6620,7 +6666,9 @@
           "key": "latestRunStartedAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["latestRunStartedAt"]
+          "outputOmit": [
+            "latestRunStartedAt"
+          ]
         },
         {
           "name": "null:latestRunStartedAt",
@@ -6642,7 +6690,9 @@
           "key": "latestRunCompletedAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["latestRunCompletedAt"]
+          "outputOmit": [
+            "latestRunCompletedAt"
+          ]
         },
         {
           "name": "null:latestRunCompletedAt",
@@ -6664,7 +6714,9 @@
           "key": "latestRunStopRequested",
           "omit": true,
           "ok": true,
-          "outputOmit": ["latestRunStopRequested"]
+          "outputOmit": [
+            "latestRunStopRequested"
+          ]
         },
         {
           "name": "null:latestRunStopRequested",
@@ -6737,7 +6789,9 @@
           "key": "activityRunStartedAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["activityRunStartedAt"]
+          "outputOmit": [
+            "activityRunStartedAt"
+          ]
         },
         {
           "name": "null:activityRunStartedAt",
@@ -6759,7 +6813,9 @@
           "key": "activityRunStatus",
           "omit": true,
           "ok": true,
-          "outputOmit": ["activityRunStatus"]
+          "outputOmit": [
+            "activityRunStatus"
+          ]
         },
         {
           "name": "null:activityRunStatus",
@@ -6805,7 +6861,9 @@
           "key": "blockedOnThreadWait",
           "omit": true,
           "ok": true,
-          "outputOmit": ["blockedOnThreadWait"]
+          "outputOmit": [
+            "blockedOnThreadWait"
+          ]
         },
         {
           "name": "null:blockedOnThreadWait",
@@ -6869,7 +6927,9 @@
           "key": "lastErrorCode",
           "omit": true,
           "ok": true,
-          "outputOmit": ["lastErrorCode"]
+          "outputOmit": [
+            "lastErrorCode"
+          ]
         },
         {
           "name": "null:lastErrorCode",
@@ -6915,7 +6975,9 @@
           "key": "pendingGuestMessageCount",
           "omit": true,
           "ok": true,
-          "outputOmit": ["pendingGuestMessageCount"]
+          "outputOmit": [
+            "pendingGuestMessageCount"
+          ]
         },
         {
           "name": "null:pendingGuestMessageCount",
@@ -6979,7 +7041,9 @@
           "key": "latestUserAuthoredMessageAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["latestUserAuthoredMessageAt"]
+          "outputOmit": [
+            "latestUserAuthoredMessageAt"
+          ]
         },
         {
           "name": "null:latestUserAuthoredMessageAt",
@@ -7069,7 +7133,9 @@
           "name": "arrayWithUnknown:providerInstanceHistory",
           "base": 2,
           "key": "providerInstanceHistory",
-          "set": ["__unknown_value__"],
+          "set": [
+            "__unknown_value__"
+          ],
           "ok": false
         },
         {
@@ -7367,7 +7433,9 @@
           "key": "unsettledAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["unsettledAt"]
+          "outputOmit": [
+            "unsettledAt"
+          ]
         },
         {
           "name": "null:unsettledAt",
@@ -7389,7 +7457,9 @@
           "key": "snoozedUntil",
           "omit": true,
           "ok": true,
-          "outputOmit": ["snoozedUntil"]
+          "outputOmit": [
+            "snoozedUntil"
+          ]
         },
         {
           "name": "null:snoozedUntil",
@@ -7411,7 +7481,9 @@
           "key": "snoozedAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["snoozedAt"]
+          "outputOmit": [
+            "snoozedAt"
+          ]
         },
         {
           "name": "null:snoozedAt",
@@ -7457,7 +7529,9 @@
           "key": "pinnedAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["pinnedAt"]
+          "outputOmit": [
+            "pinnedAt"
+          ]
         },
         {
           "name": "null:pinnedAt",
@@ -7503,7 +7577,9 @@
           "key": "autoSettleDisabledAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["autoSettleDisabledAt"]
+          "outputOmit": [
+            "autoSettleDisabledAt"
+          ]
         },
         {
           "name": "null:autoSettleDisabledAt",
@@ -7525,7 +7601,9 @@
           "key": "pinOrderKey",
           "omit": true,
           "ok": true,
-          "outputOmit": ["pinOrderKey"]
+          "outputOmit": [
+            "pinOrderKey"
+          ]
         },
         {
           "name": "null:pinOrderKey",
@@ -7550,7 +7628,9 @@
           "key": "activeOrderKey",
           "omit": true,
           "ok": true,
-          "outputOmit": ["activeOrderKey"]
+          "outputOmit": [
+            "activeOrderKey"
+          ]
         },
         {
           "name": "null:activeOrderKey",
@@ -7575,7 +7655,9 @@
           "key": "tags",
           "omit": true,
           "ok": true,
-          "outputOmit": ["tags"]
+          "outputOmit": [
+            "tags"
+          ]
         },
         {
           "name": "null:tags",
@@ -7611,10 +7693,16 @@
           "name": "arrayWithUnknown:tags",
           "base": 2,
           "key": "tags",
-          "set": [">W", "__unknown_value__"],
+          "set": [
+            ">W",
+            "__unknown_value__"
+          ],
           "ok": true,
           "outputSet": {
-            "tags": [">W", "__unknown_value__"]
+            "tags": [
+              ">W",
+              "__unknown_value__"
+            ]
           }
         },
         {
@@ -7623,7 +7711,9 @@
           "key": "lastVisitedAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["lastVisitedAt"]
+          "outputOmit": [
+            "lastVisitedAt"
+          ]
         },
         {
           "name": "null:lastVisitedAt",
@@ -7645,7 +7735,9 @@
           "key": "opens",
           "omit": true,
           "ok": true,
-          "outputOmit": ["opens"]
+          "outputOmit": [
+            "opens"
+          ]
         },
         {
           "name": "null:opens",
@@ -7673,7 +7765,9 @@
           "key": "titleRegeneration",
           "omit": true,
           "ok": true,
-          "outputOmit": ["titleRegeneration"]
+          "outputOmit": [
+            "titleRegeneration"
+          ]
         },
         {
           "name": "null:titleRegeneration",
@@ -7698,7 +7792,9 @@
           "key": "lastTitleRegeneration",
           "omit": true,
           "ok": true,
-          "outputOmit": ["lastTitleRegeneration"]
+          "outputOmit": [
+            "lastTitleRegeneration"
+          ]
         },
         {
           "name": "null:lastTitleRegeneration",
@@ -8005,7 +8101,11 @@
           "base": 2,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -8202,7 +8302,11 @@
           "base": 1,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -8261,7 +8365,10 @@
                 "latestUserMessageAt": "-172817-11-24T07:49:48.316Z",
                 "hasActionableProposedPlan": false,
                 "pendingBackgroundTasks": [],
-                "providerInstanceHistory": ["n", "e"],
+                "providerInstanceHistory": [
+                  "n",
+                  "e"
+                ],
                 "goal": null,
                 "itemCount": 3,
                 "visibleItemCount": 2,
@@ -8410,11 +8517,13 @@
                 "autoSettleDisabledAt": null,
                 "pinOrderKey": null,
                 "activeOrderKey": null,
-                "tags": [">W"],
+                "tags": [
+                  ">W"
+                ],
                 "lastVisitedAt": null,
                 "opens": {
-                  "openedAt": -1.7976931348623137e308,
-                  "score": 2.775871810336925e94,
+                  "openedAt": -1.7976931348623137e+308,
+                  "score": 2.775871810336925e+94,
                   "picks": [
                     {
                       "query": "-1",
@@ -8502,7 +8611,10 @@
                 "latestUserMessageAt": "-172817-11-24T07:49:48.316Z",
                 "hasActionableProposedPlan": false,
                 "pendingBackgroundTasks": [],
-                "providerInstanceHistory": ["n", "e"],
+                "providerInstanceHistory": [
+                  "n",
+                  "e"
+                ],
                 "goal": null,
                 "itemCount": 3,
                 "visibleItemCount": 2,
@@ -8651,11 +8763,13 @@
                 "autoSettleDisabledAt": null,
                 "pinOrderKey": null,
                 "activeOrderKey": null,
-                "tags": [">W"],
+                "tags": [
+                  ">W"
+                ],
                 "lastVisitedAt": null,
                 "opens": {
-                  "openedAt": -1.7976931348623137e308,
-                  "score": 2.775871810336925e94,
+                  "openedAt": -1.7976931348623137e+308,
+                  "score": 2.775871810336925e+94,
                   "picks": [
                     {
                       "query": "-1",
@@ -8865,7 +8979,10 @@
               "latestUserMessageAt": "-172817-11-24T07:49:48.316Z",
               "hasActionableProposedPlan": false,
               "pendingBackgroundTasks": [],
-              "providerInstanceHistory": ["n", "e"],
+              "providerInstanceHistory": [
+                "n",
+                "e"
+              ],
               "goal": null,
               "itemCount": 3,
               "visibleItemCount": 2,
@@ -9052,11 +9169,13 @@
               "autoSettleDisabledAt": null,
               "pinOrderKey": null,
               "activeOrderKey": null,
-              "tags": [">W"],
+              "tags": [
+                ">W"
+              ],
               "lastVisitedAt": null,
               "opens": {
-                "openedAt": -1.7976931348623137e308,
-                "score": 2.775871810336925e94,
+                "openedAt": -1.7976931348623137e+308,
+                "score": 2.775871810336925e+94,
                 "picks": [
                   {
                     "query": "-1",
@@ -9139,7 +9258,9 @@
           "key": "olderSettled",
           "omit": true,
           "ok": true,
-          "outputOmit": ["olderSettled"]
+          "outputOmit": [
+            "olderSettled"
+          ]
         },
         {
           "name": "null:olderSettled",
@@ -9160,7 +9281,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -9608,7 +9733,10 @@
                 "id": "BG",
                 "threadId": "j",
                 "targetRunId": "{",
-                "fromProviderThreadIds": ["Xr", "\u0000"],
+                "fromProviderThreadIds": [
+                  "Xr",
+                  "\u0000"
+                ],
                 "toProviderThreadId": "]!",
                 "coveredRunOrdinals": {
                   "from": 4,
@@ -10101,7 +10229,10 @@
                 "id": "BG",
                 "threadId": "j",
                 "targetRunId": "{",
-                "fromProviderThreadIds": ["Xr", "\u0000"],
+                "fromProviderThreadIds": [
+                  "Xr",
+                  "\u0000"
+                ],
                 "toProviderThreadId": "]!",
                 "coveredRunOrdinals": {
                   "from": 4,
@@ -10745,7 +10876,10 @@
                 "id": "BG",
                 "threadId": "j",
                 "targetRunId": "{",
-                "fromProviderThreadIds": ["Xr", "\u0000"],
+                "fromProviderThreadIds": [
+                  "Xr",
+                  "\u0000"
+                ],
                 "toProviderThreadId": "]!",
                 "coveredRunOrdinals": {
                   "from": 4,
@@ -11387,7 +11521,10 @@
                 "id": "BG",
                 "threadId": "j",
                 "targetRunId": "{",
-                "fromProviderThreadIds": ["Xr", "\u0000"],
+                "fromProviderThreadIds": [
+                  "Xr",
+                  "\u0000"
+                ],
                 "toProviderThreadId": "]!",
                 "coveredRunOrdinals": {
                   "from": 4,
@@ -12088,7 +12225,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -12525,7 +12666,10 @@
                   "id": "BG",
                   "threadId": "j",
                   "targetRunId": "{",
-                  "fromProviderThreadIds": ["Xr", "\u0000"],
+                  "fromProviderThreadIds": [
+                    "Xr",
+                    "\u0000"
+                  ],
                   "toProviderThreadId": "]!",
                   "coveredRunOrdinals": {
                     "from": 4,
@@ -13021,7 +13165,10 @@
                   "id": "BG",
                   "threadId": "j",
                   "targetRunId": "{",
-                  "fromProviderThreadIds": ["Xr", "\u0000"],
+                  "fromProviderThreadIds": [
+                    "Xr",
+                    "\u0000"
+                  ],
                   "toProviderThreadId": "]!",
                   "coveredRunOrdinals": {
                     "from": 4,
@@ -13519,7 +13666,10 @@
                   "id": "BG",
                   "threadId": "j",
                   "targetRunId": "{",
-                  "fromProviderThreadIds": ["Xr", "\u0000"],
+                  "fromProviderThreadIds": [
+                    "Xr",
+                    "\u0000"
+                  ],
                   "toProviderThreadId": "]!",
                   "coveredRunOrdinals": {
                     "from": 4,
@@ -14018,7 +14168,10 @@
                   "id": "BG",
                   "threadId": "j",
                   "targetRunId": "{",
-                  "fromProviderThreadIds": ["Xr", "\u0000"],
+                  "fromProviderThreadIds": [
+                    "Xr",
+                    "\u0000"
+                  ],
                   "toProviderThreadId": "]!",
                   "coveredRunOrdinals": {
                     "from": 4,
@@ -14519,7 +14672,10 @@
                   "id": "BG",
                   "threadId": "j",
                   "targetRunId": "{",
-                  "fromProviderThreadIds": ["Xr", "\u0000"],
+                  "fromProviderThreadIds": [
+                    "Xr",
+                    "\u0000"
+                  ],
                   "toProviderThreadId": "]!",
                   "coveredRunOrdinals": {
                     "from": 4,
@@ -15018,7 +15174,10 @@
                   "id": "BG",
                   "threadId": "j",
                   "targetRunId": "{",
-                  "fromProviderThreadIds": ["Xr", "\u0000"],
+                  "fromProviderThreadIds": [
+                    "Xr",
+                    "\u0000"
+                  ],
                   "toProviderThreadId": "]!",
                   "coveredRunOrdinals": {
                     "from": 4,
@@ -15156,7 +15315,9 @@
           "key": "historyCursor",
           "omit": true,
           "ok": true,
-          "outputOmit": ["historyCursor"]
+          "outputOmit": [
+            "historyCursor"
+          ]
         },
         {
           "name": "null:historyCursor",
@@ -15205,7 +15366,9 @@
           "key": "hasMoreHistory",
           "omit": true,
           "ok": true,
-          "outputOmit": ["hasMoreHistory"]
+          "outputOmit": [
+            "hasMoreHistory"
+          ]
         },
         {
           "name": "null:hasMoreHistory",
@@ -15227,7 +15390,9 @@
           "key": "latestLocalTurnOrdinal",
           "omit": true,
           "ok": true,
-          "outputOmit": ["latestLocalTurnOrdinal"]
+          "outputOmit": [
+            "latestLocalTurnOrdinal"
+          ]
         },
         {
           "name": "null:latestLocalTurnOrdinal",
@@ -15265,7 +15430,11 @@
           "base": 1,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -15305,7 +15474,13 @@
         "subagent",
         "dynamic_tool"
       ],
-      "typedTags": ["user_message", "assistant_message", "reasoning", "checkpoint", "error"],
+      "typedTags": [
+        "user_message",
+        "assistant_message",
+        "reasoning",
+        "checkpoint",
+        "error"
+      ],
       "passthroughByTag": {
         "user_message": {
           "deferredWork": "object",
@@ -17012,7 +17187,10 @@
             "contextHandoffId": "Gf",
             "fromProviderThreadIds": [],
             "toProviderThreadId": "\u0000",
-            "fromProviderInstanceIds": ["o", "K"],
+            "fromProviderInstanceIds": [
+              "o",
+              "K"
+            ],
             "toProviderInstanceId": "SXu",
             "strategy": "delta_since_target_last_seen"
           },
@@ -17040,7 +17218,10 @@
             "contextHandoffId": "Gf",
             "fromProviderThreadIds": [],
             "toProviderThreadId": "\u0000",
-            "fromProviderInstanceIds": ["o", "K"],
+            "fromProviderInstanceIds": [
+              "o",
+              "K"
+            ],
             "toProviderInstanceId": "SXu",
             "strategy": "delta_since_target_last_seen"
           }
@@ -17064,9 +17245,15 @@
             "updatedAt": "+119747-06-10T20:01:14.081Z",
             "type": "handoff",
             "contextHandoffId": "Y",
-            "fromProviderThreadIds": ["U\""],
+            "fromProviderThreadIds": [
+              "U\""
+            ],
             "toProviderThreadId": "/*r",
-            "fromProviderInstanceIds": ["V", "m", "ngw"],
+            "fromProviderInstanceIds": [
+              "V",
+              "m",
+              "ngw"
+            ],
             "toProviderInstanceId": "C",
             "strategy": "manual_context"
           },
@@ -17088,9 +17275,15 @@
             "updatedAt": "+119747-06-10T20:01:14.081Z",
             "type": "handoff",
             "contextHandoffId": "Y",
-            "fromProviderThreadIds": ["U\""],
+            "fromProviderThreadIds": [
+              "U\""
+            ],
             "toProviderThreadId": "/*r",
-            "fromProviderInstanceIds": ["V", "m", "ngw"],
+            "fromProviderInstanceIds": [
+              "V",
+              "m",
+              "ngw"
+            ],
             "toProviderInstanceId": "C",
             "strategy": "manual_context"
           }
@@ -18725,7 +18918,11 @@
           "base": 2,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -19435,7 +19632,11 @@
           "base": 4,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -20100,7 +20301,11 @@
           "base": 6,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -20790,7 +20995,11 @@
           "base": 23,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -21329,7 +21538,11 @@
           "base": 31,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -23071,7 +23284,11 @@
           "base": 1,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -23212,7 +23429,11 @@
           "base": 2,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -23353,7 +23574,11 @@
           "base": 5,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -23494,7 +23719,11 @@
           "base": 6,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -23857,7 +24086,11 @@
           "base": 34,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -24043,7 +24276,11 @@
           "base": 40,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -26913,7 +27150,11 @@
               "updatedAt": "+024146-08-16T21:18:10.589Z",
               "type": "handoff",
               "contextHandoffId": "😀",
-              "fromProviderThreadIds": ["6)P", "j", "%"],
+              "fromProviderThreadIds": [
+                "6)P",
+                "j",
+                "%"
+              ],
               "toProviderThreadId": "-1",
               "fromProviderInstanceIds": [],
               "toProviderInstanceId": "L",
@@ -26947,7 +27188,11 @@
               "updatedAt": "+024146-08-16T21:18:10.589Z",
               "type": "handoff",
               "contextHandoffId": "😀",
-              "fromProviderThreadIds": ["6)P", "j", "%"],
+              "fromProviderThreadIds": [
+                "6)P",
+                "j",
+                "%"
+              ],
               "toProviderThreadId": "-1",
               "fromProviderInstanceIds": [],
               "toProviderInstanceId": "L",
@@ -27112,7 +27357,11 @@
               "id": "\u0000",
               "threadId": "k",
               "targetRunId": "\\0",
-              "fromProviderThreadIds": ["\u0000", "ZFG", "by?"],
+              "fromProviderThreadIds": [
+                "\u0000",
+                "ZFG",
+                "by?"
+              ],
               "toProviderThreadId": "pU2",
               "coveredRunOrdinals": {
                 "from": 4,
@@ -27137,7 +27386,11 @@
               "id": "\u0000",
               "threadId": "k",
               "targetRunId": "\\0",
-              "fromProviderThreadIds": ["\u0000", "ZFG", "by?"],
+              "fromProviderThreadIds": [
+                "\u0000",
+                "ZFG",
+                "by?"
+              ],
               "toProviderThreadId": "pU2",
               "coveredRunOrdinals": {
                 "from": 4,
@@ -27454,7 +27707,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -27658,7 +27915,11 @@
           "base": 27,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -27862,7 +28123,11 @@
           "base": 28,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -28066,7 +28331,11 @@
           "base": 36,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -28270,7 +28539,11 @@
           "base": 38,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -28474,7 +28747,11 @@
           "base": 39,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         },
@@ -28678,7 +28955,11 @@
           "base": 42,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }

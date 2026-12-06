@@ -10,7 +10,7 @@
   },
   "notes": [
     "raw: scripted frames sent by a raw WebSocket to a real RpcServer.toHttpEffectWebsocket with RpcSerialization.layerJson, and every frame the server answered, in order.",
-    "client: frames the real RpcClient.layerProtocolSocket wrote (sent) and read (received) for echo, fail, a 2-chunk stream and an interrupted call. traceId/spanId are pinned to placeholders.",
+    "client: frames the real RpcClient.layerProtocolSocket wrote (sent) and read (received) for echo, fail, a 2-chunk stream and an interrupted call. traceId/spanId are pinned to placeholders and every Interrupt fiberId to 1 (the real value counts fibers the process started).",
     "envelopes: every distinct parseable frame. A frame is one JSON message or an array batch; reencoded is JSON.stringify of each message, which is what layerJson writes.",
     "http.errors/queries use the case format of contracts/auth_server.json. http.readiness mirrors the desktop readiness route's 404/200 decision; challenge length counts UTF-16 units.",
     "Regenerate with: node rust/scripts/export-wave1b-goldens.ts rpc"
@@ -22,8 +22,12 @@
   },
   "raw": {
     "ping": {
-      "sent": ["{\"_tag\":\"Ping\"}"],
-      "received": ["{\"_tag\":\"Pong\"}"]
+      "sent": [
+        "{\"_tag\":\"Ping\"}"
+      ],
+      "received": [
+        "{\"_tag\":\"Pong\"}"
+      ]
     },
     "echo": {
       "sent": [
@@ -78,13 +82,17 @@
       "sent": [
         "{\"_tag\":\"Request\",\"id\":\"6\",\"tag\":\"dieString\",\"payload\":null,\"headers\":[]}"
       ],
-      "received": ["{\"_tag\":\"Defect\",\"defect\":\"kaput\"}"]
+      "received": [
+        "{\"_tag\":\"Defect\",\"defect\":\"kaput\"}"
+      ]
     },
     "dieObject": {
       "sent": [
         "{\"_tag\":\"Request\",\"id\":\"7\",\"tag\":\"dieObject\",\"payload\":null,\"headers\":[]}"
       ],
-      "received": ["{\"_tag\":\"Defect\",\"defect\":{\"message\":\"kaput\",\"detail\":[1,2]}}"]
+      "received": [
+        "{\"_tag\":\"Defect\",\"defect\":{\"message\":\"kaput\",\"detail\":[1,2]}}"
+      ]
     },
     "stream": {
       "sent": [
@@ -120,7 +128,7 @@
         "{\"_tag\":\"Interrupt\",\"requestId\":\"9\"}"
       ],
       "received": [
-        "{\"_tag\":\"Exit\",\"requestId\":\"9\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":33}]}}"
+        "{\"_tag\":\"Exit\",\"requestId\":\"9\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":1}]}}"
       ]
     },
     "unit": {
@@ -170,18 +178,26 @@
       ]
     },
     "eof": {
-      "sent": ["{\"_tag\":\"Eof\"}"],
+      "sent": [
+        "{\"_tag\":\"Eof\"}"
+      ],
       "received": []
     },
     "malformed": {
-      "sent": ["not json"],
+      "sent": [
+        "not json"
+      ],
       "received": [
         "{\"_tag\":\"Defect\",\"defect\":{\"name\":\"SyntaxError\",\"message\":\"Unexpected token 'o', \\\"not json\\\" is not valid JSON\"}}"
       ]
     },
     "unknownEnvelope": {
-      "sent": ["{\"_tag\":\"Hello\"}"],
-      "received": ["{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: Hello\"}"]
+      "sent": [
+        "{\"_tag\":\"Hello\"}"
+      ],
+      "received": [
+        "{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: Hello\"}"
+      ]
     }
   },
   "client": {
@@ -198,7 +214,7 @@
       "{\"_tag\":\"Exit\",\"requestId\":1,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"client\",\"code\":7}}]}}",
       "{\"_tag\":\"Chunk\",\"requestId\":2,\"values\":[1,2]}",
       "{\"_tag\":\"Exit\",\"requestId\":2,\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
-      "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":56}]}}"
+      "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":1}]}}"
     ]
   },
   "envelopes": [
@@ -209,7 +225,9 @@
           "_tag": "Ping"
         }
       ],
-      "reencoded": ["{\"_tag\":\"Ping\"}"]
+      "reencoded": [
+        "{\"_tag\":\"Ping\"}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Pong\"}",
@@ -218,7 +236,9 @@
           "_tag": "Pong"
         }
       ],
-      "reencoded": ["{\"_tag\":\"Pong\"}"]
+      "reencoded": [
+        "{\"_tag\":\"Pong\"}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Request\",\"id\":\"1\",\"tag\":\"echo\",\"payload\":{\"text\":\"héllo 😀\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}",
@@ -269,7 +289,12 @@
             "text": "",
             "at": "2026-03-04T07:06:07+02:00"
           },
-          "headers": [["x-a", "b"]]
+          "headers": [
+            [
+              "x-a",
+              "b"
+            ]
+          ]
         }
       ],
       "reencoded": [
@@ -479,7 +504,9 @@
           "defect": "kaput"
         }
       ],
-      "reencoded": ["{\"_tag\":\"Defect\",\"defect\":\"kaput\"}"]
+      "reencoded": [
+        "{\"_tag\":\"Defect\",\"defect\":\"kaput\"}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Request\",\"id\":\"7\",\"tag\":\"dieObject\",\"payload\":null,\"headers\":[]}",
@@ -503,11 +530,16 @@
           "_tag": "Defect",
           "defect": {
             "message": "kaput",
-            "detail": [1, 2]
+            "detail": [
+              1,
+              2
+            ]
           }
         }
       ],
-      "reencoded": ["{\"_tag\":\"Defect\",\"defect\":{\"message\":\"kaput\",\"detail\":[1,2]}}"]
+      "reencoded": [
+        "{\"_tag\":\"Defect\",\"defect\":{\"message\":\"kaput\",\"detail\":[1,2]}}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Request\",\"id\":\"8\",\"tag\":\"count\",\"payload\":{\"n\":3},\"headers\":[]}",
@@ -534,7 +566,9 @@
           "requestId": "8"
         }
       ],
-      "reencoded": ["{\"_tag\":\"Ack\",\"requestId\":\"8\"}"]
+      "reencoded": [
+        "{\"_tag\":\"Ack\",\"requestId\":\"8\"}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Chunk\",\"requestId\":\"8\",\"values\":[1,2,3]}",
@@ -542,10 +576,16 @@
         {
           "_tag": "Chunk",
           "requestId": "8",
-          "values": [1, 2, 3]
+          "values": [
+            1,
+            2,
+            3
+          ]
         }
       ],
-      "reencoded": ["{\"_tag\":\"Chunk\",\"requestId\":\"8\",\"values\":[1,2,3]}"]
+      "reencoded": [
+        "{\"_tag\":\"Chunk\",\"requestId\":\"8\",\"values\":[1,2,3]}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Exit\",\"requestId\":\"8\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
@@ -621,7 +661,9 @@
           "requestId": "11"
         }
       ],
-      "reencoded": ["{\"_tag\":\"Ack\",\"requestId\":\"11\"}"]
+      "reencoded": [
+        "{\"_tag\":\"Ack\",\"requestId\":\"11\"}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Chunk\",\"requestId\":\"11\",\"values\":[1,2]}",
@@ -629,10 +671,15 @@
         {
           "_tag": "Chunk",
           "requestId": "11",
-          "values": [1, 2]
+          "values": [
+            1,
+            2
+          ]
         }
       ],
-      "reencoded": ["{\"_tag\":\"Chunk\",\"requestId\":\"11\",\"values\":[1,2]}"]
+      "reencoded": [
+        "{\"_tag\":\"Chunk\",\"requestId\":\"11\",\"values\":[1,2]}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Exit\",\"requestId\":\"11\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Boom\",\"reason\":\"late\",\"code\":9}}]}}",
@@ -682,10 +729,12 @@
           "requestId": "9"
         }
       ],
-      "reencoded": ["{\"_tag\":\"Interrupt\",\"requestId\":\"9\"}"]
+      "reencoded": [
+        "{\"_tag\":\"Interrupt\",\"requestId\":\"9\"}"
+      ]
     },
     {
-      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"9\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":33}]}}",
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":\"9\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":1}]}}",
       "messages": [
         {
           "_tag": "Exit",
@@ -695,14 +744,14 @@
             "cause": [
               {
                 "_tag": "Interrupt",
-                "fiberId": 33
+                "fiberId": 1
               }
             ]
           }
         }
       ],
       "reencoded": [
-        "{\"_tag\":\"Exit\",\"requestId\":\"9\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":33}]}}"
+        "{\"_tag\":\"Exit\",\"requestId\":\"9\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":1}]}}"
       ]
     },
     {
@@ -897,7 +946,9 @@
           "_tag": "Eof"
         }
       ],
-      "reencoded": ["{\"_tag\":\"Eof\"}"]
+      "reencoded": [
+        "{\"_tag\":\"Eof\"}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Defect\",\"defect\":{\"name\":\"SyntaxError\",\"message\":\"Unexpected token 'o', \\\"not json\\\" is not valid JSON\"}}",
@@ -921,7 +972,9 @@
           "_tag": "Hello"
         }
       ],
-      "reencoded": ["{\"_tag\":\"Hello\"}"]
+      "reencoded": [
+        "{\"_tag\":\"Hello\"}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: Hello\"}",
@@ -931,7 +984,9 @@
           "defect": "Unknown request tag: Hello"
         }
       ],
-      "reencoded": ["{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: Hello\"}"]
+      "reencoded": [
+        "{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: Hello\"}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Request\",\"id\":0,\"tag\":\"echo\",\"payload\":{\"text\":\"from client\",\"at\":\"2026-03-04T05:06:07.890Z\"},\"headers\":[]}",
@@ -993,7 +1048,9 @@
           "requestId": 2
         }
       ],
-      "reencoded": ["{\"_tag\":\"Ack\",\"requestId\":2}"]
+      "reencoded": [
+        "{\"_tag\":\"Ack\",\"requestId\":2}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Request\",\"id\":3,\"tag\":\"never\",\"payload\":null,\"headers\":[]}",
@@ -1018,7 +1075,9 @@
           "requestId": 3
         }
       ],
-      "reencoded": ["{\"_tag\":\"Interrupt\",\"requestId\":3}"]
+      "reencoded": [
+        "{\"_tag\":\"Interrupt\",\"requestId\":3}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Exit\",\"requestId\":0,\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"from client\",\"at\":\"2026-03-04T05:06:07.890Z\",\"length\":11}}}",
@@ -1071,10 +1130,15 @@
         {
           "_tag": "Chunk",
           "requestId": 2,
-          "values": [1, 2]
+          "values": [
+            1,
+            2
+          ]
         }
       ],
-      "reencoded": ["{\"_tag\":\"Chunk\",\"requestId\":2,\"values\":[1,2]}"]
+      "reencoded": [
+        "{\"_tag\":\"Chunk\",\"requestId\":2,\"values\":[1,2]}"
+      ]
     },
     {
       "frame": "{\"_tag\":\"Exit\",\"requestId\":2,\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
@@ -1093,7 +1157,7 @@
       ]
     },
     {
-      "frame": "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":56}]}}",
+      "frame": "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":1}]}}",
       "messages": [
         {
           "_tag": "Exit",
@@ -1103,14 +1167,14 @@
             "cause": [
               {
                 "_tag": "Interrupt",
-                "fiberId": 56
+                "fiberId": 1
               }
             ]
           }
         }
       ],
       "reencoded": [
-        "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":56}]}}"
+        "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":1}]}}"
       ]
     }
   ],
@@ -1644,7 +1708,11 @@
             "base": 1,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }
@@ -1870,7 +1938,9 @@
             "key": "dpopFailureReason",
             "omit": true,
             "ok": true,
-            "outputOmit": ["dpopFailureReason"]
+            "outputOmit": [
+              "dpopFailureReason"
+            ]
           },
           {
             "name": "null:dpopFailureReason",
@@ -1957,7 +2027,11 @@
             "base": 0,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }
@@ -2207,7 +2281,11 @@
             "base": 2,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }
@@ -2395,7 +2473,11 @@
             "base": 1,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }
@@ -2631,7 +2713,11 @@
             "base": 2,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }
@@ -2897,7 +2983,11 @@
             "base": 0,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }
@@ -3133,7 +3223,11 @@
             "base": 0,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }
@@ -3238,7 +3332,10 @@
       },
       "EnvironmentAuthInvalidReason": {
         "source": "packages/contracts/src/environmentHttp.ts",
-        "literals": ["missing_credential", "invalid_credential"],
+        "literals": [
+          "missing_credential",
+          "invalid_credential"
+        ],
         "passthrough": {},
         "samples": [
           {
@@ -3288,7 +3385,9 @@
       },
       "EnvironmentOperationForbiddenReason": {
         "source": "packages/contracts/src/environmentHttp.ts",
-        "literals": ["current_session_revoke_not_allowed"],
+        "literals": [
+          "current_session_revoke_not_allowed"
+        ],
         "passthrough": {},
         "samples": [
           {
@@ -3556,7 +3655,9 @@
             "key": "omitOlderSettled",
             "omit": true,
             "ok": true,
-            "outputOmit": ["omitOlderSettled"]
+            "outputOmit": [
+              "omitOlderSettled"
+            ]
           },
           {
             "name": "null:omitOlderSettled",
@@ -3605,7 +3706,9 @@
             "key": "resumeFrom",
             "omit": true,
             "ok": true,
-            "outputOmit": ["resumeFrom"]
+            "outputOmit": [
+              "resumeFrom"
+            ]
           },
           {
             "name": "null:resumeFrom",
@@ -3670,7 +3773,11 @@
             "base": 3,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }
@@ -3730,7 +3837,9 @@
             "key": "deferWork",
             "omit": true,
             "ok": true,
-            "outputOmit": ["deferWork"]
+            "outputOmit": [
+              "deferWork"
+            ]
           },
           {
             "name": "null:deferWork",
@@ -3779,7 +3888,9 @@
             "key": "compactIds",
             "omit": true,
             "ok": true,
-            "outputOmit": ["compactIds"]
+            "outputOmit": [
+              "compactIds"
+            ]
           },
           {
             "name": "null:compactIds",
@@ -3855,7 +3966,11 @@
             "base": 0,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }
@@ -3960,7 +4075,9 @@
             "key": "compactIds",
             "omit": true,
             "ok": true,
-            "outputOmit": ["compactIds"]
+            "outputOmit": [
+              "compactIds"
+            ]
           },
           {
             "name": "null:compactIds",
@@ -4070,7 +4187,11 @@
             "base": 0,
             "key": "__futureField__",
             "set": {
-              "nested": [1, "two", null]
+              "nested": [
+                1,
+                "two",
+                null
+              ]
             },
             "ok": true
           }

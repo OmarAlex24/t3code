@@ -1501,11 +1501,13 @@ if (wants("rpc")) {
 
   type Frame = Json;
   const parse = (data: string): Frame => JSON.parse(data) as Frame;
-  // Tracing ids are random per run; pin them so the fixture stays byte-stable.
+  // Tracing ids are random per run and fiber ids count every fiber the process started before;
+  // pin both so the fixture stays byte-stable.
   const pinTrace = (frame: string) =>
     frame
       .replace(/"traceId":"[0-9a-f]+"/g, '"traceId":"<traceId>"')
-      .replace(/"spanId":"[0-9a-f]+"/g, '"spanId":"<spanId>"');
+      .replace(/"spanId":"[0-9a-f]+"/g, '"spanId":"<spanId>"')
+      .replace(/"fiberId":\d+/g, '"fiberId":1');
 
   const result = await Effect.runPromise(
     Effect.scoped(
@@ -1552,7 +1554,7 @@ if (wants("rpc")) {
                 });
                 socket.addEventListener("message", (event) => {
                   const data = String(event.data);
-                  received.push(data);
+                  received.push(pinTrace(data));
                   const frame = parse(data) as JsonObject;
                   if (options.ackChunks && frame._tag === "Chunk") {
                     send(JSON.stringify({ _tag: "Ack", requestId: frame.requestId }));
@@ -1780,7 +1782,9 @@ if (wants("rpc")) {
             clientSent.push(pinTrace(String(data)));
             send(data);
           };
-          socket.addEventListener("message", (event) => clientReceived.push(String(event.data)));
+          socket.addEventListener("message", (event) =>
+            clientReceived.push(pinTrace(String(event.data))),
+          );
           return socket;
         };
         const clientLayer = RpcClient.layerProtocolSocket().pipe(
@@ -1951,7 +1955,7 @@ if (wants("rpc")) {
     ...header([...RPC_SOURCES, ENV_HTTP_SOURCE, READINESS_SOURCE, HTTP_ROUTE_SOURCE]),
     notes: [
       "raw: scripted frames sent by a raw WebSocket to a real RpcServer.toHttpEffectWebsocket with RpcSerialization.layerJson, and every frame the server answered, in order.",
-      "client: frames the real RpcClient.layerProtocolSocket wrote (sent) and read (received) for echo, fail, a 2-chunk stream and an interrupted call. traceId/spanId are pinned to placeholders.",
+      "client: frames the real RpcClient.layerProtocolSocket wrote (sent) and read (received) for echo, fail, a 2-chunk stream and an interrupted call. traceId/spanId are pinned to placeholders and every Interrupt fiberId to 1 (the real value counts fibers the process started).",
       "envelopes: every distinct parseable frame. A frame is one JSON message or an array batch; reencoded is JSON.stringify of each message, which is what layerJson writes.",
       "http.errors/queries use the case format of contracts/auth_server.json. http.readiness mirrors the desktop readiness route's 404/200 decision; challenge length counts UTF-16 units.",
       "Regenerate with: node rust/scripts/export-wave1b-goldens.ts rpc",

@@ -329,7 +329,9 @@
         },
         {
           "sql": "\n    UPDATE projection_thread_sessions\n    SET runtime_mode = ?\n    WHERE runtime_mode IS NULL\n  ",
-          "params": ["full-access"],
+          "params": [
+            "full-access"
+          ],
           "readOnly": false
         }
       ]
@@ -2026,12 +2028,18 @@
       "statements": [
         {
           "sql": "\n      SELECT thread_id, json_extract(payload_json, '$.linkedPullRequest') AS linked_pull_request_json,\n        updated_at\n      FROM orchestration_v2_projection_threads\n      WHERE thread_id > ?\n        AND json_valid(payload_json)\n        AND json_type(payload_json, '$.pullRequests') IS NULL\n        AND json_type(payload_json, '$.linkedPullRequest') = 'object'\n      ORDER BY thread_id\n      LIMIT ?\n    ",
-          "params": ["", 500],
+          "params": [
+            "",
+            500
+          ],
           "readOnly": true
         },
         {
           "sql": "\n      SELECT sequence, json_extract(payload_json, '$.linkedPullRequest') AS linked_pull_request_json,\n        json_extract(payload_json, '$.updatedAt') AS updated_at\n      FROM orchestration_events\n      WHERE sequence > ?\n        AND application_event_version = 2 AND aggregate_kind = 'thread'\n        AND event_type LIKE 'thread.%'\n        AND json_valid(payload_json)\n        AND json_type(payload_json, '$.pullRequests') IS NULL\n        AND json_type(payload_json, '$.linkedPullRequest') = 'object'\n      ORDER BY sequence\n      LIMIT ?\n    ",
-          "params": [0, 500],
+          "params": [
+            0,
+            500
+          ],
           "readOnly": true
         }
       ]
@@ -2478,7 +2486,10 @@
         },
         {
           "sql": "\n      SELECT message_id, json_extract(payload_json, '$.text') AS text\n      FROM orchestration_v2_projection_messages\n      WHERE message_id > ?\n        AND payload_json LIKE '%t3-citation://%'\n        AND json_type(payload_json, '$.text') = 'text'\n      ORDER BY message_id\n      LIMIT ?\n    ",
-          "params": ["", 500],
+          "params": [
+            "",
+            500
+          ],
           "readOnly": true
         }
       ]

@@ -217,7 +217,9 @@
           "name": "value:[\"x\"]",
           "input": {
             "required": "r",
-            "value": ["x"]
+            "value": [
+              "x"
+            ]
           },
           "ok": true,
           "output": {
@@ -228,7 +230,11 @@
           "name": "value:[\"x\",\"z\",\"y\"]",
           "input": {
             "required": "r",
-            "value": ["x", "z", "y"]
+            "value": [
+              "x",
+              "z",
+              "y"
+            ]
           },
           "ok": true,
           "output": {
@@ -239,7 +245,9 @@
           "name": "value:[\"z\"]",
           "input": {
             "required": "r",
-            "value": ["z"]
+            "value": [
+              "z"
+            ]
           },
           "ok": true,
           "output": {
@@ -250,7 +258,10 @@
           "name": "value:[null,\"x\"]",
           "input": {
             "required": "r",
-            "value": [null, "x"]
+            "value": [
+              null,
+              "x"
+            ]
           },
           "ok": true,
           "output": {
@@ -261,7 +272,10 @@
           "name": "value:[1,\"y\"]",
           "input": {
             "required": "r",
-            "value": [1, "y"]
+            "value": [
+              1,
+              "y"
+            ]
           },
           "ok": true,
           "output": {
@@ -358,7 +372,9 @@
           "name": "value:[\"a\"]",
           "input": {
             "required": "r",
-            "value": ["a"]
+            "value": [
+              "a"
+            ]
           },
           "ok": true,
           "output": {
@@ -582,7 +598,9 @@
           "name": "value:[\"x\"]",
           "input": {
             "required": "r",
-            "value": ["x"]
+            "value": [
+              "x"
+            ]
           },
           "ok": true,
           "output": {
@@ -594,7 +612,11 @@
           "name": "value:[\"x\",\"z\",\"y\"]",
           "input": {
             "required": "r",
-            "value": ["x", "z", "y"]
+            "value": [
+              "x",
+              "z",
+              "y"
+            ]
           },
           "ok": true,
           "output": {
@@ -606,7 +628,9 @@
           "name": "value:[\"z\"]",
           "input": {
             "required": "r",
-            "value": ["z"]
+            "value": [
+              "z"
+            ]
           },
           "ok": true,
           "output": {
@@ -618,7 +642,10 @@
           "name": "value:[null,\"x\"]",
           "input": {
             "required": "r",
-            "value": [null, "x"]
+            "value": [
+              null,
+              "x"
+            ]
           },
           "ok": true,
           "output": {
@@ -630,7 +657,10 @@
           "name": "value:[1,\"y\"]",
           "input": {
             "required": "r",
-            "value": [1, "y"]
+            "value": [
+              1,
+              "y"
+            ]
           },
           "ok": true,
           "output": {
@@ -733,7 +763,9 @@
           "name": "value:[\"a\"]",
           "input": {
             "required": "r",
-            "value": ["a"]
+            "value": [
+              "a"
+            ]
           },
           "ok": true,
           "output": {
@@ -947,7 +979,9 @@
           "name": "value:[\"x\"]",
           "input": {
             "required": "r",
-            "value": ["x"]
+            "value": [
+              "x"
+            ]
           },
           "ok": true,
           "output": {
@@ -958,7 +992,11 @@
           "name": "value:[\"x\",\"z\",\"y\"]",
           "input": {
             "required": "r",
-            "value": ["x", "z", "y"]
+            "value": [
+              "x",
+              "z",
+              "y"
+            ]
           },
           "ok": true,
           "output": {
@@ -969,7 +1007,9 @@
           "name": "value:[\"z\"]",
           "input": {
             "required": "r",
-            "value": ["z"]
+            "value": [
+              "z"
+            ]
           },
           "ok": true,
           "output": {
@@ -980,7 +1020,10 @@
           "name": "value:[null,\"x\"]",
           "input": {
             "required": "r",
-            "value": [null, "x"]
+            "value": [
+              null,
+              "x"
+            ]
           },
           "ok": true,
           "output": {
@@ -991,7 +1034,10 @@
           "name": "value:[1,\"y\"]",
           "input": {
             "required": "r",
-            "value": [1, "y"]
+            "value": [
+              1,
+              "y"
+            ]
           },
           "ok": true,
           "output": {
@@ -1088,7 +1134,9 @@
           "name": "value:[\"a\"]",
           "input": {
             "required": "r",
-            "value": ["a"]
+            "value": [
+              "a"
+            ]
           },
           "ok": true,
           "output": {
@@ -1252,31 +1300,44 @@
           "name": "value:[\"x\"]",
           "input": {
             "required": "r",
-            "value": ["x"]
+            "value": [
+              "x"
+            ]
           },
           "ok": true,
           "output": {
             "required": "r",
-            "value": ["x"]
+            "value": [
+              "x"
+            ]
           }
         },
         {
           "name": "value:[\"x\",\"z\",\"y\"]",
           "input": {
             "required": "r",
-            "value": ["x", "z", "y"]
+            "value": [
+              "x",
+              "z",
+              "y"
+            ]
           },
           "ok": true,
           "output": {
             "required": "r",
-            "value": ["x", "y"]
+            "value": [
+              "x",
+              "y"
+            ]
           }
         },
         {
           "name": "value:[\"z\"]",
           "input": {
             "required": "r",
-            "value": ["z"]
+            "value": [
+              "z"
+            ]
           },
           "ok": true,
           "output": {
@@ -1288,24 +1349,34 @@
           "name": "value:[null,\"x\"]",
           "input": {
             "required": "r",
-            "value": [null, "x"]
+            "value": [
+              null,
+              "x"
+            ]
           },
           "ok": true,
           "output": {
             "required": "r",
-            "value": ["x"]
+            "value": [
+              "x"
+            ]
           }
         },
         {
           "name": "value:[1,\"y\"]",
           "input": {
             "required": "r",
-            "value": [1, "y"]
+            "value": [
+              1,
+              "y"
+            ]
           },
           "ok": true,
           "output": {
             "required": "r",
-            "value": ["y"]
+            "value": [
+              "y"
+            ]
           }
         },
         {
@@ -1403,7 +1474,9 @@
           "name": "value:[\"a\"]",
           "input": {
             "required": "r",
-            "value": ["a"]
+            "value": [
+              "a"
+            ]
           },
           "ok": true,
           "output": {
@@ -1568,7 +1641,9 @@
           "name": "value:[\"x\"]",
           "input": {
             "required": "r",
-            "value": ["x"]
+            "value": [
+              "x"
+            ]
           },
           "ok": false
         },
@@ -1576,7 +1651,11 @@
           "name": "value:[\"x\",\"z\",\"y\"]",
           "input": {
             "required": "r",
-            "value": ["x", "z", "y"]
+            "value": [
+              "x",
+              "z",
+              "y"
+            ]
           },
           "ok": false
         },
@@ -1584,7 +1663,9 @@
           "name": "value:[\"z\"]",
           "input": {
             "required": "r",
-            "value": ["z"]
+            "value": [
+              "z"
+            ]
           },
           "ok": false
         },
@@ -1592,7 +1673,10 @@
           "name": "value:[null,\"x\"]",
           "input": {
             "required": "r",
-            "value": [null, "x"]
+            "value": [
+              null,
+              "x"
+            ]
           },
           "ok": false
         },
@@ -1600,7 +1684,10 @@
           "name": "value:[1,\"y\"]",
           "input": {
             "required": "r",
-            "value": [1, "y"]
+            "value": [
+              1,
+              "y"
+            ]
           },
           "ok": false
         },
@@ -1701,7 +1788,9 @@
           "name": "value:[\"a\"]",
           "input": {
             "required": "r",
-            "value": ["a"]
+            "value": [
+              "a"
+            ]
           },
           "ok": false
         },
@@ -1786,7 +1875,10 @@
     },
     "ServerAuthBootstrapMethod": {
       "source": "packages/contracts/src/auth.ts",
-      "literals": ["desktop-bootstrap", "one-time-token"],
+      "literals": [
+        "desktop-bootstrap",
+        "one-time-token"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -1836,7 +1928,11 @@
     },
     "ServerAuthSessionMethod": {
       "source": "packages/contracts/src/auth.ts",
-      "literals": ["browser-session-cookie", "bearer-access-token", "dpop-access-token"],
+      "literals": [
+        "browser-session-cookie",
+        "bearer-access-token",
+        "dpop-access-token"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -2220,7 +2316,13 @@
     },
     "AuthClientMetadataDeviceType": {
       "source": "packages/contracts/src/auth.ts",
-      "literals": ["desktop", "mobile", "tablet", "bot", "unknown"],
+      "literals": [
+        "desktop",
+        "mobile",
+        "tablet",
+        "bot",
+        "unknown"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -2288,7 +2390,10 @@
     },
     "AuthWebSocketTicketUse": {
       "source": "packages/contracts/src/auth.ts",
-      "literals": ["rpc", "media"],
+      "literals": [
+        "rpc",
+        "media"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -2344,7 +2449,10 @@
           "name": "full",
           "input": {
             "policy": "remote-reachable",
-            "bootstrapMethods": ["desktop-bootstrap", "one-time-token"],
+            "bootstrapMethods": [
+              "desktop-bootstrap",
+              "one-time-token"
+            ],
             "sessionMethods": [
               "browser-session-cookie",
               "bearer-access-token",
@@ -2356,7 +2464,10 @@
           "ok": true,
           "output": {
             "policy": "remote-reachable",
-            "bootstrapMethods": ["desktop-bootstrap", "one-time-token"],
+            "bootstrapMethods": [
+              "desktop-bootstrap",
+              "one-time-token"
+            ],
             "sessionMethods": [
               "browser-session-cookie",
               "bearer-access-token",
@@ -2374,21 +2485,35 @@
             "sessionMethods": [],
             "sessionCookieName": "t3_session"
           },
-          "ok": false
+          "ok": true,
+          "output": {
+            "policy": "remote-reachable",
+            "bootstrapMethods": [],
+            "sessionMethods": [],
+            "sessionCookieName": "t3_session"
+          }
         },
         {
           "name": "legacyNoUpdateScope",
           "input": {
             "policy": "loopback-browser",
-            "bootstrapMethods": ["one-time-token"],
-            "sessionMethods": ["browser-session-cookie"],
+            "bootstrapMethods": [
+              "one-time-token"
+            ],
+            "sessionMethods": [
+              "browser-session-cookie"
+            ],
             "sessionCookieName": " t3 "
           },
           "ok": true,
           "output": {
             "policy": "loopback-browser",
-            "bootstrapMethods": ["one-time-token"],
-            "sessionMethods": ["browser-session-cookie"],
+            "bootstrapMethods": [
+              "one-time-token"
+            ],
+            "sessionMethods": [
+              "browser-session-cookie"
+            ],
             "sessionCookieName": "t3"
           }
         },
@@ -2396,15 +2521,27 @@
           "name": "sample0",
           "input": {
             "policy": "remote-reachable",
-            "bootstrapMethods": ["desktop-bootstrap", "desktop-bootstrap", "desktop-bootstrap"],
-            "sessionMethods": ["browser-session-cookie"],
+            "bootstrapMethods": [
+              "desktop-bootstrap",
+              "desktop-bootstrap",
+              "desktop-bootstrap"
+            ],
+            "sessionMethods": [
+              "browser-session-cookie"
+            ],
             "sessionCookieName": "}i"
           },
           "ok": true,
           "output": {
             "policy": "remote-reachable",
-            "bootstrapMethods": ["desktop-bootstrap", "desktop-bootstrap", "desktop-bootstrap"],
-            "sessionMethods": ["browser-session-cookie"],
+            "bootstrapMethods": [
+              "desktop-bootstrap",
+              "desktop-bootstrap",
+              "desktop-bootstrap"
+            ],
+            "sessionMethods": [
+              "browser-session-cookie"
+            ],
             "sessionCookieName": "}i"
           }
         },
@@ -2428,15 +2565,27 @@
           "name": "sample2",
           "input": {
             "policy": "remote-reachable",
-            "bootstrapMethods": ["one-time-token"],
-            "sessionMethods": ["bearer-access-token", "dpop-access-token", "dpop-access-token"],
+            "bootstrapMethods": [
+              "one-time-token"
+            ],
+            "sessionMethods": [
+              "bearer-access-token",
+              "dpop-access-token",
+              "dpop-access-token"
+            ],
             "sessionCookieName": "\u0000"
           },
           "ok": true,
           "output": {
             "policy": "remote-reachable",
-            "bootstrapMethods": ["one-time-token"],
-            "sessionMethods": ["bearer-access-token", "dpop-access-token", "dpop-access-token"],
+            "bootstrapMethods": [
+              "one-time-token"
+            ],
+            "sessionMethods": [
+              "bearer-access-token",
+              "dpop-access-token",
+              "dpop-access-token"
+            ],
             "sessionCookieName": "\u0000"
           }
         }
@@ -2519,7 +2668,11 @@
           "name": "arrayWithUnknown:bootstrapMethods",
           "base": 0,
           "key": "bootstrapMethods",
-          "set": ["desktop-bootstrap", "one-time-token", "__unknown_value__"],
+          "set": [
+            "desktop-bootstrap",
+            "one-time-token",
+            "__unknown_value__"
+          ],
           "ok": false
         },
         {
@@ -2616,7 +2769,9 @@
           "key": "serverUpdateScope",
           "omit": true,
           "ok": true,
-          "outputOmit": ["serverUpdateScope"]
+          "outputOmit": [
+            "serverUpdateScope"
+          ]
         },
         {
           "name": "null:serverUpdateScope",
@@ -2658,7 +2813,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -2730,7 +2889,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -2744,16 +2907,29 @@
           "name": "full",
           "input": {
             "authenticated": true,
-            "scopes": ["orchestration:read", "review:write"],
-            "permissions": ["orchestration:read", "settings:write", "future:scope"],
+            "scopes": [
+              "orchestration:read",
+              "review:write"
+            ],
+            "permissions": [
+              "orchestration:read",
+              "settings:write",
+              "future:scope"
+            ],
             "sessionMethod": "dpop-access-token",
             "expiresAt": "2026-03-04T05:06:07.890Z"
           },
           "ok": true,
           "output": {
             "authenticated": true,
-            "scopes": ["orchestration:read", "review:write"],
-            "permissions": ["orchestration:read", "settings:write"],
+            "scopes": [
+              "orchestration:read",
+              "review:write"
+            ],
+            "permissions": [
+              "orchestration:read",
+              "settings:write"
+            ],
             "sessionMethod": "dpop-access-token",
             "expiresAt": "2026-03-04T05:06:07.890Z"
           }
@@ -2762,14 +2938,18 @@
           "name": "legacy",
           "input": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "sessionMethod": "browser-session-cookie",
             "expiresAt": "2026-03-04T05:06:07Z"
           },
           "ok": true,
           "output": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "sessionMethod": "browser-session-cookie",
             "expiresAt": "2026-03-04T05:06:07.000Z"
           }
@@ -2830,14 +3010,24 @@
           "name": "sample1",
           "input": {
             "authenticated": true,
-            "scopes": ["filesystem:write", "review:write", "review:write", "relay:configure"],
+            "scopes": [
+              "filesystem:write",
+              "review:write",
+              "review:write",
+              "relay:configure"
+            ],
             "sessionMethod": "dpop-access-token",
             "expiresAt": "+105197-05-23T17:39:20.198Z"
           },
           "ok": true,
           "output": {
             "authenticated": true,
-            "scopes": ["filesystem:write", "review:write", "review:write", "relay:configure"],
+            "scopes": [
+              "filesystem:write",
+              "review:write",
+              "review:write",
+              "relay:configure"
+            ],
             "sessionMethod": "dpop-access-token",
             "expiresAt": "+105197-05-23T17:39:20.198Z"
           }
@@ -2926,7 +3116,11 @@
           "name": "arrayWithUnknown:scopes",
           "base": 0,
           "key": "scopes",
-          "set": ["orchestration:read", "review:write", "__unknown_value__"],
+          "set": [
+            "orchestration:read",
+            "review:write",
+            "__unknown_value__"
+          ],
           "ok": false
         },
         {
@@ -2935,7 +3129,9 @@
           "key": "permissions",
           "omit": true,
           "ok": true,
-          "outputOmit": ["permissions"]
+          "outputOmit": [
+            "permissions"
+          ]
         },
         {
           "name": "null:permissions",
@@ -2965,7 +3161,12 @@
           "name": "arrayWithUnknown:permissions",
           "base": 0,
           "key": "permissions",
-          "set": ["orchestration:read", "settings:write", "future:scope", "__unknown_value__"],
+          "set": [
+            "orchestration:read",
+            "settings:write",
+            "future:scope",
+            "__unknown_value__"
+          ],
           "ok": true
         },
         {
@@ -3057,7 +3258,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -3137,7 +3342,9 @@
           "key": "label",
           "omit": true,
           "ok": true,
-          "outputOmit": ["label"]
+          "outputOmit": [
+            "label"
+          ]
         },
         {
           "name": "null:label",
@@ -3183,7 +3390,9 @@
           "key": "deviceType",
           "omit": true,
           "ok": true,
-          "outputOmit": ["deviceType"]
+          "outputOmit": [
+            "deviceType"
+          ]
         },
         {
           "name": "null:deviceType",
@@ -3226,7 +3435,9 @@
           "key": "os",
           "omit": true,
           "ok": true,
-          "outputOmit": ["os"]
+          "outputOmit": [
+            "os"
+          ]
         },
         {
           "name": "null:os",
@@ -3272,7 +3483,9 @@
           "key": "osMajorVersion",
           "omit": true,
           "ok": true,
-          "outputOmit": ["osMajorVersion"]
+          "outputOmit": [
+            "osMajorVersion"
+          ]
         },
         {
           "name": "null:osMajorVersion",
@@ -3311,7 +3524,9 @@
           "key": "deviceModel",
           "omit": true,
           "ok": true,
-          "outputOmit": ["deviceModel"]
+          "outputOmit": [
+            "deviceModel"
+          ]
         },
         {
           "name": "null:deviceModel",
@@ -3357,7 +3572,9 @@
           "key": "surface",
           "omit": true,
           "ok": true,
-          "outputOmit": ["surface"]
+          "outputOmit": [
+            "surface"
+          ]
         },
         {
           "name": "null:surface",
@@ -3400,7 +3617,9 @@
           "key": "webDeployment",
           "omit": true,
           "ok": true,
-          "outputOmit": ["webDeployment"]
+          "outputOmit": [
+            "webDeployment"
+          ]
         },
         {
           "name": "null:webDeployment",
@@ -3443,7 +3662,9 @@
           "key": "browser",
           "omit": true,
           "ok": true,
-          "outputOmit": ["browser"]
+          "outputOmit": [
+            "browser"
+          ]
         },
         {
           "name": "null:browser",
@@ -3489,7 +3710,9 @@
           "key": "appVersion",
           "omit": true,
           "ok": true,
-          "outputOmit": ["appVersion"]
+          "outputOmit": [
+            "appVersion"
+          ]
         },
         {
           "name": "null:appVersion",
@@ -3534,7 +3757,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -3763,7 +3990,9 @@
           "key": "scope",
           "omit": true,
           "ok": true,
-          "outputOmit": ["scope"]
+          "outputOmit": [
+            "scope"
+          ]
         },
         {
           "name": "null:scope",
@@ -3809,7 +4038,9 @@
           "key": "client_label",
           "omit": true,
           "ok": true,
-          "outputOmit": ["client_label"]
+          "outputOmit": [
+            "client_label"
+          ]
         },
         {
           "name": "null:client_label",
@@ -3855,7 +4086,9 @@
           "key": "client_device_type",
           "omit": true,
           "ok": true,
-          "outputOmit": ["client_device_type"]
+          "outputOmit": [
+            "client_device_type"
+          ]
         },
         {
           "name": "null:client_device_type",
@@ -3898,7 +4131,9 @@
           "key": "client_os",
           "omit": true,
           "ok": true,
-          "outputOmit": ["client_os"]
+          "outputOmit": [
+            "client_os"
+          ]
         },
         {
           "name": "null:client_os",
@@ -3943,7 +4178,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -4211,7 +4450,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -4339,7 +4582,11 @@
           "base": 1,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -4418,7 +4665,11 @@
           "base": 1,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -4434,7 +4685,10 @@
             "authenticated": true,
             "auth": {
               "policy": "remote-reachable",
-              "bootstrapMethods": ["desktop-bootstrap", "one-time-token"],
+              "bootstrapMethods": [
+                "desktop-bootstrap",
+                "one-time-token"
+              ],
               "sessionMethods": [
                 "browser-session-cookie",
                 "bearer-access-token",
@@ -4443,8 +4697,13 @@
               "sessionCookieName": "t3_session",
               "serverUpdateScope": "environment:maintain"
             },
-            "scopes": ["orchestration:read"],
-            "permissions": ["orchestration:read", "terminal:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
+            "permissions": [
+              "orchestration:read",
+              "terminal:read"
+            ],
             "sessionMethod": "bearer-access-token",
             "sessionId": "sess-1",
             "expiresAt": "2026-03-04T05:06:07.890Z"
@@ -4454,7 +4713,10 @@
             "authenticated": true,
             "auth": {
               "policy": "remote-reachable",
-              "bootstrapMethods": ["desktop-bootstrap", "one-time-token"],
+              "bootstrapMethods": [
+                "desktop-bootstrap",
+                "one-time-token"
+              ],
               "sessionMethods": [
                 "browser-session-cookie",
                 "bearer-access-token",
@@ -4463,8 +4725,13 @@
               "sessionCookieName": "t3_session",
               "serverUpdateScope": "environment:maintain"
             },
-            "scopes": ["orchestration:read"],
-            "permissions": ["orchestration:read", "terminal:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
+            "permissions": [
+              "orchestration:read",
+              "terminal:read"
+            ],
             "sessionMethod": "bearer-access-token",
             "sessionId": "sess-1",
             "expiresAt": "2026-03-04T05:06:07.890Z"
@@ -4476,7 +4743,10 @@
             "authenticated": false,
             "auth": {
               "policy": "remote-reachable",
-              "bootstrapMethods": ["desktop-bootstrap", "one-time-token"],
+              "bootstrapMethods": [
+                "desktop-bootstrap",
+                "one-time-token"
+              ],
               "sessionMethods": [
                 "browser-session-cookie",
                 "bearer-access-token",
@@ -4491,7 +4761,10 @@
             "authenticated": false,
             "auth": {
               "policy": "remote-reachable",
-              "bootstrapMethods": ["desktop-bootstrap", "one-time-token"],
+              "bootstrapMethods": [
+                "desktop-bootstrap",
+                "one-time-token"
+              ],
               "sessionMethods": [
                 "browser-session-cookie",
                 "bearer-access-token",
@@ -4552,7 +4825,9 @@
           "key": "scopes",
           "omit": true,
           "ok": true,
-          "outputOmit": ["scopes"]
+          "outputOmit": [
+            "scopes"
+          ]
         },
         {
           "name": "null:scopes",
@@ -4582,7 +4857,10 @@
           "name": "arrayWithUnknown:scopes",
           "base": 0,
           "key": "scopes",
-          "set": ["orchestration:read", "__unknown_value__"],
+          "set": [
+            "orchestration:read",
+            "__unknown_value__"
+          ],
           "ok": false
         },
         {
@@ -4591,7 +4869,9 @@
           "key": "permissions",
           "omit": true,
           "ok": true,
-          "outputOmit": ["permissions"]
+          "outputOmit": [
+            "permissions"
+          ]
         },
         {
           "name": "null:permissions",
@@ -4621,7 +4901,11 @@
           "name": "arrayWithUnknown:permissions",
           "base": 0,
           "key": "permissions",
-          "set": ["orchestration:read", "terminal:read", "__unknown_value__"],
+          "set": [
+            "orchestration:read",
+            "terminal:read",
+            "__unknown_value__"
+          ],
           "ok": true
         },
         {
@@ -4630,7 +4914,9 @@
           "key": "sessionMethod",
           "omit": true,
           "ok": true,
-          "outputOmit": ["sessionMethod"]
+          "outputOmit": [
+            "sessionMethod"
+          ]
         },
         {
           "name": "null:sessionMethod",
@@ -4673,7 +4959,9 @@
           "key": "sessionId",
           "omit": true,
           "ok": true,
-          "outputOmit": ["sessionId"]
+          "outputOmit": [
+            "sessionId"
+          ]
         },
         {
           "name": "null:sessionId",
@@ -4719,7 +5007,9 @@
           "key": "expiresAt",
           "omit": true,
           "ok": true,
-          "outputOmit": ["expiresAt"]
+          "outputOmit": [
+            "expiresAt"
+          ]
         },
         {
           "name": "null:expiresAt",
@@ -4761,7 +5051,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -4769,7 +5063,10 @@
     },
     "DesktopBackendBootstrapDelivery": {
       "source": "apps/desktop/src/backend/DesktopBackendManager.ts",
-      "literals": ["fd3", "stdin"],
+      "literals": [
+        "fd3",
+        "stdin"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -5041,7 +5338,9 @@
           "key": "t3Home",
           "omit": true,
           "ok": true,
-          "outputOmit": ["t3Home"]
+          "outputOmit": [
+            "t3Home"
+          ]
         },
         {
           "name": "null:t3Home",
@@ -5198,7 +5497,9 @@
           "key": "desktopBootstrapSecret",
           "omit": true,
           "ok": true,
-          "outputOmit": ["desktopBootstrapSecret"]
+          "outputOmit": [
+            "desktopBootstrapSecret"
+          ]
         },
         {
           "name": "null:desktopBootstrapSecret",
@@ -5250,7 +5551,9 @@
           "key": "desktopReadinessSecret",
           "omit": true,
           "ok": true,
-          "outputOmit": ["desktopReadinessSecret"]
+          "outputOmit": [
+            "desktopReadinessSecret"
+          ]
         },
         {
           "name": "null:desktopReadinessSecret",
@@ -5302,7 +5605,9 @@
           "key": "shellEnvironmentPrepared",
           "omit": true,
           "ok": true,
-          "outputOmit": ["shellEnvironmentPrepared"]
+          "outputOmit": [
+            "shellEnvironmentPrepared"
+          ]
         },
         {
           "name": "null:shellEnvironmentPrepared",
@@ -5380,7 +5685,9 @@
           "key": "otlpTracesUrl",
           "omit": true,
           "ok": true,
-          "outputOmit": ["otlpTracesUrl"]
+          "outputOmit": [
+            "otlpTracesUrl"
+          ]
         },
         {
           "name": "null:otlpTracesUrl",
@@ -5435,7 +5742,9 @@
           "key": "otlpMetricsUrl",
           "omit": true,
           "ok": true,
-          "outputOmit": ["otlpMetricsUrl"]
+          "outputOmit": [
+            "otlpMetricsUrl"
+          ]
         },
         {
           "name": "null:otlpMetricsUrl",
@@ -5490,7 +5799,9 @@
           "key": "otlpLogsUrl",
           "omit": true,
           "ok": true,
-          "outputOmit": ["otlpLogsUrl"]
+          "outputOmit": [
+            "otlpLogsUrl"
+          ]
         },
         {
           "name": "null:otlpLogsUrl",
@@ -5545,7 +5856,9 @@
           "key": "desktopTelemetryFd",
           "omit": true,
           "ok": true,
-          "outputOmit": ["desktopTelemetryFd"]
+          "outputOmit": [
+            "desktopTelemetryFd"
+          ]
         },
         {
           "name": "null:desktopTelemetryFd",
@@ -5581,7 +5894,9 @@
           "key": "desktopTelemetryControlFd",
           "omit": true,
           "ok": true,
-          "outputOmit": ["desktopTelemetryControlFd"]
+          "outputOmit": [
+            "desktopTelemetryControlFd"
+          ]
         },
         {
           "name": "null:desktopTelemetryControlFd",
@@ -5617,7 +5932,9 @@
           "key": "desktopAppUpdate",
           "omit": true,
           "ok": true,
-          "outputOmit": ["desktopAppUpdate"]
+          "outputOmit": [
+            "desktopAppUpdate"
+          ]
         },
         {
           "name": "null:desktopAppUpdate",
@@ -5639,7 +5956,9 @@
           "key": "desktopBrowserFd",
           "omit": true,
           "ok": true,
-          "outputOmit": ["desktopBrowserFd"]
+          "outputOmit": [
+            "desktopBrowserFd"
+          ]
         },
         {
           "name": "null:desktopBrowserFd",
@@ -5675,7 +5994,9 @@
           "key": "desktopBrowserControlFd",
           "omit": true,
           "ok": true,
-          "outputOmit": ["desktopBrowserControlFd"]
+          "outputOmit": [
+            "desktopBrowserControlFd"
+          ]
         },
         {
           "name": "null:desktopBrowserControlFd",
@@ -5711,7 +6032,9 @@
           "key": "resourceMonitorPath",
           "omit": true,
           "ok": true,
-          "outputOmit": ["resourceMonitorPath"]
+          "outputOmit": [
+            "resourceMonitorPath"
+          ]
         },
         {
           "name": "null:resourceMonitorPath",
@@ -5756,7 +6079,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -5764,7 +6091,12 @@
     },
     "ExecutionEnvironmentPlatformOs": {
       "source": "packages/contracts/src/environment.ts",
-      "literals": ["darwin", "linux", "windows", "unknown"],
+      "literals": [
+        "darwin",
+        "linux",
+        "windows",
+        "unknown"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -5826,7 +6158,11 @@
     },
     "ExecutionEnvironmentPlatformArch": {
       "source": "packages/contracts/src/environment.ts",
-      "literals": ["arm64", "x64", "other"],
+      "literals": [
+        "arm64",
+        "x64",
+        "other"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -5882,7 +6218,15 @@
     },
     "EnvironmentMachineKind": {
       "source": "packages/contracts/src/environment.ts",
-      "literals": ["server", "cloud", "linux", "desktop", "laptop", "mac-mini", "mac-studio"],
+      "literals": [
+        "server",
+        "cloud",
+        "linux",
+        "desktop",
+        "laptop",
+        "mac-mini",
+        "mac-studio"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -5962,7 +6306,10 @@
     },
     "ThreadEnvMode": {
       "source": "packages/contracts/src/environment.ts",
-      "literals": ["local", "worktree"],
+      "literals": [
+        "local",
+        "worktree"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -6012,7 +6359,11 @@
     },
     "WorktreeSubmodules": {
       "source": "packages/contracts/src/environment.ts",
-      "literals": ["recursive", "top-level", "none"],
+      "literals": [
+        "recursive",
+        "top-level",
+        "none"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -6068,7 +6419,11 @@
     },
     "ServerSelfUpdateMethod": {
       "source": "packages/contracts/src/environment.ts",
-      "literals": ["boot-service", "respawn", "desktop-app"],
+      "literals": [
+        "boot-service",
+        "respawn",
+        "desktop-app"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -6124,7 +6479,11 @@
     },
     "ServerSelfUpdateCapability": {
       "source": "packages/contracts/src/environment.ts",
-      "literals": ["boot-service", "respawn", "desktop-managed"],
+      "literals": [
+        "boot-service",
+        "respawn",
+        "desktop-managed"
+      ],
       "passthrough": {},
       "samples": [
         {
@@ -6313,7 +6672,9 @@
           "key": "machine",
           "omit": true,
           "ok": true,
-          "outputOmit": ["machine"]
+          "outputOmit": [
+            "machine"
+          ]
         },
         {
           "name": "null:machine",
@@ -6321,7 +6682,9 @@
           "key": "machine",
           "set": null,
           "ok": true,
-          "outputOmit": ["machine"]
+          "outputOmit": [
+            "machine"
+          ]
         },
         {
           "name": "wrongType:machine",
@@ -6329,7 +6692,9 @@
           "key": "machine",
           "set": 12345,
           "ok": true,
-          "outputOmit": ["machine"]
+          "outputOmit": [
+            "machine"
+          ]
         },
         {
           "name": "empty:machine",
@@ -6337,7 +6702,9 @@
           "key": "machine",
           "set": "",
           "ok": true,
-          "outputOmit": ["machine"]
+          "outputOmit": [
+            "machine"
+          ]
         },
         {
           "name": "padded:machine",
@@ -6345,7 +6712,9 @@
           "key": "machine",
           "set": "  mac-studio  ",
           "ok": true,
-          "outputOmit": ["machine"]
+          "outputOmit": [
+            "machine"
+          ]
         },
         {
           "name": "unknownLiteral:machine",
@@ -6353,14 +6722,20 @@
           "key": "machine",
           "set": "__unknown_value__",
           "ok": true,
-          "outputOmit": ["machine"]
+          "outputOmit": [
+            "machine"
+          ]
         },
         {
           "name": "extra:__futureField__",
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -6457,7 +6832,8 @@
     "ExecutionEnvironmentCapabilities": {
       "source": "packages/contracts/src/environment.ts",
       "passthrough": {
-        "fileAttachments": "object"
+        "fileAttachments": "object",
+        "serverInstallation": "object"
       },
       "samples": [
         {
@@ -6744,7 +7120,9 @@
           "key": "connectionProbe",
           "omit": true,
           "ok": true,
-          "outputOmit": ["connectionProbe"]
+          "outputOmit": [
+            "connectionProbe"
+          ]
         },
         {
           "name": "null:connectionProbe",
@@ -6766,7 +7144,9 @@
           "key": "accessTokenRenewal",
           "omit": true,
           "ok": true,
-          "outputOmit": ["accessTokenRenewal"]
+          "outputOmit": [
+            "accessTokenRenewal"
+          ]
         },
         {
           "name": "null:accessTokenRenewal",
@@ -6788,7 +7168,9 @@
           "key": "attachmentUploads",
           "omit": true,
           "ok": true,
-          "outputOmit": ["attachmentUploads"]
+          "outputOmit": [
+            "attachmentUploads"
+          ]
         },
         {
           "name": "null:attachmentUploads",
@@ -6810,7 +7192,9 @@
           "key": "questionAttachments",
           "omit": true,
           "ok": true,
-          "outputOmit": ["questionAttachments"]
+          "outputOmit": [
+            "questionAttachments"
+          ]
         },
         {
           "name": "null:questionAttachments",
@@ -6832,7 +7216,9 @@
           "key": "fileAttachments",
           "omit": true,
           "ok": true,
-          "outputOmit": ["fileAttachments"]
+          "outputOmit": [
+            "fileAttachments"
+          ]
         },
         {
           "name": "null:fileAttachments",
@@ -6854,7 +7240,9 @@
           "key": "pullRequests",
           "omit": true,
           "ok": true,
-          "outputOmit": ["pullRequests"]
+          "outputOmit": [
+            "pullRequests"
+          ]
         },
         {
           "name": "null:pullRequests",
@@ -6876,7 +7264,9 @@
           "key": "pullRequestChecks",
           "omit": true,
           "ok": true,
-          "outputOmit": ["pullRequestChecks"]
+          "outputOmit": [
+            "pullRequestChecks"
+          ]
         },
         {
           "name": "null:pullRequestChecks",
@@ -6898,7 +7288,9 @@
           "key": "issues",
           "omit": true,
           "ok": true,
-          "outputOmit": ["issues"]
+          "outputOmit": [
+            "issues"
+          ]
         },
         {
           "name": "null:issues",
@@ -6920,7 +7312,9 @@
           "key": "sideChats",
           "omit": true,
           "ok": true,
-          "outputOmit": ["sideChats"]
+          "outputOmit": [
+            "sideChats"
+          ]
         },
         {
           "name": "null:sideChats",
@@ -6942,7 +7336,9 @@
           "key": "vcsBranchStatus",
           "omit": true,
           "ok": true,
-          "outputOmit": ["vcsBranchStatus"]
+          "outputOmit": [
+            "vcsBranchStatus"
+          ]
         },
         {
           "name": "null:vcsBranchStatus",
@@ -6964,7 +7360,9 @@
           "key": "inlineMessageContext",
           "omit": true,
           "ok": true,
-          "outputOmit": ["inlineMessageContext"]
+          "outputOmit": [
+            "inlineMessageContext"
+          ]
         },
         {
           "name": "null:inlineMessageContext",
@@ -6986,7 +7384,9 @@
           "key": "requiredWorktreeBootstrap",
           "omit": true,
           "ok": true,
-          "outputOmit": ["requiredWorktreeBootstrap"]
+          "outputOmit": [
+            "requiredWorktreeBootstrap"
+          ]
         },
         {
           "name": "null:requiredWorktreeBootstrap",
@@ -7008,7 +7408,9 @@
           "key": "threadSettlement",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadSettlement"]
+          "outputOmit": [
+            "threadSettlement"
+          ]
         },
         {
           "name": "null:threadSettlement",
@@ -7030,7 +7432,9 @@
           "key": "threadAutoSettlement",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadAutoSettlement"]
+          "outputOmit": [
+            "threadAutoSettlement"
+          ]
         },
         {
           "name": "null:threadAutoSettlement",
@@ -7052,7 +7456,9 @@
           "key": "storageCleanup",
           "omit": true,
           "ok": true,
-          "outputOmit": ["storageCleanup"]
+          "outputOmit": [
+            "storageCleanup"
+          ]
         },
         {
           "name": "null:storageCleanup",
@@ -7074,7 +7480,9 @@
           "key": "storageCleanupRun",
           "omit": true,
           "ok": true,
-          "outputOmit": ["storageCleanupRun"]
+          "outputOmit": [
+            "storageCleanupRun"
+          ]
         },
         {
           "name": "null:storageCleanupRun",
@@ -7096,7 +7504,9 @@
           "key": "databaseStorage",
           "omit": true,
           "ok": true,
-          "outputOmit": ["databaseStorage"]
+          "outputOmit": [
+            "databaseStorage"
+          ]
         },
         {
           "name": "null:databaseStorage",
@@ -7118,7 +7528,9 @@
           "key": "otlpEndpointCheck",
           "omit": true,
           "ok": true,
-          "outputOmit": ["otlpEndpointCheck"]
+          "outputOmit": [
+            "otlpEndpointCheck"
+          ]
         },
         {
           "name": "null:otlpEndpointCheck",
@@ -7140,7 +7552,9 @@
           "key": "secretSourceCheck",
           "omit": true,
           "ok": true,
-          "outputOmit": ["secretSourceCheck"]
+          "outputOmit": [
+            "secretSourceCheck"
+          ]
         },
         {
           "name": "null:secretSourceCheck",
@@ -7162,7 +7576,9 @@
           "key": "projectWorktreeCleanup",
           "omit": true,
           "ok": true,
-          "outputOmit": ["projectWorktreeCleanup"]
+          "outputOmit": [
+            "projectWorktreeCleanup"
+          ]
         },
         {
           "name": "null:projectWorktreeCleanup",
@@ -7184,7 +7600,9 @@
           "key": "settledWorktreeCleanup",
           "omit": true,
           "ok": true,
-          "outputOmit": ["settledWorktreeCleanup"]
+          "outputOmit": [
+            "settledWorktreeCleanup"
+          ]
         },
         {
           "name": "null:settledWorktreeCleanup",
@@ -7206,7 +7624,9 @@
           "key": "worktreesDirectory",
           "omit": true,
           "ok": true,
-          "outputOmit": ["worktreesDirectory"]
+          "outputOmit": [
+            "worktreesDirectory"
+          ]
         },
         {
           "name": "null:worktreesDirectory",
@@ -7228,7 +7648,9 @@
           "key": "fastWorktreeCheckout",
           "omit": true,
           "ok": true,
-          "outputOmit": ["fastWorktreeCheckout"]
+          "outputOmit": [
+            "fastWorktreeCheckout"
+          ]
         },
         {
           "name": "null:fastWorktreeCheckout",
@@ -7250,7 +7672,9 @@
           "key": "threadAutoSettlementScope",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadAutoSettlementScope"]
+          "outputOmit": [
+            "threadAutoSettlementScope"
+          ]
         },
         {
           "name": "null:threadAutoSettlementScope",
@@ -7272,7 +7696,9 @@
           "key": "threadRestartContinuation",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadRestartContinuation"]
+          "outputOmit": [
+            "threadRestartContinuation"
+          ]
         },
         {
           "name": "null:threadRestartContinuation",
@@ -7294,7 +7720,9 @@
           "key": "projectSettingsOverrides",
           "omit": true,
           "ok": true,
-          "outputOmit": ["projectSettingsOverrides"]
+          "outputOmit": [
+            "projectSettingsOverrides"
+          ]
         },
         {
           "name": "null:projectSettingsOverrides",
@@ -7316,7 +7744,9 @@
           "key": "projectProviderInstanceOverrides",
           "omit": true,
           "ok": true,
-          "outputOmit": ["projectProviderInstanceOverrides"]
+          "outputOmit": [
+            "projectProviderInstanceOverrides"
+          ]
         },
         {
           "name": "null:projectProviderInstanceOverrides",
@@ -7338,7 +7768,9 @@
           "key": "threadSnooze",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadSnooze"]
+          "outputOmit": [
+            "threadSnooze"
+          ]
         },
         {
           "name": "null:threadSnooze",
@@ -7360,7 +7792,9 @@
           "key": "threadForceStop",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadForceStop"]
+          "outputOmit": [
+            "threadForceStop"
+          ]
         },
         {
           "name": "null:threadForceStop",
@@ -7382,7 +7816,9 @@
           "key": "hostPressure",
           "omit": true,
           "ok": true,
-          "outputOmit": ["hostPressure"]
+          "outputOmit": [
+            "hostPressure"
+          ]
         },
         {
           "name": "null:hostPressure",
@@ -7404,7 +7840,9 @@
           "key": "environmentThemes",
           "omit": true,
           "ok": true,
-          "outputOmit": ["environmentThemes"]
+          "outputOmit": [
+            "environmentThemes"
+          ]
         },
         {
           "name": "null:environmentThemes",
@@ -7426,7 +7864,9 @@
           "key": "usageLimitSources",
           "omit": true,
           "ok": true,
-          "outputOmit": ["usageLimitSources"]
+          "outputOmit": [
+            "usageLimitSources"
+          ]
         },
         {
           "name": "null:usageLimitSources",
@@ -7448,7 +7888,9 @@
           "key": "providerWorkspaceSnapshotsOnDemand",
           "omit": true,
           "ok": true,
-          "outputOmit": ["providerWorkspaceSnapshotsOnDemand"]
+          "outputOmit": [
+            "providerWorkspaceSnapshotsOnDemand"
+          ]
         },
         {
           "name": "null:providerWorkspaceSnapshotsOnDemand",
@@ -7470,7 +7912,9 @@
           "key": "modelCatalogRefresh",
           "omit": true,
           "ok": true,
-          "outputOmit": ["modelCatalogRefresh"]
+          "outputOmit": [
+            "modelCatalogRefresh"
+          ]
         },
         {
           "name": "null:modelCatalogRefresh",
@@ -7492,7 +7936,9 @@
           "key": "usagePriceOverrides",
           "omit": true,
           "ok": true,
-          "outputOmit": ["usagePriceOverrides"]
+          "outputOmit": [
+            "usagePriceOverrides"
+          ]
         },
         {
           "name": "null:usagePriceOverrides",
@@ -7514,7 +7960,9 @@
           "key": "usageModelAliases",
           "omit": true,
           "ok": true,
-          "outputOmit": ["usageModelAliases"]
+          "outputOmit": [
+            "usageModelAliases"
+          ]
         },
         {
           "name": "null:usageModelAliases",
@@ -7536,7 +7984,9 @@
           "key": "threadPinning",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadPinning"]
+          "outputOmit": [
+            "threadPinning"
+          ]
         },
         {
           "name": "null:threadPinning",
@@ -7558,7 +8008,9 @@
           "key": "threadPinReorder",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadPinReorder"]
+          "outputOmit": [
+            "threadPinReorder"
+          ]
         },
         {
           "name": "null:threadPinReorder",
@@ -7580,7 +8032,9 @@
           "key": "threadActiveReorder",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadActiveReorder"]
+          "outputOmit": [
+            "threadActiveReorder"
+          ]
         },
         {
           "name": "null:threadActiveReorder",
@@ -7602,7 +8056,9 @@
           "key": "threadAutoSettleOptOut",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadAutoSettleOptOut"]
+          "outputOmit": [
+            "threadAutoSettleOptOut"
+          ]
         },
         {
           "name": "null:threadAutoSettleOptOut",
@@ -7624,7 +8080,9 @@
           "key": "threadProjectFromScratch",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadProjectFromScratch"]
+          "outputOmit": [
+            "threadProjectFromScratch"
+          ]
         },
         {
           "name": "null:threadProjectFromScratch",
@@ -7646,7 +8104,9 @@
           "key": "threadTitleRegeneration",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadTitleRegeneration"]
+          "outputOmit": [
+            "threadTitleRegeneration"
+          ]
         },
         {
           "name": "null:threadTitleRegeneration",
@@ -7668,7 +8128,9 @@
           "key": "threadVisitedTracking",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadVisitedTracking"]
+          "outputOmit": [
+            "threadVisitedTracking"
+          ]
         },
         {
           "name": "null:threadVisitedTracking",
@@ -7690,7 +8152,9 @@
           "key": "threadPullRequestLinking",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadPullRequestLinking"]
+          "outputOmit": [
+            "threadPullRequestLinking"
+          ]
         },
         {
           "name": "null:threadPullRequestLinking",
@@ -7712,7 +8176,9 @@
           "key": "serverResolvedCommandContext",
           "omit": true,
           "ok": true,
-          "outputOmit": ["serverResolvedCommandContext"]
+          "outputOmit": [
+            "serverResolvedCommandContext"
+          ]
         },
         {
           "name": "null:serverResolvedCommandContext",
@@ -7734,7 +8200,9 @@
           "key": "threadStop",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadStop"]
+          "outputOmit": [
+            "threadStop"
+          ]
         },
         {
           "name": "null:threadStop",
@@ -7756,7 +8224,9 @@
           "key": "localServerStop",
           "omit": true,
           "ok": true,
-          "outputOmit": ["localServerStop"]
+          "outputOmit": [
+            "localServerStop"
+          ]
         },
         {
           "name": "null:localServerStop",
@@ -7778,7 +8248,9 @@
           "key": "previewTunnelSetting",
           "omit": true,
           "ok": true,
-          "outputOmit": ["previewTunnelSetting"]
+          "outputOmit": [
+            "previewTunnelSetting"
+          ]
         },
         {
           "name": "null:previewTunnelSetting",
@@ -7800,7 +8272,9 @@
           "key": "threadPullRequests",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadPullRequests"]
+          "outputOmit": [
+            "threadPullRequests"
+          ]
         },
         {
           "name": "null:threadPullRequests",
@@ -7822,7 +8296,9 @@
           "key": "threadPullRequestWatch",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadPullRequestWatch"]
+          "outputOmit": [
+            "threadPullRequestWatch"
+          ]
         },
         {
           "name": "null:threadPullRequestWatch",
@@ -7844,7 +8320,9 @@
           "key": "pullRequestStackActions",
           "omit": true,
           "ok": true,
-          "outputOmit": ["pullRequestStackActions"]
+          "outputOmit": [
+            "pullRequestStackActions"
+          ]
         },
         {
           "name": "null:pullRequestStackActions",
@@ -7866,7 +8344,9 @@
           "key": "serverSelfUpdate",
           "omit": true,
           "ok": true,
-          "outputOmit": ["serverSelfUpdate"]
+          "outputOmit": [
+            "serverSelfUpdate"
+          ]
         },
         {
           "name": "null:serverSelfUpdate",
@@ -7909,7 +8389,9 @@
           "key": "npmReleaseLookup",
           "omit": true,
           "ok": true,
-          "outputOmit": ["npmReleaseLookup"]
+          "outputOmit": [
+            "npmReleaseLookup"
+          ]
         },
         {
           "name": "null:npmReleaseLookup",
@@ -7952,7 +8434,9 @@
           "key": "serverSelfUpdateProgress",
           "omit": true,
           "ok": true,
-          "outputOmit": ["serverSelfUpdateProgress"]
+          "outputOmit": [
+            "serverSelfUpdateProgress"
+          ]
         },
         {
           "name": "null:serverSelfUpdateProgress",
@@ -7974,7 +8458,9 @@
           "key": "serverUpdateStaging",
           "omit": true,
           "ok": true,
-          "outputOmit": ["serverUpdateStaging"]
+          "outputOmit": [
+            "serverUpdateStaging"
+          ]
         },
         {
           "name": "null:serverUpdateStaging",
@@ -7996,7 +8482,9 @@
           "key": "serverUpdateThreadContinuation",
           "omit": true,
           "ok": true,
-          "outputOmit": ["serverUpdateThreadContinuation"]
+          "outputOmit": [
+            "serverUpdateThreadContinuation"
+          ]
         },
         {
           "name": "null:serverUpdateThreadContinuation",
@@ -8018,7 +8506,9 @@
           "key": "agentActivityPublishing",
           "omit": true,
           "ok": true,
-          "outputOmit": ["agentActivityPublishing"]
+          "outputOmit": [
+            "agentActivityPublishing"
+          ]
         },
         {
           "name": "null:agentActivityPublishing",
@@ -8040,7 +8530,9 @@
           "key": "projectCloneTracking",
           "omit": true,
           "ok": true,
-          "outputOmit": ["projectCloneTracking"]
+          "outputOmit": [
+            "projectCloneTracking"
+          ]
         },
         {
           "name": "null:projectCloneTracking",
@@ -8062,7 +8554,9 @@
           "key": "projectOrganization",
           "omit": true,
           "ok": true,
-          "outputOmit": ["projectOrganization"]
+          "outputOmit": [
+            "projectOrganization"
+          ]
         },
         {
           "name": "null:projectOrganization",
@@ -8084,7 +8578,9 @@
           "key": "threadWorkspaceMoves",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadWorkspaceMoves"]
+          "outputOmit": [
+            "threadWorkspaceMoves"
+          ]
         },
         {
           "name": "null:threadWorkspaceMoves",
@@ -8106,7 +8602,9 @@
           "key": "ignoredFileListing",
           "omit": true,
           "ok": true,
-          "outputOmit": ["ignoredFileListing"]
+          "outputOmit": [
+            "ignoredFileListing"
+          ]
         },
         {
           "name": "null:ignoredFileListing",
@@ -8128,7 +8626,9 @@
           "key": "ignoredFileSearch",
           "omit": true,
           "ok": true,
-          "outputOmit": ["ignoredFileSearch"]
+          "outputOmit": [
+            "ignoredFileSearch"
+          ]
         },
         {
           "name": "null:ignoredFileSearch",
@@ -8150,7 +8650,9 @@
           "key": "environmentIcon",
           "omit": true,
           "ok": true,
-          "outputOmit": ["environmentIcon"]
+          "outputOmit": [
+            "environmentIcon"
+          ]
         },
         {
           "name": "null:environmentIcon",
@@ -8172,7 +8674,9 @@
           "key": "desktopAppUpdate",
           "omit": true,
           "ok": true,
-          "outputOmit": ["desktopAppUpdate"]
+          "outputOmit": [
+            "desktopAppUpdate"
+          ]
         },
         {
           "name": "null:desktopAppUpdate",
@@ -8194,7 +8698,9 @@
           "key": "desktopAppChannelSwitch",
           "omit": true,
           "ok": true,
-          "outputOmit": ["desktopAppChannelSwitch"]
+          "outputOmit": [
+            "desktopAppChannelSwitch"
+          ]
         },
         {
           "name": "null:desktopAppChannelSwitch",
@@ -8216,7 +8722,9 @@
           "key": "commandOutputStreaming",
           "omit": true,
           "ok": true,
-          "outputOmit": ["commandOutputStreaming"]
+          "outputOmit": [
+            "commandOutputStreaming"
+          ]
         },
         {
           "name": "null:commandOutputStreaming",
@@ -8238,7 +8746,9 @@
           "key": "serverBrowser",
           "omit": true,
           "ok": true,
-          "outputOmit": ["serverBrowser"]
+          "outputOmit": [
+            "serverBrowser"
+          ]
         },
         {
           "name": "null:serverBrowser",
@@ -8260,7 +8770,9 @@
           "key": "peerLinks",
           "omit": true,
           "ok": true,
-          "outputOmit": ["peerLinks"]
+          "outputOmit": [
+            "peerLinks"
+          ]
         },
         {
           "name": "null:peerLinks",
@@ -8282,7 +8794,9 @@
           "key": "mcpModeLimitHeader",
           "omit": true,
           "ok": true,
-          "outputOmit": ["mcpModeLimitHeader"]
+          "outputOmit": [
+            "mcpModeLimitHeader"
+          ]
         },
         {
           "name": "null:mcpModeLimitHeader",
@@ -8304,7 +8818,9 @@
           "key": "linkFence",
           "omit": true,
           "ok": true,
-          "outputOmit": ["linkFence"]
+          "outputOmit": [
+            "linkFence"
+          ]
         },
         {
           "name": "null:linkFence",
@@ -8326,7 +8842,9 @@
           "key": "linkThreadStream",
           "omit": true,
           "ok": true,
-          "outputOmit": ["linkThreadStream"]
+          "outputOmit": [
+            "linkThreadStream"
+          ]
         },
         {
           "name": "null:linkThreadStream",
@@ -8348,7 +8866,9 @@
           "key": "linkClientPairing",
           "omit": true,
           "ok": true,
-          "outputOmit": ["linkClientPairing"]
+          "outputOmit": [
+            "linkClientPairing"
+          ]
         },
         {
           "name": "null:linkClientPairing",
@@ -8370,7 +8890,9 @@
           "key": "linkPairingForLink",
           "omit": true,
           "ok": true,
-          "outputOmit": ["linkPairingForLink"]
+          "outputOmit": [
+            "linkPairingForLink"
+          ]
         },
         {
           "name": "null:linkPairingForLink",
@@ -8392,7 +8914,9 @@
           "key": "threadImport",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadImport"]
+          "outputOmit": [
+            "threadImport"
+          ]
         },
         {
           "name": "null:threadImport",
@@ -8414,7 +8938,9 @@
           "key": "mcpApprovalCodes",
           "omit": true,
           "ok": true,
-          "outputOmit": ["mcpApprovalCodes"]
+          "outputOmit": [
+            "mcpApprovalCodes"
+          ]
         },
         {
           "name": "null:mcpApprovalCodes",
@@ -8436,7 +8962,9 @@
           "key": "peerLinkPairingCodes",
           "omit": true,
           "ok": true,
-          "outputOmit": ["peerLinkPairingCodes"]
+          "outputOmit": [
+            "peerLinkPairingCodes"
+          ]
         },
         {
           "name": "null:peerLinkPairingCodes",
@@ -8458,7 +8986,9 @@
           "key": "mcpHostedApproval",
           "omit": true,
           "ok": true,
-          "outputOmit": ["mcpHostedApproval"]
+          "outputOmit": [
+            "mcpHostedApproval"
+          ]
         },
         {
           "name": "null:mcpHostedApproval",
@@ -8480,7 +9010,9 @@
           "key": "triage",
           "omit": true,
           "ok": true,
-          "outputOmit": ["triage"]
+          "outputOmit": [
+            "triage"
+          ]
         },
         {
           "name": "null:triage",
@@ -8502,7 +9034,9 @@
           "key": "oneTimeSchedules",
           "omit": true,
           "ok": true,
-          "outputOmit": ["oneTimeSchedules"]
+          "outputOmit": [
+            "oneTimeSchedules"
+          ]
         },
         {
           "name": "null:oneTimeSchedules",
@@ -8524,7 +9058,9 @@
           "key": "freshContext",
           "omit": true,
           "ok": true,
-          "outputOmit": ["freshContext"]
+          "outputOmit": [
+            "freshContext"
+          ]
         },
         {
           "name": "null:freshContext",
@@ -8546,7 +9082,9 @@
           "key": "scheduledTaskThreadModes",
           "omit": true,
           "ok": true,
-          "outputOmit": ["scheduledTaskThreadModes"]
+          "outputOmit": [
+            "scheduledTaskThreadModes"
+          ]
         },
         {
           "name": "null:scheduledTaskThreadModes",
@@ -8568,7 +9106,9 @@
           "key": "voiceTranscription",
           "omit": true,
           "ok": true,
-          "outputOmit": ["voiceTranscription"]
+          "outputOmit": [
+            "voiceTranscription"
+          ]
         },
         {
           "name": "null:voiceTranscription",
@@ -8590,7 +9130,9 @@
           "key": "cloudVoiceTranscription",
           "omit": true,
           "ok": true,
-          "outputOmit": ["cloudVoiceTranscription"]
+          "outputOmit": [
+            "cloudVoiceTranscription"
+          ]
         },
         {
           "name": "null:cloudVoiceTranscription",
@@ -8612,7 +9154,9 @@
           "key": "shellThreadFamilies",
           "omit": true,
           "ok": true,
-          "outputOmit": ["shellThreadFamilies"]
+          "outputOmit": [
+            "shellThreadFamilies"
+          ]
         },
         {
           "name": "null:shellThreadFamilies",
@@ -8634,7 +9178,9 @@
           "key": "shellOlderSettled",
           "omit": true,
           "ok": true,
-          "outputOmit": ["shellOlderSettled"]
+          "outputOmit": [
+            "shellOlderSettled"
+          ]
         },
         {
           "name": "null:shellOlderSettled",
@@ -8656,7 +9202,9 @@
           "key": "htmlPreviewTheme",
           "omit": true,
           "ok": true,
-          "outputOmit": ["htmlPreviewTheme"]
+          "outputOmit": [
+            "htmlPreviewTheme"
+          ]
         },
         {
           "name": "null:htmlPreviewTheme",
@@ -8678,7 +9226,9 @@
           "key": "linkedThreadRefreshes",
           "omit": true,
           "ok": true,
-          "outputOmit": ["linkedThreadRefreshes"]
+          "outputOmit": [
+            "linkedThreadRefreshes"
+          ]
         },
         {
           "name": "null:linkedThreadRefreshes",
@@ -8700,7 +9250,9 @@
           "key": "agentFeedback",
           "omit": true,
           "ok": true,
-          "outputOmit": ["agentFeedback"]
+          "outputOmit": [
+            "agentFeedback"
+          ]
         },
         {
           "name": "null:agentFeedback",
@@ -8722,7 +9274,9 @@
           "key": "issueLinkedThreads",
           "omit": true,
           "ok": true,
-          "outputOmit": ["issueLinkedThreads"]
+          "outputOmit": [
+            "issueLinkedThreads"
+          ]
         },
         {
           "name": "null:issueLinkedThreads",
@@ -8744,7 +9298,9 @@
           "key": "issueTrackerAccounts",
           "omit": true,
           "ok": true,
-          "outputOmit": ["issueTrackerAccounts"]
+          "outputOmit": [
+            "issueTrackerAccounts"
+          ]
         },
         {
           "name": "null:issueTrackerAccounts",
@@ -8765,7 +9321,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -9183,7 +9743,9 @@
           "key": "orchestrationProtocolVersion",
           "omit": true,
           "ok": true,
-          "outputOmit": ["orchestrationProtocolVersion"]
+          "outputOmit": [
+            "orchestrationProtocolVersion"
+          ]
         },
         {
           "name": "null:orchestrationProtocolVersion",
@@ -9222,7 +9784,9 @@
           "key": "databaseMigration",
           "omit": true,
           "ok": true,
-          "outputOmit": ["databaseMigration"]
+          "outputOmit": [
+            "databaseMigration"
+          ]
         },
         {
           "name": "null:databaseMigration",
@@ -9281,7 +9845,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -9406,7 +9974,9 @@
           "key": "webUrl",
           "omit": true,
           "ok": true,
-          "outputOmit": ["webUrl"]
+          "outputOmit": [
+            "webUrl"
+          ]
         },
         {
           "name": "null:webUrl",
@@ -9452,7 +10022,9 @@
           "key": "rootPath",
           "omit": true,
           "ok": true,
-          "outputOmit": ["rootPath"]
+          "outputOmit": [
+            "rootPath"
+          ]
         },
         {
           "name": "null:rootPath",
@@ -9498,7 +10070,9 @@
           "key": "displayName",
           "omit": true,
           "ok": true,
-          "outputOmit": ["displayName"]
+          "outputOmit": [
+            "displayName"
+          ]
         },
         {
           "name": "null:displayName",
@@ -9544,7 +10118,9 @@
           "key": "provider",
           "omit": true,
           "ok": true,
-          "outputOmit": ["provider"]
+          "outputOmit": [
+            "provider"
+          ]
         },
         {
           "name": "null:provider",
@@ -9587,7 +10163,9 @@
           "key": "owner",
           "omit": true,
           "ok": true,
-          "outputOmit": ["owner"]
+          "outputOmit": [
+            "owner"
+          ]
         },
         {
           "name": "null:owner",
@@ -9633,7 +10211,9 @@
           "key": "name",
           "omit": true,
           "ok": true,
-          "outputOmit": ["name"]
+          "outputOmit": [
+            "name"
+          ]
         },
         {
           "name": "null:name",
@@ -9678,7 +10258,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -9797,7 +10381,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -9916,7 +10504,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -10043,7 +10635,9 @@
           "key": "otlpTracesUrl",
           "omit": true,
           "ok": true,
-          "outputOmit": ["otlpTracesUrl"]
+          "outputOmit": [
+            "otlpTracesUrl"
+          ]
         },
         {
           "name": "null:otlpTracesUrl",
@@ -10092,7 +10686,9 @@
           "key": "otlpTracesSource",
           "omit": true,
           "ok": true,
-          "outputOmit": ["otlpTracesSource"]
+          "outputOmit": [
+            "otlpTracesSource"
+          ]
         },
         {
           "name": "null:otlpTracesSource",
@@ -10138,7 +10734,9 @@
           "key": "otlpTracesVariable",
           "omit": true,
           "ok": true,
-          "outputOmit": ["otlpTracesVariable"]
+          "outputOmit": [
+            "otlpTracesVariable"
+          ]
         },
         {
           "name": "null:otlpTracesVariable",
@@ -10250,7 +10848,9 @@
           "key": "relayTracingAllowed",
           "omit": true,
           "ok": true,
-          "outputOmit": ["relayTracingAllowed"]
+          "outputOmit": [
+            "relayTracingAllowed"
+          ]
         },
         {
           "name": "null:relayTracingAllowed",
@@ -10373,7 +10973,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -10508,7 +11112,10 @@
             },
             "auth": {
               "policy": "remote-reachable",
-              "bootstrapMethods": ["desktop-bootstrap", "one-time-token"],
+              "bootstrapMethods": [
+                "desktop-bootstrap",
+                "one-time-token"
+              ],
               "sessionMethods": [
                 "browser-session-cookie",
                 "bearer-access-token",
@@ -10523,7 +11130,10 @@
             "keybindings": [],
             "issues": [],
             "providers": [],
-            "availableEditors": ["cursor", "vscode"],
+            "availableEditors": [
+              "cursor",
+              "vscode"
+            ],
             "remoteOpenTargets": [],
             "directEndpoints": [],
             "observability": {
@@ -10818,7 +11428,10 @@
             },
             "auth": {
               "policy": "remote-reachable",
-              "bootstrapMethods": ["desktop-bootstrap", "one-time-token"],
+              "bootstrapMethods": [
+                "desktop-bootstrap",
+                "one-time-token"
+              ],
               "sessionMethods": [
                 "browser-session-cookie",
                 "bearer-access-token",
@@ -10833,7 +11446,10 @@
             "keybindings": [],
             "issues": [],
             "providers": [],
-            "availableEditors": ["cursor", "vscode"],
+            "availableEditors": [
+              "cursor",
+              "vscode"
+            ],
             "remoteOpenTargets": [],
             "directEndpoints": [],
             "observability": {
@@ -11130,7 +11746,10 @@
             },
             "auth": {
               "policy": "remote-reachable",
-              "bootstrapMethods": ["desktop-bootstrap", "one-time-token"],
+              "bootstrapMethods": [
+                "desktop-bootstrap",
+                "one-time-token"
+              ],
               "sessionMethods": [
                 "browser-session-cookie",
                 "bearer-access-token",
@@ -11144,7 +11763,10 @@
             "keybindings": [],
             "issues": [],
             "providers": [],
-            "availableEditors": ["cursor", "vscode"],
+            "availableEditors": [
+              "cursor",
+              "vscode"
+            ],
             "observability": {
               "logsDirectoryPath": "/home/u/.t3/logs",
               "localTracingEnabled": true,
@@ -11311,7 +11933,304 @@
               "disabledSkills": []
             }
           },
-          "ok": false
+          "ok": true,
+          "output": {
+            "environment": {
+              "environmentId": "env-1",
+              "label": "Studio",
+              "platform": {
+                "os": "linux",
+                "arch": "x64",
+                "machine": "server"
+              },
+              "serverVersion": "0.0.99",
+              "orchestrationProtocolVersion": 2,
+              "databaseMigration": 131,
+              "capabilities": {
+                "repositoryIdentity": true,
+                "connectionProbe": true,
+                "accessTokenRenewal": true,
+                "attachmentUploads": true,
+                "questionAttachments": true,
+                "fileAttachments": {
+                  "maxUploadBytes": 10485760
+                },
+                "pullRequests": true,
+                "pullRequestChecks": true,
+                "issues": true,
+                "sideChats": true,
+                "vcsBranchStatus": true,
+                "inlineMessageContext": true,
+                "requiredWorktreeBootstrap": true,
+                "threadSettlement": true,
+                "threadAutoSettlement": true,
+                "storageCleanup": true,
+                "storageCleanupRun": true,
+                "databaseStorage": true,
+                "otlpEndpointCheck": true,
+                "secretSourceCheck": true,
+                "projectWorktreeCleanup": true,
+                "settledWorktreeCleanup": true,
+                "worktreesDirectory": true,
+                "fastWorktreeCheckout": true,
+                "threadAutoSettlementScope": true,
+                "threadRestartContinuation": true,
+                "projectSettingsOverrides": true,
+                "projectProviderInstanceOverrides": true,
+                "threadSnooze": true,
+                "threadForceStop": true,
+                "hostPressure": true,
+                "environmentThemes": true,
+                "usageLimitSources": true,
+                "providerWorkspaceSnapshotsOnDemand": true,
+                "modelCatalogRefresh": true,
+                "usagePriceOverrides": true,
+                "usageModelAliases": true,
+                "threadPinning": true,
+                "threadPinReorder": true,
+                "threadActiveReorder": true,
+                "threadAutoSettleOptOut": true,
+                "threadProjectFromScratch": true,
+                "threadTitleRegeneration": true,
+                "threadVisitedTracking": true,
+                "threadPullRequestLinking": true,
+                "serverResolvedCommandContext": true,
+                "threadStop": true,
+                "localServerStop": true,
+                "previewTunnelSetting": true,
+                "threadPullRequests": true,
+                "threadPullRequestWatch": true,
+                "pullRequestStackActions": true,
+                "serverSelfUpdate": "respawn",
+                "npmReleaseLookup": true,
+                "serverSelfUpdateProgress": true,
+                "serverUpdateStaging": true,
+                "serverUpdateThreadContinuation": true,
+                "agentActivityPublishing": true,
+                "projectCloneTracking": true,
+                "projectOrganization": true,
+                "threadWorkspaceMoves": true,
+                "ignoredFileListing": true,
+                "ignoredFileSearch": true,
+                "environmentIcon": true,
+                "desktopAppUpdate": true,
+                "desktopAppChannelSwitch": true,
+                "commandOutputStreaming": true,
+                "serverBrowser": true,
+                "peerLinks": true,
+                "mcpModeLimitHeader": true,
+                "linkFence": true,
+                "linkThreadStream": true,
+                "linkClientPairing": true,
+                "linkPairingForLink": true,
+                "threadImport": true,
+                "mcpApprovalCodes": true,
+                "peerLinkPairingCodes": true,
+                "mcpHostedApproval": true,
+                "triage": true,
+                "oneTimeSchedules": true,
+                "freshContext": true,
+                "scheduledTaskThreadModes": true,
+                "voiceTranscription": true,
+                "cloudVoiceTranscription": true,
+                "shellThreadFamilies": true,
+                "shellOlderSettled": true,
+                "htmlPreviewTheme": true,
+                "linkedThreadRefreshes": true,
+                "agentFeedback": true,
+                "issueLinkedThreads": true,
+                "issueTrackerAccounts": true
+              }
+            },
+            "auth": {
+              "policy": "remote-reachable",
+              "bootstrapMethods": [
+                "desktop-bootstrap",
+                "one-time-token"
+              ],
+              "sessionMethods": [
+                "browser-session-cookie",
+                "bearer-access-token",
+                "dpop-access-token"
+              ],
+              "sessionCookieName": "t3_session",
+              "serverUpdateScope": "environment:maintain"
+            },
+            "cwd": "/home/u/project",
+            "keybindingsConfigPath": "/home/u/.t3/keybindings.json",
+            "keybindings": [],
+            "issues": [],
+            "providers": [],
+            "availableEditors": [
+              "cursor",
+              "vscode"
+            ],
+            "observability": {
+              "logsDirectoryPath": "/home/u/.t3/logs",
+              "localTracingEnabled": true,
+              "otlpTracesUrl": "http://127.0.0.1:4318/v1/traces",
+              "otlpTracesSource": "environment",
+              "otlpTracesVariable": "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+              "otlpTracesEnabled": true,
+              "otlpMetricsEnabled": false,
+              "otlpLogsEnabled": false,
+              "relayTracingAllowed": true
+            },
+            "settings": {
+              "favorites": null,
+              "providerModelPreferences": null,
+              "worktreeCleanup": null,
+              "storageCleanup": {
+                "worktreeKeepWhen": "uncommitted-changes",
+                "worktreeAfterDays": null,
+                "worktreeSettledAfterDays": null,
+                "worktreeOnMerge": false,
+                "worktreeOnDelete": false,
+                "worktreeUnchanged": false,
+                "browserArtifactsAfterDays": null,
+                "logsAfterDays": null
+              },
+              "worktreesDirectory": "",
+              "fastWorktreeCheckout": false,
+              "previousWorktreesDirectories": [],
+              "responseStreamingMode": "paragraph",
+              "agentFeedback": {
+                "mode": "off"
+              },
+              "enableProviderUpdateChecks": true,
+              "continueThreadsAfterServerUpdate": true,
+              "keepAwakeWhileAgentsWork": true,
+              "requireConnectDeviceApproval": false,
+              "enableAgentBrowserAccess": true,
+              "enablePreviewTunnel": true,
+              "cloudSpeechCredentials": {
+                "openai": "",
+                "xai": "",
+                "openrouter": ""
+              },
+              "speechModelId": "handy-computer/parakeet-unified-en-0.6b-gguf",
+              "speechAcceleration": "auto",
+              "speechModelUnloadTimeout": "min_15",
+              "speechProjectCustomWords": [],
+              "speechPostProcessingModelSelection": null,
+              "projectAgentBrowserAccessOverrides": {},
+              "defaultAutoPull": false,
+              "defaultProjectScripts": [],
+              "projectScriptOverrides": {},
+              "projectAutoPullOverrides": {},
+              "defaultModelSelection": null,
+              "fallbackModelSelection": null,
+              "defaultRuntimeMode": "full-access",
+              "projectSettingsOverrides": {},
+              "projectSettingsFolded": false,
+              "providerDisplayNamesMigrated": false,
+              "enableAgentDeviceAccess": false,
+              "enableDeviceSupport": false,
+              "deviceOnboardingCompleted": false,
+              "githubStarPromptDismissed": false,
+              "deviceHosts": [],
+              "easDeviceHosts": [],
+              "simlockDeviceHosts": [],
+              "simlockDeviceHostsEnabled": false,
+              "sidebarAutoSettleAfterDays": 7,
+              "compactIdleThreads": false,
+              "snoozeLimitedThreads": false,
+              "autoResumeLimitedThreads": false,
+              "snoozePresets": [
+                {
+                  "kind": "after",
+                  "minutes": 60
+                },
+                {
+                  "kind": "after",
+                  "minutes": 180
+                },
+                {
+                  "kind": "at",
+                  "day": "today",
+                  "time": "18:00"
+                },
+                {
+                  "kind": "at",
+                  "day": "tomorrow",
+                  "time": "09:00"
+                },
+                {
+                  "kind": "at",
+                  "day": "monday",
+                  "time": "09:00"
+                }
+              ],
+              "hiddenThreadTags": [],
+              "hideTaggedThreads": false,
+              "guestSharingEnabled": false,
+              "linkedEnvironmentsEnabled": false,
+              "workflowsEnabled": false,
+              "workflowSkippedRunsKept": 500,
+              "promptSuggestionsEnabled": false,
+              "mcpGatewayEnabled": false,
+              "sidebarAutoSettleKeepPullRequests": false,
+              "sidebarAutoSettleOnMerge": true,
+              "backgroundActivity": {
+                "schemaVersion": 1,
+                "profile": "balanced",
+                "overrides": {}
+              },
+              "automaticGitFetchInterval": 30000,
+              "providerHealthRefreshInterval": 300000,
+              "backgroundActivityProfile": "balanced",
+              "defaultTheme": "",
+              "defaultThemeSetAt": "",
+              "defaultAppearance": "",
+              "defaultAppearanceSetAt": "",
+              "environmentIcon": null,
+              "newWorktreesStartFromOrigin": true,
+              "worktreeSubmodules": null,
+              "addProjectBaseDirectory": "",
+              "ghqCloneLayout": false,
+              "textGenerationModelSelection": {
+                "instanceId": "codex",
+                "model": "gpt-6-luna",
+                "options": [
+                  {
+                    "id": "reasoningEffort",
+                    "value": "low"
+                  }
+                ]
+              },
+              "threadTitleInstructions": "",
+              "branchNamingMode": "static",
+              "branchNamePrefix": "t3",
+              "branchNameInstructions": "",
+              "removeAgentCreditsOnMerge": false,
+              "sourceControlWritingStyle": {
+                "mode": "repo_conventions",
+                "customInstructions": "",
+                "followChangeRequestTemplates": true
+              },
+              "sourceControlWriterModelSelection": null,
+              "reviewGuidesEnabled": false,
+              "reviewGuideModelSelection": null,
+              "reviewGuideInstructions": "",
+              "pullRequestMergeMethod": null,
+              "providerInstances": {},
+              "observability": {
+                "otlpTracesUrl": "",
+                "otlpMetricsUrl": "",
+                "otlpLogsUrl": ""
+              },
+              "sourceControlHosts": {},
+              "offeredSourceControlProviders": {},
+              "usageLimitSources": {},
+              "textGenerators": {},
+              "secretProviders": {},
+              "usageHistoryRetentionDays": 92,
+              "usagePriceOverrides": {},
+              "usageModelAliases": {},
+              "mcpServers": {},
+              "disabledSkills": []
+            }
+          }
         }
       ],
       "mutations": [
@@ -11408,7 +12327,9 @@
           "key": "hostname",
           "omit": true,
           "ok": true,
-          "outputOmit": ["hostname"]
+          "outputOmit": [
+            "hostname"
+          ]
         },
         {
           "name": "null:hostname",
@@ -11597,7 +12518,11 @@
           "name": "arrayWithUnknown:availableEditors",
           "base": 0,
           "key": "availableEditors",
-          "set": ["cursor", "vscode", "__unknown_value__"],
+          "set": [
+            "cursor",
+            "vscode",
+            "__unknown_value__"
+          ],
           "ok": true
         },
         {
@@ -11606,7 +12531,9 @@
           "key": "remoteOpenTargets",
           "omit": true,
           "ok": true,
-          "outputOmit": ["remoteOpenTargets"]
+          "outputOmit": [
+            "remoteOpenTargets"
+          ]
         },
         {
           "name": "null:remoteOpenTargets",
@@ -11628,7 +12555,9 @@
           "key": "directEndpoints",
           "omit": true,
           "ok": true,
-          "outputOmit": ["directEndpoints"]
+          "outputOmit": [
+            "directEndpoints"
+          ]
         },
         {
           "name": "null:directEndpoints",
@@ -11692,7 +12621,9 @@
           "key": "shellResumeCompletionMarker",
           "omit": true,
           "ok": true,
-          "outputOmit": ["shellResumeCompletionMarker"]
+          "outputOmit": [
+            "shellResumeCompletionMarker"
+          ]
         },
         {
           "name": "null:shellResumeCompletionMarker",
@@ -11714,7 +12645,9 @@
           "key": "shellThreadFamilies",
           "omit": true,
           "ok": true,
-          "outputOmit": ["shellThreadFamilies"]
+          "outputOmit": [
+            "shellThreadFamilies"
+          ]
         },
         {
           "name": "null:shellThreadFamilies",
@@ -11736,7 +12669,9 @@
           "key": "threadLinkMetadata",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadLinkMetadata"]
+          "outputOmit": [
+            "threadLinkMetadata"
+          ]
         },
         {
           "name": "null:threadLinkMetadata",
@@ -11758,7 +12693,9 @@
           "key": "shellOlderSettled",
           "omit": true,
           "ok": true,
-          "outputOmit": ["shellOlderSettled"]
+          "outputOmit": [
+            "shellOlderSettled"
+          ]
         },
         {
           "name": "null:shellOlderSettled",
@@ -11780,7 +12717,9 @@
           "key": "shellRevealInFileManager",
           "omit": true,
           "ok": true,
-          "outputOmit": ["shellRevealInFileManager"]
+          "outputOmit": [
+            "shellRevealInFileManager"
+          ]
         },
         {
           "name": "null:shellRevealInFileManager",
@@ -11802,7 +12741,9 @@
           "key": "threadResumeCompletionMarker",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadResumeCompletionMarker"]
+          "outputOmit": [
+            "threadResumeCompletionMarker"
+          ]
         },
         {
           "name": "null:threadResumeCompletionMarker",
@@ -11824,7 +12765,9 @@
           "key": "threadSnapshotPagination",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadSnapshotPagination"]
+          "outputOmit": [
+            "threadSnapshotPagination"
+          ]
         },
         {
           "name": "null:threadSnapshotPagination",
@@ -11846,7 +12789,9 @@
           "key": "threadFind",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadFind"]
+          "outputOmit": [
+            "threadFind"
+          ]
         },
         {
           "name": "null:threadFind",
@@ -11868,7 +12813,9 @@
           "key": "threadFindProgressive",
           "omit": true,
           "ok": true,
-          "outputOmit": ["threadFindProgressive"]
+          "outputOmit": [
+            "threadFindProgressive"
+          ]
         },
         {
           "name": "null:threadFindProgressive",
@@ -11890,7 +12837,9 @@
           "key": "secretProviderSettings",
           "omit": true,
           "ok": true,
-          "outputOmit": ["secretProviderSettings"]
+          "outputOmit": [
+            "secretProviderSettings"
+          ]
         },
         {
           "name": "null:secretProviderSettings",
@@ -11912,7 +12861,9 @@
           "key": "secretReferences",
           "omit": true,
           "ok": true,
-          "outputOmit": ["secretReferences"]
+          "outputOmit": [
+            "secretReferences"
+          ]
         },
         {
           "name": "null:secretReferences",
@@ -11934,7 +12885,9 @@
           "key": "secretRequestReferences",
           "omit": true,
           "ok": true,
-          "outputOmit": ["secretRequestReferences"]
+          "outputOmit": [
+            "secretRequestReferences"
+          ]
         },
         {
           "name": "null:secretRequestReferences",
@@ -11956,7 +12909,9 @@
           "key": "scratchWorkspaceRoot",
           "omit": true,
           "ok": true,
-          "outputOmit": ["scratchWorkspaceRoot"]
+          "outputOmit": [
+            "scratchWorkspaceRoot"
+          ]
         },
         {
           "name": "null:scratchWorkspaceRoot",
@@ -12002,7 +12957,9 @@
           "key": "newProjectsRoot",
           "omit": true,
           "ok": true,
-          "outputOmit": ["newProjectsRoot"]
+          "outputOmit": [
+            "newProjectsRoot"
+          ]
         },
         {
           "name": "null:newProjectsRoot",
@@ -12048,7 +13005,9 @@
           "key": "serverTime",
           "omit": true,
           "ok": true,
-          "outputOmit": ["serverTime"]
+          "outputOmit": [
+            "serverTime"
+          ]
         },
         {
           "name": "null:serverTime",
@@ -12199,7 +13158,11 @@
           "base": 0,
           "key": "__futureField__",
           "set": {
-            "nested": [1, "two", null]
+            "nested": [
+              1,
+              "two",
+              null
+            ]
           },
           "ok": true
         }
@@ -12411,50 +13374,95 @@
       },
       {
         "name": "authScopeResponse",
-        "args": ["orchestration:read"],
+        "args": [
+          "orchestration:read"
+        ],
         "output": {
-          "scopes": ["orchestration:read"],
-          "permissions": ["orchestration:read"]
+          "scopes": [
+            "orchestration:read"
+          ],
+          "permissions": [
+            "orchestration:read"
+          ]
         }
       },
       {
         "name": "authScopeResponse",
-        "args": ["orchestration:operate"],
+        "args": [
+          "orchestration:operate"
+        ],
         "output": {
-          "scopes": ["orchestration:operate"],
-          "permissions": ["orchestration:operate"]
+          "scopes": [
+            "orchestration:operate"
+          ],
+          "permissions": [
+            "orchestration:operate"
+          ]
         }
       },
       {
         "name": "authScopeResponse",
-        "args": ["terminal:operate"],
+        "args": [
+          "terminal:operate"
+        ],
         "output": {
-          "scopes": ["terminal:operate"],
-          "permissions": ["terminal:operate"]
+          "scopes": [
+            "terminal:operate"
+          ],
+          "permissions": [
+            "terminal:operate"
+          ]
         }
       },
       {
         "name": "authScopeResponse",
-        "args": ["review:write"],
+        "args": [
+          "review:write"
+        ],
         "output": {
-          "scopes": ["review:write"],
-          "permissions": ["review:write"]
+          "scopes": [
+            "review:write"
+          ],
+          "permissions": [
+            "review:write"
+          ]
         }
       },
       {
         "name": "authScopeResponse",
-        "args": ["relay:write", "access:read"],
+        "args": [
+          "relay:write",
+          "access:read"
+        ],
         "output": {
-          "scopes": ["relay:write", "access:read"],
-          "permissions": ["relay:write", "access:read"]
+          "scopes": [
+            "relay:write",
+            "access:read"
+          ],
+          "permissions": [
+            "relay:write",
+            "access:read"
+          ]
         }
       },
       {
         "name": "authScopeResponse",
-        "args": ["orchestration:read", "orchestration:operate", "terminal:operate"],
+        "args": [
+          "orchestration:read",
+          "orchestration:operate",
+          "terminal:operate"
+        ],
         "output": {
-          "scopes": ["orchestration:read", "orchestration:operate", "terminal:operate"],
-          "permissions": ["orchestration:read", "orchestration:operate", "terminal:operate"]
+          "scopes": [
+            "orchestration:read",
+            "orchestration:operate",
+            "terminal:operate"
+          ],
+          "permissions": [
+            "orchestration:read",
+            "orchestration:operate",
+            "terminal:operate"
+          ]
         }
       },
       {
@@ -13385,7 +14393,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "orchestration:read"
         },
@@ -13396,7 +14406,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "orchestration:operate"
         },
@@ -13407,7 +14419,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "settings:write"
         },
@@ -13418,7 +14432,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "providers:manage"
         },
@@ -13429,7 +14445,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "environment:maintain"
         },
@@ -13440,7 +14458,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "preview:operate"
         },
@@ -13451,7 +14471,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "diagnostics:read"
         },
@@ -13462,7 +14484,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "terminal:read"
         },
@@ -13473,7 +14497,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "terminal:operate"
         },
@@ -13484,7 +14510,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "filesystem:read"
         },
@@ -13495,7 +14523,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "filesystem:write"
         },
@@ -13506,7 +14536,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "review:write"
         },
@@ -13517,7 +14549,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "source-control:write"
         },
@@ -13528,7 +14562,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "access:read"
         },
@@ -13539,7 +14575,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "access:write"
         },
@@ -13550,7 +14588,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "relay:read"
         },
@@ -13561,7 +14601,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "relay:write"
         },
@@ -13572,7 +14614,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"]
+            "scopes": [
+              "orchestration:read"
+            ]
           },
           "scope": "relay:configure"
         },
@@ -13583,7 +14627,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "orchestration:read"
         },
@@ -13594,7 +14640,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "orchestration:operate"
         },
@@ -13605,7 +14653,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "settings:write"
         },
@@ -13616,7 +14666,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "providers:manage"
         },
@@ -13627,7 +14679,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "environment:maintain"
         },
@@ -13638,7 +14692,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "preview:operate"
         },
@@ -13649,7 +14705,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "diagnostics:read"
         },
@@ -13660,7 +14718,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "terminal:read"
         },
@@ -13671,7 +14731,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "terminal:operate"
         },
@@ -13682,7 +14744,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "filesystem:read"
         },
@@ -13693,7 +14757,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "filesystem:write"
         },
@@ -13704,7 +14770,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "review:write"
         },
@@ -13715,7 +14783,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "source-control:write"
         },
@@ -13726,7 +14796,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "access:read"
         },
@@ -13737,7 +14809,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "access:write"
         },
@@ -13748,7 +14822,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "relay:read"
         },
@@ -13759,7 +14835,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "relay:write"
         },
@@ -13770,7 +14848,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"]
+            "scopes": [
+              "orchestration:operate"
+            ]
           },
           "scope": "relay:configure"
         },
@@ -13781,7 +14861,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13795,7 +14877,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13809,7 +14893,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13823,7 +14909,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13837,7 +14925,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13851,7 +14941,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13865,7 +14957,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13879,7 +14973,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13893,7 +14989,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13907,7 +15005,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13921,7 +15021,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13935,7 +15037,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13949,7 +15053,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13963,7 +15069,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13977,7 +15085,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -13991,7 +15101,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -14005,7 +15117,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -14019,7 +15133,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:operate"],
+            "scopes": [
+              "orchestration:operate"
+            ],
             "auth": {
               "serverUpdateScope": "environment:maintain"
             }
@@ -14033,7 +15149,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "orchestration:read"
         },
@@ -14044,7 +15162,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "orchestration:operate"
         },
@@ -14055,7 +15175,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "settings:write"
         },
@@ -14066,7 +15188,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "providers:manage"
         },
@@ -14077,7 +15201,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "environment:maintain"
         },
@@ -14088,7 +15214,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "preview:operate"
         },
@@ -14099,7 +15227,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "diagnostics:read"
         },
@@ -14110,7 +15240,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "terminal:read"
         },
@@ -14121,7 +15253,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "terminal:operate"
         },
@@ -14132,7 +15266,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "filesystem:read"
         },
@@ -14143,7 +15279,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "filesystem:write"
         },
@@ -14154,7 +15292,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "review:write"
         },
@@ -14165,7 +15305,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "source-control:write"
         },
@@ -14176,7 +15318,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "access:read"
         },
@@ -14187,7 +15331,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "access:write"
         },
@@ -14198,7 +15344,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "relay:read"
         },
@@ -14209,7 +15357,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "relay:write"
         },
@@ -14220,7 +15370,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["terminal:operate"]
+            "scopes": [
+              "terminal:operate"
+            ]
           },
           "scope": "relay:configure"
         },
@@ -14231,7 +15383,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "orchestration:read"
@@ -14243,7 +15397,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "orchestration:operate"
@@ -14255,7 +15411,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "settings:write"
@@ -14267,7 +15425,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "providers:manage"
@@ -14279,7 +15439,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "environment:maintain"
@@ -14291,7 +15453,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "preview:operate"
@@ -14303,7 +15467,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "diagnostics:read"
@@ -14315,7 +15481,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "terminal:read"
@@ -14327,7 +15495,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "terminal:operate"
@@ -14339,7 +15509,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "filesystem:read"
@@ -14351,7 +15523,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "filesystem:write"
@@ -14363,7 +15537,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "review:write"
@@ -14375,7 +15551,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "source-control:write"
@@ -14387,7 +15565,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "access:read"
@@ -14399,7 +15579,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "access:write"
@@ -14411,7 +15593,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "relay:read"
@@ -14423,7 +15607,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "relay:write"
@@ -14435,7 +15621,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "scopes": ["orchestration:read"],
+            "scopes": [
+              "orchestration:read"
+            ],
             "permissions": []
           },
           "scope": "relay:configure"
@@ -14447,7 +15635,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "orchestration:read"
         },
@@ -14458,7 +15649,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "orchestration:operate"
         },
@@ -14469,7 +15663,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "settings:write"
         },
@@ -14480,7 +15677,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "providers:manage"
         },
@@ -14491,7 +15691,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "environment:maintain"
         },
@@ -14502,7 +15705,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "preview:operate"
         },
@@ -14513,7 +15719,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "diagnostics:read"
         },
@@ -14524,7 +15733,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "terminal:read"
         },
@@ -14535,7 +15747,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "terminal:operate"
         },
@@ -14546,7 +15761,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "filesystem:read"
         },
@@ -14557,7 +15775,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "filesystem:write"
         },
@@ -14568,7 +15789,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "review:write"
         },
@@ -14579,7 +15803,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "source-control:write"
         },
@@ -14590,7 +15817,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "access:read"
         },
@@ -14601,7 +15831,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "access:write"
         },
@@ -14612,7 +15845,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "relay:read"
         },
@@ -14623,7 +15859,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "relay:write"
         },
@@ -14634,7 +15873,10 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "orchestration:operate"]
+            "permissions": [
+              "orchestration:read",
+              "orchestration:operate"
+            ]
           },
           "scope": "relay:configure"
         },
@@ -14645,7 +15887,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "orchestration:read"
         },
@@ -14656,7 +15902,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "orchestration:operate"
         },
@@ -14667,7 +15917,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "settings:write"
         },
@@ -14678,7 +15932,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "providers:manage"
         },
@@ -14689,7 +15947,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "environment:maintain"
         },
@@ -14700,7 +15962,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "preview:operate"
         },
@@ -14711,7 +15977,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "diagnostics:read"
         },
@@ -14722,7 +15992,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "terminal:read"
         },
@@ -14733,7 +16007,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "terminal:operate"
         },
@@ -14744,7 +16022,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "filesystem:read"
         },
@@ -14755,7 +16037,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "filesystem:write"
         },
@@ -14766,7 +16052,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "review:write"
         },
@@ -14777,7 +16067,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "source-control:write"
         },
@@ -14788,7 +16082,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "access:read"
         },
@@ -14799,7 +16097,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "access:write"
         },
@@ -14810,7 +16112,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "relay:read"
         },
@@ -14821,7 +16127,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "relay:write"
         },
@@ -14832,7 +16142,11 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+            "permissions": [
+              "orchestration:read",
+              "terminal:operate",
+              "review:write"
+            ]
           },
           "scope": "relay:configure"
         },
@@ -14843,7 +16157,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "orchestration:read"
         },
@@ -14854,7 +16170,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "orchestration:operate"
         },
@@ -14865,7 +16183,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "settings:write"
         },
@@ -14876,7 +16196,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "providers:manage"
         },
@@ -14887,7 +16209,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "environment:maintain"
         },
@@ -14898,7 +16222,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "preview:operate"
         },
@@ -14909,7 +16235,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "diagnostics:read"
         },
@@ -14920,7 +16248,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "terminal:read"
         },
@@ -14931,7 +16261,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "terminal:operate"
         },
@@ -14942,7 +16274,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "filesystem:read"
         },
@@ -14953,7 +16287,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "filesystem:write"
         },
@@ -14964,7 +16300,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "review:write"
         },
@@ -14975,7 +16313,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "source-control:write"
         },
@@ -14986,7 +16326,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "access:read"
         },
@@ -14997,7 +16339,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "access:write"
         },
@@ -15008,7 +16352,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "relay:read"
         },
@@ -15019,7 +16365,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "relay:write"
         },
@@ -15030,7 +16378,9 @@
         "args": {
           "session": {
             "authenticated": true,
-            "permissions": ["filesystem:read"]
+            "permissions": [
+              "filesystem:read"
+            ]
           },
           "scope": "relay:configure"
         },
@@ -15616,7 +16966,9 @@
         "name": "sessionHasLegacyPermissions",
         "args": {
           "authenticated": true,
-          "scopes": ["orchestration:read"]
+          "scopes": [
+            "orchestration:read"
+          ]
         },
         "output": false
       },
@@ -15624,7 +16976,9 @@
         "name": "sessionHasLegacyPermissions",
         "args": {
           "authenticated": true,
-          "scopes": ["orchestration:operate"]
+          "scopes": [
+            "orchestration:operate"
+          ]
         },
         "output": false
       },
@@ -15632,7 +16986,9 @@
         "name": "sessionHasLegacyPermissions",
         "args": {
           "authenticated": true,
-          "scopes": ["orchestration:operate"],
+          "scopes": [
+            "orchestration:operate"
+          ],
           "auth": {
             "serverUpdateScope": "environment:maintain"
           }
@@ -15643,7 +16999,9 @@
         "name": "sessionHasLegacyPermissions",
         "args": {
           "authenticated": true,
-          "scopes": ["terminal:operate"]
+          "scopes": [
+            "terminal:operate"
+          ]
         },
         "output": false
       },
@@ -15651,7 +17009,9 @@
         "name": "sessionHasLegacyPermissions",
         "args": {
           "authenticated": true,
-          "scopes": ["orchestration:read"],
+          "scopes": [
+            "orchestration:read"
+          ],
           "permissions": []
         },
         "output": false
@@ -15660,7 +17020,10 @@
         "name": "sessionHasLegacyPermissions",
         "args": {
           "authenticated": true,
-          "permissions": ["orchestration:read", "orchestration:operate"]
+          "permissions": [
+            "orchestration:read",
+            "orchestration:operate"
+          ]
         },
         "output": true
       },
@@ -15668,7 +17031,11 @@
         "name": "sessionHasLegacyPermissions",
         "args": {
           "authenticated": true,
-          "permissions": ["orchestration:read", "terminal:operate", "review:write"]
+          "permissions": [
+            "orchestration:read",
+            "terminal:operate",
+            "review:write"
+          ]
         },
         "output": true
       },
@@ -15676,7 +17043,9 @@
         "name": "sessionHasLegacyPermissions",
         "args": {
           "authenticated": true,
-          "permissions": ["filesystem:read"]
+          "permissions": [
+            "filesystem:read"
+          ]
         },
         "output": false
       },
@@ -15831,387 +17200,543 @@
       {
         "name": "clientRpcRequiredScopes",
         "args": "agentFeedback.answerRequest",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "git.preparePullRequestThread",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "git.runStackedAction",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "guestShare.create",
-        "output": ["access:write", "orchestration:read"]
+        "output": [
+          "access:write",
+          "orchestration:read"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "issueTrackers.bindProject",
-        "output": ["settings:write"]
+        "output": [
+          "settings:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "issueTrackers.connect",
-        "output": ["settings:write"]
+        "output": [
+          "settings:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "issues.comment",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "issues.create",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "issues.react",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "issues.setState",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "issues.update",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "mcpGateway.signIn.complete",
-        "output": ["providers:manage"]
+        "output": [
+          "providers:manage"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "mcpGateway.signIn.start",
-        "output": ["providers:manage"]
+        "output": [
+          "providers:manage"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "mcpGateway.signOut",
-        "output": ["providers:manage"]
+        "output": [
+          "providers:manage"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "orchestration.forceStopThread",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "orchestration.stopWorkflow",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "peerLinks.answerRequest",
-        "output": ["access:write"]
+        "output": [
+          "access:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "peerLinks.link",
-        "output": ["access:write"]
+        "output": [
+          "access:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "peerLinks.pairClient",
-        "output": ["access:write"]
+        "output": [
+          "access:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "peerLinks.pairLink",
-        "output": ["access:write"]
+        "output": [
+          "access:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "peerLinks.unlink",
-        "output": ["access:write"]
+        "output": [
+          "access:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "preview.close",
-        "output": ["preview:operate"]
+        "output": [
+          "preview:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "preview.stopLocalServer",
-        "output": ["terminal:operate"]
+        "output": [
+          "terminal:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "projectClone.cancel",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "projectClone.retry",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "projectClone.start",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "projects.createFromThread",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "provider.auth.removeMethod",
-        "output": ["providers:manage"]
+        "output": [
+          "providers:manage"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "provider.mcpSignIn.complete",
-        "output": ["providers:manage"]
+        "output": [
+          "providers:manage"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "provider.mcpSignIn.start",
-        "output": ["providers:manage"]
+        "output": [
+          "providers:manage"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.comment",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.generateReviewGuide",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.replyToThread",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.requestReviewers",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.runAction",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.setFilesViewed",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.setLabels",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.setReaction",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.setThreadResolution",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.submitReview",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.update",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "pullRequests.updateComment",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "scheduledTasks.delete",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "scheduledTasks.rotateWebhookToken",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "scheduledTasks.runNow",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "scheduledTasks.setEnabled",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "scheduledTasks.upsert",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "server.checkOtlpEndpoint",
-        "output": ["settings:write"]
+        "output": [
+          "settings:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "server.checkSecretSource",
-        "output": ["settings:write", "providers:manage"]
+        "output": [
+          "settings:write",
+          "providers:manage"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "server.listTextGeneratorModels",
-        "output": ["settings:write"]
+        "output": [
+          "settings:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "server.prepareTriage",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "server.reclaimDatabaseSpace",
-        "output": ["environment:maintain"]
+        "output": [
+          "environment:maintain"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "server.refreshProviders",
-        "output": ["orchestration:read"]
+        "output": [
+          "orchestration:read"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "server.runStorageCleanup",
-        "output": ["settings:write"]
+        "output": [
+          "settings:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "sourceControl.cloneRepository",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "sourceControl.publishRepository",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "sourceControl.signInCancel",
-        "output": ["settings:write"]
+        "output": [
+          "settings:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "sourceControl.signInStart",
-        "output": ["settings:write"]
+        "output": [
+          "settings:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "sourceControl.signInWait",
-        "output": ["settings:write"]
+        "output": [
+          "settings:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "sourceControl.star",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "threadHandoff.adopt",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "threadHandoff.cancel",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "threadHandoff.start",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "threads.moveWorkspace",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "vcs.createRef",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "vcs.createWorktree",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "vcs.init",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "vcs.pull",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "vcs.removeWorktree",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "vcs.switchRef",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "workflows.answer",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "workflows.cancel",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "workflows.deleteDefinition",
-        "output": ["terminal:operate"]
+        "output": [
+          "terminal:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "workflows.resume",
-        "output": ["orchestration:operate"]
+        "output": [
+          "orchestration:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "workflows.saveDefinition",
-        "output": ["terminal:operate"]
+        "output": [
+          "terminal:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "workspace.addTaskFolderRepository",
-        "output": ["source-control:write"]
+        "output": [
+          "source-control:write"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",
         "args": "workspace.approveLayoutCommands",
-        "output": ["terminal:operate"]
+        "output": [
+          "terminal:operate"
+        ]
       },
       {
         "name": "clientRpcRequiredScopes",

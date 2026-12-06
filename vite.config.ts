@@ -215,6 +215,8 @@ export default defineConfig({
       "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
       "*.icon/**",
+      // Generated golden fixtures; regenerating them must reproduce the committed bytes.
+      "rust/golden/**",
     ],
     sortPackageJson: {},
     overrides: [
