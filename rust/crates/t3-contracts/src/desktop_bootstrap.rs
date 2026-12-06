@@ -149,3 +149,37 @@ pub enum DesktopBackendBootstrapMode {
     #[serde(rename = "desktop")]
     Desktop,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base_input() -> serde_json::Map<String, serde_json::Value> {
+        serde_json::from_str(
+            r#"{"mode":"desktop","noBrowser":true,"port":1,"host":"h","desktopBootstrapToken":"","tailscaleServeEnabled":false,"tailscaleServePort":443}"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn null_t3_home_is_rejected() {
+        let mut input = base_input();
+        input.insert("t3Home".to_string(), serde_json::Value::Null);
+        let result =
+            serde_json::from_value::<DesktopBackendBootstrap>(serde_json::Value::Object(input));
+        assert!(
+            result.is_err(),
+            "null t3Home must be rejected, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn omitted_t3_home_decodes() {
+        let input = base_input();
+        let decoded: DesktopBackendBootstrap =
+            serde_json::from_value(serde_json::Value::Object(input)).unwrap();
+        assert_eq!(decoded.t3_home, None);
+        assert_eq!(decoded.mode, DesktopBackendBootstrapMode::Desktop);
+        assert_eq!(decoded.tailscale_serve_port.get(), 443);
+    }
+}
