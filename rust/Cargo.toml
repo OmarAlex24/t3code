@@ -48,6 +48,9 @@ tokio-tungstenite = "0.27"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 getrandom = "0.3"
+# 0.29 keeps the RawFd-taking fcntl/read/close: an inherited fd 3 has no safe BorrowedFd.
+nix = { version = "0.29", default-features = false, features = ["fs"] }
+command-fds = "0.3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

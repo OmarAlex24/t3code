@@ -7,6 +7,8 @@ use std::sync::PoisonError;
 use std::sync::{Arc, Mutex};
 
 use futures_util::{Stream, StreamExt};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -40,6 +42,7 @@ pub type ValueStream = Pin<Box<dyn Stream<Item = Result<Value, RpcFailure>> + Se
 
 type UnaryFn = dyn Fn(RpcRequestContext) -> UnaryFuture + Send + Sync;
 type StreamFn = dyn Fn(RpcRequestContext) -> ValueStream + Send + Sync;
+type ValidateFn = dyn Fn(&Value) -> Result<(), String> + Send + Sync;
 
 /// One registered method.
 #[derive(Clone)]
@@ -54,6 +57,20 @@ pub enum RpcHandler {
 #[derive(Clone, Default)]
 pub struct RpcRouter {
     handlers: HashMap<String, RpcHandler>,
+    validators: HashMap<String, Arc<ValidateFn>>,
+}
+
+/// Decodes a payload as `Req`; the error text names the method like the Effect schema issue.
+fn decode_payload<Req: DeserializeOwned>(method: &str, payload: &Value) -> Result<Req, String> {
+    Req::deserialize(payload).map_err(|error| format!("Invalid payload for RPC {method}: {error}"))
+}
+
+fn encode_value<T: Serialize>(method: &str, value: T) -> Result<Value, RpcFailure> {
+    serde_json::to_value(value).map_err(|error| {
+        RpcFailure::Die(Value::String(format!(
+            "Failed to encode response for RPC \"{method}\": {error}"
+        )))
+    })
 }
 
 impl RpcRouter {
@@ -88,6 +105,74 @@ impl RpcRouter {
         self
     }
 
+    /// Registers a unary method whose payload must decode as `Req`. Like the Effect `RpcServer`,
+    /// a payload that does not decode is answered with a `Die` exit before the handler (or a
+    /// `discard` acknowledgement) runs.
+    #[must_use]
+    pub fn typed_unary<Req, Res, Err, F, Fut>(mut self, method: &str, handler: F) -> Self
+    where
+        Req: DeserializeOwned + Send + 'static,
+        Res: Serialize + Send + 'static,
+        Err: Into<RpcFailure> + Send + 'static,
+        F: Fn(RpcRequestContext, Req) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Res, Err>> + Send + 'static,
+    {
+        self.validators
+            .insert(method.to_owned(), validator::<Req>(method));
+        let handler = Arc::new(handler);
+        let tag = method.to_owned();
+        self.unary(method, move |context| {
+            let handler = Arc::clone(&handler);
+            let tag = tag.clone();
+            async move {
+                let request = decode_payload::<Req>(&tag, &context.payload)
+                    .map_err(|reason| RpcFailure::Die(Value::String(reason)))?;
+                let response = handler(context, request).await.map_err(Into::into)?;
+                encode_value(&tag, response)
+            }
+        })
+    }
+
+    /// Registers a streaming method whose payload must decode as `Req`, rejected like
+    /// [`RpcRouter::typed_unary`].
+    #[must_use]
+    pub fn typed_stream<Req, Item, Err, F, S>(mut self, method: &str, handler: F) -> Self
+    where
+        Req: DeserializeOwned + Send + 'static,
+        Item: Serialize + Send + 'static,
+        Err: Into<RpcFailure> + Send + 'static,
+        F: Fn(RpcRequestContext, Req) -> S + Send + Sync + 'static,
+        S: Stream<Item = Result<Item, Err>> + Send + 'static,
+    {
+        self.validators
+            .insert(method.to_owned(), validator::<Req>(method));
+        let tag = method.to_owned();
+        self.stream(method, move |context| -> ValueStream {
+            match decode_payload::<Req>(&tag, &context.payload) {
+                Err(reason) => Box::pin(futures_util::stream::once(async move {
+                    Err(RpcFailure::Die(Value::String(reason)))
+                })),
+                Ok(request) => {
+                    let tag = tag.clone();
+                    Box::pin(handler(context, request).map(move |item| match item {
+                        Ok(value) => encode_value(&tag, value),
+                        Err(error) => Err(error.into()),
+                    }))
+                }
+            }
+        })
+    }
+
+    /// Checks `payload` against the schema a typed method registered; untyped methods pass.
+    ///
+    /// # Errors
+    /// The decode failure text, which the transport sends as a `Die` exit.
+    pub fn validate(&self, method: &str, payload: &Value) -> Result<(), String> {
+        self.validators
+            .get(method)
+            .map_or(Ok(()), |validate| validate(payload))
+    }
+
     /// The handler registered for `method`.
     pub fn get(&self, method: &str) -> Option<&RpcHandler> {
         self.handlers.get(method)
@@ -99,6 +184,11 @@ impl RpcRouter {
         methods.sort_unstable();
         methods
     }
+}
+
+fn validator<Req: DeserializeOwned>(method: &str) -> Arc<ValidateFn> {
+    let tag = method.to_owned();
+    Arc::new(move |payload| decode_payload::<Req>(&tag, payload).map(drop))
 }
 
 /// One in-flight request: its task handle and, for streams, the Ack latch sender.
@@ -241,6 +331,12 @@ impl ConnectionState {
             }
             return Ok(());
         };
+        if let Err(reason) = self.router.validate(tag, payload) {
+            if !silent {
+                send_message(&self.outgoing, &die_message(id, reason)).await?;
+            }
+            return Ok(());
+        }
         if discard && !is_notification {
             send_message(
                 &self.outgoing,
