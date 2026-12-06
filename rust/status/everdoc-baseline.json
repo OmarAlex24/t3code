@@ -1,0 +1,18 @@
+{
+  "source": "https://t3code.everdoc.dev/stable/snapshot.json",
+  "fetchedAt": "2026-12-06T02:50:25.050Z",
+  "stale": false,
+  "schemas": 4202,
+  "rpc": 299,
+  "http": 117,
+  "cli": 151,
+  "mcp": 99,
+  "processes": 72,
+  "env": 370,
+  "flows": 767,
+  "commit": "c0eed7328db2609e5a535be704e90638aef1c111",
+  "ref": "v0.1.14",
+  "channel": "stable",
+  "committedAt": "2026-12-05T06:38:12-08:00",
+  "contentHash": "c8d85e15d6313252b56091f68313eaed"
+}

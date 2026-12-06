@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-06T00:50:07.312Z",
+  "updatedAt": "2026-12-06T02:50:24.753Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "46846cbb44"
+    "commit": "6fdd934a75"
   },
   "current": {
     "phase": "F1",
@@ -43,8 +43,8 @@
       "id": "F1",
       "status": "in_progress",
       "weight": 30,
-      "commit": "46846cbb44",
-      "summary": "Contracts, shared crypto and pure helpers, and SQLite are ported and passed adversarial review 1A; the WebSocket RPC layer (1B) is next.",
+      "commit": "6fdd934a75",
+      "summary": "Contracts, RPC wire codec, the full statev2 schema and first projection reads are ported (Wave 1B); adversarial review 1B and the server shell (1C) are next.",
       "waves": [
         {
           "id": "1A",
@@ -281,14 +281,149 @@
         },
         {
           "id": "1B",
-          "title": "RPC framing and contracts",
-          "status": "pending",
+          "title": "Contracts, RPC wire and SQLite schema",
+          "status": "done",
           "tickets": [
             {
               "id": "F1-05",
-              "title": "RPC framing and contracts (Wave 1B)",
-              "status": "pending",
-              "crate": "t3-rpc"
+              "title": "Auth, desktop bootstrap, environment, server config and RPC permission contracts",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-contracts",
+              "golden": {
+                "passed": 1723,
+                "total": 1723
+              },
+              "tests": {
+                "passed": 9,
+                "total": 9
+              },
+              "commit": "5ba1a7162b",
+              "goldenFixtures": ["contracts/auth_server.json"],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 210,
+                "toolCalls": 224,
+                "inputTokens": 382735,
+                "outputTokens": 159612,
+                "reasoningTokens": 100168,
+                "cacheReadTokens": 12869856,
+                "promptCacheHitRatio": 0.971,
+                "wallSeconds": 5041,
+                "circuitBreakerTripped": false
+              },
+              "escalation": null,
+              "rustLinesAdded": 3618
+            },
+            {
+              "id": "F1-06",
+              "title": "Core OrchestrationV2 snapshots, projections, commands and events",
+              "status": "done",
+              "worker": "pi-2",
+              "crate": "t3-contracts",
+              "golden": {
+                "passed": 1999,
+                "total": 1999
+              },
+              "tests": {
+                "passed": 1,
+                "total": 1
+              },
+              "commit": "165bd46bef",
+              "goldenFixtures": ["contracts/orchestration_v2.json"],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 211,
+                "toolCalls": 224,
+                "inputTokens": 478268,
+                "outputTokens": 174445,
+                "reasoningTokens": 106351,
+                "cacheReadTokens": 12808512,
+                "promptCacheHitRatio": 0.964,
+                "wallSeconds": 5358,
+                "circuitBreakerTripped": false
+              },
+              "escalation": null,
+              "rustLinesAdded": 3782
+            },
+            {
+              "id": "F1-07",
+              "title": "Effect RPC v4.2 JSON wire codec and core environment HTTP types",
+              "status": "done",
+              "worker": "pi-3",
+              "crate": "t3-rpc",
+              "golden": {
+                "passed": 509,
+                "total": 509
+              },
+              "tests": {
+                "passed": 7,
+                "total": 7
+              },
+              "commit": "507b0b239d",
+              "goldenFixtures": ["wire/rpc_v4.json"],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 42,
+                "toolCalls": 50,
+                "inputTokens": 80060,
+                "outputTokens": 33475,
+                "reasoningTokens": 12659,
+                "cacheReadTokens": 2064544,
+                "promptCacheHitRatio": 0.963,
+                "wallSeconds": 1287,
+                "circuitBreakerTripped": false
+              },
+              "escalation": null,
+              "rustLinesAdded": 1665
+            },
+            {
+              "id": "F1-08",
+              "title": "statev2 migrations 1..=131, WAL reader/writer pool, first projection queries",
+              "status": "done",
+              "worker": "pi-4",
+              "crate": "t3-sqlite",
+              "golden": {
+                "passed": 375,
+                "total": 375
+              },
+              "tests": {
+                "passed": 12,
+                "total": 12
+              },
+              "commit": "447a61a284",
+              "goldenFixtures": [
+                "sqlite/migrations_sql.json",
+                "sqlite/schema_reference.json",
+                "sqlite/wave1b_queries.json"
+              ],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 135,
+                "toolCalls": 132,
+                "inputTokens": 140828,
+                "outputTokens": 46681,
+                "reasoningTokens": 16530,
+                "cacheReadTokens": 8618208,
+                "promptCacheHitRatio": 0.984,
+                "wallSeconds": 2055,
+                "circuitBreakerTripped": false
+              },
+              "escalation": null,
+              "rustLinesAdded": 887,
+              "rustLinesGenerated": 6088
             }
           ]
         },
@@ -298,7 +433,7 @@
           "status": "pending",
           "tickets": [
             {
-              "id": "F1-06",
+              "id": "F1-09",
               "title": "Server shell (Wave 1C)",
               "status": "pending",
               "crate": "t3-server"
@@ -360,14 +495,14 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 83,
-      "total": 83
+      "passed": 126,
+      "total": 126
     },
     "goldenVectors": {
-      "passed": 4573,
-      "total": 4573
+      "passed": 9179,
+      "total": 9179
     },
-    "localShare": 0.98
+    "localShare": 0.952
   },
   "cadence": {
     "nightlyEveryHours": 3,
@@ -377,15 +512,16 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 83,
-    "rustTestBinaries": 7,
-    "goldenFixtureFiles": 5,
-    "goldenFixtureFilesVerified": 5,
-    "goldenCasesVerified": 4573,
-    "rustLinesInCrates": 6250,
-    "rustLinesByPiWorkers": 6218,
-    "rustLinesByCoordinator": 126,
-    "piShareOfRustLines": 0.98
+    "rustTestsPassing": 126,
+    "rustTestBinaries": 14,
+    "goldenFixtureFiles": 11,
+    "goldenFixtureFilesVerified": 11,
+    "goldenCasesVerified": 9179,
+    "rustLinesInCrates": 22849,
+    "rustLinesByPiWorkers": 16170,
+    "rustLinesByCoordinator": 809,
+    "piShareOfRustLines": 0.952,
+    "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
     "engine": "pi + Qwen4-35B-A3B (Splash, local)",
@@ -480,6 +616,58 @@
         "modelMs": 416429,
         "lastExitCode": 0,
         "cacheHitRatio": 0.945
+      },
+      "F1-05": {
+        "attempts": 1,
+        "turns": 210,
+        "toolCalls": 224,
+        "inputTokens": 382735,
+        "outputTokens": 159612,
+        "cacheReadTokens": 12869856,
+        "reasoningTokens": 100168,
+        "wallSeconds": 5041,
+        "modelMs": 4421131,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.971
+      },
+      "F1-06": {
+        "attempts": 1,
+        "turns": 211,
+        "toolCalls": 224,
+        "inputTokens": 478268,
+        "outputTokens": 174445,
+        "cacheReadTokens": 12808512,
+        "reasoningTokens": 106351,
+        "wallSeconds": 5358,
+        "modelMs": 4433090,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.964
+      },
+      "F1-07": {
+        "attempts": 1,
+        "turns": 42,
+        "toolCalls": 50,
+        "inputTokens": 80060,
+        "outputTokens": 33475,
+        "cacheReadTokens": 2064544,
+        "reasoningTokens": 12659,
+        "wallSeconds": 1287,
+        "modelMs": 1276267,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.963
+      },
+      "F1-08": {
+        "attempts": 1,
+        "turns": 135,
+        "toolCalls": 132,
+        "inputTokens": 140828,
+        "outputTokens": 46681,
+        "cacheReadTokens": 8618208,
+        "reasoningTokens": 16530,
+        "wallSeconds": 2055,
+        "modelMs": 1820403,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.984
       }
     },
     "passes": {
@@ -508,19 +696,32 @@
         "workerWallSecondsSum": 1532,
         "waveWallSeconds": 706,
         "circuitBreakerTrips": 0
+      },
+      "wave-1b": {
+        "tickets": 4,
+        "attempts": 4,
+        "turns": 598,
+        "toolCalls": 630,
+        "inputTokens": 1081891,
+        "outputTokens": 414213,
+        "reasoningTokens": 235708,
+        "cacheReadTokens": 36361120,
+        "workerWallSecondsSum": 13741,
+        "waveWallSeconds": 5358,
+        "circuitBreakerTrips": 0
       }
     },
     "totals": {
-      "tickets": 7,
-      "attempts": 7,
-      "turns": 384,
-      "toolCalls": 426,
-      "inputTokens": 528106,
-      "outputTokens": 279054,
-      "reasoningTokens": 130707,
-      "cacheReadTokens": 18186528,
-      "workerWallSecondsSum": 7511,
-      "waveWallSeconds": 2684,
+      "tickets": 11,
+      "attempts": 11,
+      "turns": 982,
+      "toolCalls": 1056,
+      "inputTokens": 1609997,
+      "outputTokens": 693267,
+      "reasoningTokens": 366415,
+      "cacheReadTokens": 54547648,
+      "workerWallSecondsSum": 21252,
+      "waveWallSeconds": 8042,
       "circuitBreakerTrips": 0
     },
     "escalations": [
@@ -538,6 +739,11 @@
         "ticket": "R1A-B",
         "lines": 3,
         "reason": "non-UTF-8 symlink test used valid UTF-8"
+      },
+      {
+        "ticket": "F1-07",
+        "lines": 59,
+        "reason": "integration: shared AuthEnvironmentScope replaces the lane-local copy; error fields made public"
       }
     ],
     "sccache": {
@@ -548,15 +754,26 @@
         "cacheMisses": 0,
         "hitRate": 1,
         "cacheSizeMiB": 154
+      },
+      "wave1b": {
+        "compileRequests": 390,
+        "executed": 160,
+        "cacheHits": 124,
+        "cacheMisses": 31,
+        "cacheSizeMiB": 163
       }
     }
   },
   "review": {
-    "id": "adversarial-1a",
-    "status": "closed",
-    "p0Closed": 2,
-    "p1Closed": 8,
-    "closedIn": ["770e461988", "46846cbb44", "3528628e20", "b25cfebe02", "a0bd99f453"]
+    "id": "adversarial-1b",
+    "status": "pending",
+    "previous": {
+      "id": "adversarial-1a",
+      "status": "closed",
+      "p0Closed": 2,
+      "p1Closed": 8,
+      "closedIn": ["770e461988", "46846cbb44", "3528628e20", "b25cfebe02", "a0bd99f453"]
+    }
   },
   "toolchain": {
     "rustc": "1.97.1",
@@ -568,5 +785,23 @@
       "sharedSccacheDir": "~/.cache/sccache",
       "privateTargetDirs": "~/.cache/t3-rust-target/<lane>"
     }
+  },
+  "upstreamBaseline": {
+    "source": "https://t3code.everdoc.dev/stable/snapshot.json",
+    "fetchedAt": "2026-12-06T02:50:25.050Z",
+    "stale": false,
+    "schemas": 4202,
+    "rpc": 299,
+    "http": 117,
+    "cli": 151,
+    "mcp": 99,
+    "processes": 72,
+    "env": 370,
+    "flows": 767,
+    "commit": "c0eed7328db2609e5a535be704e90638aef1c111",
+    "ref": "v0.1.14",
+    "channel": "stable",
+    "committedAt": "2026-12-05T06:38:12-08:00",
+    "contentHash": "c8d85e15d6313252b56091f68313eaed"
   }
 }
