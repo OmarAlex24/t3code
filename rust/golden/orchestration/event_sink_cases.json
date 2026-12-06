@@ -1,0 +1,1924 @@
+{
+  "generatedBy": "rust/scripts/export-wave2a-goldens.ts",
+  "sources": {
+    "apps/server/src/orchestration-v2/EventSink.ts": "71c69f1f06d7ac0c4714c70b8d526f5db6cecca2b706e1fb0b19cc602b560c45",
+    "apps/server/src/orchestration-v2/ProjectionStore.ts": "f5785e32a80a2fccb58cb7e3e3796991b7c13da7885eb73f4d1f3d7fd0aa5afb",
+    "apps/server/src/orchestration-v2/EventStore.ts": "906d0d513b54ff400682cd20890fb8c12182637470854ce8ce488945c0421ac0",
+    "apps/server/src/orchestration-v2/CommandReceiptStore.ts": "86f56d772bc18edb50e87db16b6f4892726ed709a01f6197879f5d6ab3773907",
+    "apps/server/src/orchestration-v2/EffectOutbox.ts": "c4fc81b967c6b637aa9973ec5a585d28761aa0ad2979b764950a46dd5681c455",
+    "packages/contracts/src/orchestrationV2.ts": "4b6889133d85fa6f66aa955a44aac8d1356291ac310382218d68e31409bd03f5"
+  },
+  "notes": [
+    "Each case starts from a freshly migrated in-memory statev2 database (the schema of sqlite/reference_statev2.sqlite) and runs its steps through the real EventSinkV2 (TestClock at 2026-01-01T00:00:00Z, so created_at/updated_at columns the sink stamps read that instant).",
+    "steps[].op is commitCommand, commitRejectedCommand or write; input uses wire JSON (events in the OrchestrationV2DomainEvent JSON codec, effect requests in OrchestrationEffectRequestV2's).",
+    "outcomes[i] is step i's result: ok.receipt (CommandReceiptV2), ok.committed, ok.storedEvents (sequence, commandId, eventId), or error (tag, message).",
+    "tables is SELECT * of each listed table after the last step, ordered by its key, as node:sqlite returns rows (INTEGER as number, TEXT as string, NULL as null). orchestration_v2_projection_metadata.updated_at is masked as \"<wall-clock>\" (a migration stamps it with real time). The TS sink writes events to orchestration_events and receipts to orchestration_command_receipts; the orchestration_v2_events / orchestration_v2_command_receipts tables stay empty.",
+    "Regenerate with: node rust/scripts/export-wave2a-goldens.ts sink"
+  ],
+  "cases": [
+    {
+      "name": "commit thread.created",
+      "description": "One command, one event: the event row, an accepted receipt, the thread projection.",
+      "steps": [
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:create",
+            "threadId": "sink-a",
+            "commandType": "thread.create",
+            "acceptedAt": "2026-01-01T00:16:41.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-a:created",
+                "type": "thread.created",
+                "threadId": "sink-a",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:41.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-a",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-a",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-a"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:41.000Z",
+                  "updatedAt": "2026-01-01T00:16:41.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:create",
+              "threadId": "sink-a",
+              "commandType": "thread.create",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 1,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": true,
+            "storedEvents": [
+              {
+                "sequence": 1,
+                "commandId": "cmd:sink:create",
+                "eventId": "event:sink:sink-a:created"
+              }
+            ]
+          }
+        }
+      ],
+      "tables": {
+        "orchestration_events": [
+          {
+            "sequence": 1,
+            "event_id": "event:sink:sink-a:created",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-a",
+            "stream_version": 0,
+            "event_type": "thread.created",
+            "occurred_at": "2026-01-01T00:16:41.000Z",
+            "command_id": "cmd:sink:create",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:create",
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-a\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-a\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-a\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "metadata_json": "{\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          }
+        ],
+        "orchestration_command_receipts": [
+          {
+            "command_id": "cmd:sink:create",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-a",
+            "accepted_at": "2026-01-01T00:16:41.000Z",
+            "result_sequence": 1,
+            "status": "accepted",
+            "error": null,
+            "command_type": "thread.create"
+          }
+        ],
+        "orchestration_v2_effect_outbox": [],
+        "orchestration_v2_projection_threads": [
+          {
+            "thread_id": "sink-a",
+            "project_id": "project-alpha",
+            "title": "Sink sink-a",
+            "default_provider": "codex",
+            "runtime_mode": "full-access",
+            "interaction_mode": "default",
+            "active_provider_thread_id": null,
+            "created_at": "2026-01-01T00:16:41.000Z",
+            "updated_at": "2026-01-01T00:16:41.000Z",
+            "archived_at": null,
+            "deleted_at": null,
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-a\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-a\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-a\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "provider_instance_id": "codex",
+            "fork_run_ids_json": null
+          }
+        ],
+        "orchestration_v2_projection_runs": [],
+        "orchestration_v2_projection_messages": [],
+        "orchestration_v2_projection_turn_items": [],
+        "orchestration_v2_turn_item_positions": [],
+        "orchestration_v2_projection_turn_item_counts": [],
+        "orchestration_v2_projection_thread_item_counts": [],
+        "orchestration_v2_projection_metadata": [
+          {
+            "projection_name": "thread-projections",
+            "schema_version": 2,
+            "last_sequence": 1,
+            "updated_at": "<wall-clock>"
+          }
+        ]
+      }
+    },
+    {
+      "name": "commit run with message, item and effect",
+      "description": "A multi-event command commits events, run/message/turn-item projections and its outbox effect together.",
+      "steps": [
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:create",
+            "threadId": "sink-b",
+            "commandType": "thread.create",
+            "acceptedAt": "2026-01-01T00:16:41.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-b:created",
+                "type": "thread.created",
+                "threadId": "sink-b",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:41.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-b",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-b",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-b"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:41.000Z",
+                  "updatedAt": "2026-01-01T00:16:41.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        },
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:dispatch",
+            "threadId": "sink-b",
+            "commandType": "message.dispatch",
+            "acceptedAt": "2026-01-01T00:16:42.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-b:run",
+                "type": "run.created",
+                "threadId": "sink-b",
+                "runId": "run:sink-b:1",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:42.000Z",
+                "payload": {
+                  "id": "run:sink-b:1",
+                  "threadId": "sink-b",
+                  "ordinal": 1,
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "providerThreadId": null,
+                  "userMessageId": "message:sink-b:1",
+                  "rootNodeId": null,
+                  "activeAttemptId": null,
+                  "status": "queued",
+                  "queuePosition": 1,
+                  "requestedAt": "2026-01-01T00:16:42.000Z",
+                  "startedAt": null,
+                  "completedAt": null,
+                  "checkpointId": null,
+                  "contextHandoffId": null
+                }
+              },
+              {
+                "id": "event:sink:sink-b:message",
+                "type": "message.updated",
+                "threadId": "sink-b",
+                "runId": "run:sink-b:1",
+                "occurredAt": "2026-01-01T00:16:42.000Z",
+                "payload": {
+                  "id": "message:sink-b:1",
+                  "threadId": "sink-b",
+                  "runId": "run:sink-b:1",
+                  "nodeId": null,
+                  "role": "user",
+                  "text": "Hello from sink-b",
+                  "attachments": [],
+                  "streaming": false,
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "createdAt": "2026-01-01T00:16:42.000Z",
+                  "updatedAt": "2026-01-01T00:16:42.000Z"
+                }
+              },
+              {
+                "id": "event:sink:sink-b:item",
+                "type": "turn-item.updated",
+                "threadId": "sink-b",
+                "runId": "run:sink-b:1",
+                "occurredAt": "2026-01-01T00:16:42.000Z",
+                "payload": {
+                  "id": "item:sink-b:user",
+                  "threadId": "sink-b",
+                  "runId": "run:sink-b:1",
+                  "nodeId": null,
+                  "providerThreadId": null,
+                  "providerTurnId": null,
+                  "nativeItemRef": null,
+                  "parentItemId": null,
+                  "ordinal": 1,
+                  "status": "completed",
+                  "title": null,
+                  "startedAt": "2026-01-01T00:16:42.000Z",
+                  "completedAt": "2026-01-01T00:16:42.000Z",
+                  "updatedAt": "2026-01-01T00:16:42.000Z",
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "type": "user_message",
+                  "messageId": "message:sink-b:1",
+                  "inputIntent": "promoted_queued_to_steer",
+                  "text": "Hello from sink-b",
+                  "attachments": []
+                }
+              }
+            ],
+            "effects": [
+              {
+                "id": "effect:sink-b:start",
+                "commandId": "cmd:sink:dispatch",
+                "threadId": "sink-b",
+                "request": {
+                  "type": "provider-turn.start",
+                  "runId": "run:sink-b:1"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:create",
+              "threadId": "sink-b",
+              "commandType": "thread.create",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 1,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": true,
+            "storedEvents": [
+              {
+                "sequence": 1,
+                "commandId": "cmd:sink:create",
+                "eventId": "event:sink:sink-b:created"
+              }
+            ]
+          }
+        },
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:dispatch",
+              "threadId": "sink-b",
+              "commandType": "message.dispatch",
+              "acceptedAt": "2026-01-01T00:16:42.000Z",
+              "resultSequence": 4,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": true,
+            "storedEvents": [
+              {
+                "sequence": 2,
+                "commandId": "cmd:sink:dispatch",
+                "eventId": "event:sink:sink-b:run"
+              },
+              {
+                "sequence": 3,
+                "commandId": "cmd:sink:dispatch",
+                "eventId": "event:sink:sink-b:message"
+              },
+              {
+                "sequence": 4,
+                "commandId": "cmd:sink:dispatch",
+                "eventId": "event:sink:sink-b:item"
+              }
+            ]
+          }
+        }
+      ],
+      "tables": {
+        "orchestration_events": [
+          {
+            "sequence": 1,
+            "event_id": "event:sink:sink-b:created",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-b",
+            "stream_version": 0,
+            "event_type": "thread.created",
+            "occurred_at": "2026-01-01T00:16:41.000Z",
+            "command_id": "cmd:sink:create",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:create",
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-b\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-b\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-b\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "metadata_json": "{\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          },
+          {
+            "sequence": 2,
+            "event_id": "event:sink:sink-b:run",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-b",
+            "stream_version": 1,
+            "event_type": "run.created",
+            "occurred_at": "2026-01-01T00:16:42.000Z",
+            "command_id": "cmd:sink:dispatch",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:dispatch",
+            "actor_kind": "server",
+            "payload_json": "{\"id\":\"run:sink-b:1\",\"threadId\":\"sink-b\",\"ordinal\":1,\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"providerThreadId\":null,\"userMessageId\":\"message:sink-b:1\",\"rootNodeId\":null,\"activeAttemptId\":null,\"status\":\"queued\",\"queuePosition\":1,\"requestedAt\":\"2026-01-01T00:16:42.000Z\",\"startedAt\":null,\"completedAt\":null,\"checkpointId\":null,\"contextHandoffId\":null}",
+            "metadata_json": "{\"runId\":\"run:sink-b:1\",\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          },
+          {
+            "sequence": 3,
+            "event_id": "event:sink:sink-b:message",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-b",
+            "stream_version": 2,
+            "event_type": "message.updated",
+            "occurred_at": "2026-01-01T00:16:42.000Z",
+            "command_id": "cmd:sink:dispatch",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:dispatch",
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"message:sink-b:1\",\"threadId\":\"sink-b\",\"runId\":\"run:sink-b:1\",\"nodeId\":null,\"role\":\"user\",\"text\":\"Hello from sink-b\",\"attachments\":[],\"streaming\":false,\"createdAt\":\"2026-01-01T00:16:42.000Z\",\"updatedAt\":\"2026-01-01T00:16:42.000Z\"}",
+            "metadata_json": "{\"runId\":\"run:sink-b:1\"}",
+            "application_event_version": 2
+          },
+          {
+            "sequence": 4,
+            "event_id": "event:sink:sink-b:item",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-b",
+            "stream_version": 3,
+            "event_type": "turn-item.updated",
+            "occurred_at": "2026-01-01T00:16:42.000Z",
+            "command_id": "cmd:sink:dispatch",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:dispatch",
+            "actor_kind": "server",
+            "payload_json": "{\"id\":\"item:sink-b:user\",\"threadId\":\"sink-b\",\"runId\":\"run:sink-b:1\",\"nodeId\":null,\"providerThreadId\":null,\"providerTurnId\":null,\"nativeItemRef\":null,\"parentItemId\":null,\"ordinal\":1000001,\"status\":\"completed\",\"title\":null,\"startedAt\":\"2026-01-01T00:16:42.000Z\",\"completedAt\":\"2026-01-01T00:16:42.000Z\",\"updatedAt\":\"2026-01-01T00:16:42.000Z\",\"createdBy\":\"user\",\"creationSource\":\"web\",\"type\":\"user_message\",\"messageId\":\"message:sink-b:1\",\"inputIntent\":\"promoted_queued_to_steer\",\"text\":\"Hello from sink-b\",\"attachments\":[]}",
+            "metadata_json": "{\"runId\":\"run:sink-b:1\"}",
+            "application_event_version": 2
+          }
+        ],
+        "orchestration_command_receipts": [
+          {
+            "command_id": "cmd:sink:create",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-b",
+            "accepted_at": "2026-01-01T00:16:41.000Z",
+            "result_sequence": 1,
+            "status": "accepted",
+            "error": null,
+            "command_type": "thread.create"
+          },
+          {
+            "command_id": "cmd:sink:dispatch",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-b",
+            "accepted_at": "2026-01-01T00:16:42.000Z",
+            "result_sequence": 4,
+            "status": "accepted",
+            "error": null,
+            "command_type": "message.dispatch"
+          }
+        ],
+        "orchestration_v2_effect_outbox": [
+          {
+            "effect_id": "effect:sink-b:start",
+            "command_id": "cmd:sink:dispatch",
+            "thread_id": "sink-b",
+            "effect_type": "provider-turn.start",
+            "payload_json": "{\"type\":\"provider-turn.start\",\"runId\":\"run:sink-b:1\"}",
+            "status": "pending",
+            "attempt_count": 0,
+            "available_at": "2026-01-01T00:00:00.000Z",
+            "lease_owner": null,
+            "lease_expires_at": null,
+            "created_at": "2026-01-01T00:00:00.000Z",
+            "updated_at": "2026-01-01T00:00:00.000Z",
+            "completed_at": null,
+            "last_error": null
+          }
+        ],
+        "orchestration_v2_projection_threads": [
+          {
+            "thread_id": "sink-b",
+            "project_id": "project-alpha",
+            "title": "Sink sink-b",
+            "default_provider": "codex",
+            "runtime_mode": "full-access",
+            "interaction_mode": "default",
+            "active_provider_thread_id": null,
+            "created_at": "2026-01-01T00:16:41.000Z",
+            "updated_at": "2026-01-01T00:16:42.000Z",
+            "archived_at": null,
+            "deleted_at": null,
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-b\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-b\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-b\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:42.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "provider_instance_id": "codex",
+            "fork_run_ids_json": null
+          }
+        ],
+        "orchestration_v2_projection_runs": [
+          {
+            "run_id": "run:sink-b:1",
+            "thread_id": "sink-b",
+            "ordinal": 1,
+            "provider": "codex",
+            "provider_thread_id": null,
+            "status": "queued",
+            "requested_at": "2026-01-01T00:16:42.000Z",
+            "completed_at": null,
+            "payload_json": "{\"id\":\"run:sink-b:1\",\"threadId\":\"sink-b\",\"ordinal\":1,\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"providerThreadId\":null,\"userMessageId\":\"message:sink-b:1\",\"rootNodeId\":null,\"activeAttemptId\":null,\"status\":\"queued\",\"queuePosition\":1,\"requestedAt\":\"2026-01-01T00:16:42.000Z\",\"startedAt\":null,\"completedAt\":null,\"checkpointId\":null,\"contextHandoffId\":null}",
+            "provider_instance_id": "codex"
+          }
+        ],
+        "orchestration_v2_projection_messages": [
+          {
+            "message_id": "message:sink-b:1",
+            "thread_id": "sink-b",
+            "run_id": "run:sink-b:1",
+            "node_id": null,
+            "role": "user",
+            "streaming": 0,
+            "created_at": "2026-01-01T00:16:42.000Z",
+            "updated_at": "2026-01-01T00:16:42.000Z",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"message:sink-b:1\",\"threadId\":\"sink-b\",\"runId\":\"run:sink-b:1\",\"nodeId\":null,\"role\":\"user\",\"text\":\"Hello from sink-b\",\"attachments\":[],\"streaming\":false,\"createdAt\":\"2026-01-01T00:16:42.000Z\",\"updatedAt\":\"2026-01-01T00:16:42.000Z\"}",
+            "search_text": null
+          }
+        ],
+        "orchestration_v2_projection_turn_items": [
+          {
+            "turn_item_id": "item:sink-b:user",
+            "thread_id": "sink-b",
+            "run_id": "run:sink-b:1",
+            "node_id": null,
+            "provider_thread_id": null,
+            "provider_turn_id": null,
+            "parent_item_id": null,
+            "ordinal": 1000001,
+            "type": "user_message",
+            "status": "completed",
+            "updated_at": "2026-01-01T00:16:42.000Z",
+            "payload_json": "{\"id\":\"item:sink-b:user\",\"threadId\":\"sink-b\",\"runId\":\"run:sink-b:1\",\"nodeId\":null,\"providerThreadId\":null,\"providerTurnId\":null,\"nativeItemRef\":null,\"parentItemId\":null,\"ordinal\":1000001,\"status\":\"completed\",\"title\":null,\"startedAt\":\"2026-01-01T00:16:42.000Z\",\"completedAt\":\"2026-01-01T00:16:42.000Z\",\"updatedAt\":\"2026-01-01T00:16:42.000Z\",\"createdBy\":\"user\",\"creationSource\":\"web\",\"type\":\"user_message\",\"messageId\":\"message:sink-b:1\",\"inputIntent\":\"promoted_queued_to_steer\",\"text\":\"Hello from sink-b\",\"attachments\":[]}",
+            "inline_work_output": 0
+          }
+        ],
+        "orchestration_v2_turn_item_positions": [
+          {
+            "thread_id": "sink-b",
+            "turn_item_id": "item:sink-b:user",
+            "ordinal": 1000001
+          }
+        ],
+        "orchestration_v2_projection_turn_item_counts": [
+          {
+            "thread_id": "sink-b",
+            "run_key": "run:sink-b:1",
+            "item_count": 1
+          }
+        ],
+        "orchestration_v2_projection_thread_item_counts": [
+          {
+            "thread_id": "sink-b",
+            "item_count": 1
+          }
+        ],
+        "orchestration_v2_projection_metadata": [
+          {
+            "projection_name": "thread-projections",
+            "schema_version": 2,
+            "last_sequence": 4,
+            "updated_at": "<wall-clock>"
+          }
+        ]
+      }
+    },
+    {
+      "name": "duplicate command id replays the receipt",
+      "description": "Committing the same command id again returns the stored receipt with committed: false and writes nothing.",
+      "steps": [
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:create",
+            "threadId": "sink-c",
+            "commandType": "thread.create",
+            "acceptedAt": "2026-01-01T00:16:41.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-c:created",
+                "type": "thread.created",
+                "threadId": "sink-c",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:41.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-c",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-c",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-c"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:41.000Z",
+                  "updatedAt": "2026-01-01T00:16:41.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        },
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:create",
+            "threadId": "sink-c",
+            "commandType": "thread.create",
+            "acceptedAt": "2026-01-01T00:16:43.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-c:created:again",
+                "type": "thread.created",
+                "threadId": "sink-c",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:43.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-c",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-c",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-c"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:43.000Z",
+                  "updatedAt": "2026-01-01T00:16:43.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:create",
+              "threadId": "sink-c",
+              "commandType": "thread.create",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 1,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": true,
+            "storedEvents": [
+              {
+                "sequence": 1,
+                "commandId": "cmd:sink:create",
+                "eventId": "event:sink:sink-c:created"
+              }
+            ]
+          }
+        },
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:create",
+              "threadId": "sink-c",
+              "commandType": "thread.create",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 1,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": false,
+            "storedEvents": [
+              {
+                "sequence": 1,
+                "commandId": "cmd:sink:create",
+                "eventId": "event:sink:sink-c:created"
+              }
+            ]
+          }
+        }
+      ],
+      "tables": {
+        "orchestration_events": [
+          {
+            "sequence": 1,
+            "event_id": "event:sink:sink-c:created",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-c",
+            "stream_version": 0,
+            "event_type": "thread.created",
+            "occurred_at": "2026-01-01T00:16:41.000Z",
+            "command_id": "cmd:sink:create",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:create",
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-c\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-c\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-c\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "metadata_json": "{\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          }
+        ],
+        "orchestration_command_receipts": [
+          {
+            "command_id": "cmd:sink:create",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-c",
+            "accepted_at": "2026-01-01T00:16:41.000Z",
+            "result_sequence": 1,
+            "status": "accepted",
+            "error": null,
+            "command_type": "thread.create"
+          }
+        ],
+        "orchestration_v2_effect_outbox": [],
+        "orchestration_v2_projection_threads": [
+          {
+            "thread_id": "sink-c",
+            "project_id": "project-alpha",
+            "title": "Sink sink-c",
+            "default_provider": "codex",
+            "runtime_mode": "full-access",
+            "interaction_mode": "default",
+            "active_provider_thread_id": null,
+            "created_at": "2026-01-01T00:16:41.000Z",
+            "updated_at": "2026-01-01T00:16:41.000Z",
+            "archived_at": null,
+            "deleted_at": null,
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-c\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-c\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-c\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "provider_instance_id": "codex",
+            "fork_run_ids_json": null
+          }
+        ],
+        "orchestration_v2_projection_runs": [],
+        "orchestration_v2_projection_messages": [],
+        "orchestration_v2_projection_turn_items": [],
+        "orchestration_v2_turn_item_positions": [],
+        "orchestration_v2_projection_turn_item_counts": [],
+        "orchestration_v2_projection_thread_item_counts": [],
+        "orchestration_v2_projection_metadata": [
+          {
+            "projection_name": "thread-projections",
+            "schema_version": 2,
+            "last_sequence": 1,
+            "updated_at": "<wall-clock>"
+          }
+        ]
+      }
+    },
+    {
+      "name": "command id reused for another thread",
+      "description": "A command id already accepted for one thread cannot commit for another.",
+      "steps": [
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:shared",
+            "threadId": "sink-d",
+            "commandType": "thread.create",
+            "acceptedAt": "2026-01-01T00:16:41.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-d:created",
+                "type": "thread.created",
+                "threadId": "sink-d",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:41.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-d",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-d",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-d"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:41.000Z",
+                  "updatedAt": "2026-01-01T00:16:41.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        },
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:shared",
+            "threadId": "sink-e",
+            "commandType": "thread.create",
+            "acceptedAt": "2026-01-01T00:16:42.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-e:created",
+                "type": "thread.created",
+                "threadId": "sink-e",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:42.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-e",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-e",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-e"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:42.000Z",
+                  "updatedAt": "2026-01-01T00:16:42.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:shared",
+              "threadId": "sink-d",
+              "commandType": "thread.create",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 1,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": true,
+            "storedEvents": [
+              {
+                "sequence": 1,
+                "commandId": "cmd:sink:shared",
+                "eventId": "event:sink:sink-d:created"
+              }
+            ]
+          }
+        },
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:shared",
+              "threadId": "sink-d",
+              "commandType": "thread.create",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 1,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": false,
+            "storedEvents": [
+              {
+                "sequence": 1,
+                "commandId": "cmd:sink:shared",
+                "eventId": "event:sink:sink-d:created"
+              }
+            ]
+          }
+        }
+      ],
+      "tables": {
+        "orchestration_events": [
+          {
+            "sequence": 1,
+            "event_id": "event:sink:sink-d:created",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-d",
+            "stream_version": 0,
+            "event_type": "thread.created",
+            "occurred_at": "2026-01-01T00:16:41.000Z",
+            "command_id": "cmd:sink:shared",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:shared",
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-d\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-d\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-d\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "metadata_json": "{\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          }
+        ],
+        "orchestration_command_receipts": [
+          {
+            "command_id": "cmd:sink:shared",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-d",
+            "accepted_at": "2026-01-01T00:16:41.000Z",
+            "result_sequence": 1,
+            "status": "accepted",
+            "error": null,
+            "command_type": "thread.create"
+          }
+        ],
+        "orchestration_v2_effect_outbox": [],
+        "orchestration_v2_projection_threads": [
+          {
+            "thread_id": "sink-d",
+            "project_id": "project-alpha",
+            "title": "Sink sink-d",
+            "default_provider": "codex",
+            "runtime_mode": "full-access",
+            "interaction_mode": "default",
+            "active_provider_thread_id": null,
+            "created_at": "2026-01-01T00:16:41.000Z",
+            "updated_at": "2026-01-01T00:16:41.000Z",
+            "archived_at": null,
+            "deleted_at": null,
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-d\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-d\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-d\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "provider_instance_id": "codex",
+            "fork_run_ids_json": null
+          }
+        ],
+        "orchestration_v2_projection_runs": [],
+        "orchestration_v2_projection_messages": [],
+        "orchestration_v2_projection_turn_items": [],
+        "orchestration_v2_turn_item_positions": [],
+        "orchestration_v2_projection_turn_item_counts": [],
+        "orchestration_v2_projection_thread_item_counts": [],
+        "orchestration_v2_projection_metadata": [
+          {
+            "projection_name": "thread-projections",
+            "schema_version": 2,
+            "last_sequence": 1,
+            "updated_at": "<wall-clock>"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rejected command receipt and replay",
+      "description": "commitRejectedCommand stores a rejected receipt; a later commitCommand with that id replays the rejection.",
+      "steps": [
+        {
+          "op": "commitRejectedCommand",
+          "input": {
+            "commandId": "cmd:sink:rejected",
+            "threadId": "sink-f",
+            "commandType": "thread.archive",
+            "rejectedAt": "2026-01-01T00:16:41.000Z",
+            "error": "Thread sink-f does not exist."
+          }
+        },
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:rejected",
+            "threadId": "sink-f",
+            "commandType": "thread.archive",
+            "acceptedAt": "2026-01-01T00:16:42.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-f:created",
+                "type": "thread.created",
+                "threadId": "sink-f",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:42.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-f",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-f",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-f"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:42.000Z",
+                  "updatedAt": "2026-01-01T00:16:42.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:rejected",
+              "threadId": "sink-f",
+              "commandType": "thread.archive",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 0,
+              "status": "rejected",
+              "error": "Thread sink-f does not exist."
+            },
+            "storedEvents": []
+          }
+        },
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:rejected",
+              "threadId": "sink-f",
+              "commandType": "thread.archive",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 0,
+              "status": "rejected",
+              "error": "Thread sink-f does not exist."
+            },
+            "committed": false,
+            "storedEvents": []
+          }
+        }
+      ],
+      "tables": {
+        "orchestration_events": [],
+        "orchestration_command_receipts": [
+          {
+            "command_id": "cmd:sink:rejected",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-f",
+            "accepted_at": "2026-01-01T00:16:41.000Z",
+            "result_sequence": 0,
+            "status": "rejected",
+            "error": "Thread sink-f does not exist.",
+            "command_type": "thread.archive"
+          }
+        ],
+        "orchestration_v2_effect_outbox": [],
+        "orchestration_v2_projection_threads": [],
+        "orchestration_v2_projection_runs": [],
+        "orchestration_v2_projection_messages": [],
+        "orchestration_v2_projection_turn_items": [],
+        "orchestration_v2_turn_item_positions": [],
+        "orchestration_v2_projection_turn_item_counts": [],
+        "orchestration_v2_projection_thread_item_counts": [],
+        "orchestration_v2_projection_metadata": [
+          {
+            "projection_name": "thread-projections",
+            "schema_version": 1,
+            "last_sequence": 0,
+            "updated_at": "<wall-clock>"
+          }
+        ]
+      }
+    },
+    {
+      "name": "archive after create",
+      "description": "A second command on the same thread advances stream_version and rewrites the thread row.",
+      "steps": [
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:create",
+            "threadId": "sink-g",
+            "commandType": "thread.create",
+            "acceptedAt": "2026-01-01T00:16:41.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-g:created",
+                "type": "thread.created",
+                "threadId": "sink-g",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:41.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-g",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-g",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-g"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:41.000Z",
+                  "updatedAt": "2026-01-01T00:16:41.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        },
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:archive",
+            "threadId": "sink-g",
+            "commandType": "thread.archive",
+            "acceptedAt": "2026-01-01T00:16:44.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-g:archived:4",
+                "type": "thread.archived",
+                "threadId": "sink-g",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:44.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-g",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-g",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-g"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:41.000Z",
+                  "updatedAt": "2026-01-01T00:16:44.000Z",
+                  "archivedAt": "2026-01-01T00:16:44.000Z",
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": [
+              {
+                "id": "effect:sink-g:terminal",
+                "commandId": "cmd:sink:archive",
+                "threadId": "sink-g",
+                "request": {
+                  "type": "terminal.cleanup"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:create",
+              "threadId": "sink-g",
+              "commandType": "thread.create",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 1,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": true,
+            "storedEvents": [
+              {
+                "sequence": 1,
+                "commandId": "cmd:sink:create",
+                "eventId": "event:sink:sink-g:created"
+              }
+            ]
+          }
+        },
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:archive",
+              "threadId": "sink-g",
+              "commandType": "thread.archive",
+              "acceptedAt": "2026-01-01T00:16:44.000Z",
+              "resultSequence": 2,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": true,
+            "storedEvents": [
+              {
+                "sequence": 2,
+                "commandId": "cmd:sink:archive",
+                "eventId": "event:sink:sink-g:archived:4"
+              }
+            ]
+          }
+        }
+      ],
+      "tables": {
+        "orchestration_events": [
+          {
+            "sequence": 1,
+            "event_id": "event:sink:sink-g:created",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-g",
+            "stream_version": 0,
+            "event_type": "thread.created",
+            "occurred_at": "2026-01-01T00:16:41.000Z",
+            "command_id": "cmd:sink:create",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:create",
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-g\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-g\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-g\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "metadata_json": "{\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          },
+          {
+            "sequence": 2,
+            "event_id": "event:sink:sink-g:archived:4",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-g",
+            "stream_version": 1,
+            "event_type": "thread.archived",
+            "occurred_at": "2026-01-01T00:16:44.000Z",
+            "command_id": "cmd:sink:archive",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:archive",
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-g\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-g\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-g\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:44.000Z\",\"archivedAt\":\"2026-01-01T00:16:44.000Z\",\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "metadata_json": "{\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          }
+        ],
+        "orchestration_command_receipts": [
+          {
+            "command_id": "cmd:sink:archive",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-g",
+            "accepted_at": "2026-01-01T00:16:44.000Z",
+            "result_sequence": 2,
+            "status": "accepted",
+            "error": null,
+            "command_type": "thread.archive"
+          },
+          {
+            "command_id": "cmd:sink:create",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-g",
+            "accepted_at": "2026-01-01T00:16:41.000Z",
+            "result_sequence": 1,
+            "status": "accepted",
+            "error": null,
+            "command_type": "thread.create"
+          }
+        ],
+        "orchestration_v2_effect_outbox": [
+          {
+            "effect_id": "effect:sink-g:terminal",
+            "command_id": "cmd:sink:archive",
+            "thread_id": "sink-g",
+            "effect_type": "terminal.cleanup",
+            "payload_json": "{\"type\":\"terminal.cleanup\"}",
+            "status": "pending",
+            "attempt_count": 0,
+            "available_at": "2026-01-01T00:00:00.000Z",
+            "lease_owner": null,
+            "lease_expires_at": null,
+            "created_at": "2026-01-01T00:00:00.000Z",
+            "updated_at": "2026-01-01T00:00:00.000Z",
+            "completed_at": null,
+            "last_error": null
+          }
+        ],
+        "orchestration_v2_projection_threads": [
+          {
+            "thread_id": "sink-g",
+            "project_id": "project-alpha",
+            "title": "Sink sink-g",
+            "default_provider": "codex",
+            "runtime_mode": "full-access",
+            "interaction_mode": "default",
+            "active_provider_thread_id": null,
+            "created_at": "2026-01-01T00:16:41.000Z",
+            "updated_at": "2026-01-01T00:16:44.000Z",
+            "archived_at": "2026-01-01T00:16:44.000Z",
+            "deleted_at": null,
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-g\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-g\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-g\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:44.000Z\",\"archivedAt\":\"2026-01-01T00:16:44.000Z\",\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "provider_instance_id": "codex",
+            "fork_run_ids_json": null
+          }
+        ],
+        "orchestration_v2_projection_runs": [],
+        "orchestration_v2_projection_messages": [],
+        "orchestration_v2_projection_turn_items": [],
+        "orchestration_v2_turn_item_positions": [],
+        "orchestration_v2_projection_turn_item_counts": [],
+        "orchestration_v2_projection_thread_item_counts": [],
+        "orchestration_v2_projection_metadata": [
+          {
+            "projection_name": "thread-projections",
+            "schema_version": 2,
+            "last_sequence": 2,
+            "updated_at": "<wall-clock>"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rollback on duplicate event id",
+      "description": "The second event reuses the first event's id, so the insert fails mid-batch and nothing from the command persists: no event, receipt, projection row or outbox row.",
+      "steps": [
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:create",
+            "threadId": "sink-h",
+            "commandType": "thread.create",
+            "acceptedAt": "2026-01-01T00:16:41.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-h:created",
+                "type": "thread.created",
+                "threadId": "sink-h",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:41.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-h",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-h",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-h"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:41.000Z",
+                  "updatedAt": "2026-01-01T00:16:41.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        },
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:dispatch",
+            "threadId": "sink-h",
+            "commandType": "message.dispatch",
+            "acceptedAt": "2026-01-01T00:16:42.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-h:run",
+                "type": "run.created",
+                "threadId": "sink-h",
+                "runId": "run:sink-h:1",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:42.000Z",
+                "payload": {
+                  "id": "run:sink-h:1",
+                  "threadId": "sink-h",
+                  "ordinal": 1,
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "providerThreadId": null,
+                  "userMessageId": "message:sink-h:1",
+                  "rootNodeId": null,
+                  "activeAttemptId": null,
+                  "status": "queued",
+                  "queuePosition": 1,
+                  "requestedAt": "2026-01-01T00:16:42.000Z",
+                  "startedAt": null,
+                  "completedAt": null,
+                  "checkpointId": null,
+                  "contextHandoffId": null
+                }
+              },
+              {
+                "id": "event:sink:sink-h:run",
+                "type": "message.updated",
+                "threadId": "sink-h",
+                "runId": "run:sink-h:1",
+                "occurredAt": "2026-01-01T00:16:42.000Z",
+                "payload": {
+                  "id": "message:sink-h:1",
+                  "threadId": "sink-h",
+                  "runId": "run:sink-h:1",
+                  "nodeId": null,
+                  "role": "user",
+                  "text": "Hello from sink-h",
+                  "attachments": [],
+                  "streaming": false,
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "createdAt": "2026-01-01T00:16:42.000Z",
+                  "updatedAt": "2026-01-01T00:16:42.000Z"
+                }
+              }
+            ],
+            "effects": [
+              {
+                "id": "effect:sink-h:start",
+                "commandId": "cmd:sink:dispatch",
+                "threadId": "sink-h",
+                "request": {
+                  "type": "provider-turn.start",
+                  "runId": "run:sink-h:1"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:create",
+              "threadId": "sink-h",
+              "commandType": "thread.create",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 1,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": true,
+            "storedEvents": [
+              {
+                "sequence": 1,
+                "commandId": "cmd:sink:create",
+                "eventId": "event:sink:sink-h:created"
+              }
+            ]
+          }
+        },
+        {
+          "error": {
+            "tag": "EventSinkWriteError",
+            "message": "Failed to write 2 orchestration V2 event(s).",
+            "commandId": "cmd:sink:dispatch",
+            "cause": {
+              "tag": "EventStoreAppendEventsError",
+              "message": "Failed to append 2 agent orchestration event(s)."
+            }
+          }
+        }
+      ],
+      "tables": {
+        "orchestration_events": [
+          {
+            "sequence": 1,
+            "event_id": "event:sink:sink-h:created",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-h",
+            "stream_version": 0,
+            "event_type": "thread.created",
+            "occurred_at": "2026-01-01T00:16:41.000Z",
+            "command_id": "cmd:sink:create",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:create",
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-h\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-h\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-h\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "metadata_json": "{\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          }
+        ],
+        "orchestration_command_receipts": [
+          {
+            "command_id": "cmd:sink:create",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-h",
+            "accepted_at": "2026-01-01T00:16:41.000Z",
+            "result_sequence": 1,
+            "status": "accepted",
+            "error": null,
+            "command_type": "thread.create"
+          }
+        ],
+        "orchestration_v2_effect_outbox": [],
+        "orchestration_v2_projection_threads": [
+          {
+            "thread_id": "sink-h",
+            "project_id": "project-alpha",
+            "title": "Sink sink-h",
+            "default_provider": "codex",
+            "runtime_mode": "full-access",
+            "interaction_mode": "default",
+            "active_provider_thread_id": null,
+            "created_at": "2026-01-01T00:16:41.000Z",
+            "updated_at": "2026-01-01T00:16:41.000Z",
+            "archived_at": null,
+            "deleted_at": null,
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-h\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-h\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-h\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "provider_instance_id": "codex",
+            "fork_run_ids_json": null
+          }
+        ],
+        "orchestration_v2_projection_runs": [],
+        "orchestration_v2_projection_messages": [],
+        "orchestration_v2_projection_turn_items": [],
+        "orchestration_v2_turn_item_positions": [],
+        "orchestration_v2_projection_turn_item_counts": [],
+        "orchestration_v2_projection_thread_item_counts": [],
+        "orchestration_v2_projection_metadata": [
+          {
+            "projection_name": "thread-projections",
+            "schema_version": 2,
+            "last_sequence": 1,
+            "updated_at": "<wall-clock>"
+          }
+        ]
+      }
+    },
+    {
+      "name": "write without a command",
+      "description": "EventSink.write commits provider-side events with no receipt.",
+      "steps": [
+        {
+          "op": "commitCommand",
+          "input": {
+            "commandId": "cmd:sink:create",
+            "threadId": "sink-i",
+            "commandType": "thread.create",
+            "acceptedAt": "2026-01-01T00:16:41.000Z",
+            "events": [
+              {
+                "id": "event:sink:sink-i:created",
+                "type": "thread.created",
+                "threadId": "sink-i",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:41.000Z",
+                "payload": {
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "id": "sink-i",
+                  "projectId": "project-alpha",
+                  "title": "Sink sink-i",
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "runtimeMode": "full-access",
+                  "interactionMode": "default",
+                  "branch": null,
+                  "worktreePath": null,
+                  "pullRequests": [],
+                  "activeProviderThreadId": null,
+                  "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": "sink-i"
+                  },
+                  "forkedFrom": null,
+                  "createdAt": "2026-01-01T00:16:41.000Z",
+                  "updatedAt": "2026-01-01T00:16:41.000Z",
+                  "archivedAt": null,
+                  "settledOverride": null,
+                  "settledAt": null,
+                  "snoozedUntil": null,
+                  "snoozedAt": null,
+                  "lastVisitedAt": null,
+                  "deletedAt": null
+                }
+              }
+            ],
+            "effects": []
+          }
+        },
+        {
+          "op": "write",
+          "input": {
+            "events": [
+              {
+                "id": "event:sink:sink-i:run",
+                "type": "run.created",
+                "threadId": "sink-i",
+                "runId": "run:sink-i:1",
+                "providerInstanceId": "codex",
+                "occurredAt": "2026-01-01T00:16:42.000Z",
+                "payload": {
+                  "id": "run:sink-i:1",
+                  "threadId": "sink-i",
+                  "ordinal": 1,
+                  "providerInstanceId": "codex",
+                  "modelSelection": {
+                    "instanceId": "codex",
+                    "model": "gpt-5"
+                  },
+                  "providerThreadId": null,
+                  "userMessageId": "message:sink-i:1",
+                  "rootNodeId": null,
+                  "activeAttemptId": null,
+                  "status": "queued",
+                  "queuePosition": 1,
+                  "requestedAt": "2026-01-01T00:16:42.000Z",
+                  "startedAt": null,
+                  "completedAt": null,
+                  "checkpointId": null,
+                  "contextHandoffId": null
+                }
+              },
+              {
+                "id": "event:sink:sink-i:message",
+                "type": "message.updated",
+                "threadId": "sink-i",
+                "runId": "run:sink-i:1",
+                "occurredAt": "2026-01-01T00:16:42.000Z",
+                "payload": {
+                  "id": "message:sink-i:1",
+                  "threadId": "sink-i",
+                  "runId": "run:sink-i:1",
+                  "nodeId": null,
+                  "role": "user",
+                  "text": "Hello from sink-i",
+                  "attachments": [],
+                  "streaming": false,
+                  "createdBy": "user",
+                  "creationSource": "web",
+                  "createdAt": "2026-01-01T00:16:42.000Z",
+                  "updatedAt": "2026-01-01T00:16:42.000Z"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "ok": {
+            "receipt": {
+              "commandId": "cmd:sink:create",
+              "threadId": "sink-i",
+              "commandType": "thread.create",
+              "acceptedAt": "2026-01-01T00:16:41.000Z",
+              "resultSequence": 1,
+              "status": "accepted",
+              "error": null
+            },
+            "committed": true,
+            "storedEvents": [
+              {
+                "sequence": 1,
+                "commandId": "cmd:sink:create",
+                "eventId": "event:sink:sink-i:created"
+              }
+            ]
+          }
+        },
+        {
+          "ok": {
+            "storedEvents": [
+              {
+                "sequence": 2,
+                "commandId": null,
+                "eventId": "event:sink:sink-i:run"
+              },
+              {
+                "sequence": 3,
+                "commandId": null,
+                "eventId": "event:sink:sink-i:message"
+              }
+            ]
+          }
+        }
+      ],
+      "tables": {
+        "orchestration_events": [
+          {
+            "sequence": 1,
+            "event_id": "event:sink:sink-i:created",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-i",
+            "stream_version": 0,
+            "event_type": "thread.created",
+            "occurred_at": "2026-01-01T00:16:41.000Z",
+            "command_id": "cmd:sink:create",
+            "causation_event_id": null,
+            "correlation_id": "cmd:sink:create",
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-i\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-i\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-i\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:41.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "metadata_json": "{\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          },
+          {
+            "sequence": 2,
+            "event_id": "event:sink:sink-i:run",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-i",
+            "stream_version": 1,
+            "event_type": "run.created",
+            "occurred_at": "2026-01-01T00:16:42.000Z",
+            "command_id": null,
+            "causation_event_id": null,
+            "correlation_id": null,
+            "actor_kind": "server",
+            "payload_json": "{\"id\":\"run:sink-i:1\",\"threadId\":\"sink-i\",\"ordinal\":1,\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"providerThreadId\":null,\"userMessageId\":\"message:sink-i:1\",\"rootNodeId\":null,\"activeAttemptId\":null,\"status\":\"queued\",\"queuePosition\":1,\"requestedAt\":\"2026-01-01T00:16:42.000Z\",\"startedAt\":null,\"completedAt\":null,\"checkpointId\":null,\"contextHandoffId\":null}",
+            "metadata_json": "{\"runId\":\"run:sink-i:1\",\"providerInstanceId\":\"codex\"}",
+            "application_event_version": 2
+          },
+          {
+            "sequence": 3,
+            "event_id": "event:sink:sink-i:message",
+            "aggregate_kind": "thread",
+            "stream_id": "sink-i",
+            "stream_version": 2,
+            "event_type": "message.updated",
+            "occurred_at": "2026-01-01T00:16:42.000Z",
+            "command_id": null,
+            "causation_event_id": null,
+            "correlation_id": null,
+            "actor_kind": "server",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"message:sink-i:1\",\"threadId\":\"sink-i\",\"runId\":\"run:sink-i:1\",\"nodeId\":null,\"role\":\"user\",\"text\":\"Hello from sink-i\",\"attachments\":[],\"streaming\":false,\"createdAt\":\"2026-01-01T00:16:42.000Z\",\"updatedAt\":\"2026-01-01T00:16:42.000Z\"}",
+            "metadata_json": "{\"runId\":\"run:sink-i:1\"}",
+            "application_event_version": 2
+          }
+        ],
+        "orchestration_command_receipts": [
+          {
+            "command_id": "cmd:sink:create",
+            "aggregate_kind": "thread",
+            "aggregate_id": "sink-i",
+            "accepted_at": "2026-01-01T00:16:41.000Z",
+            "result_sequence": 1,
+            "status": "accepted",
+            "error": null,
+            "command_type": "thread.create"
+          }
+        ],
+        "orchestration_v2_effect_outbox": [],
+        "orchestration_v2_projection_threads": [
+          {
+            "thread_id": "sink-i",
+            "project_id": "project-alpha",
+            "title": "Sink sink-i",
+            "default_provider": "codex",
+            "runtime_mode": "full-access",
+            "interaction_mode": "default",
+            "active_provider_thread_id": null,
+            "created_at": "2026-01-01T00:16:41.000Z",
+            "updated_at": "2026-01-01T00:16:42.000Z",
+            "archived_at": null,
+            "deleted_at": null,
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"sink-i\",\"projectId\":\"project-alpha\",\"title\":\"Sink sink-i\",\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"runtimeMode\":\"full-access\",\"interactionMode\":\"default\",\"branch\":null,\"worktreePath\":null,\"pullRequests\":[],\"activeProviderThreadId\":null,\"lineage\":{\"parentThreadId\":null,\"relationshipToParent\":null,\"rootThreadId\":\"sink-i\"},\"forkedFrom\":null,\"createdAt\":\"2026-01-01T00:16:41.000Z\",\"updatedAt\":\"2026-01-01T00:16:42.000Z\",\"archivedAt\":null,\"settledOverride\":null,\"settledAt\":null,\"snoozedUntil\":null,\"snoozedAt\":null,\"lastVisitedAt\":null,\"deletedAt\":null}",
+            "provider_instance_id": "codex",
+            "fork_run_ids_json": null
+          }
+        ],
+        "orchestration_v2_projection_runs": [
+          {
+            "run_id": "run:sink-i:1",
+            "thread_id": "sink-i",
+            "ordinal": 1,
+            "provider": "codex",
+            "provider_thread_id": null,
+            "status": "queued",
+            "requested_at": "2026-01-01T00:16:42.000Z",
+            "completed_at": null,
+            "payload_json": "{\"id\":\"run:sink-i:1\",\"threadId\":\"sink-i\",\"ordinal\":1,\"providerInstanceId\":\"codex\",\"modelSelection\":{\"instanceId\":\"codex\",\"model\":\"gpt-5\"},\"providerThreadId\":null,\"userMessageId\":\"message:sink-i:1\",\"rootNodeId\":null,\"activeAttemptId\":null,\"status\":\"queued\",\"queuePosition\":1,\"requestedAt\":\"2026-01-01T00:16:42.000Z\",\"startedAt\":null,\"completedAt\":null,\"checkpointId\":null,\"contextHandoffId\":null}",
+            "provider_instance_id": "codex"
+          }
+        ],
+        "orchestration_v2_projection_messages": [
+          {
+            "message_id": "message:sink-i:1",
+            "thread_id": "sink-i",
+            "run_id": "run:sink-i:1",
+            "node_id": null,
+            "role": "user",
+            "streaming": 0,
+            "created_at": "2026-01-01T00:16:42.000Z",
+            "updated_at": "2026-01-01T00:16:42.000Z",
+            "payload_json": "{\"createdBy\":\"user\",\"creationSource\":\"web\",\"id\":\"message:sink-i:1\",\"threadId\":\"sink-i\",\"runId\":\"run:sink-i:1\",\"nodeId\":null,\"role\":\"user\",\"text\":\"Hello from sink-i\",\"attachments\":[],\"streaming\":false,\"createdAt\":\"2026-01-01T00:16:42.000Z\",\"updatedAt\":\"2026-01-01T00:16:42.000Z\"}",
+            "search_text": null
+          }
+        ],
+        "orchestration_v2_projection_turn_items": [],
+        "orchestration_v2_turn_item_positions": [],
+        "orchestration_v2_projection_turn_item_counts": [],
+        "orchestration_v2_projection_thread_item_counts": [],
+        "orchestration_v2_projection_metadata": [
+          {
+            "projection_name": "thread-projections",
+            "schema_version": 2,
+            "last_sequence": 3,
+            "updated_at": "<wall-clock>"
+          }
+        ]
+      }
+    }
+  ]
+}

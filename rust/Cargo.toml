@@ -7,6 +7,7 @@ members = [
   "crates/t3-rpc",
   "crates/t3-server",
   "crates/t3-parity-harness",
+  "crates/t3-orchestrator",
 ]
 
 [workspace.package]
@@ -22,6 +23,7 @@ t3-shared = { path = "crates/t3-shared" }
 t3-sqlite = { path = "crates/t3-sqlite" }
 t3-parity-harness = { path = "crates/t3-parity-harness" }
 t3-rpc = { path = "crates/t3-rpc" }
+t3-orchestrator = { path = "crates/t3-orchestrator" }
 
 serde = { version = "1", features = ["derive"] }
 # Wire JSON keeps insertion order so re-encoded objects match the TS output key-for-key.

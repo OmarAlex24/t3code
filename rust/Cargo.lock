@@ -1309,6 +1309,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "t3-orchestrator"
+version = "0.0.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "t3-contracts",
+ "t3-parity-harness",
+ "t3-shared",
+ "t3-sqlite",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "t3-parity-harness"
 version = "0.0.0"
 dependencies = [
