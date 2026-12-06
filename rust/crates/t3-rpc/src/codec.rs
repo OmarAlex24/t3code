@@ -1,7 +1,7 @@
 //! `RpcSerialization.layerJson` envelope codec: every WebSocket frame is one JSON message or a
 //! JSON array of messages, exactly what effect's RPC protocol puts on the wire.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Failures of the RPC wire codec: bad JSON, unknown or malformed envelopes, wrong direction.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -15,6 +15,50 @@ pub enum CodecError {
     /// A message travelled in the wrong direction (client-only or server-only).
     #[error("message is not valid from {0}")]
     WrongDirection(String),
+}
+
+/// Accepts only the literal `true`; a present `false` or `null` is an error, missing stays `None`.
+mod literal_true {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::Value;
+
+    /// Encodes `Some(true)` as `true`; `None` is skipped by `skip_serializing_if`.
+    // reason: serde `with` mandates the `&T` serializer signature.
+    #[allow(
+        clippy::ptr_arg,
+        clippy::trivially_copy_pass_by_ref,
+        clippy::ref_option
+    )]
+    pub fn serialize<S: Serializer>(
+        value: &Option<bool>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    /// Decodes a present key strictly as `true`.
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<bool>, D::Error> {
+        let raw = Value::deserialize(deserializer)?;
+        match raw {
+            Value::Bool(true) => Ok(Some(true)),
+            other => Err(serde::de::Error::custom(format!(
+                "expected literal true, got {other}"
+            ))),
+        }
+    }
+}
+
+/// Decodes a non-empty `Chunk.values` array; an empty array is a protocol violation.
+fn deserialize_non_empty_values<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<serde_json::Value>, D::Error> {
+    let values = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    if values.is_empty() {
+        return Err(serde::de::Error::custom("Chunk values must not be empty"));
+    }
+    Ok(values)
 }
 
 /// A request id: a JSON string or a JSON number, preserved exactly as written.
@@ -57,7 +101,8 @@ impl From<u64> for RequestId {
 pub enum ExitEncoded {
     /// The request completed with a value (`null` for void).
     Success {
-        /// The encoded success value.
+        /// The encoded success value; missing decodes as `null`.
+        #[serde(default)]
         value: serde_json::Value,
     },
     /// The request failed with one or more causes.
@@ -73,12 +118,14 @@ pub enum ExitEncoded {
 pub enum CauseEncoded {
     /// The handler returned a typed error.
     Fail {
-        /// The encoded error.
+        /// The encoded error; missing decodes as `null`.
+        #[serde(default)]
         error: serde_json::Value,
     },
     /// The handler died with a defect.
     Die {
-        /// The encoded defect.
+        /// The encoded defect; missing decodes as `null`.
+        #[serde(default)]
         defect: serde_json::Value,
     },
     /// The request was interrupted; the fiber id may be absent or `null`.
@@ -104,25 +151,42 @@ pub enum Message {
         id: RequestId,
         /// The RPC tag naming the endpoint.
         tag: String,
-        /// The encoded payload (`null` for void payloads).
+        /// The encoded payload (`null` for void payloads); missing decodes as `null`.
+        #[serde(default)]
         payload: serde_json::Value,
-        /// The header pairs, in wire order.
+        /// The header pairs, in wire order; missing decodes as empty.
+        #[serde(default)]
         headers: Vec<(String, String)>,
-        /// Set when the request gets no reply.
+        /// Set when the request gets no reply; only the literal `true` is accepted.
         #[serde(
             default,
             rename = "isNotification",
+            with = "literal_true",
             skip_serializing_if = "Option::is_none"
         )]
         is_notification: Option<bool>,
-        /// Set for client calls the server answers once and never streams.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Set for client calls the server answers once and never streams; only `true` is accepted.
+        #[serde(
+            default,
+            with = "literal_true",
+            skip_serializing_if = "Option::is_none"
+        )]
         discard: Option<bool>,
         /// The trace id carrying this request.
-        #[serde(default, rename = "traceId", skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            rename = "traceId",
+            with = "t3_contracts::forward_compat::optional_key",
+            skip_serializing_if = "Option::is_none"
+        )]
         trace_id: Option<String>,
         /// The span id inside the trace.
-        #[serde(default, rename = "spanId", skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            rename = "spanId",
+            with = "t3_contracts::forward_compat::optional_key",
+            skip_serializing_if = "Option::is_none"
+        )]
         span_id: Option<String>,
         /// Whether the trace is sampled.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,7 +213,8 @@ pub enum Message {
         /// The streamed request id.
         #[serde(rename = "requestId")]
         request_id: RequestId,
-        /// The chunk values, in order.
+        /// The chunk values, in order; must not be empty.
+        #[serde(deserialize_with = "deserialize_non_empty_values")]
         values: Vec<serde_json::Value>,
     },
     /// The terminal response of a request.
@@ -167,6 +232,20 @@ pub enum Message {
     },
     /// A server-to-client keepalive answer.
     Pong,
+    /// A protocol error reported by the server about client frames.
+    ClientProtocolError {
+        /// The encoded client protocol error.
+        #[serde(default)]
+        error: serde_json::Value,
+        /// The ids of the offending requests, when the server knows them.
+        #[serde(
+            rename = "requestIds",
+            default,
+            with = "t3_contracts::forward_compat::optional_key",
+            skip_serializing_if = "Option::is_none"
+        )]
+        request_ids: Option<Vec<RequestId>>,
+    },
 }
 
 impl Message {
@@ -183,12 +262,18 @@ impl Message {
         )
     }
 
-    /// True for messages the server sends: Chunk, Exit, Defect, Pong.
+    /// True for messages the server sends: Chunk, Exit, Defect, Pong, Request and
+    /// ClientProtocolError (servers send both in Effect RPC v4.2).
     #[must_use]
     pub fn is_from_server(&self) -> bool {
         matches!(
             self,
-            Message::Chunk { .. } | Message::Exit { .. } | Message::Defect { .. } | Message::Pong
+            Message::Chunk { .. }
+                | Message::Exit { .. }
+                | Message::Defect { .. }
+                | Message::Pong
+                | Message::Request { .. }
+                | Message::ClientProtocolError { .. }
         )
     }
 
@@ -339,7 +424,7 @@ mod tests {
         let messages = decode_from_client(frame).unwrap();
         assert_eq!(encode_message(&messages[0]).unwrap(), frame);
         assert!(messages[0].is_from_client());
-        assert!(!messages[0].is_from_server());
+        assert!(messages[0].is_from_server());
     }
 
     #[test]
@@ -348,6 +433,134 @@ mod tests {
         assert!(decode_from_server("{\"_tag\":\"Ping\"}").is_err());
         assert!(decode_frame("{\"_tag\":\"Hello\"}").is_err());
         assert!(decode_frame("not json").is_err());
+    }
+
+    #[test]
+    fn request_without_payload_or_headers_decodes() {
+        let frame = "{\"_tag\":\"Request\",\"id\":\"1\",\"tag\":\"echo\"}";
+        let messages = decode_from_client(frame).expect("bare Request");
+        let Message::Request {
+            payload, headers, ..
+        } = &messages[0]
+        else {
+            panic!("expected Request");
+        };
+        assert_eq!(payload, &serde_json::Value::Null, "bare Request payload");
+        assert!(headers.is_empty(), "bare Request headers");
+    }
+
+    #[test]
+    fn exit_success_without_value_decodes() {
+        let frame = "{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Success\"}}";
+        let messages = decode_from_server(frame).expect("valueless Success");
+        assert_eq!(
+            messages[0],
+            Message::exit_success(RequestId::from("1"), serde_json::Value::Null),
+            "valueless Success"
+        );
+        assert_eq!(
+            encode_message(&messages[0]).expect("encode"),
+            "{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Success\",\"value\":null}}",
+            "valueless Success re-encode"
+        );
+    }
+
+    #[test]
+    fn failure_causes_without_error_or_defect_decode() {
+        let frame = "{\"_tag\":\"Exit\",\"requestId\":\"1\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\"},{\"_tag\":\"Die\"}]}}";
+        let messages = decode_frame(frame).expect("bare causes");
+        let Message::Exit {
+            exit: ExitEncoded::Failure { cause },
+            ..
+        } = &messages[0]
+        else {
+            panic!("expected Exit Failure");
+        };
+        assert_eq!(
+            cause.as_slice(),
+            [
+                CauseEncoded::Fail {
+                    error: serde_json::Value::Null
+                },
+                CauseEncoded::Die {
+                    defect: serde_json::Value::Null
+                }
+            ],
+            "bare causes"
+        );
+    }
+
+    #[test]
+    fn server_sends_requests_in_v42() {
+        let frame =
+            "{\"_tag\":\"Request\",\"id\":\"9\",\"tag\":\"ping\",\"payload\":{},\"headers\":[]}";
+        let messages = decode_from_server(frame).expect("server Request");
+        assert_eq!(
+            encode_message(&messages[0]).expect("encode"),
+            frame,
+            "server Request re-encode"
+        );
+    }
+
+    #[test]
+    fn client_protocol_error_round_trips() {
+        let error =
+            serde_json::json!({"_tag": "RpcClientError", "reason": "Protocol", "message": "x"});
+        let frame = format!(
+            "{{\"_tag\":\"ClientProtocolError\",\"error\":{error},\"requestIds\":[\"1\",2]}}"
+        );
+        let messages = decode_from_server(&frame).expect("ClientProtocolError");
+        let Message::ClientProtocolError {
+            error: decoded_error,
+            request_ids,
+        } = &messages[0]
+        else {
+            panic!("expected ClientProtocolError");
+        };
+        assert_eq!(decoded_error, &error, "ClientProtocolError error");
+        assert_eq!(
+            request_ids.as_deref(),
+            Some([RequestId::from("1"), RequestId::from(2i64)].as_slice()),
+            "ClientProtocolError requestIds"
+        );
+        assert_eq!(
+            encode_message(&messages[0]).expect("encode"),
+            frame,
+            "ClientProtocolError re-encode"
+        );
+
+        let bare = format!("{{\"_tag\":\"ClientProtocolError\",\"error\":{error}}}");
+        let messages = decode_from_server(&bare).expect("ClientProtocolError without requestIds");
+        let Message::ClientProtocolError { request_ids, .. } = &messages[0] else {
+            panic!("expected ClientProtocolError");
+        };
+        assert_eq!(request_ids, &None, "ClientProtocolError absent requestIds");
+        assert_eq!(
+            encode_message(&messages[0]).expect("encode"),
+            bare,
+            "bare ClientProtocolError re-encode"
+        );
+    }
+
+    #[test]
+    fn hardened_rejections() {
+        let empty_chunk = "{\"_tag\":\"Chunk\",\"requestId\":1,\"values\":[]}";
+        assert!(
+            decode_frame(empty_chunk).is_err(),
+            "empty Chunk values must fail"
+        );
+        let notification_false = "{\"_tag\":\"Request\",\"id\":\"1\",\"tag\":\"echo\",\"payload\":{},\"headers\":[],\"isNotification\":false}";
+        assert!(
+            decode_frame(notification_false).is_err(),
+            "isNotification false must fail"
+        );
+        let discard_null = "{\"_tag\":\"Request\",\"id\":\"1\",\"tag\":\"echo\",\"payload\":{},\"headers\":[],\"discard\":null}";
+        assert!(
+            decode_frame(discard_null).is_err(),
+            "discard null must fail"
+        );
+        let trace_null = "{\"_tag\":\"Request\",\"id\":\"1\",\"tag\":\"echo\",\"payload\":{},\"headers\":[],\"traceId\":null}";
+        assert!(decode_frame(trace_null).is_err(), "traceId null must fail");
     }
 
     #[test]

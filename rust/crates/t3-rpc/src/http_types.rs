@@ -773,6 +773,26 @@ pub const ROUTES: &[Route] = &[
         method: "POST",
         path: "/api/peer-link/client-pairing",
     },
+    Route {
+        name: "webhookPost",
+        method: "POST",
+        path: "/api/hooks/:hookId/:token",
+    },
+    Route {
+        name: "webhookPut",
+        method: "PUT",
+        path: "/api/hooks/:hookId/:token",
+    },
+    Route {
+        name: "webhookPatch",
+        method: "PATCH",
+        path: "/api/hooks/:hookId/:token",
+    },
+    Route {
+        name: "webhookGet",
+        method: "GET",
+        path: "/api/hooks/:hookId/:token",
+    },
 ];
 
 /// Where a backend launched without a control channel proves which launch it belongs to.
