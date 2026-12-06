@@ -24,7 +24,7 @@ t3-parity-harness = { path = "crates/t3-parity-harness" }
 
 serde = { version = "1", features = ["derive"] }
 # Wire JSON keeps insertion order so re-encoded objects match the TS output key-for-key.
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 thiserror = "2"
 regex = "1"
 url = "2"
