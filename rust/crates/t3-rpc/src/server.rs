@@ -132,14 +132,23 @@ fn die_message(id: RequestId, reason: impl Into<String>) -> Message {
     Message::exit_die(id, Value::String(reason.into()))
 }
 
+// A cancelled `serve_session` future must not leave request tasks running.
+impl Drop for ConnectionState {
+    fn drop(&mut self) {
+        self.abort_all();
+    }
+}
+
 impl ConnectionState {
     fn abort_all(&self) {
-        if let Ok(mut in_flight) = self.in_flight.lock() {
-            for entry in in_flight.values() {
-                entry.handle.abort();
-            }
-            in_flight.clear();
+        let mut in_flight = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for entry in in_flight.values() {
+            entry.handle.abort();
         }
+        in_flight.clear();
     }
 
     fn acknowledge(&self, request_id: &RequestId) {
@@ -250,22 +259,27 @@ impl ConnectionState {
         let in_flight = Arc::clone(&self.in_flight);
         let done_tx = self.done_tx.clone();
         let key_for_task = key.clone();
+        // Hold the map while spawning: a task that finishes at once must find its own entry
+        // to remove, or the stale entry would block `Eof` and the request id forever.
+        let mut in_flight_map = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let handle = tokio::spawn(async move {
             run_handler(handler, context, id, silent, &mut ack_rx, &outgoing).await;
-            if let Ok(mut in_flight) = in_flight.lock() {
-                in_flight.remove(&key_for_task);
-            }
+            in_flight
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&key_for_task);
             let _ = done_tx.send(());
         });
-        if let Ok(mut in_flight) = self.in_flight.lock() {
-            in_flight.insert(
-                key,
-                InFlight {
-                    handle,
-                    ack_tx: is_stream.then_some(ack_tx),
-                },
-            );
-        }
+        in_flight_map.insert(
+            key,
+            InFlight {
+                handle,
+                ack_tx: is_stream.then_some(ack_tx),
+            },
+        );
         Ok(())
     }
 }

@@ -323,7 +323,7 @@ async fn handle_socket(socket: WebSocket, state: RpcState, session: Arc<AuthSess
         let _ = sink.close().await;
     });
     let (frames_tx, frames_rx) = tokio::sync::mpsc::channel::<String>(64);
-    tokio::spawn(async move {
+    let reader = tokio::spawn(async move {
         while let Some(frame) = stream.next().await {
             let text = match frame {
                 Ok(WsMessage::Text(text)) => text.as_str().to_owned(),
@@ -337,5 +337,6 @@ async fn handle_socket(socket: WebSocket, state: RpcState, session: Arc<AuthSess
         }
     });
     serve_session(state.router, session, FrameStream(frames_rx), outgoing).await;
+    reader.abort();
     let _ = writer.await;
 }

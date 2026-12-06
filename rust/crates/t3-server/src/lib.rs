@@ -104,10 +104,21 @@ async fn start(args: impl Iterator<Item = String>) -> Result<i32, BootstrapError
         router: Arc::new(rpc_router(&ctx)),
     };
 
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(listener, http::app(Arc::clone(&ctx), rpc))
-        .with_graceful_shutdown(shutdown_signal());
-    // Upgraded WebSockets can keep the graceful stop waiting; the process exits anyway.
-    let _ = tokio::time::timeout(SHUTDOWN_GRACE, server).await;
+        .with_graceful_shutdown(async move {
+            let _ = stop_rx.await;
+        })
+        .into_future();
+    tokio::pin!(server);
+    tokio::select! {
+        _ = &mut server => {}
+        () = shutdown_signal() => {
+            let _ = stop_tx.send(());
+            // Upgraded WebSockets can keep the graceful stop waiting; the process exits anyway.
+            let _ = tokio::time::timeout(SHUTDOWN_GRACE, &mut server).await;
+        }
+    }
     drop(ownership_lock);
     Ok(bootstrap::EXIT_OK)
 }

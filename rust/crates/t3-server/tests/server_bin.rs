@@ -152,6 +152,9 @@ fn spawn(line: &str, args: &[&str]) -> ChildGuard {
 
 /// Starts a server for `home` on `port` and waits until the port answers.
 fn start_in(home: &Path, port: u16, secret: &str) -> Running {
+    // A free port can be taken by a parallel test's server, so readiness is this server's own
+    // proof under a secret no other server shares, not just an accepted connection.
+    let secret = &format!("{secret}:{}", home.display());
     let child = spawn(
         &envelope(home, port, secret),
         &[
@@ -168,9 +171,15 @@ fn start_in(home: &Path, port: u16, secret: &str) -> Running {
         secret: secret.to_owned(),
     };
     let deadline = Instant::now() + READY_TIMEOUT;
+    let challenge = "ready";
     while Instant::now() < deadline {
         if TcpStream::connect(("127.0.0.1", running.port)).is_ok() {
-            return running;
+            let (status, proof) = running.get(&format!(
+                "{DESKTOP_READINESS_PROOF_PATH}?{DESKTOP_READINESS_CHALLENGE_PARAM}={challenge}"
+            ));
+            if status == 200 && is_valid_desktop_readiness_proof(secret, challenge, &proof) {
+                return running;
+            }
         }
         std::thread::sleep(Duration::from_millis(50));
     }
