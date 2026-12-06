@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-06T19:29:03Z",
+  "updatedAt": "2026-12-06T20:38:19Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "8437e6275d"
+    "commit": "0f02b55580"
   },
   "current": {
     "phase": "F1",
@@ -43,8 +43,8 @@
       "id": "F1",
       "status": "in_progress",
       "weight": 30,
-      "commit": "8437e6275d",
-      "summary": "Contracts, RPC wire codec, the full statev2 schema and first projection reads are ported (Wave 1B) and adversarial review 1B is closed (4 P0 + 5 P1); the server shell (1C) is next.",
+      "commit": "0f02b55580",
+      "summary": "Wave 1C puts a live Rust t3-server behind the real TypeScript RpcClient: auth, /ws, readiness, the ownership lock and 3 RPCs pass a 16-check differential E2E. Adversarial review 1C is next.",
       "waves": [
         {
           "id": "1A",
@@ -66,7 +66,9 @@
                 "total": 29
               },
               "commit": "94013dd92f",
-              "goldenFixtures": ["contracts/base_schemas.json"],
+              "goldenFixtures": [
+                "contracts/base_schemas.json"
+              ],
               "telemetry": {
                 "engine": "pi",
                 "model": "Qwen4-35B-A3B-Splash-DFlash2",
@@ -100,7 +102,9 @@
                 "total": 22
               },
               "commit": "1a83c99778",
-              "goldenFixtures": ["wire/crypto.json"],
+              "goldenFixtures": [
+                "wire/crypto.json"
+              ],
               "telemetry": {
                 "engine": "pi",
                 "model": "Qwen4-35B-A3B-Splash-DFlash2",
@@ -134,7 +138,9 @@
                 "total": 14
               },
               "commit": "5fd7433f81",
-              "goldenFixtures": ["wire/shared_pure.json"],
+              "goldenFixtures": [
+                "wire/shared_pure.json"
+              ],
               "telemetry": {
                 "engine": "pi",
                 "model": "Qwen4-35B-A3B-Splash-DFlash2",
@@ -173,7 +179,10 @@
                 "total": 18
               },
               "commit": "d0cf979f14",
-              "goldenFixtures": ["sqlite/schema_reference.json", "sqlite/reference_statev2.sqlite"],
+              "goldenFixtures": [
+                "sqlite/schema_reference.json",
+                "sqlite/reference_statev2.sqlite"
+              ],
               "telemetry": {
                 "engine": "pi",
                 "model": "Qwen4-35B-A3B-Splash-DFlash2",
@@ -299,7 +308,9 @@
                 "total": 9
               },
               "commit": "5ba1a7162b",
-              "goldenFixtures": ["contracts/auth_server.json"],
+              "goldenFixtures": [
+                "contracts/auth_server.json"
+              ],
               "telemetry": {
                 "engine": "pi",
                 "model": "Qwen4-35B-A3B-Splash-DFlash2",
@@ -333,7 +344,9 @@
                 "total": 1
               },
               "commit": "165bd46bef",
-              "goldenFixtures": ["contracts/orchestration_v2.json"],
+              "goldenFixtures": [
+                "contracts/orchestration_v2.json"
+              ],
               "telemetry": {
                 "engine": "pi",
                 "model": "Qwen4-35B-A3B-Splash-DFlash2",
@@ -367,7 +380,9 @@
                 "total": 7
               },
               "commit": "507b0b239d",
-              "goldenFixtures": ["wire/rpc_v4.json"],
+              "goldenFixtures": [
+                "wire/rpc_v4.json"
+              ],
               "telemetry": {
                 "engine": "pi",
                 "model": "Qwen4-35B-A3B-Splash-DFlash2",
@@ -474,7 +489,10 @@
                 "total": 513
               },
               "commit": "8f1dad9880",
-              "commits": ["e291a50f3a", "8f1dad9880"],
+              "commits": [
+                "e291a50f3a",
+                "8f1dad9880"
+              ],
               "telemetry": {
                 "engine": "pi",
                 "model": "Qwen4-35B-A3B-Splash-DFlash2",
@@ -504,7 +522,11 @@
                 "total": 375
               },
               "commit": "3280e0e1a1",
-              "commits": ["07592dfa4b", "b5e18ee84d", "3280e0e1a1"],
+              "commits": [
+                "07592dfa4b",
+                "b5e18ee84d",
+                "3280e0e1a1"
+              ],
               "telemetry": {
                 "engine": "pi",
                 "model": "Qwen4-35B-A3B-Splash-DFlash2",
@@ -531,21 +553,139 @@
         {
           "id": "1C",
           "title": "Live WebSocket vertical slice",
-          "status": "pending",
+          "status": "in_progress",
           "tickets": [
             {
               "id": "F1-09",
-              "title": "Server shell (Wave 1C)",
-              "status": "pending",
-              "crate": "t3-server"
+              "title": "t3-server: Effect RPC v4.2 over /ws, auth, bootstrap, ownership lock, live RPCs",
+              "status": "done",
+              "worker": "pi-1, pi-2",
+              "crate": "t3-rpc, t3-server",
+              "tests": {
+                "passed": 44,
+                "total": 44
+              },
+              "commit": "4ae9e21b0d",
+              "commits": [
+                "4d31db654a",
+                "2482e0e432",
+                "e9349bcd0b",
+                "4ae9e21b0d",
+                "0f02b55580"
+              ],
+              "lanes": [
+                {
+                  "id": "F1-09A",
+                  "title": "Effect RPC v4.2 session loop, scope checks, token exchange, WebSocket tickets, /ws",
+                  "crate": "t3-rpc",
+                  "commit": "2482e0e432",
+                  "telemetry": {
+                    "engine": "pi",
+                    "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                    "thinking": "low",
+                    "attempts": 1,
+                    "turns": 76,
+                    "toolCalls": 83,
+                    "inputTokens": 146331,
+                    "outputTokens": 60041,
+                    "reasoningTokens": 29278,
+                    "cacheReadTokens": 4563744,
+                    "promptCacheHitRatio": 0.969,
+                    "wallSeconds": 1844,
+                    "circuitBreakerTripped": false
+                  },
+                  "rustLinesAdded": 1832
+                },
+                {
+                  "id": "F1-09B",
+                  "title": "t3-server binary: DesktopBackendBootstrap fd3/stdin, server-owner.sqlite lock (78), readiness proof, live handlers",
+                  "crate": "t3-server",
+                  "commit": "e9349bcd0b",
+                  "telemetry": {
+                    "engine": "pi",
+                    "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                    "thinking": "low",
+                    "attempts": 1,
+                    "turns": 142,
+                    "toolCalls": 160,
+                    "inputTokens": 249494,
+                    "outputTokens": 81540,
+                    "reasoningTokens": 18405,
+                    "cacheReadTokens": 9453184,
+                    "promptCacheHitRatio": 0.974,
+                    "wallSeconds": 2296,
+                    "circuitBreakerTripped": false
+                  },
+                  "rustLinesAdded": 2235
+                }
+              ],
+              "escalation": {
+                "lines": 91,
+                "reason": "coordinator: spawn/insert race and orphaned tasks in serve_session, server exiting 2s after start, flaky readiness wait, shell RPCs unserved"
+              },
+              "rustLinesAdded": 3600
+            },
+            {
+              "id": "F1-10",
+              "title": "Differential E2E: real TS RpcClient against t3-server (16 checks, zero mocks)",
+              "status": "done",
+              "worker": "pi-3",
+              "crate": "rust/scripts",
+              "tests": {
+                "passed": 16,
+                "total": 16
+              },
+              "commit": "0f02b55580",
+              "commits": [
+                "0341bb62b6",
+                "0f02b55580"
+              ],
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 65,
+                "toolCalls": 88,
+                "inputTokens": 74146,
+                "outputTokens": 35884,
+                "reasoningTokens": 17839,
+                "cacheReadTokens": 2742304,
+                "promptCacheHitRatio": 0.974,
+                "wallSeconds": 1296,
+                "circuitBreakerTripped": false
+              },
+              "escalation": {
+                "lines": 110,
+                "reason": "coordinator: JSON-codec decoding, Redacted ticket, client wired like client-runtime, session-replacement order, expected auth error from TS helpers"
+              }
             }
-          ]
+          ],
+          "review": {
+            "id": "adversarial-1c",
+            "status": "pending"
+          }
         }
       ]
     },
     {
       "id": "F2",
-      "status": "pending"
+      "status": "pending",
+      "waves": [
+        {
+          "id": "2A",
+          "title": "Orchestrator projections",
+          "status": "pending",
+          "tickets": [
+            {
+              "id": "F2-01",
+              "title": "Shell-thread projection: selectShellThreadRows, runs, item counts, provider threads, pending items, shellFromState; then serve orchestration.getArchivedShellSnapshot and orchestration.subscribeShell, verified against real .ndjson transcripts",
+              "status": "pending",
+              "crate": "t3-orchestrator"
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "F3",
@@ -596,14 +736,19 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 162,
-      "total": 162
+      "passed": 204,
+      "total": 204
     },
     "goldenVectors": {
       "passed": 9183,
       "total": 9183
     },
-    "localShare": 0.953
+    "localShare": 0.913,
+    "e2eChecks": {
+      "passed": 16,
+      "total": 16,
+      "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
+    }
   },
   "cadence": {
     "nightlyEveryHours": 3,
@@ -613,15 +758,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 162,
-    "rustTestBinaries": 14,
+    "rustTestsPassing": 204,
+    "rustTestBinaries": 15,
     "goldenFixtureFiles": 11,
     "goldenFixtureFilesVerified": 11,
     "goldenCasesVerified": 9183,
-    "rustLinesInCrates": 24592,
-    "rustLinesByPiWorkers": 18301,
-    "rustLinesByCoordinator": 895,
-    "piShareOfRustLines": 0.953,
+    "rustLinesInCrates": 29364,
+    "rustLinesByPiWorkers": 21901,
+    "rustLinesByCoordinator": 2083,
+    "piShareOfRustLines": 0.913,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -925,6 +1070,45 @@
         "modelMs": 213216,
         "lastExitCode": 0,
         "cacheHitRatio": 0.938
+      },
+      "F1-09A": {
+        "attempts": 1,
+        "turns": 76,
+        "toolCalls": 83,
+        "inputTokens": 146331,
+        "outputTokens": 60041,
+        "cacheReadTokens": 4563744,
+        "reasoningTokens": 29278,
+        "wallSeconds": 1844,
+        "modelMs": 1647709,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.969
+      },
+      "F1-09B": {
+        "attempts": 1,
+        "turns": 142,
+        "toolCalls": 160,
+        "inputTokens": 249494,
+        "outputTokens": 81540,
+        "cacheReadTokens": 9453184,
+        "reasoningTokens": 18405,
+        "wallSeconds": 2296,
+        "modelMs": 1837557,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.974
+      },
+      "F1-10": {
+        "attempts": 1,
+        "turns": 65,
+        "toolCalls": 88,
+        "inputTokens": 74146,
+        "outputTokens": 35884,
+        "cacheReadTokens": 2742304,
+        "reasoningTokens": 17839,
+        "wallSeconds": 1296,
+        "modelMs": 1109954,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.974
       }
     },
     "passes": {
@@ -979,19 +1163,32 @@
         "workerWallSecondsSum": 3743,
         "waveWallSeconds": 2161,
         "circuitBreakerTrips": 0
+      },
+      "wave-1c": {
+        "tickets": 3,
+        "attempts": 3,
+        "turns": 283,
+        "toolCalls": 331,
+        "inputTokens": 469971,
+        "outputTokens": 177465,
+        "reasoningTokens": 65522,
+        "cacheReadTokens": 16759232,
+        "workerWallSecondsSum": 5436,
+        "waveWallSeconds": 2296,
+        "circuitBreakerTrips": 0
       }
     },
     "totals": {
-      "tickets": 23,
-      "attempts": 25,
-      "turns": 1361,
-      "toolCalls": 1489,
-      "inputTokens": 1979040,
-      "outputTokens": 827395,
-      "reasoningTokens": 418933,
-      "cacheReadTokens": 61936896,
-      "workerWallSecondsSum": 24995,
-      "waveWallSeconds": 10203,
+      "tickets": 26,
+      "attempts": 28,
+      "turns": 1644,
+      "toolCalls": 1820,
+      "inputTokens": 2449011,
+      "outputTokens": 1004860,
+      "reasoningTokens": 484455,
+      "cacheReadTokens": 78696128,
+      "workerWallSecondsSum": 30431,
+      "waveWallSeconds": 12499,
       "circuitBreakerTrips": 0
     },
     "escalations": [
@@ -1029,6 +1226,26 @@
         "ticket": "R1B-base",
         "lines": 1,
         "reason": "t3-rpc depends on t3-shared; serde_json raw_value"
+      },
+      {
+        "ticket": "F1-09A",
+        "lines": 48,
+        "reason": "integration: request task inserted in in_flight before it can finish; Drop aborts tasks of a cancelled session"
+      },
+      {
+        "ticket": "F1-09B",
+        "lines": 28,
+        "reason": "integration: 2s shutdown grace wrapped the whole server; server_bin readiness waits for its own proof"
+      },
+      {
+        "ticket": "F1-09B",
+        "lines": 34,
+        "reason": "slice narrowed: shell RPCs unserved (thread shells need the unported shell projection), subscribeServerConfig added"
+      },
+      {
+        "ticket": "F1-09-base",
+        "lines": 1097,
+        "reason": "wave 1C dependencies, frozen t3-rpc API, RPC_REQUIRED_SCOPES generated from RpcAuthorization.ts (916 lines)"
       }
     ],
     "sccache": {
@@ -1091,7 +1308,13 @@
       "status": "closed",
       "p0Closed": 2,
       "p1Closed": 8,
-      "closedIn": ["770e461988", "46846cbb44", "3528628e20", "b25cfebe02", "a0bd99f453"],
+      "closedIn": [
+        "770e461988",
+        "46846cbb44",
+        "3528628e20",
+        "b25cfebe02",
+        "a0bd99f453"
+      ],
       "evidence": [
         "DateTimeUtc parity checked by a 161k-input differential fuzz against V8 (R1A-A)"
       ]
@@ -1109,8 +1332,8 @@
     }
   },
   "parity": {
-    "measuredAt": "2026-12-06T19:29:03Z",
-    "commit": "8437e6275d",
+    "measuredAt": "2026-12-06T20:38:19Z",
+    "commit": "0f02b55580",
     "baselineContentHash": "c8d85e15d6313252b56091f68313eaed",
     "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
     "surfaces": [
@@ -1130,13 +1353,17 @@
       },
       {
         "id": "rpc",
-        "ported": 0,
-        "note": "The Effect RPC v4.2 wire codec passes 513 of 513 vectors. No method is served until Wave 1C."
+        "ported": 3,
+        "note": "server.getConfig, server.probe and subscribeServerConfig (stream: Chunk, Ack, Interrupt). The 271 other methods are scope-checked and fail closed; orchestration.getArchivedShellSnapshot and orchestration.subscribeShell wait for the shell-thread projection (F2-01).",
+        "criterion": "RPC methods the Rust t3-server serves and the real TS RpcClient (WsRpcGroup, RpcSerialization.layerJson) verifies end to end in smoke-ts-client-vs-rust.ts.",
+        "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
       {
         "id": "http",
-        "ported": 0,
-        "note": "t3-rpc has the environment HTTP route types. No route is served yet."
+        "ported": 4,
+        "note": "GET /.well-known/t3/desktop-readiness, GET /ws, POST /oauth/token, POST /api/auth/websocket-ticket/:use. Also served but not counted until the E2E covers them: POST /api/auth/websocket-ticket, GET /.well-known/t3/environment.",
+        "criterion": "HTTP routes the Rust t3-server serves and the E2E drives with real TS clients and schemas.",
+        "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
       {
         "id": "mcp",
