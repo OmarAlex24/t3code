@@ -21,6 +21,7 @@ t3-contracts = { path = "crates/t3-contracts" }
 t3-shared = { path = "crates/t3-shared" }
 t3-sqlite = { path = "crates/t3-sqlite" }
 t3-parity-harness = { path = "crates/t3-parity-harness" }
+t3-rpc = { path = "crates/t3-rpc" }
 
 serde = { version = "1", features = ["derive"] }
 # Wire JSON keeps insertion order so re-encoded objects match the TS output key-for-key.
@@ -39,6 +40,14 @@ p256 = { version = "0.13", features = ["ecdsa"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 tokio = { version = "1", features = ["sync"] }
 tempfile = "3"
+axum = { version = "0.8", features = ["ws"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+futures-util = { version = "0.3", features = ["sink"] }
+tokio-tungstenite = "0.27"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+getrandom = "0.3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

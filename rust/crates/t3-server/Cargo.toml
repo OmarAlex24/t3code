@@ -6,11 +6,31 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[dependencies]
+[[bin]]
+name = "t3-server"
+path = "src/main.rs"
 
+[dependencies]
+t3-contracts.workspace = true
+t3-shared.workspace = true
+t3-sqlite.workspace = true
+t3-rpc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+getrandom.workspace = true
+axum.workspace = true
+futures-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "macros", "time", "net", "signal", "io-util", "fs"] }
 
 [dev-dependencies]
-
+tempfile.workspace = true
+tower.workspace = true
+http-body-util.workspace = true
+tokio-tungstenite.workspace = true
 
 [lints]
 workspace = true

@@ -10,6 +10,7 @@ pub mod ids;
 pub mod js;
 pub mod orchestration_v2;
 pub mod permissions;
+pub mod rpc_scopes;
 pub mod server;
 pub use base::*;
 pub use datetime::DateTimeUtc;
