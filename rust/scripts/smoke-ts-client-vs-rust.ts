@@ -88,6 +88,11 @@ const serverContracts = await repoModule("packages/contracts/src/server.ts");
 const Exit = await fromServer("effect/Exit");
 const Cause = await fromServer("effect/Cause");
 const readiness = await repoModule("packages/shared/src/desktopReadinessProof.ts");
+const environmentHttp = await repoModule("packages/contracts/src/environmentHttp.ts");
+const environmentContracts = await repoModule("packages/contracts/src/environment.ts");
+const serverPackageVersion: string = JSON.parse(
+  NodeFS.readFileSync(NodePath.join(ROOT, "apps/server/package.json"), "utf8"),
+).version;
 
 // serde_json rejects lone surrogates, and real payloads never carry them; keep samples well-formed.
 const isObject = (value: unknown): value is { [key: string]: Json } =>
@@ -121,7 +126,7 @@ const httpRequest = (
   method: string,
   url: string,
   options: { headers?: Record<string, string>; body?: string } = {},
-): Promise<{ status: number; body: string }> =>
+): Promise<{ status: number; body: string; headers: NodeHTTP.IncomingHttpHeaders }> =>
   new Promise((resolve, reject) => {
     const target = new URL(url);
     const request = NodeHTTP.request(
@@ -139,7 +144,7 @@ const httpRequest = (
           body += chunk;
         });
         response.on("end", () =>
-          resolve({ status: response.statusCode ?? 0, body }),
+          resolve({ status: response.statusCode ?? 0, body, headers: response.headers }),
         );
       },
     );
@@ -391,11 +396,16 @@ const desktopBootstrapToken = randomHex(32);
 const desktopBootstrapSecret = randomHex(32);
 const desktopReadinessSecret = randomHex(32);
 
+// Spawned exactly like DesktopBackendManager: `--bootstrap-fd 3` and a Node "pipe" on fd 3,
+// which is an AF_UNIX socketpair (the review-1C P0-2 case).
 const spawnServer = async (port: number) => {
-  const child = NodeChildProcess.spawn(serverBin, ["--bootstrap-delivery", "stdin"], {
-    stdio: ["pipe", "inherit", "inherit"],
+  const child = NodeChildProcess.spawn(serverBin, ["--bootstrap-fd", "3"], {
+    stdio: ["ignore", "pipe", "pipe", "pipe"],
   });
   spawnedChildren.push(child);
+  child.stdout?.pipe(process.stdout);
+  child.stderr?.pipe(process.stderr);
+  const bootstrapStream = child.stdio[3] as NodeNet.Socket;
   const envelope = Schema.encodeSync(bootstrapContracts.DesktopBackendBootstrap)({
     mode: "desktop",
     noBrowser: true,
@@ -408,14 +418,30 @@ const spawnServer = async (port: number) => {
     tailscaleServeEnabled: false,
     tailscaleServePort: port,
   });
-  child.stdin?.on("error", () => {
-    // The server may exit before draining stdin; readiness polling reports it.
+  bootstrapStream.on("error", () => {
+    // The server may exit before draining fd 3; readiness polling reports it.
   });
-  child.stdin?.end(`${JSON.stringify(envelope)}\n`);
+  bootstrapStream.end(`${JSON.stringify(envelope)}\n`);
   return child;
 };
 
 const baseUrl = (port: number) => `http://127.0.0.1:${port}`;
+
+const formPost = (port: number, path: string, fields: Record<string, string>) => {
+  const form = new URLSearchParams(fields).toString();
+  return httpRequest("POST", `${baseUrl(port)}${path}`, {
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "content-length": String(Buffer.byteLength(form)),
+    },
+    body: form,
+  });
+};
+
+const hasCredentialHeaders = (headers: NodeHTTP.IncomingHttpHeaders) =>
+  headers["cache-control"] === "no-store" && headers["pragma"] === "no-cache";
+
+let lastTokenHeaders: NodeHTTP.IncomingHttpHeaders = {};
 
 const exchangeToken = async (port: number, scope?: string) => {
   const form = new URLSearchParams({
@@ -435,6 +461,7 @@ const exchangeToken = async (port: number, scope?: string) => {
   if (response.status !== 200) {
     throw new Error(`token exchange returned ${response.status}: ${response.body}`);
   }
+  lastTokenHeaders = response.headers;
   return Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthAccessTokenResult))(JSON.parse(response.body));
 };
 
@@ -451,10 +478,61 @@ const mintTicket = async (port: number, accessToken: string) => {
   return Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthWebSocketTicketResult))(JSON.parse(response.body));
 };
 
-const socketUrl = (port: number, ticket: string) =>
-  `ws://127.0.0.1:${port}/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(ticket)}`;
+const socketUrl = (port: number, ticket: string, encodeTicket = encodeURIComponent) =>
+  `ws://127.0.0.1:${port}/ws?orchestrationProtocol=2&wsTicket=${encodeTicket(ticket)}`;
 
-const withClient = (port: number, ticket: string, run: (client: any) => any) => {
+// Every character percent-encoded, so `.` travels as `%2E` (review-1C P1-5).
+const encodeEveryByte = (value: string) =>
+  [...Buffer.from(value, "utf8")]
+    .map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`)
+    .join("");
+
+// Raw frames for payloads the typed TS client refuses to encode; resolves once `expected`
+// Chunk/Exit messages arrived, the socket closed, or the timeout passed.
+const rawRpc = (port: number, ticket: string, frames: Json[], expected: number, timeoutMs = 5_000) =>
+  new Promise<any[]>((resolve) => {
+    const ws = new WebSocket(socketUrl(port, ticket));
+    const received: any[] = [];
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        ws.close();
+      } catch {
+        // Already closed.
+      }
+      resolve(received);
+    };
+    const timer = setTimeout(done, timeoutMs);
+    ws.onopen = () => {
+      for (const frame of frames) ws.send(JSON.stringify(frame));
+    };
+    ws.onmessage = (event) => {
+      const parsed = JSON.parse(String(event.data));
+      for (const message of Array.isArray(parsed) ? parsed : [parsed]) received.push(message);
+      if (received.filter((m) => m._tag === "Exit" || m._tag === "Chunk").length >= expected) done();
+    };
+    ws.onerror = done;
+    ws.onclose = done;
+  });
+
+const isDieExit = (message: any, requestId: string) =>
+  message?._tag === "Exit" &&
+  message.requestId === requestId &&
+  message.exit?._tag === "Failure" &&
+  message.exit.cause?.[0]?._tag === "Die";
+
+const decodeWith = (schema: unknown, body: string) =>
+  Schema.decodeUnknownSync(Schema.toCodecJson(schema))(JSON.parse(body));
+
+const withClient = (
+  port: number,
+  ticket: string,
+  run: (client: any) => any,
+  encodeTicket = encodeURIComponent,
+) => {
   // Same wiring as packages/client-runtime/src/rpc/session.ts: no silent reconnects, so a dropped
   // socket fails the check instead of hanging it.
   const clientLayer = Layer.effect(
@@ -463,7 +541,7 @@ const withClient = (port: number, ticket: string, run: (client: any) => any) => 
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
-        Socket.layerWebSocket(socketUrl(port, ticket)).pipe(
+        Socket.layerWebSocket(socketUrl(port, ticket, encodeTicket)).pipe(
           Layer.provide(
             Layer.succeed(
               Socket.WebSocketConstructor,
@@ -539,9 +617,134 @@ try {
       ),
   );
 
+  // Environment descriptor: decodes with the TS schema and reports the TS server version.
+  await attempt(
+    "GET /.well-known/t3/environment",
+    `decodes as ExecutionEnvironmentDescriptor; serverVersion ${serverPackageVersion}; CORS *`,
+    async () => {
+      const response = await httpRequest("GET", `${baseUrl(port)}/.well-known/t3/environment`, {
+        headers: { origin: "https://app.t3.codes" },
+      });
+      const descriptor = decodeWith(environmentContracts.ExecutionEnvironmentDescriptor, response.body);
+      return (
+        response.status === 200 &&
+        descriptor.serverVersion === serverPackageVersion &&
+        response.headers["access-control-allow-origin"] === "*"
+      );
+    },
+  );
+
+  await attempt(
+    "CORS preflight",
+    "OPTIONS /oauth/token from app.t3.codes -> 204 with the TS wildcard policy",
+    async () => {
+      const response = await httpRequest("OPTIONS", `${baseUrl(port)}/oauth/token`, {
+        headers: {
+          origin: "https://app.t3.codes",
+          "access-control-request-method": "POST",
+          "access-control-request-headers": "content-type,dpop",
+        },
+      });
+      return (
+        response.status === 204 &&
+        response.headers["access-control-allow-origin"] === "*" &&
+        response.headers["access-control-allow-methods"] === "GET, POST, OPTIONS" &&
+        String(response.headers["access-control-allow-headers"]).split(",").includes("dpop") &&
+        response.headers["access-control-max-age"] === "600" &&
+        response.headers["access-control-allow-credentials"] === undefined
+      );
+    },
+  );
+
+  const exchangeFields = (overrides: Record<string, string>) => ({
+    grant_type: authContracts.AuthTokenExchangeGrantType,
+    subject_token: desktopBootstrapToken,
+    subject_token_type: authContracts.AuthEnvironmentBootstrapTokenType,
+    requested_token_type: authContracts.AuthAccessTokenType,
+    ...overrides,
+  });
+  await attempt(
+    "POST /oauth/token bad credential",
+    "401 EnvironmentAuthInvalidError(invalid_credential) + no-store/no-cache",
+    async () => {
+      const response = await formPost(port, "/oauth/token", exchangeFields({ subject_token: randomHex(32) }));
+      const error = decodeWith(environmentHttp.EnvironmentAuthInvalidError, response.body);
+      return (
+        response.status === 401 &&
+        error.code === "auth_invalid" &&
+        error.reason === "invalid_credential" &&
+        hasCredentialHeaders(response.headers)
+      );
+    },
+  );
+  await attempt(
+    "POST /oauth/token bad scope",
+    "400 EnvironmentRequestInvalidError(invalid_scope) + no-store/no-cache",
+    async () => {
+      const response = await formPost(port, "/oauth/token", exchangeFields({ scope: "not:a-scope" }));
+      const error = decodeWith(environmentHttp.EnvironmentRequestInvalidError, response.body);
+      return (
+        response.status === 400 &&
+        error.code === "invalid_request" &&
+        error.reason === "invalid_scope" &&
+        hasCredentialHeaders(response.headers)
+      );
+    },
+  );
+  await attempt(
+    "POST /oauth/token bad body",
+    "a payload AuthTokenExchangeRequest rejects -> 400 with an empty body, like Effect HttpApi",
+    async () => {
+      const response = await formPost(port, "/oauth/token", exchangeFields({ grant_type: "password" }));
+      return response.status === 400 && response.body === "";
+    },
+  );
+  await attempt(
+    "POST /api/auth/websocket-ticket without bearer",
+    "401 EnvironmentAuthInvalidError(missing_credential)",
+    async () => {
+      const response = await httpRequest("POST", `${baseUrl(port)}/api/auth/websocket-ticket`, {
+        headers: { "content-length": "0" },
+      });
+      const error = decodeWith(environmentHttp.EnvironmentAuthInvalidError, response.body);
+      return response.status === 401 && error.reason === "missing_credential";
+    },
+  );
+
   // Credentials: one full token and one narrow token.
   const fullAccessToken = await exchangeToken(port);
+  await attempt(
+    "POST /oauth/token credential headers",
+    "a successful exchange carries Cache-Control: no-store and Pragma: no-cache",
+    () => Promise.resolve(hasCredentialHeaders(lastTokenHeaders)),
+  );
   const fullTicket = await mintTicket(port, fullAccessToken.access_token);
+  await attempt(
+    "POST /api/auth/websocket-ticket",
+    "bare path with the bearer -> AuthWebSocketTicketResult + no-store/no-cache",
+    async () => {
+      const response = await httpRequest("POST", `${baseUrl(port)}/api/auth/websocket-ticket`, {
+        headers: { authorization: `Bearer ${fullAccessToken.access_token}`, "content-length": "0" },
+      });
+      const ticket = decodeWith(authContracts.AuthWebSocketTicketResult, response.body);
+      return (
+        response.status === 200 &&
+        Redacted.value(ticket.ticket).length > 0 &&
+        hasCredentialHeaders(response.headers)
+      );
+    },
+  );
+  await attempt(
+    "POST /api/auth/websocket-ticket bad bearer",
+    "401 EnvironmentAuthInvalidError(invalid_credential)",
+    async () => {
+      const response = await httpRequest("POST", `${baseUrl(port)}/api/auth/websocket-ticket/rpc`, {
+        headers: { authorization: `Bearer ${randomHex(32)}`, "content-length": "0" },
+      });
+      const error = decodeWith(environmentHttp.EnvironmentAuthInvalidError, response.body);
+      return response.status === 401 && error.reason === "invalid_credential";
+    },
+  );
 
   await attempt(
     "ws-upgrade-no-credentials",
@@ -568,13 +771,14 @@ try {
       const encodedSettings = wire(Schema.encodeUnknownSync(settingsCodec)(config.settings));
       record(
         "server.getConfig",
-        "decodes as ServerConfig; protocol 2, TS default settings, latest TS migration, desktop-bootstrap",
-        config.environment?.orchestrationProtocolVersion === 2 &&
+        "decodes as ServerConfig; protocol 2, TS default settings, latest TS migration, desktop-bootstrap, TS serverVersion",
+        config.environment?.serverVersion === serverPackageVersion &&
+          config.environment?.orchestrationProtocolVersion === 2 &&
           config.environment?.databaseMigration === latestMigration &&
           eqJson(encodedSettings, expectedSettings) &&
           Array.isArray(config.auth?.bootstrapMethods) &&
           config.auth.bootstrapMethods.includes("desktop-bootstrap"),
-        `protocol=${config.environment?.orchestrationProtocolVersion} databaseMigration=${config.environment?.databaseMigration} expected=${latestMigration}`,
+        `serverVersion=${config.environment?.serverVersion} protocol=${config.environment?.orchestrationProtocolVersion} databaseMigration=${config.environment?.databaseMigration} expected=${latestMigration}`,
       );
       const encodedConfig = wire(Schema.encodeUnknownSync(serverConfigCodec)(config));
 
@@ -643,8 +847,93 @@ try {
     }),
   );
 
-  // A new desktop-bootstrap exchange replaces the earlier session (TS replaceActiveForSubjectAndMethod).
-  const narrowAccessToken = await exchangeToken(port, authContracts.AuthOrchestrationReadScope);
+  // Payloads the TS schemas reject never reach a handler: Effect answers with a Die exit.
+  const fullTicketText = Redacted.value(fullTicket.ticket);
+  const request = (id: string, tag: string, payload: Json) => ({
+    _tag: "Request",
+    id,
+    tag,
+    payload,
+    headers: [],
+  });
+  await attempt(
+    "invalid payloads rejected",
+    "server.getConfig(null) and subscribeServerConfig({omitKeybindings: \"bad\"}) -> Die; {omitKeybindings: null} streams",
+    async () => {
+      const messages = await rawRpc(
+        port,
+        fullTicketText,
+        [
+          request("1", "server.getConfig", null),
+          request("2", "subscribeServerConfig", { omitKeybindings: "bad" }),
+          request("3", "subscribeServerConfig", { omitKeybindings: null }),
+        ],
+        3,
+      );
+      const byId = (id: string) => messages.filter((message) => message.requestId === id);
+      return (
+        isDieExit(byId("1")[0], "1") &&
+        isDieExit(byId("2")[0], "2") &&
+        byId("3")[0]?._tag === "Chunk" &&
+        byId("3")[0]?.values?.[0]?.type === "snapshot"
+      );
+    },
+  );
+
+  await withClient(
+    port,
+    fullTicketText,
+    (client: any) =>
+      Effect.gen(function* () {
+        const probe = yield* client["server.probe"]({});
+        record(
+          "wsTicket percent-encoded",
+          "every ticket byte sent as %XX (`.` as %2E) still authenticates",
+          typeof probe.serverTime === "string",
+        );
+      }),
+    encodeEveryByte,
+  );
+
+  // Revoking the session cuts an already-open socket (TS ws.ts races awaitInvalidation). A new
+  // desktop-bootstrap exchange replaces the earlier session (TS replaceActiveForSubjectAndMethod).
+  let narrowAccessToken: any;
+  await withClient(port, fullTicketText, (client: any) =>
+    Effect.gen(function* () {
+      const firstItem = yield* Deferred.make();
+      const streamFiber = yield* Effect.forkChild(
+        client["subscribeServerConfig"]({}).pipe(
+          Stream.runForEach(() => Deferred.succeed(firstItem, undefined).pipe(Effect.asVoid)),
+        ),
+      );
+      yield* Deferred.await(firstItem);
+      narrowAccessToken = yield* Effect.promise(() =>
+        exchangeToken(port, authContracts.AuthOrchestrationReadScope),
+      );
+      const streamOutcome = yield* Fiber.join(streamFiber).pipe(
+        Effect.exit,
+        Effect.map((exit: any) => (Exit.isFailure(exit) ? "failed" : "ended")),
+        Effect.race(Effect.sleep("5 seconds").pipe(Effect.as("still-open"))),
+      );
+      record(
+        "revocation closes an open WebSocket",
+        "the open subscribeServerConfig stream fails within 5s of the session being replaced",
+        streamOutcome === "failed",
+        `outcome=${streamOutcome}`,
+      );
+      const afterRevocation = yield* client["server.probe"]({}).pipe(
+        Effect.exit,
+        Effect.map((exit: any) => (Exit.isFailure(exit) ? "failed" : "answered")),
+        Effect.race(Effect.sleep("5 seconds").pipe(Effect.as("no-answer"))),
+      );
+      record(
+        "revoked socket runs no RPC",
+        "server.probe on the revoked socket does not answer",
+        afterRevocation !== "answered",
+        `outcome=${afterRevocation}`,
+      );
+    }),
+  );
   const narrowTicket = await mintTicket(port, narrowAccessToken.access_token);
   await attempt(
     "desktop-bootstrap-session-replaced",
