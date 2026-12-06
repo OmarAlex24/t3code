@@ -410,7 +410,7 @@ pub struct ServerConfig {
         with = "optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub last_event_loop_stall: Option<Map<String, Value>>,
+    pub last_event_loop_stall: Option<ServerEventLoopStall>,
     /// The host's clock when it built the config.
     #[serde(
         default,
@@ -626,8 +626,60 @@ const SETTINGS_DEFAULTS_JSON: &str = r#"{
 }"#;
 
 /// The settings subset `server.getConfig` sends when nothing is configured, decoded from `{}`.
-#[must_use]
-pub fn default_server_settings() -> Value {
-    // The literal is valid JSON by construction; the fallback keeps decoding infallible.
-    serde_json::from_str(SETTINGS_DEFAULTS_JSON).unwrap_or_else(|_| Value::Object(Map::new()))
+pub fn default_server_settings() -> Result<Value, serde_json::Error> {
+    serde_json::from_str(SETTINGS_DEFAULTS_JSON)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ServerConfig, default_server_settings};
+    use crate::js::JsNumber;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn embedded_server_settings_defaults_parse_to_non_empty_object() {
+        let value = default_server_settings().expect("embedded defaults parse");
+        let object = value.as_object().expect("defaults are a JSON object");
+        assert!(!object.is_empty(), "defaults object is non-empty");
+    }
+
+    #[test]
+    fn server_config_round_trips_last_event_loop_stall() {
+        let golden = t3_parity_harness::load_golden_json("contracts/auth_server.json");
+        let base = &golden["schemas"]["ServerConfig"]["samples"][0]["input"];
+        let stall = json!({
+            "detectedAt": "2025-01-01T00:00:00.000Z",
+            "durationMs": 250,
+            "loadAverage": 1.5,
+            "cpuCount": 8
+        });
+
+        let mut input = base.clone();
+        input
+            .as_object_mut()
+            .expect("sample input is an object")
+            .insert("lastEventLoopStall".to_owned(), stall.clone());
+        let config: ServerConfig =
+            serde_json::from_value(input.clone()).expect("decode with stall");
+        let decoded = config
+            .last_event_loop_stall
+            .as_ref()
+            .expect("stall decodes");
+        assert_eq!(decoded.detected_at, "2025-01-01T00:00:00.000Z");
+        assert_eq!(decoded.duration_ms.get(), 250);
+        assert_eq!(decoded.load_average, Some(JsNumber(1.5)));
+        assert_eq!(decoded.cpu_count.get(), 8);
+
+        let encoded = serde_json::to_value(&config).expect("encode with stall");
+        assert_eq!(encoded["lastEventLoopStall"], stall, "stall round-trips");
+
+        let mut bad: Value = input;
+        bad.as_object_mut()
+            .expect("sample input is an object")
+            .insert("lastEventLoopStall".to_owned(), json!({ "bogus": 1 }));
+        assert!(
+            serde_json::from_value::<ServerConfig>(bad).is_err(),
+            "stall with missing required fields fails to decode"
+        );
+    }
 }

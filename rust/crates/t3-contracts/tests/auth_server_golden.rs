@@ -331,7 +331,8 @@ fn client_rpc_permissions_match_golden() {
 fn server_settings_defaults_match_golden() {
     let golden = golden();
     assert_eq!(
-        serde_json::to_string(&default_server_settings()).expect("encode defaults"),
+        serde_json::to_string(&default_server_settings().expect("defaults parse"))
+            .expect("encode defaults"),
         serde_json::to_string(&golden["serverSettingsDefaults"]).expect("encode fixture"),
         "serverSettingsDefaults"
     );
