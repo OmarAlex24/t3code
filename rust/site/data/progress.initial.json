@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "source": "initial",
+  "updatedAt": "2026-12-05T23:53:00Z",
+  "repo": {
+    "upstream": "pingdotgg/t3code",
+    "branch": null,
+    "commit": "f8c8b4c5a3"
+  },
+  "current": { "phase": "F1", "wave": "1A" },
+  "phases": [
+    {
+      "id": "F0",
+      "title": "Infra",
+      "status": "done",
+      "weight": 5,
+      "commit": "f8c8b4c5a3",
+      "summary": "Cargo workspace, build cache, TypeScript golden fixtures and a migrated statev2.sqlite to test against.",
+      "deliverables": [
+        { "title": "Cargo workspace at rust/", "status": "done" },
+        { "title": "sccache build cache", "status": "done" },
+        { "title": "Golden fixtures captured from the TypeScript server", "status": "done" },
+        { "title": "statev2.sqlite migrated", "status": "done" }
+      ]
+    },
+    {
+      "id": "F1",
+      "title": "Core/RPC/SQLite",
+      "status": "in_progress",
+      "weight": 30,
+      "summary": "Contracts, shared utilities, SQLite state and the WebSocket RPC layer.",
+      "waves": [
+        {
+          "id": "1A",
+          "status": "in_progress",
+          "tickets": [
+            { "id": "F1-01", "status": "in_progress", "worker": "pi-1" },
+            { "id": "F1-02", "status": "in_progress", "worker": "pi-2" },
+            { "id": "F1-03", "status": "in_progress", "worker": "pi-3" },
+            { "id": "F1-04", "status": "in_progress", "worker": "pi-4" }
+          ]
+        },
+        { "id": "1B", "status": "pending" },
+        { "id": "1C", "status": "pending" }
+      ]
+    },
+    {
+      "id": "F2",
+      "title": "Orchestrator",
+      "status": "pending",
+      "weight": 20,
+      "summary": "Event-sourced orchestration: Orchestrator, EventSink and EffectWorker."
+    },
+    {
+      "id": "F3",
+      "title": "Providers/CLI",
+      "status": "pending",
+      "weight": 20,
+      "summary": "Provider adapters (Codex, Claude Code, Cursor, OpenCode and the rest) plus the t3 server binary and CLI."
+    },
+    {
+      "id": "F4",
+      "title": "Rune Native UI",
+      "status": "pending",
+      "weight": 20,
+      "summary": "Native client UI on anomalyco/rune, checked with headless PNG renders."
+    },
+    {
+      "id": "F5",
+      "title": "Nightly 3h",
+      "status": "pending",
+      "weight": 5,
+      "summary": "Builds, Rust tests and golden vectors every 3 hours, plus the upstream drift tracker."
+    }
+  ],
+  "workers": [
+    {
+      "id": "pi-1",
+      "model": "Qwen4-35B-A3B",
+      "runtime": "pi",
+      "accelerator": "Splash DFlash2",
+      "local": true,
+      "costPerToken": 0
+    },
+    {
+      "id": "pi-2",
+      "model": "Qwen4-35B-A3B",
+      "runtime": "pi",
+      "accelerator": "Splash DFlash2",
+      "local": true,
+      "costPerToken": 0
+    },
+    {
+      "id": "pi-3",
+      "model": "Qwen4-35B-A3B",
+      "runtime": "pi",
+      "accelerator": "Splash DFlash2",
+      "local": true,
+      "costPerToken": 0
+    },
+    {
+      "id": "pi-4",
+      "model": "Qwen4-35B-A3B",
+      "runtime": "pi",
+      "accelerator": "Splash DFlash2",
+      "local": true,
+      "costPerToken": 0
+    }
+  ],
+  "metrics": {
+    "rustTests": null,
+    "goldenVectors": null,
+    "localShare": null
+  },
+  "cadence": {
+    "nightlyEveryHours": 3,
+    "driftEveryHours": 3,
+    "lastNightlyAt": null,
+    "lastDriftCheckAt": null,
+    "upstreamBehind": null
+  }
+}
