@@ -4,13 +4,14 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::PoisonError;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use futures_util::{Stream, StreamExt};
+use futures_util::{FutureExt, Stream, StreamExt};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::auth::{AuthSession, AuthorizationError, authorization_error, required_scopes_for_call};
 use crate::codec::{Message, RequestId, decode_from_client, encode_message};
@@ -190,27 +191,50 @@ fn validator<Req: DeserializeOwned>(method: &str) -> Arc<ValidateFn> {
     let tag = method.to_owned();
     Arc::new(move |payload| decode_payload::<Req>(&tag, payload).map(drop))
 }
+/// How many requests one WebSocket connection may run at the same time.
+pub const MAX_IN_FLIGHT_PER_CONNECTION: usize = 128;
 
-/// One in-flight request: its task handle and, for streams, the Ack latch sender.
+/// The in-flight map key: a numeric and a string id never collide, and every notification gets a
+/// fresh key so two concurrent ones with the same id both run.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum RequestKey {
+    /// A JSON number request id, kept as written.
+    Number(String),
+    /// A JSON string request id.
+    String(String),
+    /// A notification, which is keyed by arrival order instead of by its id.
+    Notification(u64),
+}
+
+fn request_key(id: &RequestId) -> RequestKey {
+    match id {
+        RequestId::Number(number) => RequestKey::Number(number.to_string()),
+        RequestId::String(text) => RequestKey::String(text.clone()),
+    }
+}
+
+/// Claims the one terminal response of a request; true for the first caller only.
+fn claim_terminal(responded: &AtomicBool) -> bool {
+    !responded.swap(true, Ordering::SeqCst)
+}
+
+/// One in-flight request: its task handle, its Ack latch, and the guard bookkeeping.
 struct InFlight {
     handle: tokio::task::JoinHandle<()>,
-    ack_tx: Option<mpsc::UnboundedSender<()>>,
+    ack_tx: Option<watch::Sender<bool>>,
+    token: u64,
+    responded: Arc<AtomicBool>,
 }
 
 /// The state one WebSocket connection shares with its request tasks.
 struct ConnectionState {
     outgoing: mpsc::Sender<String>,
-    in_flight: Arc<Mutex<HashMap<String, InFlight>>>,
+    in_flight: Arc<Mutex<HashMap<RequestKey, InFlight>>>,
     done_tx: mpsc::UnboundedSender<()>,
     router: Arc<RpcRouter>,
     session: Arc<AuthSession>,
-}
-
-fn request_key(id: &RequestId) -> String {
-    match id {
-        RequestId::Number(number) => number.to_string(),
-        RequestId::String(text) => text.clone(),
-    }
+    next_notification: Arc<AtomicU64>,
+    next_token: Arc<AtomicU64>,
 }
 
 async fn send_message(outgoing: &mpsc::Sender<String>, message: &Message) -> Result<(), ()> {
@@ -220,6 +244,46 @@ async fn send_message(outgoing: &mpsc::Sender<String>, message: &Message) -> Res
 
 fn die_message(id: RequestId, reason: impl Into<String>) -> Message {
     Message::exit_die(id, Value::String(reason.into()))
+}
+
+/// Removes one task's own in-flight entry when it ends, so an aborted stale task can never drop a
+/// newer request that reused its id.
+struct TaskGuard {
+    in_flight: Arc<Mutex<HashMap<RequestKey, InFlight>>>,
+    key: RequestKey,
+    token: u64,
+    done_tx: mpsc::UnboundedSender<()>,
+}
+
+impl Drop for TaskGuard {
+    fn drop(&mut self) {
+        {
+            let mut in_flight = self
+                .in_flight
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if in_flight
+                .get(&self.key)
+                .is_some_and(|entry| entry.token == self.token)
+            {
+                in_flight.remove(&self.key);
+            }
+        }
+        let _ = self.done_tx.send(());
+    }
+}
+
+/// Everything one request task needs, moved into the spawned task.
+struct HandlerRun {
+    handler: RpcHandler,
+    context: RpcRequestContext,
+    id: RequestId,
+    tag: String,
+    silent: bool,
+    ack_tx: watch::Sender<bool>,
+    ack_rx: watch::Receiver<bool>,
+    outgoing: mpsc::Sender<String>,
+    responded: Arc<AtomicBool>,
 }
 
 // A cancelled `serve_session` future must not leave request tasks running.
@@ -249,22 +313,91 @@ impl ConnectionState {
             .unwrap_or_else(PoisonError::into_inner)
             .get(&key)
             .and_then(|entry| entry.ack_tx.clone());
+        // One latch: duplicate and early Acks collapse into a single permit.
         if let Some(ack_tx) = ack_tx {
-            let _ = ack_tx.send(());
+            ack_tx.send_replace(true);
         }
     }
 
     async fn interrupt(&self, request_id: RequestId) -> Result<(), ()> {
         let key = request_key(&request_id);
-        if let Some(entry) = self
+        let Some(entry) = self
             .in_flight
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&key)
-        {
-            entry.handle.abort();
+        else {
+            // The Effect server ignores an Interrupt for a request it never started.
+            return Ok(());
+        };
+        if entry.responded.swap(true, Ordering::SeqCst) {
+            // The task is already writing its own terminal Exit; let it finish.
+            return Ok(());
         }
+        entry.handle.abort();
         send_message(&self.outgoing, &Message::exit_interrupt(request_id, None)).await
+    }
+
+    /// Answers a call that never reaches its handler, unless `silent` says a notification.
+    ///
+    /// Returns `true` when the call was rejected, so `handle_request` can stop.
+    async fn pre_call_failure(
+        &self,
+        id: RequestId,
+        tag: &str,
+        payload: &Value,
+        silent: bool,
+    ) -> Result<bool, ()> {
+        match required_scopes_for_call(tag, payload) {
+            Ok(scopes) => {
+                let missing = scopes
+                    .iter()
+                    .find(|scope| !self.session.scopes.contains(scope));
+                if let Some(scope) = missing {
+                    if !silent {
+                        send_message(
+                            &self.outgoing,
+                            &Message::exit_fail(id.clone(), authorization_error(*scope)),
+                        )
+                        .await?;
+                    }
+                    return Ok(true);
+                }
+            }
+            Err(error) => {
+                let reason = match error {
+                    AuthorizationError::Unsupported(_) => {
+                        format!("RPC method {tag} is not served by this server yet.")
+                    }
+                    AuthorizationError::InvalidPayload(reason) => reason,
+                    AuthorizationError::UnknownMethod(_) => format!("Unknown request tag: {tag}"),
+                };
+                if !silent {
+                    send_message(&self.outgoing, &die_message(id.clone(), reason)).await?;
+                }
+                return Ok(true);
+            }
+        }
+        if self.router.get(tag).is_none() {
+            if !silent {
+                send_message(
+                    &self.outgoing,
+                    &die_message(
+                        id.clone(),
+                        format!("RPC method {tag} is not served by this server yet."),
+                    ),
+                )
+                .await?;
+            }
+            return Ok(true);
+        }
+        if let Err(reason) = self.router.validate(tag, payload) {
+            if !silent {
+                send_message(&self.outgoing, &die_message(id.clone(), reason)).await?;
+            }
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     async fn handle_request(
@@ -276,68 +409,43 @@ impl ConnectionState {
         is_notification: bool,
         discard: bool,
     ) -> Result<(), ()> {
-        let key = request_key(&id);
+        let key = if is_notification {
+            RequestKey::Notification(self.next_notification.fetch_add(1, Ordering::SeqCst))
+        } else {
+            request_key(&id)
+        };
+        // Admission is decided under one short lock, then the lock is released before any await.
+        let capped = {
+            let in_flight_map = self
+                .in_flight
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if !is_notification && in_flight_map.contains_key(&key) {
+                return Ok(());
+            }
+            !is_notification && in_flight_map.len() >= MAX_IN_FLIGHT_PER_CONNECTION
+        };
+        if capped {
+            send_message(
+                &self.outgoing,
+                &die_message(id, "Too many concurrent requests on this connection"),
+            )
+            .await?;
+            return Ok(());
+        }
+        // A discarded call still answers its pre-handler failures; only a notification stays quiet.
         if self
-            .in_flight
-            .lock()
-            .is_ok_and(|map| map.contains_key(&key))
+            .pre_call_failure(id.clone(), tag, payload, is_notification)
+            .await?
         {
             return Ok(());
         }
-        // A notification, or a discarded call once it has been acknowledged, gets no reply.
-        let silent = is_notification || discard;
-        match required_scopes_for_call(tag, payload) {
-            Ok(scopes) => {
-                if let Some(scope) = scopes
-                    .iter()
-                    .find(|scope| !self.session.scopes.contains(scope))
-                {
-                    if !silent {
-                        send_message(
-                            &self.outgoing,
-                            &Message::exit_fail(id, authorization_error(*scope)),
-                        )
-                        .await?;
-                    }
-                    return Ok(());
-                }
-            }
-            Err(error) => {
-                let reason = match error {
-                    AuthorizationError::Unsupported(_) => {
-                        format!("RPC method {tag} is not served by this server yet.")
-                    }
-                    AuthorizationError::InvalidPayload(reason) => reason,
-                    AuthorizationError::UnknownMethod(_) => {
-                        format!("Unknown request tag: {tag}")
-                    }
-                };
-                if !silent {
-                    send_message(&self.outgoing, &die_message(id, reason)).await?;
-                }
-                return Ok(());
-            }
-        }
         let Some(handler) = self.router.get(tag).cloned() else {
-            if !silent {
-                send_message(
-                    &self.outgoing,
-                    &die_message(
-                        id,
-                        format!("RPC method {tag} is not served by this server yet."),
-                    ),
-                )
-                .await?;
-            }
+            // `pre_call_failure` already answered this; keep the exhaustiveness honest.
             return Ok(());
         };
-        if let Err(reason) = self.router.validate(tag, payload) {
-            if !silent {
-                send_message(&self.outgoing, &die_message(id, reason)).await?;
-            }
-            return Ok(());
-        }
-        if discard && !is_notification {
+        let responded = Arc::new(AtomicBool::new(false));
+        if discard && !is_notification && claim_terminal(&responded) {
             send_message(
                 &self.outgoing,
                 &Message::exit_success(id.clone(), Value::Null),
@@ -349,11 +457,22 @@ impl ConnectionState {
             payload: payload.clone(),
             headers,
         };
-        let (ack_tx, mut ack_rx) = mpsc::unbounded_channel();
+        let (ack_tx, ack_rx) = watch::channel(false);
         let is_stream = matches!(handler, RpcHandler::Stream(_));
-        let outgoing = self.outgoing.clone();
+        let run = HandlerRun {
+            handler,
+            context,
+            id: id.clone(),
+            tag: tag.to_owned(),
+            silent: is_notification || discard,
+            ack_tx: ack_tx.clone(),
+            ack_rx,
+            outgoing: self.outgoing.clone(),
+            responded: Arc::clone(&responded),
+        };
         let in_flight = Arc::clone(&self.in_flight);
         let done_tx = self.done_tx.clone();
+        let next_token = Arc::clone(&self.next_token);
         let key_for_task = key.clone();
         // Hold the map while spawning: a task that finishes at once must find its own entry
         // to remove, or the stale entry would block `Eof` and the request id forever.
@@ -361,87 +480,121 @@ impl ConnectionState {
             .in_flight
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let token = next_token.fetch_add(1, Ordering::SeqCst) + 1;
         let handle = tokio::spawn(async move {
-            run_handler(handler, context, id, silent, &mut ack_rx, &outgoing).await;
-            in_flight
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&key_for_task);
-            let _ = done_tx.send(());
+            let _guard = TaskGuard {
+                in_flight: in_flight.clone(),
+                key: key_for_task,
+                token,
+                done_tx,
+            };
+            run.run().await;
         });
         in_flight_map.insert(
             key,
             InFlight {
                 handle,
                 ack_tx: is_stream.then_some(ack_tx),
+                token,
+                responded,
             },
         );
         Ok(())
     }
 }
 
-async fn run_handler(
-    handler: RpcHandler,
-    context: RpcRequestContext,
-    id: RequestId,
-    silent: bool,
-    ack_rx: &mut mpsc::UnboundedReceiver<()>,
-    outgoing: &mpsc::Sender<String>,
-) {
-    match handler {
-        RpcHandler::Unary(handler) => {
-            let message = match handler(context).await {
-                Ok(value) => Message::exit_success(id, value),
-                Err(RpcFailure::Fail(error)) => Message::exit_fail(id, error),
-                Err(RpcFailure::Die(defect)) => Message::exit_die(id, defect),
-            };
-            if !silent {
-                let _ = send_message(outgoing, &message).await;
-            }
-        }
-        RpcHandler::Stream(handler) => {
-            let mut stream = handler(context);
-            let mut ended = false;
-            while !ended {
-                match stream.next().await {
-                    None => {
-                        ended = true;
-                        if !silent {
-                            let _ = send_message(
-                                outgoing,
-                                &Message::exit_success(id.clone(), Value::Null),
-                            )
-                            .await;
-                        }
+impl HandlerRun {
+    /// Runs the handler and sends its responses, turning a handler panic into a `Die` exit.
+    async fn run(self) {
+        let Self {
+            handler,
+            context,
+            id,
+            tag,
+            silent,
+            ack_tx,
+            mut ack_rx,
+            outgoing,
+            responded,
+        } = self;
+        let panic_id = id.clone();
+        let run_outgoing = outgoing.clone();
+        let run_responded = Arc::clone(&responded);
+        let panicked = std::panic::AssertUnwindSafe(async move {
+            match handler {
+                RpcHandler::Unary(handler) => {
+                    let message = match handler(context).await {
+                        Ok(value) => Message::exit_success(id, value),
+                        Err(RpcFailure::Fail(error)) => Message::exit_fail(id, error),
+                        Err(RpcFailure::Die(defect)) => Message::exit_die(id, defect),
+                    };
+                    if !silent && claim_terminal(&responded) {
+                        let _ = send_message(&outgoing, &message).await;
                     }
-                    Some(Ok(value)) => {
-                        if silent {
-                            continue;
-                        }
-                        if send_message(outgoing, &Message::chunk(id.clone(), vec![value]))
-                            .await
-                            .is_err()
-                            || ack_rx.recv().await.is_none()
-                        {
-                            ended = true;
-                        }
-                    }
-                    Some(Err(RpcFailure::Fail(error))) => {
-                        ended = true;
-                        if !silent {
-                            let _ = send_message(outgoing, &Message::exit_fail(id.clone(), error))
-                                .await;
-                        }
-                    }
-                    Some(Err(RpcFailure::Die(defect))) => {
-                        ended = true;
-                        if !silent {
-                            let _ = send_message(outgoing, &Message::exit_die(id.clone(), defect))
-                                .await;
+                }
+                RpcHandler::Stream(handler) => {
+                    let mut stream = handler(context);
+                    let mut ended = false;
+                    while !ended {
+                        match stream.next().await {
+                            None => {
+                                ended = true;
+                                if !silent && claim_terminal(&responded) {
+                                    let _ = send_message(
+                                        &outgoing,
+                                        &Message::exit_success(id.clone(), Value::Null),
+                                    )
+                                    .await;
+                                }
+                            }
+                            Some(Ok(value)) => {
+                                if silent {
+                                    continue;
+                                }
+                                // Reset the latch first, so a stale Ack cannot release two chunks.
+                                ack_tx.send_replace(false);
+                                if send_message(&outgoing, &Message::chunk(id.clone(), vec![value]))
+                                    .await
+                                    .is_err()
+                                    || ack_rx.wait_for(|acked| *acked).await.is_err()
+                                {
+                                    ended = true;
+                                }
+                            }
+                            Some(Err(RpcFailure::Fail(error))) => {
+                                ended = true;
+                                if !silent && claim_terminal(&responded) {
+                                    let _ = send_message(
+                                        &outgoing,
+                                        &Message::exit_fail(id.clone(), error),
+                                    )
+                                    .await;
+                                }
+                            }
+                            Some(Err(RpcFailure::Die(defect))) => {
+                                ended = true;
+                                if !silent && claim_terminal(&responded) {
+                                    let _ = send_message(
+                                        &outgoing,
+                                        &Message::exit_die(id.clone(), defect),
+                                    )
+                                    .await;
+                                }
+                            }
                         }
                     }
                 }
             }
+        })
+        .catch_unwind()
+        .await
+        .is_err();
+        if panicked && !silent && claim_terminal(&run_responded) {
+            let _ = send_message(
+                &run_outgoing,
+                &die_message(panic_id, format!("RPC handler for {tag} panicked")),
+            )
+            .await;
         }
     }
 }
@@ -468,6 +621,8 @@ pub async fn serve_session<I>(
         done_tx,
         router,
         session,
+        next_notification: Arc::new(AtomicU64::new(0)),
+        next_token: Arc::new(AtomicU64::new(0)),
     };
     let mut incoming = incoming;
     let mut ended = false;

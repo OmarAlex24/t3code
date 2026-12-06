@@ -3,11 +3,10 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use hmac::{Hmac, Mac};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use t3_contracts::DateTimeUtc;
 use t3_contracts::auth::{
@@ -20,7 +19,9 @@ use t3_shared::crypto::base64url::{decode_canonical, encode};
 use t3_shared::crypto::desktop_bootstrap_token::is_valid_desktop_bootstrap_token;
 
 /// The desktop bootstrap session TTL: 30 days in milliseconds.
-const SESSION_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+pub const SESSION_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// How many invalidation events the broadcast channel keeps for late subscribers.
+const INVALIDATION_CHANNEL_CAPACITY: usize = 64;
 /// The WebSocket ticket TTL: 5 minutes in milliseconds.
 const WS_TICKET_TTL_MS: i64 = 5 * 60 * 1000;
 /// The subject every desktop bootstrap exchange produces.
@@ -38,6 +39,9 @@ pub enum AuthError {
     /// A credential or ticket could not be encoded or decoded.
     #[error("cannot encode credential: {0}")]
     Encoding(String),
+    /// The operating system random source failed, so no credential could be minted.
+    #[error("cannot read the system random source: {0}")]
+    Random(String),
 }
 
 /// Failures of the per-call scope check, mirroring TS `requiredScopesForRpcCall`.
@@ -98,19 +102,11 @@ pub struct IssuedWsTicket {
     pub expires_at: String,
 }
 
-fn random_bytes() -> [u8; 32] {
+/// Fills 32 bytes from the OS random source; auth never falls back to a weak source.
+fn random_bytes() -> Result<[u8; 32], AuthError> {
     let mut bytes = [0u8; 32];
-    if getrandom::fill(&mut bytes).is_err() {
-        // getrandom failed; fall back to time and process id so auth still works.
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_nanos());
-        let mut hasher = Sha256::new();
-        hasher.update(nanos.to_le_bytes());
-        hasher.update(std::process::id().to_le_bytes());
-        bytes.copy_from_slice(&hasher.finalize());
-    }
-    bytes
+    getrandom::fill(&mut bytes).map_err(|error| AuthError::Random(error.to_string()))?;
+    Ok(bytes)
 }
 
 fn hmac_sha256(key: &[u8; 32], message: &[u8]) -> Result<[u8; 32], AuthError> {
@@ -128,6 +124,8 @@ pub struct AuthStore {
     sessions: Mutex<HashMap<String, Arc<AuthSession>>>,
     /// The HMAC key signing WebSocket tickets.
     ticket_key: [u8; 32],
+    /// Announces every removed session id, like the TS `SessionStore` change stream.
+    invalidations: tokio::sync::broadcast::Sender<String>,
 }
 
 fn scope_value(scope: AuthEnvironmentScope) -> String {
@@ -138,15 +136,49 @@ fn scope_value(scope: AuthEnvironmentScope) -> String {
 }
 
 impl AuthStore {
-    /// A store that accepts the given desktop bootstrap credentials. If `getrandom` fails the
-    /// ticket key falls back to SHA-256 of the current time and process id.
-    pub fn new(config: AuthConfig) -> Self {
-        let ticket_key = random_bytes();
-        Self {
+    /// A store that accepts the given desktop bootstrap credentials.
+    ///
+    /// # Errors
+    /// [`AuthError::Random`] when the operating system random source fails.
+    pub fn new(config: AuthConfig) -> Result<Self, AuthError> {
+        let ticket_key = random_bytes()?;
+        let (invalidations, _) = tokio::sync::broadcast::channel(INVALIDATION_CHANNEL_CAPACITY);
+        Ok(Self {
             config,
             sessions: Mutex::new(HashMap::new()),
             ticket_key,
+            invalidations,
+        })
+    }
+
+    /// Subscribes to session removals, like the TS `SessionStore.awaitInvalidation` stream.
+    #[must_use]
+    pub fn subscribe_invalidations(&self) -> tokio::sync::broadcast::Receiver<String> {
+        self.invalidations.subscribe()
+    }
+
+    /// True while `session_id` is present in the store and has not expired at `now_ms`.
+    #[must_use]
+    pub fn is_session_active(&self, session_id: &str, now_ms: i64) -> bool {
+        let sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        sessions
+            .values()
+            .any(|session| session.session_id == session_id && session.expires_at_ms > now_ms)
+    }
+
+    /// Drops every session with `session_id` and announces it afterwards; true when one was
+    /// removed.
+    pub fn revoke_session(&self, session_id: &str) -> bool {
+        let removed = {
+            let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+            let before = sessions.len();
+            sessions.retain(|_, session| session.session_id != session_id);
+            sessions.len() != before
+        };
+        if removed {
+            let _ = self.invalidations.send(session_id.to_owned());
         }
+        removed
     }
 
     /// The credentials this store accepts.
@@ -196,17 +228,29 @@ impl AuthStore {
                 granted
             }
         };
-        let access_token = encode(&random_bytes());
+        let access_token = encode(&random_bytes()?);
         let session = Arc::new(AuthSession {
-            session_id: encode(&random_bytes()),
+            session_id: encode(&random_bytes()?),
             subject: DESKTOP_BOOTSTRAP_SUBJECT.to_owned(),
             scopes: scopes.clone(),
             expires_at_ms: now_ms + SESSION_TTL_MS,
         });
-        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-        // Like TS `replaceActiveForSubjectAndMethod`, a new exchange replaces the old tokens.
-        sessions.retain(|_, existing| existing.subject != DESKTOP_BOOTSTRAP_SUBJECT);
-        sessions.insert(access_token.clone(), Arc::clone(&session));
+        let removed = {
+            let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+            // Like TS `replaceActiveForSubjectAndMethod`, a new exchange replaces the old tokens.
+            let removed: Vec<String> = sessions
+                .iter()
+                .filter(|(_, existing)| existing.subject == DESKTOP_BOOTSTRAP_SUBJECT)
+                .map(|(_, existing)| existing.session_id.clone())
+                .collect();
+            sessions.retain(|_, existing| existing.subject != DESKTOP_BOOTSTRAP_SUBJECT);
+            sessions.insert(access_token.clone(), Arc::clone(&session));
+            removed
+        };
+        // Announce only once the map is updated, so a listener re-reading sees the new state.
+        for session_id in removed {
+            let _ = self.invalidations.send(session_id);
+        }
         Ok(IssuedAccessToken {
             access_token,
             expires_in_seconds: SESSION_TTL_MS / 1000,
@@ -376,6 +420,58 @@ mod tests {
             desktop_bootstrap_token: Some("fixed-token".to_owned()),
             desktop_bootstrap_secret: Some("rotating-secret".to_owned()),
         })
+        .expect("auth store")
+    }
+
+    #[test]
+    fn revocation_removes_the_session_and_announces_it() {
+        let store = store();
+        let issued = store
+            .exchange_bootstrap_token("fixed-token", None, 0)
+            .expect("exchange");
+        let mut invalidations = store.subscribe_invalidations();
+        assert!(store.is_session_active(&issued.session.session_id, 0));
+        assert!(store.revoke_session(&issued.session.session_id));
+        assert!(!store.revoke_session(&issued.session.session_id));
+        assert_eq!(
+            invalidations.try_recv().expect("invalidation"),
+            issued.session.session_id
+        );
+        assert!(!store.is_session_active(&issued.session.session_id, 0));
+        assert_eq!(
+            store.authenticate_bearer(&issued.access_token, 0),
+            Err(AuthError::InvalidCredential)
+        );
+    }
+
+    #[test]
+    fn a_replacement_exchange_announces_the_old_session() {
+        let store = store();
+        let first = store
+            .exchange_bootstrap_token("fixed-token", None, 0)
+            .expect("first");
+        let mut invalidations = store.subscribe_invalidations();
+        store
+            .exchange_bootstrap_token("fixed-token", None, 1)
+            .expect("second");
+        assert_eq!(
+            invalidations.try_recv().expect("invalidation"),
+            first.session.session_id
+        );
+        assert!(!store.is_session_active(&first.session.session_id, 1));
+    }
+
+    #[test]
+    fn is_session_active_respects_expiry() {
+        let store = store();
+        let issued = store
+            .exchange_bootstrap_token("fixed-token", None, 0)
+            .expect("exchange");
+        assert!(
+            store.is_session_active(&issued.session.session_id, issued.session.expires_at_ms - 1)
+        );
+        assert!(!store.is_session_active(&issued.session.session_id, issued.session.expires_at_ms));
+        assert!(!store.is_session_active("unknown", 0));
     }
 
     #[test]
