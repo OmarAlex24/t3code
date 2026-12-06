@@ -108,6 +108,68 @@ define_entity_id!(ContextTransferId);
 define_entity_id!(RawEventId);
 define_entity_id!(PlanId);
 
+/// Defines a provider slug newtype: trims JS whitespace, then enforces the slug shape
+/// (max 64 chars, `[a-zA-Z][a-zA-Z0-9_-]*`).
+macro_rules! provider_slug {
+    ($name:ident) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+        pub struct $name(String);
+
+        impl $name {
+            /// Decodes a raw string: trim JS whitespace, then the slug checks (max 64 chars, `[a-zA-Z][a-zA-Z0-9_-]*`).
+            fn decode_slug(raw: &str) -> Result<Self, $crate::base::ContractError> {
+                let trimmed =
+                    <$crate::base::TrimmedNonEmptyString as $crate::base::WireString>::decode(raw)?;
+                let value =
+                    <$crate::base::TrimmedNonEmptyString as $crate::base::WireString>::as_str(
+                        &trimmed,
+                    );
+                let valid = !value.is_empty()
+                    && value.len() <= 64
+                    && value.as_bytes()[0].is_ascii_alphabetic()
+                    && value
+                        .as_bytes()
+                        .iter()
+                        .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_' || *byte == b'-');
+                if valid {
+                    Ok($name(value.to_string()))
+                } else {
+                    Err($crate::base::ContractError::UnknownLiteral(
+                        value.to_string(),
+                    ))
+                }
+            }
+        }
+
+        impl AsRef<str> for $name {
+            /// The wrapped string value.
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                let raw = <String as serde::Deserialize<'de>>::deserialize(deserializer)
+                    .map_err(<D::Error as serde::de::Error>::custom)?;
+                Self::decode_slug(&raw).map_err(<D::Error as serde::de::Error>::custom)
+            }
+        }
+    };
+}
+
+provider_slug!(ProviderInstanceId);
+provider_slug!(ProviderDriverKind);
+
 /// Every entity id name in fixture order.
 pub const ENTITY_ID_NAMES: &[&str] = &[
     "ThreadId",

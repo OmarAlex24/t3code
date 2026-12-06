@@ -243,6 +243,47 @@ pub mod forward_compatible_union_array {
     }
 }
 
+/// `Schema.Literal(true)`: only `true` decodes; encodes as `true`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LiteralTrue;
+
+impl Serialize for LiteralTrue {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_bool(true)
+    }
+}
+
+impl<'de> Deserialize<'de> for LiteralTrue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        if bool::deserialize(deserializer)? {
+            Ok(Self)
+        } else {
+            Err(D::Error::custom("expected true"))
+        }
+    }
+}
+
+/// The default for a `withDecodingDefault(false)` boolean field.
+#[must_use]
+pub fn decoding_default_false() -> bool {
+    false
+}
+
+/// `Schema.Boolean.pipe(Schema.withDecodingDefault(...))`: a missing or `null` value decodes to
+/// the default; any other non-boolean fails.
+pub fn deserialize_bool_with_decoding_default<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<bool>::deserialize(deserializer)?.unwrap_or(false))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

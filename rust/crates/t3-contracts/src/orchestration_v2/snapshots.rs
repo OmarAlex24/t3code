@@ -1,8 +1,10 @@
 //! OrchestrationV2 snapshots (Wave 1B lane F1-06).
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
-use crate::base::{ContractError, NonNegativeInt, PositiveInt, TrimmedNonEmptyString, WireString};
+pub use crate::base::NonEmptyString;
+
+use crate::base::{NonNegativeInt, PositiveInt, TrimmedNonEmptyString};
 use crate::datetime::DateTimeUtc;
 use crate::ids::{
     CheckpointId, CheckpointRef, CheckpointScopeId, NodeId, ProjectId, RunId, ThreadId,
@@ -13,60 +15,6 @@ use super::projections::{
     OrchestrationV2ConversationMessage, OrchestrationV2ProviderTurn, OrchestrationV2Run,
     OrchestrationV2ThreadShell, OrchestrationV2TurnItem,
 };
-
-/// `Schema.NonEmptyString`: a non-empty string kept exactly as given (no trim).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
-pub struct NonEmptyString(String);
-
-impl NonEmptyString {
-    /// Decodes a raw string: only the empty string fails; whitespace is kept.
-    fn decode_non_empty(raw: &str) -> Result<Self, ContractError> {
-        if raw.is_empty() {
-            Err(ContractError::Blank)
-        } else {
-            Ok(NonEmptyString(raw.to_string()))
-        }
-    }
-}
-
-impl WireString for NonEmptyString {
-    /// Decodes and validates a raw string.
-    fn decode(raw: &str) -> Result<Self, ContractError> {
-        Self::decode_non_empty(raw)
-    }
-    /// Encodes an untyped string input the way TS `encodeUnknown` does.
-    fn encode_raw(raw: &str) -> Result<String, ContractError> {
-        Self::decode_non_empty(raw).map(|value| value.0)
-    }
-    /// The wrapped string value.
-    fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for NonEmptyString {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl AsRef<str> for NonEmptyString {
-    /// The wrapped string value.
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for NonEmptyString {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        use serde::de::Error as _;
-        let raw = String::deserialize(deserializer).map_err(D::Error::custom)?;
-        Self::decode_non_empty(&raw).map_err(D::Error::custom)
-    }
-}
 
 /// `OrchestrationV2CheckpointFileSummary` from `packages/contracts/src/orchestrationV2.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

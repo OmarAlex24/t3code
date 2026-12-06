@@ -4,9 +4,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
-use crate::base::{
-    ContractError, GitRefName, NonNegativeInt, PositiveInt, TrimmedNonEmptyString, WireString,
-};
+use crate::base::{GitRefName, NonNegativeInt, PositiveInt, TrimmedNonEmptyString};
 use crate::datetime::DateTimeUtc;
 use crate::forward_compat::TaggedUnion;
 use crate::ids::{
@@ -46,17 +44,6 @@ pub enum OrchestrationV2CreationSource {
     /// The `server` literal.
     #[serde(rename = "server")]
     Server,
-}
-
-/// `ThreadEnvMode` from `packages/contracts/src/environment.ts`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum OrchestrationV2ThreadEnvMode {
-    /// The `local` literal.
-    #[serde(rename = "local")]
-    Local,
-    /// The `worktree` literal.
-    #[serde(rename = "worktree")]
-    Worktree,
 }
 
 /// `RuntimeMode` from `packages/contracts/src/providerPolicy.ts`.
@@ -372,31 +359,8 @@ pub enum OrchestrationV2SettledOverride {
     Active,
 }
 
-/// `Schema.Literal(true)`: only `true` decodes; encodes as `true`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct OrchestrationV2LiteralTrue;
-
-impl Serialize for OrchestrationV2LiteralTrue {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_bool(true)
-    }
-}
-
-impl<'de> Deserialize<'de> for OrchestrationV2LiteralTrue {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        if bool::deserialize(deserializer)? {
-            Ok(Self)
-        } else {
-            Err(D::Error::custom("expected true"))
-        }
-    }
-}
+/// Alias for [`crate::forward_compat::LiteralTrue`], the `Schema.Literal(true)` codec.
+pub type OrchestrationV2LiteralTrue = crate::forward_compat::LiteralTrue;
 
 /// `Schema.Literal("async")` of the `delivery` field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -406,58 +370,7 @@ pub enum OrchestrationV2LiteralAsync {
     Async,
 }
 
-macro_rules! provider_slug {
-    ($name:ident) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
-        pub struct $name(String);
-
-        impl $name {
-            /// Decodes a raw string: trim JS whitespace, then the slug checks (max 64 chars, `[a-zA-Z][a-zA-Z0-9_-]*`).
-            fn decode_slug(raw: &str) -> Result<Self, ContractError> {
-                let trimmed = <TrimmedNonEmptyString as WireString>::decode(raw)?;
-                let value = trimmed.as_str();
-                let valid = !value.is_empty()
-                    && value.len() <= 64
-                    && value.as_bytes()[0].is_ascii_alphabetic()
-                    && value
-                        .as_bytes()
-                        .iter()
-                        .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_' || *byte == b'-');
-                if valid {
-                    Ok($name(value.to_string()))
-                } else {
-                    Err(ContractError::UnknownLiteral(value.to_string()))
-                }
-            }
-        }
-
-        impl AsRef<str> for $name {
-            /// The wrapped string value.
-            fn as_ref(&self) -> &str {
-                &self.0
-            }
-        }
-
-        impl std::fmt::Display for $name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(&self.0)
-            }
-        }
-
-        impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-            where
-                D: Deserializer<'de>,
-            {
-                let raw = String::deserialize(deserializer).map_err(D::Error::custom)?;
-                Self::decode_slug(&raw).map_err(D::Error::custom)
-            }
-        }
-    };
-}
-
-provider_slug!(ProviderInstanceId);
-provider_slug!(ProviderDriverKind);
+pub use crate::ids::{ProviderDriverKind, ProviderInstanceId};
 
 /// `Schema.optional(StoredThreadTags)`: absent stays absent; anything that is not an array of
 /// strings decodes as `[]` (`catchDecoding`).
@@ -761,7 +674,7 @@ pub struct OrchestrationProjectShell {
         with = "crate::forward_compat::optional_nullable",
         skip_serializing_if = "Option::is_none"
     )]
-    pub default_thread_env_mode: Option<Option<OrchestrationV2ThreadEnvMode>>,
+    pub default_thread_env_mode: Option<Option<crate::environment::ThreadEnvMode>>,
     /// Opt-in background sync of the checkout.
     #[serde(
         default,

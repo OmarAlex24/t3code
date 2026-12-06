@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::base::{SafeInt, TrimmedNonEmptyString};
 use crate::forward_compat::optional_key;
+pub use crate::forward_compat::{decoding_default_false, deserialize_bool_with_decoding_default};
 use crate::js::JsNumber;
 use crate::{AuthSessionId, ClientSurface, ClientWebDeployment, DateTimeUtc};
 
@@ -775,21 +776,6 @@ where
             .filter_map(|item| serde_json::from_value(item).ok())
             .collect(),
     ))
-}
-
-/// The default for a `withDecodingDefault(false)` boolean field.
-#[must_use]
-pub fn decoding_default_false() -> bool {
-    false
-}
-
-/// `Schema.Boolean.pipe(Schema.withDecodingDefault(...))`: a missing or `null` value decodes to
-/// the default; any other non-boolean fails.
-pub fn deserialize_bool_with_decoding_default<'de, D>(deserializer: D) -> Result<bool, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Ok(Option::<bool>::deserialize(deserializer)?.unwrap_or(false))
 }
 
 #[cfg(test)]

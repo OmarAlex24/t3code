@@ -28,11 +28,11 @@ pub use projections::{
     OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderInteractionMode,
     OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus, OrchestrationV2Run,
     OrchestrationV2RunStatus, OrchestrationV2SettledOverride, OrchestrationV2ShellThreadStatus,
-    OrchestrationV2ThreadEnvMode, OrchestrationV2ThreadHistoryOrigin,
-    OrchestrationV2ThreadOpenPick, OrchestrationV2ThreadOpens, OrchestrationV2ThreadShell,
-    OrchestrationV2ToolActivitySurface, OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus,
-    OrchestrationV2UserMessageInputIntent, ProviderDriverKind, ProviderInstanceId, ReasoningItem,
-    ReasoningTag, TURN_ITEM_TAGS, UserMessageItem, UserMessageTag,
+    OrchestrationV2ThreadHistoryOrigin, OrchestrationV2ThreadOpenPick, OrchestrationV2ThreadOpens,
+    OrchestrationV2ThreadShell, OrchestrationV2ToolActivitySurface, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus, OrchestrationV2UserMessageInputIntent, ProviderDriverKind,
+    ProviderInstanceId, ReasoningItem, ReasoningTag, TURN_ITEM_TAGS, UserMessageItem,
+    UserMessageTag,
 };
 pub use snapshots::{
     NonEmptyString, OrchestrationV2Checkpoint, OrchestrationV2CheckpointFileSummary,

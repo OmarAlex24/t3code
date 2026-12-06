@@ -180,6 +180,59 @@ string_newtype!(NonBlankString, non_blank);
 string_newtype!(CliArgsString, cli_args);
 string_newtype!(GitRefName, git_ref);
 
+/// `Schema.NonEmptyString`: a non-empty string kept exactly as given (no trim).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+pub struct NonEmptyString(String);
+
+impl NonEmptyString {
+    /// Decodes a raw string: only the empty string fails; whitespace is kept.
+    fn decode_non_empty(raw: &str) -> Result<Self, ContractError> {
+        if raw.is_empty() {
+            Err(ContractError::Blank)
+        } else {
+            Ok(NonEmptyString(raw.to_string()))
+        }
+    }
+}
+
+impl WireString for NonEmptyString {
+    /// Decodes and validates a raw string.
+    fn decode(raw: &str) -> Result<Self, ContractError> {
+        Self::decode_non_empty(raw)
+    }
+    /// Encodes an untyped string input the way TS `encodeUnknown` does.
+    fn encode_raw(raw: &str) -> Result<String, ContractError> {
+        Self::decode_non_empty(raw).map(|value| value.0)
+    }
+    /// The wrapped string value.
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for NonEmptyString {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl AsRef<str> for NonEmptyString {
+    /// The wrapped string value.
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for NonEmptyString {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer).map_err(D::Error::custom)?;
+        Self::decode_non_empty(&raw).map_err(D::Error::custom)
+    }
+}
+
 /// The TS `IsoDateTime` schema is plain `Schema.String`: identity decode and encode.
 pub type IsoDateTime = String;
 

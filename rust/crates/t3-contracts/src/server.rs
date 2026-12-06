@@ -3,9 +3,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::auth::{ServerAuthDescriptor, deserialize_bool_with_decoding_default};
+use crate::auth::ServerAuthDescriptor;
 use crate::base::{NonNegativeInt, PositiveInt, TrimmedNonEmptyString};
 use crate::environment::ExecutionEnvironmentDescriptor;
+use crate::forward_compat::deserialize_bool_with_decoding_default;
 use crate::forward_compat::{forward_compatible_array, optional_key, optional_nullable};
 use crate::js::JsNumber;
 
@@ -102,7 +103,7 @@ pub struct ServerObservability {
     pub otlp_logs_variable: Option<Option<TrimmedNonEmptyString>>,
     /// Whether logs are enabled; a missing or `null` value decodes to `false`.
     #[serde(
-        default = "crate::auth::decoding_default_false",
+        default = "crate::forward_compat::decoding_default_false",
         deserialize_with = "deserialize_bool_with_decoding_default"
     )]
     pub otlp_logs_enabled: bool,

@@ -3,8 +3,8 @@
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::auth::deserialize_bool_with_decoding_default;
 use crate::base::{GitRefName, PositiveInt, SafeInt, TrimmedNonEmptyString};
+use crate::forward_compat::deserialize_bool_with_decoding_default;
 use crate::forward_compat::{forward_compatible_optional, optional_key};
 use crate::{EnvironmentId, ProjectId, ThreadId};
 
@@ -239,7 +239,7 @@ pub struct FileAttachmentsCapability {
 pub struct ExecutionEnvironmentCapabilities {
     /// Whether the server reports repository identity; defaults to `false`.
     #[serde(
-        default = "crate::auth::decoding_default_false",
+        default = "crate::forward_compat::decoding_default_false",
         deserialize_with = "deserialize_bool_with_decoding_default"
     )]
     pub repository_identity: bool,
