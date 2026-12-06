@@ -3,3 +3,148 @@
 pub mod bootstrap;
 pub mod handlers;
 pub mod http;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use t3_contracts::desktop_bootstrap::DesktopBackendBootstrapMode;
+use t3_rpc::auth::{AuthConfig, AuthStore};
+use t3_rpc::ws::RpcState;
+use t3_sqlite::error::SqliteError;
+use t3_sqlite::pool::SqlitePool;
+
+use crate::bootstrap::BootstrapError;
+use crate::handlers::{ConfigInputs, ServerContext, build_server_config, rpc_router};
+
+/// How long upgraded WebSockets may keep the server from stopping after a signal.
+pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+
+/// Parses the command line, starts the server and returns the process exit code.
+pub async fn run(args: impl Iterator<Item = String>) -> i32 {
+    match start(args).await {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("{error}");
+            if matches!(error, BootstrapError::Usage(_)) {
+                eprintln!("{}", bootstrap::usage());
+            }
+            error.exit_code()
+        }
+    }
+}
+
+async fn start(args: impl Iterator<Item = String>) -> Result<i32, BootstrapError> {
+    let cli = bootstrap::parse_args(args)?;
+    let envelope = bootstrap::read_bootstrap_envelope(cli.delivery)?;
+    let (host, port) = match &envelope {
+        Some(envelope) => (envelope.host.clone(), envelope.port.get()),
+        None => (cli.host.clone(), cli.port),
+    };
+    let t3_home =
+        bootstrap::resolve_t3_home(&cli, envelope.as_ref()).ok_or(BootstrapError::MissingT3Home)?;
+    let paths = bootstrap::derive_server_paths(&t3_home);
+
+    // The lock connection must outlive the served requests: SQLite releases it on process exit.
+    let ownership_lock = bootstrap::acquire_ownership_lock(&paths)?;
+    let pool = Arc::new(
+        SqlitePool::open(paths.db_path.clone(), 2)
+            .map_err(|cause| startup("open the state database", cause))?,
+    );
+    pool.write(t3_sqlite::migrations::run_all)
+        .await
+        .map_err(|cause| startup("run the state database migrations", cause))?;
+    let database_migration = pool
+        .read(|conn| t3_sqlite::migrator::recorded_migrations(conn))
+        .await
+        .map_err(|cause| startup("read the migration ledger", cause))?
+        .into_iter()
+        .map(|migration| migration.id)
+        .max();
+    let environment_id = bootstrap::read_or_create_environment_id(&paths.environment_id_path)?;
+
+    let cwd = std::env::current_dir()
+        .map_err(|cause| startup("read the working directory", cause))?
+        .display()
+        .to_string();
+    let config = build_server_config(&ConfigInputs {
+        environment_id,
+        host: host.clone(),
+        desktop: envelope
+            .as_ref()
+            .is_some_and(|envelope| envelope.mode == DesktopBackendBootstrapMode::Desktop),
+        cwd,
+        keybindings_config_path: paths.keybindings_config_path.clone(),
+        logs_dir: paths.logs_dir.clone(),
+        database_migration,
+    })
+    .map_err(|cause| startup("build the server config", cause))?;
+
+    let listener = tokio::net::TcpListener::bind((host.as_str(), port))
+        .await
+        .map_err(|cause| startup("bind the listening socket", cause))?;
+    tracing::info!("t3-server listening on http://{host}:{port}");
+
+    let ctx = Arc::new(ServerContext {
+        pool: Arc::clone(&pool),
+        config,
+        paths,
+        desktop_readiness_secret: envelope
+            .as_ref()
+            .and_then(|envelope| envelope.desktop_readiness_secret.clone()),
+    });
+    let rpc = RpcState {
+        auth: Arc::new(AuthStore::new(AuthConfig {
+            desktop_bootstrap_token: envelope
+                .as_ref()
+                .map(|envelope| envelope.desktop_bootstrap_token.clone()),
+            desktop_bootstrap_secret: envelope
+                .as_ref()
+                .and_then(|envelope| envelope.desktop_bootstrap_secret.clone()),
+        })),
+        router: Arc::new(rpc_router(&ctx)),
+    };
+
+    let server = axum::serve(listener, http::app(Arc::clone(&ctx), rpc))
+        .with_graceful_shutdown(shutdown_signal());
+    // Upgraded WebSockets can keep the graceful stop waiting; the process exits anyway.
+    let _ = tokio::time::timeout(SHUTDOWN_GRACE, server).await;
+    drop(ownership_lock);
+    Ok(bootstrap::EXIT_OK)
+}
+
+async fn shutdown_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+    let (Ok(termination), Ok(interruption)) = (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+    ) else {
+        // Without signal support there is nothing to wait for; the grace timeout stops the server.
+        std::future::pending::<()>().await;
+        return;
+    };
+    let mut termination = termination;
+    let mut interruption = interruption;
+    tokio::select! {
+        _ = termination.recv() => {}
+        _ = interruption.recv() => {}
+    }
+}
+
+fn startup(
+    message: &str,
+    cause: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+) -> BootstrapError {
+    BootstrapError::Startup {
+        message: message.to_owned(),
+        cause: cause.into(),
+    }
+}
+
+impl From<SqliteError> for BootstrapError {
+    fn from(cause: SqliteError) -> Self {
+        BootstrapError::Startup {
+            message: "the state database failed".to_owned(),
+            cause: Box::new(cause),
+        }
+    }
+}
