@@ -687,17 +687,16 @@
     const workers = model.workers;
     const local = workers.filter((w) => w.local);
     const sample = local[0] || workers[0];
-    const costs = workers.map((w) => w.costPerToken).filter((c) => c !== null);
-    const free = costs.length && costs.every((c) => c === 0);
     const closed = model.reviews.filter((r) => r.status === "done");
     const open = model.reviews.filter((r) => r.status !== "done");
     const nm = `<span class="nm">${NOT_METERED}</span>`;
+    const sub = `<b>Subscription (frontier)</b> <span class="ex-dim">not billed per token</span>`;
     const rows = {
       architect: {
         lines: `<span class="nm">None attributed</span>`,
         tokens: nm,
         cache: nm,
-        cost: nm,
+        cost: sub,
         run: `${model.phases.length} phases · ${model.phases.reduce((s, p) => s + p.waves.length, 0)} waves · ${model.tickets.length} tickets cut`,
         record:
           closed
@@ -715,7 +714,7 @@
             : `<b>${int(l.coordinator)}</b> lines · ${esc(pctd(1 - l.workerShare))} <span class="ex-dim">skeletons and integration</span>`,
         tokens: nm,
         cache: nm,
-        cost: nm,
+        cost: sub,
         run: model.repo.commit
           ? `Last integration <code>${esc(model.repo.commit)}</code>`
           : "No integration reported yet",
@@ -732,7 +731,10 @@
             : `<b>${int(t.input)}</b> in · <b>${int(t.output)}</b> out${t.reasoning !== null ? ` · <b>${int(t.reasoning)}</b> reasoning` : ""}`,
         cache:
           t.cacheRead === null ? "—" : `<b>${int(t.cacheRead)}</b> read · ${esc(pctd(t.hit))} hit`,
-        cost: free ? `<b>$0</b> per token · local` : "—",
+        cost:
+          sample && sample.local
+            ? `<b>Local inference (Mac)</b> <span class="ex-dim">not billed per token</span>`
+            : "—",
         run:
           t.turns === null
             ? "—"
@@ -778,6 +780,100 @@
         </li>`;
       })
       .join("");
+  }
+
+  function usd(n) {
+    if (n === null || n === undefined) return "—";
+    const [whole, cents] = (Math.round(n * 100) / 100).toFixed(2).split(".");
+    return "$" + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + cents;
+  }
+
+  function cost(model) {
+    const c = model.cost;
+    const q = c.qwen;
+    const phase = c.phases.length
+      ? `Phase${c.phases.length > 1 ? "s" : ""} ${c.phases.join(", ")}`
+      : null;
+    const nmText = `${NOT_METERED}${phase ? ` (${phase})` : ""}`;
+    const eqs = q.equivalents.filter(Boolean);
+    const short = (m) => m.replace(/^Claude /, "");
+    const rateLine = (r) =>
+      `${usd(r.input)} in · ${usd(r.cacheRead)} cache read · ${usd(r.output)} out <span class="ex-dim">per 1M</span>`;
+    const fig = (key, k, value, sub, cls) =>
+      `<div class="cost-fig${cls ? ` ${cls}` : ""}" data-cost="${attr(key)}">
+        <p class="cost-k">${k}</p>
+        ${value}
+        <p class="cost-s">${sub}</p>
+      </div>`;
+    const engine = [q.model && esc(q.model), q.runtime && `<code>${esc(q.runtime)}</code> + Splash`]
+      .filter(Boolean)
+      .join(" · ");
+    const figs =
+      fig(
+        "local",
+        "Local inference (Mac)",
+        `<p class="cost-v" data-tokens="${attr(q.volume === null ? "" : q.volume)}">${int(q.volume)} <span class="cost-u">tokens</span></p>`,
+        `${engine}${engine ? ". " : ""}Input + cache read + output. Electricity and hardware are not metered.`,
+        "is-local",
+      ) +
+      eqs
+        .map((e) =>
+          fig(
+            e.model,
+            `${esc(e.model)} API equivalent`,
+            `<p class="cost-v" data-usd="${attr((Math.round(e.total * 100) / 100).toFixed(2))}">${usd(e.total)}</p>`,
+            rateLine(e.rate),
+          ),
+        )
+        .join("");
+    const LINES = [
+      ["input", "Input"],
+      ["cacheRead", "Cache read"],
+      ["output", "Output"],
+    ];
+    const table = eqs.length
+      ? `<table class="cost-tbl">
+          <caption>${phase ? `${esc(phase)} ` : ""}Qwen4 workload from <code>telemetry.totals</code>, priced per line</caption>
+          <thead><tr><th scope="col">Billed as</th><th scope="col">Tokens</th>${eqs.map((e) => `<th scope="col">${esc(short(e.model))} API</th>`).join("")}</tr></thead>
+          <tbody>
+            ${LINES.map(
+              ([k, label]) =>
+                `<tr data-line="${k}"><th scope="row">${label}</th><td data-k="Tokens">${int(q.tokens[k])}</td>${eqs
+                  .map(
+                    (e) =>
+                      `<td data-k="${attr(short(e.model))}"><span class="cost-x">× ${usd(e.rate[k])}</span> ${usd(e.lines[k])}</td>`,
+                  )
+                  .join("")}</tr>`,
+            ).join("")}
+            <tr class="is-total"><th scope="row">Total</th><td data-k="Tokens"></td>${eqs.map((e) => `<td data-k="${attr(short(e.model))}">${usd(e.total)}</td>`).join("")}</tr>
+          </tbody>
+        </table>`
+      : `<p class="ex-dim">progress.json has no Qwen4 token totals to price yet.</p>`;
+    const frontier = c.frontier
+      .map((f) => {
+        let eq = `<span class="nm">${esc(nmText)}</span>`;
+        if (f.equivalent) eq = `<b>${usd(f.equivalent.total)}</b>`;
+        else if (f.tokens) eq = `<span class="nm">Metered, no API rate on file</span>`;
+        return `<li data-model="${attr(f.model)}">
+          <span class="cf-name">${esc(f.model)}</span>
+          <span class="cf-plan">Subscription (frontier)</span>
+          <span class="cf-eq"><span class="cf-k">API equivalent</span> ${eq}</span>
+        </li>`;
+      })
+      .join("");
+    return `
+      <div class="cost-head">
+        <h3 id="cost-title">Token volume &amp; API equivalent</h3>
+        <p>Qwen4&rsquo;s metered tokens priced at Anthropic API list rates. A reference figure, not a bill.</p>
+      </div>
+      <div class="cost-figs">${figs}</div>
+      ${table}
+      <div class="cost-front">
+        <p class="cost-k">Frontier models · subscription, not billed per token</p>
+        <ul class="cf-list">${frontier}</ul>
+        <p class="cost-note">Their ${phase ? `${esc(phase)} ` : ""}tokens were not recorded in this repo, so no API equivalent is shown. Boat sandbox runs are billed separately and are not counted here.</p>
+      </div>
+      <p class="cost-note">Rates: <a href="${attr(c.url)}">${esc(c.source)}</a>, USD per 1M tokens${eqs.length ? ` (${eqs.map((e) => `${esc(e.model)} ${usd(e.rate.input)} input, ${usd(e.rate.cacheRead)} cache read, ${usd(e.rate.output)} output`).join("; ")})` : ""}. ${q.tokens.reasoning !== null ? `The ${int(q.tokens.reasoning)} reasoning tokens are already inside output (<code>pi</code> reports them as a subset), so they are not charged twice. ` : ""}Cache writes are not recorded in telemetry and are left out.</p>`;
   }
 
   function passes(model) {
@@ -891,6 +987,7 @@
       "map-narrow": crateMap(model, state, "narrow"),
       attribution: attribution(model),
       models: models(model),
+      cost: cost(model),
       passes: passes(model),
       decisions: decisions(model),
       source: sourceNote(model, meta),

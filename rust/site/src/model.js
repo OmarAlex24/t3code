@@ -232,6 +232,17 @@
     },
   ];
 
+  // Anthropic API list prices, USD per 1M tokens. `pricing` in progress.json replaces them.
+  var PRICING = {
+    source: "Anthropic API list prices",
+    url: "https://platform.claude.com/docs/en/about-claude/pricing",
+    rates: [
+      { model: "Claude Opus 5.5", input: 4, cacheRead: 0.2, output: 20 },
+      { model: "Claude Sonnet 5.5", input: 2, cacheRead: 0.1, output: 10 },
+    ],
+    subscriptions: ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"],
+  };
+
   var STATUS_ALIASES = {
     done: "done",
     complete: "done",
@@ -667,6 +678,104 @@
     };
   }
 
+  function normalizeRate(r) {
+    if (!isObj(r) || !str(r.model)) return null;
+    var rate = {
+      model: str(r.model),
+      input: count(r.input),
+      cacheRead: count(r.cacheRead),
+      output: count(r.output),
+    };
+    return rate.input === null || rate.cacheRead === null || rate.output === null ? null : rate;
+  }
+
+  // USD for a token bill at per-1M rates. Reasoning is not a term: pi reports it inside `output`.
+  function bill(tokens, rate) {
+    if (!rate || tokens.input === null || tokens.cacheRead === null || tokens.output === null)
+      return null;
+    var lines = {
+      input: (tokens.input * rate.input) / 1e6,
+      cacheRead: (tokens.cacheRead * rate.cacheRead) / 1e6,
+      output: (tokens.output * rate.output) / 1e6,
+    };
+    return {
+      model: rate.model,
+      rate: rate,
+      lines: lines,
+      total: lines.input + lines.cacheRead + lines.output,
+    };
+  }
+
+  function normalizeCost(src, telemetry, workers) {
+    var p = isObj(src.pricing) ? src.pricing : {};
+    var tel = isObj(src.telemetry) ? src.telemetry : {};
+    var rates = (Array.isArray(p.rates) ? p.rates : PRICING.rates)
+      .map(normalizeRate)
+      .filter(Boolean);
+    var rateFor = function (model) {
+      return (
+        rates.filter(function (r) {
+          return r.model === model;
+        })[0] || null
+      );
+    };
+    var phases = [];
+    telemetry.passes.forEach(function (x) {
+      var m = x.id.match(/-(\d+)[a-z]*$/i);
+      if (m && phases.indexOf(m[1]) < 0) phases.push(m[1]);
+    });
+    var local = workers.filter(function (w) {
+      return w.local;
+    });
+    var qwen = {
+      model: local[0] ? local[0].model : null,
+      runtime: local[0] ? local[0].runtime : null,
+      accelerator: local[0] ? local[0].accelerator : null,
+      tokens: {
+        input: telemetry.input,
+        cacheRead: telemetry.cacheRead,
+        output: telemetry.output,
+        reasoning: telemetry.reasoning,
+      },
+      volume:
+        telemetry.input === null || telemetry.cacheRead === null || telemetry.output === null
+          ? null
+          : telemetry.input + telemetry.cacheRead + telemetry.output,
+    };
+    qwen.equivalents = rates.map(function (r) {
+      return bill(qwen.tokens, r);
+    });
+    var metered = {};
+    arr(tel.frontier)
+      .filter(isObj)
+      .forEach(function (f) {
+        var model = str(f.model);
+        if (model)
+          metered[model] = {
+            input: count(f.inputTokens),
+            cacheRead: count(f.cacheReadTokens),
+            output: count(f.outputTokens),
+          };
+      });
+    var subs = arr(p.subscriptions).map(str).filter(Boolean);
+    var frontier = (subs.length ? subs : PRICING.subscriptions).map(function (model) {
+      var tokens = metered[model] || null;
+      return {
+        model: model,
+        tokens: tokens,
+        equivalent: tokens ? bill(tokens, rateFor(model)) : null,
+        rated: rateFor(model) !== null,
+      };
+    });
+    return {
+      source: str(p.source, PRICING.source),
+      url: str(p.url, PRICING.url),
+      phases: phases,
+      qwen: qwen,
+      frontier: frontier,
+    };
+  }
+
   function normalize(raw) {
     var src = isObj(raw) ? raw : {};
     var repo = isObj(src.repo) ? src.repo : {};
@@ -793,6 +902,7 @@
     var closedReviews = reviews.filter(function (r) {
       return r.status === "done";
     });
+    var telemetry = normalizeTelemetry(src);
 
     return {
       schemaVersion: num(src.schemaVersion) || 1,
@@ -813,7 +923,8 @@
       tickets: tickets,
       reviews: reviews,
       parity: normalizeParity(src),
-      telemetry: normalizeTelemetry(src),
+      telemetry: telemetry,
+      cost: normalizeCost(src, telemetry, workers),
       metrics: {
         rustTests: rustTests,
         golden: golden,

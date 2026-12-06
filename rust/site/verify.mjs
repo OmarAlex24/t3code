@@ -56,6 +56,25 @@ function expectedParity(data) {
   return { rows, ported, units, overall: ported / units };
 }
 
+// Independent of model.js: Anthropic API list prices, USD per 1M tokens, unless progress.json sets `pricing.rates`.
+const LIST_RATES = [
+  { model: "Claude Opus 5.5", input: 4, cacheRead: 0.2, output: 20 },
+  { model: "Claude Sonnet 5.5", input: 2, cacheRead: 0.1, output: 10 },
+];
+// Reasoning is not a term: pi reports it as a subset of output.
+function expectedCost(data) {
+  const t = data.telemetry?.totals;
+  if (!t) return null;
+  const rates = Array.isArray(data.pricing?.rates) ? data.pricing.rates : LIST_RATES;
+  return rates.map((r) => ({
+    model: r.model,
+    usd: (
+      (t.inputTokens * r.input + t.cacheReadTokens * r.cacheRead + t.outputTokens * r.output) /
+      1e6
+    ).toFixed(2),
+  }));
+}
+
 const DONE = ["done", "complete", "completed", "merged", "passed", "closed", "sealed"];
 const OPEN = [
   "in_progress",
@@ -294,6 +313,69 @@ try {
       qTokens.includes(fmtInt(tt.inputTokens)) && qTokens.includes(fmtInt(tt.outputTokens)),
       `Qwen4 tokens come from telemetry.totals (${qTokens})`,
     );
+    for (const role of ["architect", "foreman"]) {
+      const c = (await page.textContent(`.mdl[data-role="${role}"] [data-row="cost"] dd`)).trim();
+      check(c.startsWith("Subscription (frontier)") && !/\d/.test(c), `${role} cost reads "${c}"`);
+    }
+
+    // API cost panel: every dollar figure must equal tokens × rate recomputed here.
+    const wantCost = expectedCost(data);
+    check(
+      tt.reasoningTokens === undefined || tt.reasoningTokens <= tt.outputTokens,
+      `reasoning tokens (${fmtInt(tt.reasoningTokens ?? 0)}) fit inside output (${fmtInt(tt.outputTokens ?? 0)}), so pricing output alone does not drop them`,
+    );
+    const volume = tt.inputTokens + tt.cacheReadTokens + tt.outputTokens;
+    check(
+      (await page.textContent('.cost-fig[data-cost="local"] .cost-k')).trim() ===
+        "Local inference (Mac)" &&
+        (await page.getAttribute('.cost-fig[data-cost="local"] .cost-v', "data-tokens")) ===
+          String(volume),
+      `cost: local inference shows token volume ${fmtInt(volume)} = input + cache read + output`,
+    );
+    // Feedback from the T3 Discord: no "$0" bragging anywhere; rates like $0.20 are fine.
+    const zeroClaims = (await page.textContent("body")).match(
+      /\$0(?:\.00)?(?![\d.])|no cost|for free|\$0\s*\/\s*token/gi,
+    );
+    check(
+      !zeroClaims,
+      `page makes no "$0" cost claims${zeroClaims ? ` (${zeroClaims.join(", ")})` : ""}`,
+    );
+    for (const w of wantCost ?? []) {
+      const shown = await page.getAttribute(
+        `.cost-fig[data-cost="${w.model}"] .cost-v`,
+        "data-usd",
+      );
+      const totalCell = await page.textContent(
+        `.cost-tbl .is-total td[data-k="${w.model.replace(/^Claude /, "")}"]`,
+      );
+      check(
+        shown === w.usd &&
+          totalCell.trim() ===
+            `$${Number(w.usd).toLocaleString("en-US", { minimumFractionDigits: 2 })}`,
+        `cost: ${w.model} API equivalent $${shown} = (${fmtInt(tt.inputTokens)} in, ${fmtInt(tt.cacheReadTokens)} cache read, ${fmtInt(tt.outputTokens)} out) × rates = $${w.usd}`,
+      );
+    }
+    check(
+      wantCost !== null && wantCost.length === 2,
+      "cost: Opus 5.5 and Sonnet 5.5 equivalents rendered",
+    );
+    const frontier = await page.$$eval(".cf-list li", (els) =>
+      els.map((e) => ({ model: e.dataset.model, text: e.textContent.replace(/\s+/g, " ").trim() })),
+    );
+    const meteredFrontier = new Set((data.telemetry?.frontier ?? []).map((f) => f.model));
+    check(
+      ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"].every((m) =>
+        frontier.some((f) => f.model === m),
+      ) &&
+        frontier.every(
+          (f) =>
+            f.text.includes("Subscription (frontier)") &&
+            (meteredFrontier.has(f.model) ||
+              (f.text.includes("Not metered in repo") && !/\$/.test(f.text))),
+        ),
+      `cost: frontier models read "Subscription (frontier)" with no invented API figure (${frontier.map((f) => f.text).join(" | ")})`,
+    );
+
     const lines = data.totals ?? {};
     const share = (await page.textContent(".kpi:nth-child(3) .kpi-value")).trim();
     const wantShare = `${(Math.round((lines.rustLinesByPiWorkers / (lines.rustLinesByPiWorkers + lines.rustLinesByCoordinator)) * 1000) / 10).toFixed(1)}%`;

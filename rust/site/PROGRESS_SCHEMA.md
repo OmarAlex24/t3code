@@ -6,7 +6,7 @@ The site at `https://t3-rust.omaralex.dev` renders one JSON file. The migration 
 node rust/site/build.mjs                    # rust/status/progress.json, else data/progress.initial.json
 node rust/site/build.mjs --source file.json # any other file
 node rust/site/verify.mjs                   # build + headless Chrome checks, PNGs in /tmp/rust-site-preview
-                                            # (recomputes the total from dist/progress.json and checks every ledger row)
+                                            # (recomputes the total and the API cost equivalents from dist/progress.json)
 ```
 
 `dist/` is self-contained static output: `index.html` (prerendered, with the source JSON embedded), `styles.css`, `app.js`, `progress.json`, `favicon.svg`, `fonts/`, `CNAME`. It works from `file://` and from any static host. Over HTTP the page also fetches `progress.json` with `no-store` and re-renders if the deployed copy differs from the embedded one. That means you can refresh the data by replacing only `dist/progress.json`, without rebuilding.
@@ -158,6 +158,21 @@ Every field is optional. The values below are examples.
     },
     "passes": { "wave-1a": { "…": "same fields as totals" } },
     "escalations": [{ "ticket": "F1-03", "lines": 13, "reason": "…" }],
+    // Subscription models, once their usage is measured. Absent = "Not metered in repo".
+    "frontier": [
+      { "model": "Claude Opus 5.5", "inputTokens": 0, "cacheReadTokens": 0, "outputTokens": 0 },
+    ],
+  },
+
+  // Optional. Default: Anthropic API list prices below, USD per 1M tokens.
+  "pricing": {
+    "source": "Anthropic API list prices",
+    "url": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "rates": [
+      { "model": "Claude Opus 5.5", "input": 4, "cacheRead": 0.2, "output": 20 },
+      { "model": "Claude Sonnet 5.5", "input": 2, "cacheRead": 0.1, "output": 10 },
+    ],
+    "subscriptions": ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"],
   },
 
   "cadence": {
@@ -180,5 +195,6 @@ Every field is optional. The values below are examples.
 - **Rust tests** and **golden vectors** come from `metrics`, else the sum of the ticket-level `tests` and `golden` values. With neither, the KPI shows "—" and says no run has been reported.
 - **Qwen4 share** is `totals.rustLinesByPiWorkers` ÷ (`rustLinesByPiWorkers` + `rustLinesByCoordinator`). Generated lines are shown apart.
 - **Tokens** come only from `telemetry`. Prompt cache hit is `cacheReadTokens` ÷ (`cacheReadTokens` + `inputTokens`), the same definition as the per-ticket `promptCacheHitRatio`. Models without telemetry show "Not metered in repo", never an estimate.
+- **Token volume & API equivalent** prices `telemetry.totals` at each `pricing.rates` entry: (`inputTokens` × input + `cacheReadTokens` × cacheRead + `outputTokens` × output) ÷ 1M. `reasoningTokens` is not a term: `pi` reports it as a subset of `outputTokens`, so adding it would charge it twice. Cache writes are not recorded and are left out. Local inference shows token volume (input + cache read + output), not a dollar figure: electricity and hardware are not metered. Each `pricing.subscriptions` model is labelled "Subscription (frontier)"; its API equivalent is computed only from a `telemetry.frontier` entry with a matching rate, else it reads "Not metered in repo (Phase N)", where N comes from the `telemetry.passes` ids.
 - **Crates** inherit their status from their phase unless they set `status`. Crate `col`/`row`/`colSpan`/`rowSpan` place a block on the 3-column, 5-row section drawing. An extra crate without a position is skipped.
 - Every string is HTML-escaped before rendering, and the embedded copy escapes `<`.
