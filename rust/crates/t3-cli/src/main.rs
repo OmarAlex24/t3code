@@ -1,9 +1,31 @@
 //! `t3-cli`: the standalone T3 Code server binary and its `pair` / `auth` subcommands.
 
 mod args;
+mod auth_cli;
+
+use args::{ArgsError, Invocation};
 
 fn main() {
-    let args::Invocation::Serve(server_args) = args::parse(std::env::args().skip(1).collect());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args::parse(args) {
+        Ok(Invocation::Serve(server_args)) => serve(server_args),
+        Ok(Invocation::Version) => println!("{}", env!("CARGO_PKG_VERSION")),
+        Ok(Invocation::Pair(pair_args)) => run_auth(auth_cli::pair(&pair_args)),
+        Ok(Invocation::AuthSessionIssue(session_args)) => {
+            run_auth(auth_cli::session_issue(&session_args));
+        }
+        Ok(Invocation::AuthPairingCreate(create_args)) => {
+            run_auth(auth_cli::pairing_create(&create_args));
+        }
+        Ok(Invocation::AuthPairingList(list_args)) => run_auth(auth_cli::pairing_list(&list_args)),
+        Ok(Invocation::AuthPairingRevoke(revoke_args)) => {
+            run_auth(auth_cli::pairing_revoke(&revoke_args));
+        }
+        Err(error) => usage_error(&error),
+    }
+}
+
+fn serve(server_args: Vec<String>) {
     // The bootstrap descriptor is claimed before the runtime opens its own descriptors.
     let prepared = match t3_server::prepare(server_args.into_iter()) {
         Ok(prepared) => prepared,
@@ -20,4 +42,17 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+fn run_auth(result: Result<(), auth_cli::AuthCliError>) {
+    if let Err(error) = result {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+}
+
+fn usage_error(error: &ArgsError) -> ! {
+    eprintln!("{error}");
+    eprintln!("{}", args::usage());
+    std::process::exit(2)
 }

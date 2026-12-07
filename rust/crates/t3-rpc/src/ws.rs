@@ -23,7 +23,7 @@ use t3_contracts::js::js_trim;
 use t3_contracts::{TrimmedNonEmptyString, WireString};
 use tokio::sync::broadcast;
 
-use crate::auth::{AuthError, AuthSession, AuthStore};
+use crate::auth::{AuthError, AuthSession, AuthStore, SESSION_COOKIE_NAME};
 use crate::http_types::{
     AuthInvalidCode, AuthInvalidTag, EnvironmentAuthInvalidError, EnvironmentAuthInvalidReason,
     EnvironmentRequestInvalidError, EnvironmentRequestInvalidReason, RequestInvalidCode,
@@ -153,6 +153,28 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
         .and_then(|value| value.get(7..))
         .map(str::trim)
         .filter(|token| !token.is_empty())
+}
+
+/// The value the `Cookie` header carries for `cookie_name`, when it carries one.
+///
+/// Multiple `Cookie` headers are accepted, the way browsers and proxies send them.
+pub fn cookie_value(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
+    for value in headers.get_all(header::COOKIE) {
+        let Ok(value) = value.to_str() else {
+            continue;
+        };
+        for pair in value.split(';') {
+            let mut pair = pair.splitn(2, '=');
+            let (Some(name), Some(token)) = (pair.next(), pair.next()) else {
+                continue;
+            };
+            let token = token.trim();
+            if name.trim() == cookie_name && !token.is_empty() {
+                return Some(token.to_owned());
+            }
+        }
+    }
+    None
 }
 
 /// TS `OAUTH_SCOPE_TOKEN`: printable ASCII without the space and the double quote.
@@ -298,16 +320,23 @@ fn ticket_with_bearer(
     headers: &HeaderMap,
     ticket_use: Option<AuthWebSocketTicketUse>,
 ) -> Response {
-    let Some(token) = bearer_token(headers) else {
-        if dpop_scheme(headers) {
-            // No DPoP proof verifier here, so a DPoP credential fails closed.
-            return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
-        }
-        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
-    };
-    match state.auth.authenticate_bearer(token, now_ms()) {
-        Ok(session) => ticket_response(&state.auth, &session, ticket_use),
-        Err(_) => auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false),
+    if let Some(token) = bearer_token(headers) {
+        return match state.auth.authenticate_bearer(token, now_ms()) {
+            Ok(session) => ticket_response(&state.auth, &session, ticket_use),
+            Err(_) => auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false),
+        };
+    }
+    if dpop_scheme(headers) {
+        // No DPoP proof verifier here, so a DPoP credential fails closed.
+        return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
+    }
+    // Browser sessions arrive as the session cookie when no bearer header is present.
+    match cookie_value(headers, SESSION_COOKIE_NAME).as_deref() {
+        Some(token) => match state.auth.authenticate_cookie(token, now_ms()) {
+            Ok(authenticated) => ticket_response(&state.auth, &authenticated.session, ticket_use),
+            Err(_) => auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false),
+        },
+        None => auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false),
     }
 }
 
@@ -362,20 +391,26 @@ async fn websocket(State(state): State<RpcState>, request: axum::extract::Reques
                 return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
             }
         }
-    } else {
-        let Some(token) = bearer_token(&headers) else {
-            if dpop_scheme(&headers) {
-                // No DPoP proof verifier here, so a DPoP credential fails closed.
-                return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
-            }
-            return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
-        };
+    } else if let Some(token) = bearer_token(&headers) {
         match state.auth.authenticate_bearer(token, now_ms()) {
             Ok(session) => Some(session),
             Err(_) => {
                 return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
             }
         }
+    } else if dpop_scheme(&headers) {
+        // No DPoP proof verifier here, so a DPoP credential fails closed.
+        return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
+    } else if let Some(token) = cookie_value(&headers, SESSION_COOKIE_NAME) {
+        // Browser sessions arrive as the session cookie when no bearer header is present.
+        match state.auth.authenticate_cookie(&token, now_ms()) {
+            Ok(authenticated) => Some(authenticated.session),
+            Err(_) => {
+                return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
+            }
+        }
+    } else {
+        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
     };
     let Some(session) = session else {
         return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
@@ -482,4 +517,45 @@ async fn handle_socket(
     }
     reader.abort();
     let _ = writer.await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cookie_value_reads_the_named_pair_across_headers() {
+        let mut headers = HeaderMap::new();
+        headers.append(
+            header::COOKIE,
+            "other=1; t3_session=abc.def".parse().expect("cookie"),
+        );
+        assert_eq!(
+            cookie_value(&headers, SESSION_COOKIE_NAME).as_deref(),
+            Some("abc.def"),
+            "case the named cookie"
+        );
+        assert_eq!(
+            cookie_value(&headers, "missing"),
+            None,
+            "case an unnamed cookie"
+        );
+        let mut spaced = HeaderMap::new();
+        spaced.append(
+            header::COOKIE,
+            "t3_session = spaced.token ".parse().expect("cookie"),
+        );
+        assert_eq!(
+            cookie_value(&spaced, SESSION_COOKIE_NAME).as_deref(),
+            Some("spaced.token"),
+            "case the trimmed value"
+        );
+        let mut empty = HeaderMap::new();
+        empty.append(header::COOKIE, "t3_session=".parse().expect("cookie"));
+        assert_eq!(
+            cookie_value(&empty, SESSION_COOKIE_NAME),
+            None,
+            "case the empty value"
+        );
+    }
 }

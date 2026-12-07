@@ -82,7 +82,7 @@ fn scope_text(scope: AuthEnvironmentScope) -> Option<String> {
         .and_then(|value| value.as_str().map(str::to_owned))
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
@@ -109,7 +109,7 @@ fn has_scheme_prefix(value: &str, scheme: &str) -> bool {
 }
 
 /// The token of a case-insensitive `Bearer ` scheme; `None` without one or for an empty token.
-fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -120,7 +120,7 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// True when the `Authorization` header carries a `DPoP ` scheme, any case.
-fn dpop_scheme(headers: &HeaderMap) -> bool {
+pub(crate) fn dpop_scheme(headers: &HeaderMap) -> bool {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -128,20 +128,31 @@ fn dpop_scheme(headers: &HeaderMap) -> bool {
 }
 
 /// The session the `Authorization: Bearer` credential names, if it verifies; a `DPoP ` scheme
-/// fails closed because this server verifies no DPoP proofs.
+/// fails closed because this server verifies no DPoP proofs. Browser sessions arrive as the
+/// session cookie when no bearer header is present.
 fn bearer_session(state: &AppState, headers: &HeaderMap) -> BearerCredential {
     if dpop_scheme(headers) {
         return BearerCredential::Invalid;
     }
-    match bearer_token(headers) {
-        None => BearerCredential::Missing,
-        Some(token) => match state.rpc.auth.authenticate_bearer_details(token, now_ms()) {
+    if let Some(token) = bearer_token(headers) {
+        return match state.rpc.auth.authenticate_bearer_details(token, now_ms()) {
+            Ok(authenticated) => BearerCredential::Authenticated {
+                session: authenticated.session,
+                method: authenticated.method,
+            },
+            Err(_) => BearerCredential::Invalid,
+        };
+    }
+    let cookie_name = state.ctx.config.auth.session_cookie_name.as_str();
+    match t3_rpc::ws::cookie_value(headers, cookie_name).as_deref() {
+        Some(token) => match state.rpc.auth.authenticate_cookie(token, now_ms()) {
             Ok(authenticated) => BearerCredential::Authenticated {
                 session: authenticated.session,
                 method: authenticated.method,
             },
             Err(_) => BearerCredential::Invalid,
         },
+        None => BearerCredential::Missing,
     }
 }
 
@@ -161,11 +172,11 @@ fn bearer_session_or_error(
     }
 }
 
-fn internal_error() -> Response {
+pub(crate) fn internal_error() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "").into_response()
 }
 
-fn auth_invalid(reason: EnvironmentAuthInvalidReason) -> Response {
+pub(crate) fn auth_invalid(reason: EnvironmentAuthInvalidReason) -> Response {
     let Ok(trace_id) = trace_id() else {
         return internal_error();
     };
@@ -184,7 +195,7 @@ fn auth_invalid(reason: EnvironmentAuthInvalidReason) -> Response {
     response
 }
 
-fn bad_request(message: &str) -> Response {
+pub(crate) fn bad_request(message: &str) -> Response {
     (
         StatusCode::BAD_REQUEST,
         Json(EnvironmentHttpBadRequestError {
@@ -196,7 +207,7 @@ fn bad_request(message: &str) -> Response {
 }
 
 /// TS `failEnvironmentScopeRequired`: the scope a revoke operation needs.
-fn scope_required(scope: AuthEnvironmentScope) -> Response {
+pub(crate) fn scope_required(scope: AuthEnvironmentScope) -> Response {
     let Ok(trace_id) = trace_id() else {
         return internal_error();
     };
@@ -232,7 +243,7 @@ fn operation_forbidden() -> Response {
 }
 
 /// The response carries no cacheable credential material, like the TS auth routes.
-fn credential_headers(response: &mut Response) {
+pub(crate) fn credential_headers(response: &mut Response) {
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
@@ -329,7 +340,7 @@ async fn revoke_other_client_sessions(
 }
 
 /// A JSON success body that carries no cacheable credential material.
-fn json_response(body: Value) -> Response {
+pub(crate) fn json_response(body: Value) -> Response {
     let mut response = (StatusCode::OK, Json(body)).into_response();
     credential_headers(&mut response);
     response
@@ -788,6 +799,40 @@ mod tests {
             body["authenticated"],
             json!(false),
             "case an unknown credential"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_session_route_accepts_the_session_cookie() {
+        let (router, token, _session_id) = authorized_app();
+        let response = tower::ServiceExt::oneshot(
+            router,
+            axum::http::Request::builder()
+                .method(axum::http::Method::GET)
+                .uri(AUTH_SESSION_PATH)
+                .header(axum::http::header::COOKIE, format!("t3_session={token}"))
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(response.status(), StatusCode::OK, "case the cookie status");
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).expect("a JSON body");
+        assert_eq!(
+            body["authenticated"],
+            json!(true),
+            "case the authenticated flag, got {body}"
+        );
+        assert_eq!(
+            body["sessionMethod"],
+            json!("bearer-access-token"),
+            "case the session method, got {body}"
         );
     }
 
