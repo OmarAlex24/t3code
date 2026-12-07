@@ -8,9 +8,11 @@ use serde_json::{Value, json};
 use t3_pty::manager::{ManagerError, Session, TerminalManager};
 use t3_pty::protocol::{
     TerminalAttachInput, TerminalAttachStreamEvent, TerminalClearInput, TerminalCloseInput,
-    TerminalObserveInput, TerminalOpenInput, TerminalResizeInput, TerminalWriteInput,
+    TerminalEvent, TerminalObserveInput, TerminalOpenInput, TerminalResizeInput,
+    TerminalWriteInput,
 };
 use t3_rpc::server::{RpcFailure, RpcRouter};
+use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::handlers::ServerContext;
@@ -35,8 +37,10 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             move |_context, payload: TerminalOpenInput| {
                 let ctx = Arc::clone(&open_context);
                 async move {
-                    ctx.terminals
-                        .open(&payload)
+                    // Opening spawns a shell, which blocks, so it runs off the async workers.
+                    tokio::task::spawn_blocking(move || ctx.terminals.open(&payload))
+                        .await
+                        .map_err(|error| blocking_failure(&error))?
                         .map_err(|error| terminal_failure(&error))
                 }
             },
@@ -44,17 +48,26 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
         .typed_stream(
             "terminal.attach",
             move |_context, payload: TerminalAttachInput| {
-                terminal_stream(Arc::clone(&attach_context), move |manager| {
-                    manager.attach(&payload)
-                })
+                let supports = payload.supports_snapshot_sequence_state.unwrap_or(false);
+                let max_history_bytes = payload.max_history_bytes;
+                terminal_stream(
+                    Arc::clone(&attach_context),
+                    move |manager| manager.attach(&payload),
+                    supports,
+                    max_history_bytes,
+                )
             },
         )
         .typed_stream(
             "terminal.observe",
             move |_context, payload: TerminalObserveInput| {
-                terminal_stream(Arc::clone(&observe_context), move |manager| {
-                    manager.observe(&payload.thread_id, &payload.terminal_id)
-                })
+                let supports = payload.supports_snapshot_sequence_state.unwrap_or(false);
+                terminal_stream(
+                    Arc::clone(&observe_context),
+                    move |manager| manager.observe(&payload.thread_id, &payload.terminal_id),
+                    supports,
+                    None,
+                )
             },
         )
         .typed_unary(
@@ -62,8 +75,10 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             move |_context, payload: TerminalWriteInput| {
                 let ctx = Arc::clone(&write_context);
                 async move {
-                    ctx.terminals
-                        .write(&payload)
+                    // A write of a full PTY buffer blocks, so it runs off the async workers.
+                    tokio::task::spawn_blocking(move || ctx.terminals.write(&payload))
+                        .await
+                        .map_err(|error| blocking_failure(&error))?
                         .map(|()| Value::Null)
                         .map_err(|error| terminal_failure(&error))
                 }
@@ -74,8 +89,9 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             move |_context, payload: TerminalResizeInput| {
                 let ctx = Arc::clone(&resize_context);
                 async move {
-                    ctx.terminals
-                        .resize(&payload)
+                    tokio::task::spawn_blocking(move || ctx.terminals.resize(&payload))
+                        .await
+                        .map_err(|error| blocking_failure(&error))?
                         .map(|()| Value::Null)
                         .map_err(|error| terminal_failure(&error))
                 }
@@ -86,8 +102,9 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             move |_context, payload: TerminalClearInput| {
                 let ctx = Arc::clone(&clear_context);
                 async move {
-                    ctx.terminals
-                        .clear(&payload)
+                    tokio::task::spawn_blocking(move || ctx.terminals.clear(&payload))
+                        .await
+                        .map_err(|error| blocking_failure(&error))?
                         .map(|()| Value::Null)
                         .map_err(|error| terminal_failure(&error))
                 }
@@ -101,53 +118,124 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
                     // Closing waits out the shell's SIGHUP grace, so it runs off the async workers.
                     tokio::task::spawn_blocking(move || ctx.terminals.close(&payload))
                         .await
-                        .map_err(|error| RpcFailure::Die(Value::String(error.to_string())))?;
+                        .map_err(|error| blocking_failure(&error))?;
                     Ok::<Value, RpcFailure>(Value::Null)
                 }
             },
         )
 }
 
+/// A blocking task that could not run is a defect the transport reports.
+fn blocking_failure(error: &tokio::task::JoinError) -> RpcFailure {
+    RpcFailure::Die(Value::String(error.to_string()))
+}
+
+/// A stream that only carries `failure`.
+fn failure_stream(failure: RpcFailure) -> TerminalStream {
+    Box::pin(stream::once(async move { Err(failure) }))
+}
+
 /// A stream that resolves its session first and then follows it, like `attachOutputStream`.
-fn terminal_stream<Resolve>(ctx: Arc<ServerContext>, resolve: Resolve) -> TerminalStream
+fn terminal_stream<Resolve>(
+    ctx: Arc<ServerContext>,
+    resolve: Resolve,
+    supports_snapshot_sequence_state: bool,
+    max_history_bytes: Option<u64>,
+) -> TerminalStream
 where
     Resolve: Fn(&TerminalManager) -> Result<Arc<Session>, ManagerError> + Send + 'static,
 {
     Box::pin(
-        stream::once(async move { resolve(&ctx.terminals) }).flat_map(|resolved| match resolved {
-            Ok(session) => session_stream(&session),
-            Err(error) => {
-                let failure = terminal_failure(&error);
-                Box::pin(stream::once(async move { Err(failure) })) as TerminalStream
-            }
+        stream::once(async move {
+            // Resolving can open a session, so it runs off the async workers.
+            tokio::task::spawn_blocking(move || resolve(&ctx.terminals)).await
+        })
+        .flat_map(move |resolved| match resolved {
+            Ok(Ok(session)) => session_stream(
+                &session,
+                supports_snapshot_sequence_state,
+                max_history_bytes,
+            ),
+            Ok(Err(error)) => failure_stream(terminal_failure(&error)),
+            Err(error) => failure_stream(blocking_failure(&error)),
         }),
     )
 }
 
 /// The snapshot of `session` followed by its events until it closes.
-fn session_stream(session: &Arc<Session>) -> TerminalStream {
+fn session_stream(
+    session: &Arc<Session>,
+    supports_snapshot_sequence_state: bool,
+    max_history_bytes: Option<u64>,
+) -> TerminalStream {
     // The receiver registers before the snapshot is read, so no event is lost between them.
-    let receiver = session.subscribe();
-    let opening_session = Arc::clone(session);
+    session_stream_from(
+        session.subscribe(),
+        session,
+        supports_snapshot_sequence_state,
+        max_history_bytes,
+    )
+}
+
+/// The stream of `session` for a receiver already registered with it.
+fn session_stream_from(
+    receiver: broadcast::Receiver<TerminalEvent>,
+    session: &Arc<Session>,
+    supports_snapshot_sequence_state: bool,
+    max_history_bytes: Option<u64>,
+) -> TerminalStream {
+    let opening = session.snapshot_with_limit(supports_snapshot_sequence_state, max_history_bytes);
+    let floor = opening.sequence;
     let opening = stream::once(async move {
-        Ok::<TerminalAttachStreamEvent, RpcFailure>(TerminalAttachStreamEvent::Snapshot(
-            opening_session.snapshot(false),
-        ))
+        Ok::<TerminalAttachStreamEvent, RpcFailure>(TerminalAttachStreamEvent::Snapshot(opening))
     });
-    let snapshot_session = Arc::clone(session);
-    let following = stream::unfold(receiver, move |mut receiver| {
-        let snapshot_session = Arc::clone(&snapshot_session);
+    let session = Arc::clone(session);
+    let following = stream::unfold(Some((receiver, floor)), move |state| {
+        let session = Arc::clone(&session);
         async move {
-            match receiver.recv().await {
-                Ok(event) => Some((Ok(event.to_attach_event()), receiver)),
-                // A reader that fell behind is resynchronised from a fresh snapshot.
-                Err(RecvError::Lagged(_)) => Some((
-                    Ok(TerminalAttachStreamEvent::Snapshot(
-                        snapshot_session.snapshot(false),
-                    )),
-                    receiver,
-                )),
-                Err(RecvError::Closed) => None,
+            let (mut receiver, mut floor) = state?;
+            loop {
+                match receiver.recv().await {
+                    Ok(event) => {
+                        // A fanout can finish after a snapshot that already carries the event.
+                        let resets = matches!(
+                            event,
+                            TerminalEvent::Started { .. }
+                                | TerminalEvent::Restarted { .. }
+                                | TerminalEvent::Error { .. }
+                                | TerminalEvent::Closed { .. }
+                        );
+                        if resets {
+                            floor = None;
+                        } else if let (Some(floor), Some(sequence)) =
+                            (floor, event.target().sequence)
+                            && sequence <= floor
+                        {
+                            continue;
+                        }
+                        let closed = matches!(event, TerminalEvent::Closed { .. });
+                        // The client must see the close and then the end of the stream.
+                        let next = if closed {
+                            None
+                        } else {
+                            Some((receiver, floor))
+                        };
+                        return Some((Ok(event.to_attach_event()), next));
+                    }
+                    // A reader that fell behind is resynchronised from a fresh snapshot.
+                    Err(RecvError::Lagged(_)) => {
+                        let snapshot = session.snapshot_with_limit(
+                            supports_snapshot_sequence_state,
+                            max_history_bytes,
+                        );
+                        floor = snapshot.sequence;
+                        return Some((
+                            Ok(TerminalAttachStreamEvent::Snapshot(snapshot)),
+                            Some((receiver, floor)),
+                        ));
+                    }
+                    Err(RecvError::Closed) => return None,
+                }
             }
         }
     });
@@ -226,6 +314,7 @@ mod tests {
     use super::*;
     use crate::handlers::rpc_router;
     use crate::test_support::{call, open_stream, test_context};
+    use t3_pty::protocol::retain_terminal_snapshot_history;
 
     /// The seven tags this module registers.
     const METHODS: [&str; 7] = [
@@ -237,6 +326,272 @@ mod tests {
         "terminal.clear",
         "terminal.close",
     ];
+
+    #[tokio::test]
+    async fn an_observe_stream_ends_after_the_close_it_is_told_about() {
+        let dir = tempfile::tempdir().expect("a tempdir");
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let router = rpc_router(&test_context(dir.path()));
+        assert_eq!(
+            call(
+                &router,
+                "terminal.open",
+                json!({
+                    "threadId": "thread-ended",
+                    "terminalId": "term-1",
+                    "cwd": workspace.path().display().to_string(),
+                })
+            )
+            .await
+            .map(|value| value["status"].clone()),
+            Ok(json!("running")),
+            "case the terminal opens"
+        );
+        let mut stream = open_stream(
+            &router,
+            "terminal.observe",
+            json!({ "threadId": "thread-ended", "terminalId": "term-1" }),
+        );
+        assert_eq!(
+            next(&mut stream).await["type"],
+            "snapshot",
+            "case the opening snapshot"
+        );
+        call(
+            &router,
+            "terminal.close",
+            json!({ "threadId": "thread-ended", "terminalId": "term-1" }),
+        )
+        .await
+        .expect("a close");
+        // Killing the shell publishes its exit first, so the close follows it.
+        let mut closed = None;
+        for _ in 0..8 {
+            let event = next(&mut stream).await;
+            if event["type"] == "closed" {
+                closed = Some(event);
+                break;
+            }
+        }
+        assert!(
+            closed.is_some(),
+            "case the close reaches the stream, got {closed:?}"
+        );
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
+            .await
+            .expect("the stream ends");
+        assert!(ended.is_none(), "case the stream ends after the close");
+    }
+
+    /// Opens a terminal for `thread_id`, lets its shell exit, and returns its whole history.
+    async fn settled_history(
+        ctx: &Arc<ServerContext>,
+        router: &RpcRouter,
+        thread_id: &str,
+        cwd: &str,
+    ) -> String {
+        let opened = call(
+            router,
+            "terminal.open",
+            json!({
+                "threadId": thread_id,
+                "terminalId": "term-1",
+                "cwd": cwd,
+            }),
+        )
+        .await
+        .expect("an open");
+        let again = call(
+            router,
+            "terminal.open",
+            json!({
+                "threadId": thread_id,
+                "terminalId": "term-1",
+                "cwd": cwd,
+            }),
+        )
+        .await
+        .expect("the same open");
+        assert_eq!(
+            again["pid"], opened["pid"],
+            "case an unchanged open keeps the shell"
+        );
+        call(
+            router,
+            "terminal.write",
+            json!({
+                "threadId": thread_id,
+                "terminalId": "term-1",
+                "data": "exit\r",
+            }),
+        )
+        .await
+        .expect("the write lands");
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+        while ctx
+            .terminals
+            .observe(thread_id, "term-1")
+            .expect("the session is open")
+            .pid()
+            .is_some()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the shell never exited"
+            );
+        }
+        ctx.terminals
+            .observe(thread_id, "term-1")
+            .expect("the session is open")
+            .history()
+    }
+
+    #[tokio::test]
+    async fn an_attach_stream_keeps_only_the_history_its_budget_allows() {
+        let dir = tempfile::tempdir().expect("a tempdir");
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let ctx = test_context(dir.path());
+        let router = rpc_router(&ctx);
+        let cwd = workspace.path().display().to_string();
+        let full = settled_history(&ctx, &router, "thread-budget", &cwd).await;
+        let session = ctx
+            .terminals
+            .observe("thread-budget", "term-1")
+            .expect("the session is open");
+        assert_eq!(
+            session.snapshot_with_limit(false, None).history,
+            full,
+            "case no budget keeps the whole history"
+        );
+        let mut stream = open_stream(
+            &router,
+            "terminal.attach",
+            json!({
+                "threadId": "thread-budget",
+                "terminalId": "term-1",
+                "maxHistoryBytes": 9,
+            }),
+        );
+        let snapshot = next(&mut stream).await;
+        let history = snapshot["snapshot"]["history"].as_str().expect("a history");
+        let retained = retain_terminal_snapshot_history(&full, 9);
+        assert!(
+            full.len() > history.len(),
+            "case the budget cuts the history, got {history:?} of {full:?}"
+        );
+        assert_eq!(history, retained.history, "case the retained tail");
+        assert!(
+            snapshot["snapshot"].get("historySequenceState").is_none(),
+            "case a client without sequence state is not told of the cut"
+        );
+        let mut replay = open_stream(
+            &router,
+            "terminal.attach",
+            json!({
+                "threadId": "thread-budget",
+                "terminalId": "term-1",
+                "supportsSnapshotSequenceState": true,
+                "maxHistoryBytes": 9,
+            }),
+        );
+        let replayed = next(&mut replay).await;
+        assert_eq!(
+            replayed["snapshot"]["history"].as_str(),
+            Some(retained.history.as_str()),
+            "case a replaying client keeps the same tail"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_event_the_opening_snapshot_already_carries_is_not_sent_again() {
+        let dir = tempfile::tempdir().expect("a tempdir");
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let ctx = test_context(dir.path());
+        let router = rpc_router(&ctx);
+        assert_eq!(
+            call(
+                &router,
+                "terminal.open",
+                json!({
+                    "threadId": "thread-floor",
+                    "terminalId": "term-1",
+                    "cwd": workspace.path().display().to_string(),
+                })
+            )
+            .await
+            .expect("an open")["status"],
+            "running",
+            "case the terminal opens"
+        );
+        let session = ctx
+            .terminals
+            .observe("thread-floor", "term-1")
+            .expect("the session is open");
+        // The receiver registers first, so the clear is buffered and already inside the snapshot.
+        let receiver = session.subscribe();
+        ctx.terminals
+            .clear(
+                &serde_json::from_value(json!({
+                    "threadId": "thread-floor",
+                    "terminalId": "term-1",
+                }))
+                .expect("a clear payload"),
+            )
+            .expect("the clear lands");
+        let mut stream: Pin<Box<dyn Stream<Item = Result<Value, RpcFailure>> + Send>> = Box::pin(
+            session_stream_from(receiver, &session, false, None).map(|item| {
+                item.and_then(|event| {
+                    serde_json::to_value(event)
+                        .map_err(|error| RpcFailure::Die(Value::String(error.to_string())))
+                })
+            }),
+        );
+        let opening = next(&mut stream).await;
+        let floor = opening["snapshot"]["sequence"]
+            .as_u64()
+            .expect("a snapshot sequence");
+        // A later event is past the floor and still reaches the client.
+        call(
+            &router,
+            "terminal.write",
+            json!({
+                "threadId": "thread-floor",
+                "terminalId": "term-1",
+                "data": "echo T3_FLOOR_MARKER\r",
+            }),
+        )
+        .await
+        .expect("the write lands");
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut output = String::new();
+        let mut seen = 0usize;
+        while tokio::time::Instant::now() < deadline {
+            let event = next(&mut stream).await;
+            seen += 1;
+            assert_ne!(
+                event["type"], "cleared",
+                "case the event the snapshot already carries is dropped, got {event}"
+            );
+            assert!(
+                event["sequence"]
+                    .as_u64()
+                    .is_some_and(|sequence| sequence > floor),
+                "case the stream stays past the floor, got {event}"
+            );
+            if event["type"] == "output" {
+                output.push_str(event["data"].as_str().expect("output data"));
+            }
+            if output.contains("T3_FLOOR_MARKER") {
+                break;
+            }
+        }
+        assert!(
+            output.contains("T3_FLOOR_MARKER"),
+            "case the later output arrives, got {output}"
+        );
+        assert!(seen > 0, "case the stream delivered events past the floor");
+    }
 
     #[tokio::test]
     async fn the_seven_terminal_methods_are_registered() {

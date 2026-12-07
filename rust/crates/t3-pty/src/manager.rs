@@ -216,6 +216,7 @@ struct SessionData {
     terminal_id: String,
     cwd: String,
     worktree_path: Option<String>,
+    launch_env: BTreeMap<String, String>,
     status: TerminalSessionStatus,
     pid: Option<i64>,
     cols: i64,
@@ -308,10 +309,23 @@ impl Session {
         self.state().history.value().to_owned()
     }
 
-    /// The shell pid, `None` while the session has no process.
+    /// The shell pid, `None` while the session has no process, including once it was reaped.
     #[must_use]
     pub fn pid(&self) -> Option<i64> {
         self.state().pid
+    }
+
+    /// The grid the session runs at.
+    #[must_use]
+    pub fn grid(&self) -> (i64, i64) {
+        let state = self.state();
+        (state.cols, state.rows)
+    }
+
+    /// The environment the session was last launched with.
+    #[must_use]
+    pub fn launch_env(&self) -> BTreeMap<String, String> {
+        self.state().launch_env.clone()
     }
 
     /// A receiver of this session's events, registered before its next event is published.
@@ -324,6 +338,27 @@ impl Session {
     #[must_use]
     pub fn snapshot(&self, supports_sequence_state: bool) -> TerminalSessionSnapshot {
         self.state().snapshot(supports_sequence_state)
+    }
+
+    /// The snapshot a client sees, with `history` cut to `max_history_bytes` the way
+    /// `attachOutputStream`'s retention does.
+    #[must_use]
+    pub fn snapshot_with_limit(
+        &self,
+        supports_sequence_state: bool,
+        max_history_bytes: Option<u64>,
+    ) -> TerminalSessionSnapshot {
+        let mut snapshot = self.snapshot(supports_sequence_state);
+        let Some(limit) = max_history_bytes.and_then(|bytes| usize::try_from(bytes).ok()) else {
+            return snapshot;
+        };
+        let retained = retain_terminal_snapshot_history(&snapshot.history, limit);
+        snapshot.history = retained.history;
+        // A client that cannot replay a cut prefix is never told about the cut.
+        snapshot.history_sequence_state = supports_sequence_state
+            .then_some(retained.history_sequence_state)
+            .flatten();
+        snapshot
     }
 
     fn publish(&self, event: TerminalEvent) {
@@ -438,8 +473,8 @@ impl Session {
         });
     }
 
-    /// Ends the shell's process group, joins its threads and publishes the close.
-    fn close(&self) {
+    /// Ends the shell's process group and joins its threads, keeping the session in place.
+    fn stop_process(&self) {
         let (pid, handles) = {
             let mut state = self.state();
             let handles = (state.reader.take(), state.waiter.take());
@@ -466,9 +501,39 @@ impl Session {
         if let Some(handle) = handles.1 {
             let _ = handle.join();
         }
+        let mut state = self.state();
+        state.process = ProcessState::Stopped;
+        state.pid = None;
+        if state.status == TerminalSessionStatus::Running {
+            state.status = TerminalSessionStatus::Exited;
+        }
+    }
+
+    /// Records a new launch context, clearing what the old process printed.
+    fn set_launch_context(
+        &self,
+        cwd: &str,
+        worktree_path: Option<String>,
+        env: &BTreeMap<String, String>,
+    ) {
+        let mut state = self.state();
+        cwd.clone_into(&mut state.cwd);
+        state.worktree_path = worktree_path;
+        state.launch_env = env.clone();
+        state.history.clear();
+    }
+
+    /// Whether a shell of this session runs.
+    fn is_running(&self) -> bool {
+        let state = self.state();
+        state.status == TerminalSessionStatus::Running && state.pid.is_some()
+    }
+
+    /// Ends the shell's process group, joins its threads and publishes the close.
+    fn close(&self) {
+        self.stop_process();
         let target = {
             let mut state = self.state();
-            state.process = ProcessState::Stopped;
             state.advance()
         };
         self.publish(TerminalEvent::Closed { target });
@@ -482,7 +547,7 @@ struct LaunchInput {
     cwd: String,
     cols: i64,
     rows: i64,
-    env: Vec<(String, String)>,
+    env: BTreeMap<String, String>,
 }
 
 /// A session's state before it has spawned anything.
@@ -501,6 +566,7 @@ fn new_session(
             terminal_id: terminal_id.to_owned(),
             cwd: cwd.to_owned(),
             worktree_path: worktree_path.map(str::to_owned),
+            launch_env: BTreeMap::new(),
             status: TerminalSessionStatus::Starting,
             pid: None,
             cols,
@@ -524,6 +590,13 @@ fn new_session(
 
 /// Spawns the session's shell, replacing any process it holds, and publishes `started`.
 fn start_session(session: &Arc<Session>, input: &LaunchInput) -> Result<(), ManagerError> {
+    // A restart of an exited session must wait for the new reader, so the flag starts over. This
+    // happens before the state lock: a reader takes that lock while it raises the flag.
+    {
+        let (flag, _) = &*session.reader_done;
+        let mut flag = flag.lock().unwrap_or_else(PoisonError::into_inner);
+        *flag = false;
+    }
     let mut state = session.state();
     if state.process == ProcessState::Running {
         return Ok(());
@@ -567,6 +640,8 @@ fn start_session(session: &Arc<Session>, input: &LaunchInput) -> Result<(), Mana
         {
             state.exit_code = exit_code;
             state.exit_signal = exit_signal;
+            // A reaped pid names a process the OS may hand to someone else, so it is dropped.
+            state.pid = None;
         }
         state.status = TerminalSessionStatus::Exited;
         state.process = ProcessState::Stopped;
@@ -587,6 +662,7 @@ fn start_session(session: &Arc<Session>, input: &LaunchInput) -> Result<(), Mana
     state.pid = Some(pid);
     state.cols = i64::from(u16::try_from(input.cols.max(1)).unwrap_or(80));
     state.rows = i64::from(u16::try_from(input.rows.max(1)).unwrap_or(24));
+    state.launch_env = input.env.clone();
     state.writer = Some(writer);
     state.master = Some(Arc::new(Mutex::new(master)));
     state.reader = Some(reader_thread);
@@ -780,40 +856,51 @@ impl TerminalManager {
     }
 
     /// `terminal.open`: the snapshot of the terminal, starting the shell when needed.
+    ///
+    /// A running session whose `cwd`, `env` or `worktreePath` changed is stopped and started
+    /// again, like `Manager.ts`'s `launchContextChanged`.
     pub fn open(&self, input: &TerminalOpenInput) -> Result<TerminalSessionSnapshot, ManagerError> {
         validate_cwd(&input.cwd)?;
         let key = (input.thread_id.clone(), input.terminal_id.clone());
-        let (session, live) = {
-            let mut sessions = self.sessions();
-            let existing = sessions.get(&key).map(|session| {
-                let session = Arc::clone(session);
-                let live = is_running(&session);
-                (session, live)
-            });
-            existing.unwrap_or_else(|| {
-                let session = Arc::new(new_session(
-                    &input.thread_id,
-                    &input.terminal_id,
-                    &input.cwd,
-                    input
-                        .worktree_path
-                        .as_ref()
-                        .and_then(Option::as_ref)
-                        .map(String::as_str),
-                    input.cols.unwrap_or(DEFAULT_OPEN_COLS),
-                    input.rows.unwrap_or(DEFAULT_OPEN_ROWS),
-                ));
-                sessions.insert(key, Arc::clone(&session));
-                (session, false)
-            })
+        let session = if let Some(session) = self.lookup(&input.thread_id, &input.terminal_id) {
+            session
+        } else {
+            let session = Arc::new(new_session(
+                &input.thread_id,
+                &input.terminal_id,
+                &input.cwd,
+                input.worktree_path.clone().flatten().as_deref(),
+                input.cols.unwrap_or(DEFAULT_OPEN_COLS),
+                input.rows.unwrap_or(DEFAULT_OPEN_ROWS),
+            ));
+            self.sessions().insert(key, Arc::clone(&session));
+            session
         };
-        if live {
-            return Ok(session.snapshot(false));
+        let env = input.env.clone().unwrap_or_default();
+        let worktree_path = match &input.worktree_path {
+            Some(path) => path.clone(),
+            None => session.state().worktree_path.clone(),
+        };
+        let changed = session.state().cwd != input.cwd
+            || session.launch_env() != env
+            || session.state().worktree_path != worktree_path;
+        let (cols, rows) = session.grid();
+        let cols = input.cols.unwrap_or(cols);
+        let rows = input.rows.unwrap_or(rows);
+        if changed {
+            session.stop_process();
+            session.set_launch_context(&input.cwd, worktree_path, &env);
         }
-        start_session(
-            &session,
-            &launch(&input.cwd, input.cols, input.rows, input.env.as_ref()),
-        )?;
+        if session.is_running() {
+            if session.grid() != (cols, rows) {
+                session.resize(cols, rows)?;
+            }
+        } else {
+            start_session(
+                &session,
+                &launch(&input.cwd, Some(cols), Some(rows), input.env.as_ref()),
+            )?;
+        }
         Ok(session.snapshot(false))
     }
 
@@ -850,7 +937,7 @@ impl TerminalManager {
             )?;
             return Ok(session);
         };
-        let stopped = !is_running(&session);
+        let stopped = !session.is_running();
         if stopped
             && input.restart_if_not_running == Some(true)
             && let Some(cwd) = input.cwd.clone()
@@ -861,10 +948,10 @@ impl TerminalManager {
                 &launch(&cwd, input.cols, input.rows, input.env.as_ref()),
             )?;
         }
-        if is_running(&session)
+        if session.is_running()
             && let (Some(cols), Some(rows)) = (input.cols, input.rows)
         {
-            let _ = session.resize(cols, rows);
+            session.resize(cols, rows)?;
         }
         Ok(session)
     }
@@ -969,11 +1056,6 @@ impl Drop for TerminalManager {
     }
 }
 
-/// Whether a session has a shell running.
-fn is_running(session: &Session) -> bool {
-    session.state().status == TerminalSessionStatus::Running && session.pid().is_some()
-}
-
 /// `Manager.ts` refuses a terminal folder that is not a directory.
 fn validate_cwd(cwd: &str) -> Result<(), ManagerError> {
     let missing = |cwd: &str| ManagerError::CwdNotFound {
@@ -1003,13 +1085,7 @@ fn launch(
         cwd: cwd.to_owned(),
         cols: cols.unwrap_or(DEFAULT_OPEN_COLS),
         rows: rows.unwrap_or(DEFAULT_OPEN_ROWS),
-        env: env
-            .map(|env| {
-                env.iter()
-                    .map(|(key, value)| (key.clone(), value.clone()))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        env: env.cloned().unwrap_or_default(),
     }
 }
 
