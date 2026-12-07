@@ -728,8 +728,12 @@ pub fn normalize_workspace_root(cwd: &str, home: &Path) -> Result<PathBuf, FsOps
 
 /// The canonical path of `path`, resolving the nearest existing ancestor when it does not exist.
 fn canonicalize_existing(path: &Path) -> Result<PathBuf, std::io::Error> {
-    if let Ok(canonical) = std::fs::canonicalize(path) {
-        return Ok(canonical);
+    match std::fs::canonicalize(path) {
+        Ok(canonical) => return Ok(canonical),
+        // An entry that exists but does not resolve is a dangling symlink: writing through it
+        // would create its target, wherever that is.
+        Err(cause) if std::fs::symlink_metadata(path).is_ok() => return Err(cause),
+        Err(_) => {}
     }
     // The target may not exist yet, so resolve the nearest ancestor that does and append the rest.
     let parent = path.parent().ok_or_else(|| {
@@ -814,7 +818,13 @@ pub fn read_file(
         });
     }
     let truncated = metadata.len() > PROJECT_READ_FILE_MAX_BYTES;
-    let bytes = std::fs::read(&real_target)?;
+    let mut bytes = Vec::new();
+    {
+        use std::io::Read as _;
+        std::fs::File::open(&real_target)?
+            .take(PROJECT_READ_FILE_MAX_BYTES)
+            .read_to_end(&mut bytes)?;
+    }
     let read_length = std::cmp::min(
         bytes.len(),
         usize::try_from(PROJECT_READ_FILE_MAX_BYTES).unwrap_or(usize::MAX),
@@ -1714,6 +1724,19 @@ mod tests {
         assert_eq!(contents, "héllo ✅");
         assert_eq!(byte_length, u64::try_from("héllo ✅".len()).expect("len"));
         assert!(!truncated);
+    }
+
+    #[test]
+    fn rejects_a_write_through_a_dangling_symlink() {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let outside = tempfile::tempdir().expect("outside");
+        let escaped = outside.path().join("created-by-write.txt");
+        std::os::unix::fs::symlink(&escaped, workspace.path().join("dangling")).expect("symlink");
+        assert!(write_file(workspace.path(), "dangling", "x").is_err());
+        assert!(
+            !escaped.exists(),
+            "case the write must not create the symlink target"
+        );
     }
 
     #[test]
