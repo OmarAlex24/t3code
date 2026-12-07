@@ -1684,9 +1684,11 @@ if (wants("sink")) {
           const rows = wire(
             yield* s.sql.unsafe(`SELECT * FROM ${table} ORDER BY ${key}`),
           ) as JsonObject[];
-          // The migration seeds this row with the wall clock, not the sink's clock.
+          // The migration seeds this row with the wall clock; a row the sink wrote (schema 2)
+          // carries the TestClock instant and stays exact.
           if (table === "orchestration_v2_projection_metadata")
-            for (const row of rows) row.updated_at = "<wall-clock>";
+            for (const row of rows)
+              if (row.schema_version !== 2) row.updated_at = "<wall-clock>";
           tables[table] = rows;
         }
         return { outcomes, tables } as JsonObject;
@@ -1712,7 +1714,7 @@ if (wants("sink")) {
       "Each case starts from a freshly migrated in-memory statev2 database (the schema of sqlite/reference_statev2.sqlite) and runs its steps through the real EventSinkV2 (TestClock at 2026-01-01T00:00:00Z, so created_at/updated_at columns the sink stamps read that instant).",
       "steps[].op is commitCommand, commitRejectedCommand or write; input uses wire JSON (events in the OrchestrationV2DomainEvent JSON codec, effect requests in OrchestrationEffectRequestV2's).",
       "outcomes[i] is step i's result: ok.receipt (CommandReceiptV2), ok.committed, ok.storedEvents (sequence, commandId, eventId), or error (tag, message).",
-      'tables is SELECT * of each listed table after the last step, ordered by its key, as node:sqlite returns rows (INTEGER as number, TEXT as string, NULL as null). orchestration_v2_projection_metadata.updated_at is masked as "<wall-clock>" (a migration stamps it with real time). The TS sink writes events to orchestration_events and receipts to orchestration_command_receipts; the orchestration_v2_events / orchestration_v2_command_receipts tables stay empty.',
+      'tables is SELECT * of each listed table after the last step, ordered by its key, as node:sqlite returns rows (INTEGER as number, TEXT as string, NULL as null). orchestration_v2_projection_metadata.updated_at is masked as "<wall-clock>" only on a row the sink did not write (schema_version 1: the migration stamps it with real time); a row the sink wrote carries the TestClock instant. The TS sink writes events to orchestration_events and receipts to orchestration_command_receipts; the orchestration_v2_events / orchestration_v2_command_receipts tables stay empty.',
       "Regenerate with: node rust/scripts/export-wave2a-goldens.ts sink",
     ],
     cases: recorded,

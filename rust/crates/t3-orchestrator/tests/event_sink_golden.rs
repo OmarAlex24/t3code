@@ -83,12 +83,15 @@ fn snapshot(conn: &Connection) -> Vec<(String, Vec<Value>)> {
         .collect()
 }
 
-fn mask_wall_clock(rows: &[Value]) -> Vec<Value> {
+/// A metadata row the sink never wrote keeps the migration's wall-clock `updated_at`, which the
+/// fixture records as `<wall-clock>`; every sink-written value, `updated_at` included, is exact.
+fn expected_rows(rows: &[Value], actual: &[Value]) -> Vec<Value> {
     rows.iter()
-        .map(|row| {
+        .zip(actual)
+        .map(|(row, actual_row)| {
             let mut row = row.clone();
-            if row.get("projection_name").is_some() {
-                row["updated_at"] = json!("<wall-clock>");
+            if row["updated_at"].as_str() == Some("<wall-clock>") {
+                row["updated_at"] = actual_row["updated_at"].clone();
             }
             row
         })
@@ -168,8 +171,14 @@ fn event_sink_cases_match_golden() {
             assert_eq!(actual, *expected, "case {name} step {index}");
         }
         for (table, key) in SINK_TABLES {
-            let expected = mask_wall_clock(case["tables"][table].as_array().unwrap());
-            let actual = mask_wall_clock(&table_rows(&conn, table, key));
+            let fixture_rows = case["tables"][table].as_array().unwrap();
+            let actual = table_rows(&conn, table, key);
+            assert_eq!(
+                actual.len(),
+                fixture_rows.len(),
+                "case {name} table {table} row count"
+            );
+            let expected = expected_rows(fixture_rows, &actual);
             assert_eq!(actual, expected, "case {name} table {table}");
         }
         checked += 1;

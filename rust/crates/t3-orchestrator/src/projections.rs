@@ -1,8 +1,12 @@
 //! Projection writers the event sink applies inside its write transaction (lane F2-04).
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use rusqlite::Transaction;
 use serde_json::{Map, Value};
 use thiserror::Error;
+use url::Url;
 
 use crate::event_sink::DomainEvent;
 
@@ -38,6 +42,9 @@ const THREAD_PAYLOAD_EVENTS: [&str; 25] = [
     "thread.guest-share-updated",
 ];
 
+/// Thread events that read the thread row and then bump nothing afterwards.
+const THREAD_NO_TOUCH_EVENTS: [&str; 1] = ["thread.visit-recorded"];
+
 /// Whether `kind` rewrites the thread row from its payload instead of only touching `updated_at`.
 #[must_use]
 pub fn rewrites_thread_row(kind: &str) -> bool {
@@ -53,6 +60,8 @@ pub enum ProjectionError {
     MissingField { event_type: String, field: String },
     #[error("Position allocation returned no row for {turn_item_id}.")]
     PositionMissing { turn_item_id: String },
+    #[error("Failed to decode a projection payload: {0}")]
+    Payload(#[from] serde_json::Error),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
 }
@@ -62,7 +71,7 @@ impl ProjectionError {
     #[must_use]
     pub fn tag(&self) -> &'static str {
         match self {
-            Self::UnsupportedEvent { .. } | Self::MissingField { .. } => {
+            Self::UnsupportedEvent { .. } | Self::MissingField { .. } | Self::Payload(_) => {
                 "ProjectionStoreApplyEventError"
             }
             Self::PositionMissing { .. } => "TurnItemPositionStoreError",
@@ -113,6 +122,24 @@ fn bool_int(value: &Value) -> i64 {
     i64::from(value.as_bool().unwrap_or(false))
 }
 
+fn int_field(payload: &Value, event: &DomainEvent, name: &str) -> Result<i64, ProjectionError> {
+    field(payload, event, name)?
+        .as_i64()
+        .ok_or_else(|| missing(event, name))
+}
+
+fn nullable_i64(
+    payload: &Value,
+    event: &DomainEvent,
+    name: &str,
+) -> Result<Option<i64>, ProjectionError> {
+    match field(payload, event, name)? {
+        Value::Null => Ok(None),
+        Value::Number(value) => value.as_i64().ok_or_else(|| missing(event, name)).map(Some),
+        _ => Err(missing(event, name)),
+    }
+}
+
 fn ordinal_field(payload: &Value, event: &DomainEvent) -> Result<i64, ProjectionError> {
     let value = field(payload, event, "ordinal")?;
     value.as_i64().ok_or_else(|| missing(event, "ordinal"))
@@ -126,6 +153,11 @@ pub fn apply(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), Projection
     match event.kind.as_str() {
         _ if rewrites_thread_row(&event.kind) => apply_thread(tx, event)?,
         "run.created" | "run.updated" => apply_run(tx, event)?,
+        "run-attempt.created" | "run-attempt.updated" => apply_run_attempt(tx, event)?,
+        "node.updated" => apply_node(tx, event)?,
+        "checkpoint-scope.created" => apply_checkpoint_scope(tx, event)?,
+        "provider-thread.updated" => apply_provider_thread(tx, event)?,
+        "thread.visit-recorded" => apply_thread_visit_recorded(tx, event)?,
         "message.updated" => apply_message(tx, event)?,
         "turn-item.updated" => apply_turn_item(tx, event)?,
         other => {
@@ -135,7 +167,7 @@ pub fn apply(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), Projection
         }
     }
     // Any other event still bumps its thread's `updated_at` to the event's instant.
-    if !rewrites_thread_row(&event.kind) {
+    if !rewrites_thread_row(&event.kind) && !THREAD_NO_TOUCH_EVENTS.contains(&event.kind.as_str()) {
         touch_thread(tx, &event.thread_id, &event.occurred_at)?;
     }
     Ok(())
@@ -282,6 +314,317 @@ fn apply_run(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), Projection
     Ok(())
 }
 
+fn apply_run_attempt(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_run_attempts (
+           attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
+           provider_instance_id, provider_thread_id, provider_turn_id, status, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         ON CONFLICT(attempt_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           run_id = excluded.run_id,
+           attempt_ordinal = excluded.attempt_ordinal,
+           root_node_id = excluded.root_node_id,
+           provider = excluded.provider,
+           provider_instance_id = excluded.provider_instance_id,
+           provider_thread_id = excluded.provider_thread_id,
+           provider_turn_id = excluded.provider_turn_id,
+           status = excluded.status,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            event.thread_id,
+            string_field(payload, event, "runId")?,
+            int_field(payload, event, "attemptOrdinal")?,
+            string_field(payload, event, "rootNodeId")?,
+            string_field(payload, event, "providerInstanceId")?,
+            string_field(payload, event, "providerInstanceId")?,
+            string_field(payload, event, "providerThreadId")?,
+            optional_string(payload, event, "providerTurnId")?,
+            string_field(payload, event, "status")?,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+fn apply_node(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_nodes (
+           node_id, thread_id, run_id, parent_node_id, root_node_id, kind, status,
+           provider_thread_id, provider_turn_id, started_at, completed_at, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+         ON CONFLICT(node_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           run_id = excluded.run_id,
+           parent_node_id = excluded.parent_node_id,
+           root_node_id = excluded.root_node_id,
+           kind = excluded.kind,
+           status = excluded.status,
+           provider_thread_id = excluded.provider_thread_id,
+           provider_turn_id = excluded.provider_turn_id,
+           started_at = excluded.started_at,
+           completed_at = excluded.completed_at,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            string_field(payload, event, "threadId")?,
+            optional_string(payload, event, "runId")?,
+            optional_string(payload, event, "parentNodeId")?,
+            string_field(payload, event, "rootNodeId")?,
+            string_field(payload, event, "kind")?,
+            string_field(payload, event, "status")?,
+            optional_string(payload, event, "providerThreadId")?,
+            optional_string(payload, event, "providerTurnId")?,
+            optional_string(payload, event, "startedAt")?,
+            optional_string(payload, event, "completedAt")?,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+fn apply_checkpoint_scope(
+    tx: &Transaction<'_>,
+    event: &DomainEvent,
+) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_checkpoint_scopes (
+           scope_id, thread_id, run_id, node_id, provider_thread_id, kind,
+           ordinal_within_parent, advances_app_run_count, created_at, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT(scope_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           run_id = excluded.run_id,
+           node_id = excluded.node_id,
+           provider_thread_id = excluded.provider_thread_id,
+           kind = excluded.kind,
+           ordinal_within_parent = excluded.ordinal_within_parent,
+           advances_app_run_count = excluded.advances_app_run_count,
+           created_at = excluded.created_at,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            string_field(payload, event, "threadId")?,
+            optional_string(payload, event, "runId")?,
+            string_field(payload, event, "nodeId")?,
+            optional_string(payload, event, "providerThreadId")?,
+            string_field(payload, event, "kind")?,
+            int_field(payload, event, "ordinalWithinParent")?,
+            bool_int(field(payload, event, "advancesAppRunCount")?),
+            string_field(payload, event, "createdAt")?,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+/// `isQueuedProviderThreadPlaceholder`: a queued provider thread owns no thread yet.
+fn is_queued_provider_thread_placeholder(payload: &Value) -> bool {
+    let null_field = |name: &str| payload.get(name).is_some_and(Value::is_null);
+    payload.get("status").and_then(Value::as_str) == Some("not_loaded")
+        && null_field("firstRunOrdinal")
+        && null_field("nativeThreadRef")
+        && null_field("providerSessionId")
+}
+
+fn apply_provider_thread(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload = attribute_pending_background_tasks(payload, tx, event)?;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_provider_threads (
+           provider_thread_id, thread_id, owner_node_id, provider, driver,
+           provider_instance_id, provider_session_id, status, first_run_ordinal,
+           last_run_ordinal, updated_at, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+         ON CONFLICT(provider_thread_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           owner_node_id = excluded.owner_node_id,
+           provider = excluded.provider,
+           driver = excluded.driver,
+           provider_instance_id = excluded.provider_instance_id,
+           provider_session_id = excluded.provider_session_id,
+           status = excluded.status,
+           first_run_ordinal = excluded.first_run_ordinal,
+           last_run_ordinal = excluded.last_run_ordinal,
+           updated_at = excluded.updated_at,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(&payload, event, "id")?,
+            optional_string(&payload, event, "appThreadId")?,
+            optional_string(&payload, event, "ownerNodeId")?,
+            string_field(&payload, event, "providerInstanceId")?,
+            optional_string(&payload, event, "driver")?,
+            string_field(&payload, event, "providerInstanceId")?,
+            optional_string(&payload, event, "providerSessionId")?,
+            string_field(&payload, event, "status")?,
+            nullable_i64(&payload, event, "firstRunOrdinal")?,
+            nullable_i64(&payload, event, "lastRunOrdinal")?,
+            string_field(&payload, event, "updatedAt")?,
+            payload_json,
+        ],
+    )?;
+    let app_thread_id = optional_string(&payload, event, "appThreadId")?;
+    let Some(app_thread_id) =
+        app_thread_id.filter(|_| !is_queued_provider_thread_placeholder(&payload))
+    else {
+        return Ok(());
+    };
+    let Some(thread_payload) = read_thread_payload_json(tx, &app_thread_id)? else {
+        return Ok(());
+    };
+    let provider_thread_id = string_field(&payload, event, "id")?;
+    let updated_at = string_field(&payload, event, "updatedAt")?;
+    let mut thread = thread_payload;
+    thread.insert(
+        "activeProviderThreadId".to_owned(),
+        Value::from(provider_thread_id.clone()),
+    );
+    thread.insert("updatedAt".to_owned(), Value::from(updated_at.clone()));
+    tx.execute(
+        "UPDATE orchestration_v2_projection_threads
+         SET active_provider_thread_id = ?1, updated_at = ?2, payload_json = ?3
+         WHERE thread_id = ?4",
+        rusqlite::params![
+            provider_thread_id,
+            updated_at,
+            Value::Object(thread).to_string(),
+            app_thread_id,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Adapters resend whole rosters without runs, so a task keeps the run it first appeared under.
+fn attribute_pending_background_tasks(
+    payload: &Value,
+    tx: &Transaction<'_>,
+    event: &DomainEvent,
+) -> Result<Value, ProjectionError> {
+    let Some(tasks) = payload
+        .get("pendingBackgroundTasks")
+        .and_then(Value::as_array)
+    else {
+        return Ok(payload.clone());
+    };
+    let unattributed = tasks
+        .iter()
+        .any(|task| task.get("runId").is_none_or(Value::is_null));
+    if !unattributed {
+        return Ok(payload.clone());
+    }
+    let known = tx
+        .query_row(
+            "SELECT payload_json FROM orchestration_v2_projection_provider_threads
+             WHERE provider_thread_id = ?1 LIMIT 1",
+            rusqlite::params![
+                field(payload, event, "id")?
+                    .as_str()
+                    .ok_or_else(|| missing(event, "id"))?
+            ],
+            |row| row.get::<_, String>(0),
+        )
+        .ok();
+    let mut by_task_id: Vec<(String, Option<String>)> = Vec::new();
+    let previous = known.as_deref().and_then(|json| {
+        serde_json::from_str::<Value>(json)
+            .ok()
+            .and_then(|payload| payload.get("pendingBackgroundTasks").cloned())
+    });
+    if let Some(Value::Array(previous_tasks)) = previous {
+        for task in previous_tasks {
+            if let Some(task_id) = task.get("taskId").and_then(Value::as_str) {
+                let run_id = task.get("runId").and_then(Value::as_str).map(str::to_owned);
+                by_task_id.push((task_id.to_owned(), run_id));
+            }
+        }
+    }
+    let next_tasks = tasks
+        .iter()
+        .map(|task| {
+            let owner = task
+                .get("runId")
+                .and_then(Value::as_str)
+                .or(by_task_id.iter().find_map(|(task_id, run_id)| {
+                    (task.get("taskId").and_then(Value::as_str) == Some(task_id.as_str()))
+                        .then_some(run_id.as_deref())?
+                }))
+                .or(event.run_id.as_deref());
+            match owner {
+                Some(owner) => {
+                    let mut next = task.clone();
+                    if let Some(object) = next.as_object_mut() {
+                        object.insert("runId".to_owned(), Value::from(owner));
+                    }
+                    next
+                }
+                None => task.clone(),
+            }
+        })
+        .collect::<Vec<Value>>();
+    let mut next = payload.clone();
+    if let Some(object) = next.as_object_mut() {
+        object.insert(
+            "pendingBackgroundTasks".to_owned(),
+            Value::Array(next_tasks),
+        );
+    }
+    Ok(next)
+}
+
+/// The thread row's `payload_json`, when the thread exists.
+fn read_thread_payload_json(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+) -> Result<Option<Map<String, Value>>, ProjectionError> {
+    let payload_json: Option<String> = tx.query_row(
+        "SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ?1",
+        rusqlite::params![thread_id],
+        |row| row.get(0),
+    )?;
+    let Some(payload_json) = payload_json else {
+        return Ok(None);
+    };
+    let payload: Value = serde_json::from_str(&payload_json)?;
+    Ok(payload.as_object().cloned())
+}
+
+/// `thread.visit-recorded` rewrites the thread row from what it reads, as `thread.visited` does.
+fn apply_thread_visit_recorded(
+    tx: &Transaction<'_>,
+    event: &DomainEvent,
+) -> Result<(), ProjectionError> {
+    let Some(mut thread) = read_thread_payload_json(tx, &event.thread_id)? else {
+        return Ok(());
+    };
+    thread.insert(
+        "lastVisitedAt".to_owned(),
+        field(&event.payload, event, "lastVisitedAt")?.clone(),
+    );
+    if let Some(opens) = event.payload.get("opens") {
+        thread.insert("opens".to_owned(), opens.clone());
+    }
+    let mut visit = event.clone();
+    visit.kind = "thread.visited".into();
+    visit.payload = Value::Object(thread);
+    apply_thread(tx, &visit)
+}
+
 fn apply_message(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
     let payload = &event.payload;
     let payload_json = payload.to_string();
@@ -363,35 +706,37 @@ fn apply_turn_item(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), Proj
     Ok(())
 }
 
-fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
-    haystack
-        .to_ascii_lowercase()
-        .contains(&needle.to_ascii_lowercase())
-}
+/// `INLINE_WORK_OUTPUT` (`ProjectionStore.ts`): output the client renders inline.
+static INLINE_WORK_OUTPUT: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r#"(?i)htmlRender|t3McpApp|"viewedImagePath"|sentMessage"#));
+
+/// `TOOL_NAME_PREFIX`: where a dynamic tool payload names its tool.
+static TOOL_NAME_PREFIX: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r#"(?i)"toolName":\""#));
+
+/// `INLINE_TOOL_NAME`: a delegated task or a message sent to the user, any separator.
+static INLINE_TOOL_NAME: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r#"(?is)(?:delegate.task|send.to.user)\""#));
 
 /// Mirrors migration 095's LIKE backfill predicate for inline-rendered dynamic tool output.
+/// `MCP_APP_OUTPUT_KEY` is `t3McpApp` (`packages/shared/src/mcpApp.ts`).
 fn inline_work_output(payload_json: &str) -> bool {
-    if [
-        "htmlRender",
-        "t3McpApp",
-        "\"viewedImagePath\"",
-        "sentMessage",
-    ]
-    .iter()
-    .any(|marker| contains_ignore_ascii_case(payload_json, marker))
-    {
-        return true;
-    }
-    let Some(index) = payload_json.to_ascii_lowercase().find("\"toolname\":\"") else {
+    // reason: every pattern below is a literal, so a failed compile is a typo a unit test catches.
+    let (Ok(output), Ok(prefix), Ok(tool_name)) = (
+        INLINE_WORK_OUTPUT.as_ref(),
+        TOOL_NAME_PREFIX.as_ref(),
+        INLINE_TOOL_NAME.as_ref(),
+    ) else {
         return false;
     };
-    contains_ignore_ascii_case(
-        &payload_json[index + "\"toolName\":\"".len()..],
-        "delegate.task",
-    ) || contains_ignore_ascii_case(
-        &payload_json[index + "\"toolName\":\"".len()..],
-        "send.to.user",
-    )
+    if output.is_match(payload_json) {
+        return true;
+    }
+    let Some(found) = prefix.find(payload_json) else {
+        return false;
+    };
+    // The prefix is ASCII, so `found.end()` is a char boundary; TS slices the same way.
+    tool_name.is_match(&payload_json[found.end()..])
 }
 
 /// Bumps a thread row's `updated_at` and its payload's `updatedAt` to the event instant.
@@ -470,6 +815,7 @@ pub fn allocate_turn_item_position(
     run_id: Option<&str>,
     run_ordinal: Option<i64>,
     keep_existing: bool,
+    move_to_end: bool,
 ) -> Result<i64, ProjectionError> {
     let existing = tx
         .prepare(
@@ -494,8 +840,10 @@ pub fn allocate_turn_item_position(
     let lower_bound = run_ordinal.map_or(0, |ordinal| ordinal.saturating_mul(1_000_000));
     let upper_bound = run_ordinal.map_or(999_999i64, |value| value * 1_000_000 + 999_999);
     if let Some(current) = existing {
-        if !keep_existing
-            && (run_ordinal.is_none() || (lower_bound..=upper_bound).contains(&current))
+        if !move_to_end
+            && (keep_existing
+                || run_ordinal.is_none()
+                || (lower_bound..=upper_bound).contains(&current))
         {
             return Ok(current);
         }
@@ -554,84 +902,533 @@ pub fn with_ordinal(payload: &Value, ordinal: i64) -> Value {
             },
         );
     }
+    // `{ ...item, ordinal }` appends the key when the item carries none.
+    if !next.contains_key("ordinal") {
+        next.insert("ordinal".to_owned(), Value::from(ordinal));
+    }
     Value::Object(next)
 }
 
-/// Decodes the escapes CommonMark allows inside a link label.
-fn decode_label(label: &str) -> String {
-    let bytes = label.as_bytes();
-    let mut decoded = String::with_capacity(label.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'\\' && index + 1 < bytes.len() {
-            let escaped = bytes[index + 1] as char;
-            if matches!(escaped, '\\' | '*' | '_' | '~' | '&') {
-                decoded.push(escaped);
-                index += 2;
-                continue;
-            }
-        }
-        if label[index..].starts_with("&#91;") {
-            decoded.push('[');
-            index += 5;
-            continue;
-        }
-        if label[index..].starts_with("&#93;") {
-            decoded.push(']');
-            index += 5;
-            continue;
-        }
-        let ch = label[index..].chars().next().unwrap_or('?');
-        decoded.push(ch);
-        index += ch.len_utf8();
-    }
-    decoded
+/// `CITATION_LINK` (`packages/shared/src/assistantCitations.ts`): one assistant quote link.
+/// The TS pattern bounds the href with `{1,MAX}`; `parse_citation_href` bounds it by length, and
+/// this engine needs no bound to stay linear, so the class is unbounded here.
+static CITATION_LINK: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r"\[Assistant quote\]\((t3-citation://v1/[^\s)]+)\)"));
+
+/// `MARKDOWN_LINK` (`messageSearchIndex.ts`): a link or image the label decodes to.
+static MARKDOWN_LINK: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| {
+    Regex::new(
+        // The same language as TypeScript's `/g` pattern; `regex` needs `[` escaped inside a class.
+        r#"(!?\[)((?:[^\[\]\n]|\[[^\[\]\n]*\])*)(\]\((?:<(?:\\.|[^<>\\\n])*>|(?:\\\S|[^()\s\\]|\([^()\s]*\))*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\((?:\\.|[^()\\\n])*\)))?[ \t]*\))"#,
+    )
+});
+
+/// The label escapes `readableSearchText` decodes: `\\`, `\*`, `\_`, `\~`, `\&`, `&#91;`, `&#93;`.
+static LABEL_ESCAPES: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r"\\([\\*_~&])|&#9(1|3);"));
+
+/// `^(1|16)$`: a citation offset's encoded shape.
+static CITATION_OFFSET: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r"^\d{1,16}$"));
+
+const CITATION_HREF_PREFIX: &str = "t3-citation://v1/";
+/// `MAX_CITATION_HREF_LENGTH`: the encoded href the citation codec accepts.
+const MAX_CITATION_HREF_LENGTH: usize = 9 * (8_000 + 8_000 + 3 * 4_096 + 2 * 32) + 1_000;
+
+/// `decodeURIComponent`: `%XX` triples become UTF-8, a malformed sequence is an error.
+/// One hex digit's value, or `None` when the byte is not a hex digit.
+fn hex_byte(byte: u8) -> Option<u8> {
+    let digit = char::from(byte).to_digit(16)?;
+    u8::try_from(digit).ok()
 }
 
-/// Replaces each balanced `[label](url)` with its decoded label, as search reads it.
-fn decode_link_labels(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(offset) = rest.find("](") {
-        let Some(open) = rest[..offset].rfind('[') else {
-            break;
-        };
-        let body = &rest[open..offset];
-        if body.contains(']') || body.contains('\n') {
-            break;
-        }
-        let bytes = rest.as_bytes();
-        let mut end = offset + 2;
-        while end < bytes.len() && !matches!(bytes[end], b' ' | b'\t' | b')' | b'\n') {
-            end += 1;
-        }
-        if end >= bytes.len() {
-            break;
-        }
-        if bytes[end] == b')' {
-            end += 1;
+fn percent_bytes(text: &str) -> Option<Vec<u8>> {
+    let bytes = text.as_bytes();
+    let mut decoded: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let hex = bytes.get(index + 1..index + 3)?;
+            decoded.push(hex_byte(*hex.first()?)? * 16 + hex_byte(*hex.get(1)?)?);
+            index += 3;
         } else {
-            while end < bytes.len() && bytes[end] != b')' {
-                end += 1;
-            }
-            end = (end + 1).min(bytes.len());
+            decoded.push(bytes[index]);
+            index += 1;
         }
-        out.push_str(&decode_label(&rest[open..offset]));
-        out.push_str("](");
-        out.push_str(&rest[offset + 2..end]);
-        rest = &rest[end..];
     }
-    out.push_str(rest);
-    out
+    Some(decoded)
+}
+
+/// `decodeURIComponent`: `%XX` triples become UTF-8, a malformed sequence is an error.
+fn decode_uri_component(text: &str) -> Option<String> {
+    String::from_utf8(percent_bytes(text)?).ok()
+}
+
+/// What `URLSearchParams` returns: `+` is a space and a malformed escape becomes U+FFFD.
+fn decode_search_param(text: &str) -> String {
+    let bytes = text.replace('+', " ").into_bytes();
+    let mut decoded: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'%' {
+            decoded.push(bytes[index]);
+            index += 1;
+            continue;
+        }
+        let Some(hex) = bytes.get(index + 1..index + 3) else {
+            // reason: an escape needs two hex digits, so a trailing `%` can only start one escape.
+            decoded.extend_from_slice(&[0xEF, 0xBF, 0xBD]);
+            decoded.push(bytes[index]);
+            index += 1;
+            continue;
+        };
+        if let (Some(high), Some(low)) = (hex_byte(hex[0]), hex_byte(hex[1])) {
+            decoded.push(high * 16 + low);
+            index += 3;
+        } else {
+            decoded.extend_from_slice(&[0xEF, 0xBF, 0xBD]);
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+/// One decoded citation: `parseAssistantCitationHref`'s success value, minus its unused ids.
+struct Citation {
+    text: String,
+    comment: Option<String>,
+}
+
+fn is_max_length(value: &str, max: usize) -> bool {
+    t3_contracts::js::js_length(value) <= max
+}
+
+/// `parseAssistantCitationHref`: null when the href is not a citation the codec accepts.
+fn parse_citation_href(href: &str) -> Option<Citation> {
+    if !href.starts_with(CITATION_HREF_PREFIX)
+        || t3_contracts::js::js_length(href) > MAX_CITATION_HREF_LENGTH
+    {
+        return None;
+    }
+    let url = Url::parse(href).ok()?;
+    // URL canonicalizes "." and ".." path segments, which are valid ids, so the raw text is split.
+    let raw = &href[CITATION_HREF_PREFIX.len()..];
+    let path = raw.split_once('?').map_or(raw, |(path, _)| path);
+    let parts: Vec<&str> = path.split('/').collect();
+    if url.scheme() != "t3-citation"
+        || url.host_str() != Some("v1")
+        || parts.len() != 3
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    let decoded_parts = parts
+        .iter()
+        .map(|part| decode_uri_component(part))
+        .collect::<Option<Vec<String>>>()?;
+    if decoded_parts.iter().any(|part| !is_max_length(part, 4_096)) {
+        return None;
+    }
+    // `URLSearchParams` splits the query itself, so a `+` or a stray `%` keeps its TS meaning.
+    let query: Vec<(String, String)> = url
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| match pair.split_once('=') {
+            Some((key, value)) => (decode_search_param(key), decode_search_param(value)),
+            None => (decode_search_param(pair), String::new()),
+        })
+        .collect();
+    let required = ["text", "start", "end", "prefix", "suffix"];
+    let comment = query
+        .iter()
+        .find(|(key, _)| key == "comment")
+        .map(|(_, value)| value.clone());
+    let distinct = query.iter().fold(Vec::<&str>::new(), |mut keys, (key, _)| {
+        if !keys.contains(&key.as_str()) {
+            keys.push(key.as_str());
+        }
+        keys
+    });
+    if distinct.len() != required.len() + usize::from(comment.is_some())
+        || required
+            .iter()
+            .any(|key| query.iter().filter(|(other, _)| other == key).count() != 1)
+    {
+        return None;
+    }
+    let value_of = |key: &str| {
+        query
+            .iter()
+            .find(|(other, _)| other == key)
+            .map_or_else(String::new, |(_, value)| value.clone())
+    };
+    let start = value_of("start");
+    let end = value_of("end");
+    let Ok(digits) = CITATION_OFFSET.as_ref() else {
+        return None;
+    };
+    if !digits.is_match(&start) || !digits.is_match(&end) {
+        return None;
+    }
+    let text = value_of("text");
+    if text.is_empty() || !is_max_length(&text, 8_000) {
+        return None;
+    }
+    let comment = comment.filter(|comment| is_max_length(comment, 8_000));
+    for key in ["prefix", "suffix"] {
+        if !is_max_length(&value_of(key), 32) {
+            return None;
+        }
+    }
+    let start: u64 = start.parse().ok()?;
+    let end: u64 = end.parse().ok()?;
+    if end <= start || t3_contracts::js::js_trim(&text).is_empty() {
+        return None;
+    }
+    Some(Citation { text, comment })
+}
+
+/// `assistantCitationsToPlainText`: each quote link becomes its words and comment.
+fn assistant_citations_to_plain_text(text: &str) -> String {
+    let Ok(link) = CITATION_LINK.as_ref() else {
+        return text.to_owned();
+    };
+    link.replace_all(text, |found: &regex::Captures| {
+        let source = found.get(0).map_or("", |part| part.as_str());
+        let href = found.get(1).map_or("", |part| part.as_str());
+        match parse_citation_href(href) {
+            Some(citation) => match citation.comment {
+                Some(comment) => format!("{}\nComment: {comment}", citation.text),
+                None => citation.text,
+            },
+            None => source.to_owned(),
+        }
+    })
+    .into_owned()
 }
 
 /// What `search_text` holds: the text as it reads, or `None` when that is the stored text.
 #[must_use]
 pub fn readable_search_text(text: &str) -> Option<String> {
-    let readable = decode_link_labels(text);
+    // reason: every pattern below is a literal, so a failed compile is a typo a unit test catches.
+    let (Ok(link), Ok(escapes)) = (MARKDOWN_LINK.as_ref(), LABEL_ESCAPES.as_ref()) else {
+        return None;
+    };
+    let readable = assistant_citations_to_plain_text(text);
+    let readable = link
+        .replace_all(&readable, |found: &regex::Captures| {
+            let whole = found.get(0).map_or("", |part| part.as_str());
+            let label = found.get(2).map_or("", |part| part.as_str());
+            let decoded = escapes.replace_all(label, |one: &regex::Captures| {
+                one.get(1)
+                    .map_or_else(
+                        || {
+                            if one.get(2).is_some_and(|code| code.as_str() == "1") {
+                                "["
+                            } else {
+                                "]"
+                            }
+                        },
+                        |escaped| escaped.as_str(),
+                    )
+                    .to_owned()
+            });
+            if decoded.as_bytes() == label.as_bytes() {
+                whole.to_owned()
+            } else {
+                decoded.into_owned()
+            }
+        })
+        .into_owned();
     if readable == text {
         None
     } else {
         Some(readable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // reason: tests may panic on an unexpected SQLite or fixture failure.
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use rusqlite::Connection;
+    use serde_json::{Value, json};
+
+    use super::{allocate_turn_item_position, inline_work_output, readable_search_text};
+
+    fn database(dir: &std::path::Path) -> Connection {
+        let target = dir.join("reference_statev2.sqlite");
+        if target.exists() {
+            return Connection::open(&target).unwrap();
+        }
+        std::fs::copy(
+            t3_parity_harness::golden_path("sqlite/reference_statev2.sqlite"),
+            &target,
+        )
+        .unwrap();
+        Connection::open(&target).unwrap()
+    }
+
+    fn position(conn: &Connection, thread_id: &str, turn_item_id: &str) -> i64 {
+        conn.query_row(
+            "SELECT ordinal FROM orchestration_v2_turn_item_positions
+             WHERE thread_id = ?1 AND turn_item_id = ?2",
+            rusqlite::params![thread_id, turn_item_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    }
+
+    fn seed_position(dir: &std::path::Path, thread_id: &str, item_id: &str, ordinal: i64) {
+        conn_insert(dir, thread_id, item_id, ordinal);
+    }
+
+    fn conn_insert(dir: &std::path::Path, thread_id: &str, item_id: &str, ordinal: i64) {
+        let conn = database(dir);
+        conn.execute(
+            "INSERT OR REPLACE INTO orchestration_v2_turn_item_positions
+             (thread_id, turn_item_id, ordinal) VALUES (?1, ?2, ?3)",
+            rusqlite::params![thread_id, item_id, ordinal],
+        )
+        .unwrap();
+    }
+
+    fn seed_run(dir: &std::path::Path, thread_id: &str, run_id: &str, ordinal: i64) {
+        let conn = database(dir);
+        conn.execute(
+            "INSERT OR REPLACE INTO orchestration_v2_projection_runs
+             (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+             VALUES (?1, ?2, ?3, 'codex', 'running', '2026-01-01T00:00:00.000Z', '{}')",
+            rusqlite::params![run_id, thread_id, ordinal],
+        )
+        .unwrap();
+    }
+
+    fn stored_position(
+        dir: &std::path::Path,
+        thread_id: &str,
+        run_id: Option<&str>,
+        run_ordinal: Option<i64>,
+        keep_existing: bool,
+        move_to_end: bool,
+    ) -> i64 {
+        let mut conn = database(dir);
+        let tx = conn.transaction().unwrap();
+        let ordinal = allocate_turn_item_position(
+            &tx,
+            thread_id,
+            "item:1",
+            run_id,
+            run_ordinal,
+            keep_existing,
+            move_to_end,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        ordinal
+    }
+
+    #[test]
+    fn a_pending_item_keeps_a_position_outside_its_runs_range() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_position(dir.path(), "sink-position", "item:1", 5);
+        assert_eq!(
+            stored_position(
+                dir.path(),
+                "sink-position",
+                Some("run:3"),
+                Some(3),
+                true,
+                false
+            ),
+            5,
+            "a pending item never moves"
+        );
+        assert_eq!(position_ref(&dir, "sink-position", "item:1"), 5);
+    }
+
+    fn position_ref(dir: &tempfile::TempDir, thread_id: &str, item_id: &str) -> i64 {
+        let conn = Connection::open(dir.path().join("reference_statev2.sqlite")).unwrap();
+        position(&conn, thread_id, item_id)
+    }
+
+    #[test]
+    fn a_settled_item_outside_its_runs_range_moves_into_it() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_position(dir.path(), "sink-position", "item:2", 5);
+        assert_eq!(
+            stored_position(
+                dir.path(),
+                "sink-position",
+                Some("run:3"),
+                Some(3),
+                false,
+                false
+            ),
+            3_000_001,
+            "the first free slot in the run's own range"
+        );
+    }
+
+    #[test]
+    fn a_move_to_end_always_reallocates() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_position(dir.path(), "sink-position", "item:3", 5);
+        let ordinal = stored_position(
+            dir.path(),
+            "sink-position",
+            Some("run:3"),
+            Some(3),
+            true,
+            true,
+        );
+        assert!(
+            (3_000_001..=3_999_999).contains(&ordinal),
+            "moving to the end leaves the old range: {ordinal}"
+        );
+    }
+
+    #[test]
+    fn a_sink_write_takes_the_run_from_the_payload_and_not_the_envelope() {
+        let dir = tempfile::tempdir().unwrap();
+        seed_run(dir.path(), "sink-position", "run:2", 2);
+        let mut conn = database(dir.path());
+        let event = json!({
+            "id": "event:sink:turn-item",
+            "type": "turn-item.updated",
+            "threadId": "sink-position",
+            "runId": "run:other",
+            "occurredAt": "2026-01-01T00:00:41.000Z",
+            "payload": {
+                "id": "item:9",
+                "threadId": "sink-position",
+                "runId": "run:2",
+                "type": "assistant-message",
+                "status": "complete",
+                "nodeId": null,
+                "providerThreadId": null,
+                "providerTurnId": null,
+                "parentItemId": null,
+                "updatedAt": "2026-01-01T00:00:41.000Z",
+            }
+        });
+        crate::event_sink::write(&mut conn, &[event], "2026-01-01T00:00:41.000Z").unwrap();
+        let ordinal = position_ref(&dir, "sink-position", "item:9");
+        assert!(
+            (2_000_000..=2_999_999).contains(&ordinal),
+            "the item landed outside run 2's range: {ordinal}"
+        );
+    }
+
+    /// A whole app thread payload, since the thread writer reads its columns from the payload.
+    fn thread_payload(thread_id: &str, pull_requests: &Value) -> Value {
+        let at = "2026-01-01T00:00:00.000Z";
+        json!({
+            "createdBy": "user",
+            "creationSource": "web",
+            "id": thread_id,
+            "projectId": "project-alpha",
+            "title": "Sink thread",
+            "providerInstanceId": "codex",
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+            "activeProviderThreadId": null,
+            "lineage": {
+                "parentThreadId": null,
+                "relationshipToParent": null,
+                "rootThreadId": thread_id,
+            },
+            "pullRequests": pull_requests.clone(),
+            "createdAt": at,
+            "updatedAt": at,
+            "archivedAt": null,
+            "deletedAt": null,
+        })
+    }
+
+    /// The thread row a `thread.created` would leave, written directly so the test stays on topic.
+    fn write_thread(conn: &mut rusqlite::Connection, payload: &Value) {
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_threads (
+               thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+               created_at, updated_at, payload_json
+             ) VALUES (?1, 'project-alpha', 'Sink thread', 'codex', 'full-access', 'default',
+             '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ?2)",
+            rusqlite::params![payload["id"].as_str().unwrap(), payload.to_string()],
+        )
+        .unwrap();
+    }
+
+    fn thread_row(conn: &rusqlite::Connection, thread_id: &str) -> Value {
+        conn.query_row(
+            "SELECT updated_at, payload_json FROM orchestration_v2_projection_threads
+             WHERE thread_id = ?1",
+            rusqlite::params![thread_id],
+            |row| {
+                let updated_at: String = row.get(0).unwrap();
+                let payload: String = row.get(1).unwrap();
+                Ok(json!({ "updatedAt": updated_at, "payload": payload }))
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_visit_rewrites_the_thread_payload_without_touching_updated_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = database(dir.path());
+        write_thread(&mut conn, &thread_payload("sink-visit", &json!([])));
+        let before = thread_row(&conn, "sink-visit");
+        let tx = conn.transaction().unwrap();
+        let event: crate::event_sink::DomainEvent = serde_json::from_value(json!({
+            "id": "event:sink:visit-recorded",
+            "type": "thread.visit-recorded",
+            "threadId": "sink-visit",
+            "occurredAt": "2026-01-01T00:00:41.000Z",
+            "payload": { "lastVisitedAt": "2026-01-01T00:00:50.000Z" }
+        }))
+        .unwrap();
+        crate::projections::apply(&tx, &event).unwrap();
+        tx.commit().unwrap();
+        let after = thread_row(&conn, "sink-visit");
+        assert_eq!(
+            after["updatedAt"], before["updatedAt"],
+            "a visit touches no clock"
+        );
+        let payload: Value = serde_json::from_str(after["payload"].as_str().unwrap()).unwrap();
+        assert_eq!(payload["lastVisitedAt"], json!("2026-01-01T00:00:50.000Z"));
+    }
+
+    #[test]
+    fn inline_work_output_matches_the_migration_backfill_predicate() {
+        assert!(!inline_work_output(r#"{"kind":"command","command":"ls"}"#));
+        assert!(inline_work_output(r#"{"viewedImagePath":"/tmp/a.png"}"#));
+        assert!(inline_work_output(r#"{"htmlRender":"<div/>"}"#));
+        assert!(inline_work_output(r#"{"SENTMESSAGE":"hello"}"#));
+        assert!(inline_work_output(r#"{"toolName":"delegate.task"}"#));
+        assert!(inline_work_output(r#"{"toolName":"send_to_user"}"#));
+        assert!(!inline_work_output(r#"{"toolName":"shell.exec"}"#));
+    }
+
+    #[test]
+    fn readable_search_text_returns_none_when_nothing_decodes() {
+        assert_eq!(readable_search_text("plain prose"), None);
+        assert_eq!(
+            readable_search_text("[a link](https://example.com/x)"),
+            None,
+            "a link whose label needs no escape stores nothing extra"
+        );
+        assert_eq!(
+            readable_search_text("[\\_\\_init\\_\\_.py](file:///a.py)").as_deref(),
+            Some("__init__.py"),
+            "a file mention's label reads as typed"
+        );
     }
 }

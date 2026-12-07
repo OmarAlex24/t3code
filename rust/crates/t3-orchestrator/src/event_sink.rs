@@ -263,19 +263,26 @@ fn commit_command_in_tx(
     let events = parse_events(&input.events)?;
     let events = normalize(tx, &events)?;
     let stored_events = append_events(tx, &events, Some(&input.command_id))?;
-    let Some(last) = stored_events.last() else {
-        return Err(EventSinkError::NoEvents {
-            command_id: input.command_id.clone(),
-        });
+    // A Stop that changes nothing can still queue the stop of its delegated tasks.
+    let sequence = match stored_events.last() {
+        Some(last) => last.sequence,
+        None if input.effects.is_empty() => {
+            return Err(EventSinkError::NoEvents {
+                command_id: input.command_id.clone(),
+            });
+        }
+        None => latest_thread_sequence(tx, &input.thread_id)?,
     };
-    apply_all(tx, &events, last.sequence)?;
+    if !events.is_empty() {
+        apply_all(tx, &events, sequence, now)?;
+    }
     enqueue_effects(tx, &input.effects, now)?;
     let receipt = build_receipt(
         &input.command_id,
         &input.thread_id,
         &input.command_type,
         &input.accepted_at,
-        last.sequence,
+        sequence,
         "accepted",
         None,
     );
@@ -312,8 +319,25 @@ pub fn commit_rejected_command(
     conn: &mut Connection,
     input: &RejectedCommandInput,
 ) -> Result<CommandReceipt, EventSinkError> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let sequence = latest_thread_sequence(&tx, &input.thread_id)?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| wrap_write(EventSinkError::Sqlite(error), 0, Some(&input.command_id)))?;
+    let stored = match commit_rejected_command_in_tx(&tx, input) {
+        Ok(stored) => stored,
+        Err(error) => {
+            return Err(wrap_write(error, 0, Some(&input.command_id)));
+        }
+    };
+    tx.commit()
+        .map_err(|error| wrap_write(EventSinkError::Sqlite(error), 0, Some(&input.command_id)))?;
+    Ok(stored)
+}
+
+fn commit_rejected_command_in_tx(
+    tx: &Transaction<'_>,
+    input: &RejectedCommandInput,
+) -> Result<CommandReceipt, EventSinkError> {
+    let sequence = latest_thread_sequence(tx, &input.thread_id)?;
     let candidate = build_receipt(
         &input.command_id,
         &input.thread_id,
@@ -323,23 +347,20 @@ pub fn commit_rejected_command(
         "rejected",
         Some(&input.error),
     );
-    let stored = if insert_receipt_if_absent(&tx, &candidate)? {
-        candidate
-    } else {
-        read_receipt(&tx, &input.command_id)?
-    };
-    tx.commit()?;
-    Ok(stored)
+    if insert_receipt_if_absent(tx, &candidate)? {
+        return Ok(candidate);
+    }
+    read_receipt(tx, &input.command_id)
 }
 
-/// Commits provider-side events with no receipt; the clock stamps nothing here.
+/// Commits provider-side events with no receipt; the clock stamps the projection metadata.
 pub fn write(
     conn: &mut Connection,
     events: &[Value],
-    _now: &str,
+    now: &str,
 ) -> Result<Vec<StoredEventRef>, EventSinkError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    match write_in_tx(&tx, events) {
+    match write_in_tx(&tx, events, now) {
         Ok(stored) => {
             tx.commit()?;
             Ok(stored)
@@ -351,12 +372,13 @@ pub fn write(
 fn write_in_tx(
     tx: &Transaction<'_>,
     events: &[Value],
+    now: &str,
 ) -> Result<Vec<StoredEventRef>, EventSinkError> {
     let events = parse_events(events)?;
     let events = normalize(tx, &events)?;
     let stored = append_events(tx, &events, None)?;
     if let Some(last) = stored.last() {
-        apply_all(tx, &events, last.sequence)?;
+        apply_all(tx, &events, last.sequence, now)?;
     }
     Ok(stored)
 }
@@ -399,7 +421,8 @@ fn normalize(
             normalized.push(event.clone());
             continue;
         }
-        let run_id = event.run_id.as_deref();
+        // `TurnItemPositionStore.normalize` reads the item's own run, not the event envelope's.
+        let run_id = event.payload.get("runId").and_then(Value::as_str);
         let run_ordinal = run_id.and_then(|id| run_ordinals.get(id).copied());
         let keep_existing = event.payload.get("status").and_then(Value::as_str) == Some("pending");
         let ordinal = projections::allocate_turn_item_position(
@@ -413,6 +436,7 @@ fn normalize(
             run_id,
             run_ordinal,
             keep_existing,
+            false,
         )?;
         let mut next = event.clone();
         next.payload = projections::with_ordinal(&event.payload, ordinal);
@@ -475,15 +499,20 @@ fn apply_all(
     tx: &Transaction<'_>,
     events: &[DomainEvent],
     last_sequence: i64,
+    now: &str,
 ) -> Result<(), EventSinkError> {
     for event in events {
         projections::apply(tx, event)?;
     }
-    record_projected_sequence(tx, last_sequence)?;
+    record_projected_sequence(tx, last_sequence, now)?;
     Ok(())
 }
 
-fn record_projected_sequence(tx: &Transaction<'_>, sequence: i64) -> Result<(), EventSinkError> {
+fn record_projected_sequence(
+    tx: &Transaction<'_>,
+    sequence: i64,
+    now: &str,
+) -> Result<(), EventSinkError> {
     tx.execute(
         "INSERT INTO orchestration_v2_projection_metadata (
            projection_name, schema_version, last_sequence, updated_at
@@ -494,49 +523,9 @@ fn record_projected_sequence(tx: &Transaction<'_>, sequence: i64) -> Result<(), 
            schema_version = excluded.schema_version,
            last_sequence = excluded.last_sequence,
            updated_at = excluded.updated_at",
-        rusqlite::params![PROJECTION_SCHEMA_VERSION, sequence, utc_now()],
+        rusqlite::params![PROJECTION_SCHEMA_VERSION, sequence, now],
     )?;
     Ok(())
-}
-
-fn utc_now() -> String {
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis());
-    let seconds = i64::try_from(millis / 1000).unwrap_or_default();
-    let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        rest / 3600,
-        (rest % 3600) / 60,
-        rest % 60,
-        millis % 1000
-    )
-}
-
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let shifted = days + 719_468;
-    let era = if shifted >= 0 {
-        shifted
-    } else {
-        shifted - 146_096
-    } / 146_097;
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let year = year_of_era + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    let day = u32::try_from(day_of_year - (153 * shifted_month + 2) / 5 + 1).unwrap_or(1);
-    let month = u32::try_from(if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    })
-    .unwrap_or(1);
-    let year = if month < 3 { year + 1 } else { year };
-    (year, month, day)
 }
 
 fn enqueue_effects(
@@ -552,8 +541,9 @@ fn enqueue_effects(
         let effect_type = request
             .and_then(|request| request.get("type"))
             .and_then(Value::as_str);
-        let available_at = request
-            .and_then(|request| request.get("availableAt"))
+        // `PendingOrchestrationEffectV2.availableAt` is a top-level field, not part of `request`.
+        let available_at = effect
+            .get("availableAt")
             .and_then(Value::as_str)
             .unwrap_or(now);
         tx.execute(
@@ -696,4 +686,220 @@ fn latest_thread_sequence(tx: &Transaction<'_>, thread_id: &str) -> Result<i64, 
         rusqlite::params![thread_id],
         |row| row.get::<_, i64>(0),
     )?)
+}
+
+#[cfg(test)]
+mod tests {
+    // reason: tests may panic on an unexpected SQLite or fixture failure.
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use rusqlite::Connection;
+    use serde_json::{Value, json};
+
+    use super::{
+        CommitCommandInput, EventSinkError, RejectedCommandInput, commit_command,
+        commit_rejected_command,
+    };
+
+    const NOW: &str = "2026-01-01T00:00:00.000Z";
+
+    fn database(dir: &std::path::Path) -> Connection {
+        let target = dir.join("reference_statev2.sqlite");
+        std::fs::copy(
+            t3_parity_harness::golden_path("sqlite/reference_statev2.sqlite"),
+            &target,
+        )
+        .unwrap();
+        Connection::open(&target).unwrap()
+    }
+
+    fn thread_created(thread_id: &str) -> Value {
+        let at = "2026-01-01T00:00:41.000Z";
+        json!({
+            "id": format!("event:sink:{thread_id}:created"),
+            "type": "thread.created",
+            "threadId": thread_id,
+            "providerInstanceId": "codex",
+            "occurredAt": at,
+            "payload": {
+                "createdBy": "user",
+                "creationSource": "web",
+                "id": thread_id,
+                "projectId": "project-alpha",
+                "title": format!("Sink {thread_id}"),
+                "providerInstanceId": "codex",
+                "runtimeMode": "full-access",
+                "interactionMode": "default",
+                "activeProviderThreadId": null,
+                "archivedAt": null,
+                "deletedAt": null,
+                "lineage": {
+                    "parentThreadId": null,
+                    "relationshipToParent": null,
+                    "rootThreadId": thread_id,
+                },
+                "createdAt": at,
+                "updatedAt": at,
+            }
+        })
+    }
+
+    fn commit_input(
+        command_id: &str,
+        thread_id: &str,
+        events: Vec<Value>,
+        effects: Vec<Value>,
+    ) -> CommitCommandInput {
+        CommitCommandInput {
+            command_id: command_id.to_owned(),
+            thread_id: thread_id.to_owned(),
+            command_type: "thread.create".to_owned(),
+            accepted_at: NOW.to_owned(),
+            events,
+            effects,
+        }
+    }
+
+    fn outbox_row(conn: &Connection, effect_id: &str) -> Value {
+        conn.query_row(
+            "SELECT available_at, created_at, payload_json FROM orchestration_v2_effect_outbox
+             WHERE effect_id = ?1",
+            rusqlite::params![effect_id],
+            |row| {
+                let available_at = row.get::<_, String>(0)?;
+                let created_at = row.get::<_, String>(1)?;
+                let payload = row.get::<_, String>(2)?;
+                Ok(json!({
+                    "availableAt": available_at,
+                    "createdAt": created_at,
+                    "payload": payload,
+                }))
+            },
+        )
+        .unwrap()
+    }
+
+    fn seeded(thread_id: &str) -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = database(dir.path());
+        let outcome = commit_command(
+            &mut conn,
+            &commit_input(
+                "cmd:sink:create",
+                thread_id,
+                vec![thread_created(thread_id)],
+                Vec::new(),
+            ),
+            NOW,
+        )
+        .unwrap();
+        assert!(outcome.committed, "the seed thread commits");
+        (dir, conn)
+    }
+
+    #[test]
+    fn a_rejected_receipt_failure_wraps_as_a_write_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = database(dir.path());
+        conn.execute_batch("DROP TABLE orchestration_command_receipts")
+            .unwrap();
+        let error = commit_rejected_command(
+            &mut conn,
+            &RejectedCommandInput {
+                command_id: "cmd:sink:rejected".to_owned(),
+                thread_id: "sink-rejected".to_owned(),
+                command_type: "thread.archive".to_owned(),
+                rejected_at: NOW.to_owned(),
+                error: "Thread sink-rejected does not exist.".to_owned(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.tag(), "EventSinkWriteError");
+        assert_eq!(error.command_id(), Some("cmd:sink:rejected"));
+        assert!(
+            matches!(&error, EventSinkError::Write { event_count: 0, .. }),
+            "a rejected command wrote no events: {error}"
+        );
+    }
+
+    #[test]
+    fn a_command_with_only_an_effect_takes_the_threads_latest_sequence() {
+        let (_dir, mut conn) = seeded("sink-effects");
+        let outcome = commit_command(
+            &mut conn,
+            &commit_input(
+                "cmd:sink:terminal",
+                "sink-effects",
+                Vec::new(),
+                vec![json!({
+                    "id": "effect:sink:terminal",
+                    "commandId": "cmd:sink:terminal",
+                    "threadId": "sink-effects",
+                    "request": { "type": "terminal.cleanup" },
+                })],
+            ),
+            NOW,
+        )
+        .unwrap();
+        assert!(outcome.committed);
+        assert_eq!(outcome.stored_events, Vec::<_>::new());
+        assert_eq!(
+            outcome.receipt.result_sequence, 1,
+            "the thread's latest sequence"
+        );
+        assert_eq!(
+            outbox_row(&conn, "effect:sink:terminal"),
+            json!({
+                "availableAt": NOW,
+                "createdAt": NOW,
+                "payload": r#"{"type":"terminal.cleanup"}"#,
+            })
+        );
+    }
+
+    #[test]
+    fn an_effect_available_at_comes_from_the_effect_itself() {
+        let (_dir, mut conn) = seeded("sink-available");
+        commit_command(
+            &mut conn,
+            &commit_input(
+                "cmd:sink:available",
+                "sink-available",
+                Vec::new(),
+                vec![json!({
+                    "id": "effect:sink:available",
+                    "commandId": "cmd:sink:available",
+                    "threadId": "sink-available",
+                    "availableAt": "2030-01-01T00:00:00.000Z",
+                    "request": { "type": "terminal.cleanup", "availableAt": "2024-01-01T00:00:00.000Z" },
+                })],
+            ),
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(
+            outbox_row(&conn, "effect:sink:available")["availableAt"],
+            json!("2030-01-01T00:00:00.000Z")
+        );
+    }
+
+    #[test]
+    fn a_command_with_neither_events_nor_effects_fails() {
+        let (_dir, mut conn) = seeded("sink-empty");
+        let error = commit_command(
+            &mut conn,
+            &commit_input("cmd:sink:empty", "sink-empty", Vec::new(), Vec::new()),
+            NOW,
+        )
+        .unwrap_err();
+        assert_eq!(error.tag(), "EventSinkWriteError");
+        assert_eq!(error.command_id(), Some("cmd:sink:empty"));
+        assert_eq!(
+            error.cause(),
+            Some((
+                "EventSinkWriteError",
+                "Command cmd:sink:empty produced no orchestration events.".to_owned()
+            ))
+        );
+    }
 }
