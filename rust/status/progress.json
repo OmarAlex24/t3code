@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-07T14:21:00Z",
+  "updatedAt": "2026-12-07T16:27:46Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "7f78b696b9"
+    "commit": "600b0a3bf5"
   },
   "current": {
     "phase": "F3"
@@ -974,7 +974,7 @@
       "status": "in_progress",
       "title": "Providers/CLI",
       "weight": 20,
-      "summary": "Wave 3B done, review pending: real provider drivers, /mcp, settings, live run.interrupt and t3-cli pairing (37 live RPCs).",
+      "summary": "Wave 3B and Review 3B done: provider drivers, /mcp, settings, run.interrupt and t3-cli pairing (37 live RPCs).",
       "waves": [
         {
           "id": "3A",
@@ -1191,8 +1191,32 @@
           "closedAt": "2026-12-07T14:21:00Z",
           "review": {
             "id": "adversarial-3b",
-            "status": "pending",
-            "reviewer": "Gemini 4 Neon (cross-provider)"
+            "status": "done",
+            "reviewer": "Gemini 4 Neon (cross-provider)",
+            "reviewedCommit": "2e0e95db01",
+            "p0Closed": 5,
+            "p1Closed": 9,
+            "p2Closed": 4,
+            "asyncHygieneClosed": true,
+            "closedIn": [
+              "27251138a4",
+              "ea871f6036",
+              "f4a790df46",
+              "1e0ba8fcd9",
+              "3f187f42f4",
+              "600b0a3bf5"
+            ],
+            "evidence": [
+              "5 P0 + 9 P1 + 4 P2 + Section C closed, each with regression tests (669/669 Rust tests, 53 binaries), plus 12 new live E2E checks (139/139 against the live binary)",
+              "P0: browser cookies count only from the app's own origin (TS isBrowserOriginAllowed: Origin, Sec-Fetch-Site same-origin, Host/X-Forwarded-Host, desktop renderer origins) on /api/auth/session, websocket-ticket, pairing-token, pairing-links/revoke, clients/revoke(-others) and /ws, and JSON routes refuse non-application/json bodies; pairing-token decodes AuthCreatePairingCredentialInput with deny_unknown_fields, so {access:\"read-only\"} mints only orchestration:read; static web canonicalizes index.html inside --web-dist, normalizes // and /./ before the reserved-prefix check and 404s extensionless escapes; server.updateSettings ports applyServerSettingsPatch's deep merge, validates every ClientServerSettingsPatch key before writing and serializes the read-modify-write; OpenCode speaks opencode2-http.sse (replayed from opencode2_simple), fails on HTTP 4xx/5xx and drops other sessions' events",
+              "P1: /mcp sessions bind to the opening principal (foreign use/DELETE is 404), thread tools need orchestration:read, only POST/DELETE are served, the registry caps 256 sessions with a 30 min idle TTL; MCP bearer needs a bearer-access-token row; t3_thread_read reports archived/pinned from non-null stamps, pages ascending with exact boundaries, narrows to itemId and ends text chunks with textTruncated:false; run.interrupt takes the pre-provider-turn path for preparing/starting/running runs whatever startedAt says; Pi arms a 2 s abort grace then SIGKILLs the group, Pi and ACP ignore a dropped interrupt sender, interrupted EOF is TurnInterrupted in Pi/Claude/Codex, absent isError is success; Claude and Pi refuse '-'-prefixed model/resume; Codex arms the interrupt deadline during the handshake and maps mcpToolCall.result/fileChange.changes; Claude usage counts absent cache counters as 0 and resets saw_stream_text per message; /oauth/token redeems pairing credentials; resolveSessionCookieName (+ legacy name) is the one cookie name everywhere; re-pairing revokes the previous browser session; providerInstanceMutation:null never decodes",
+              "P2: Cache-Control immutable only for non-HTML assets/<name>-<8>.<ext> the Vite manifest lists; OpenCode per-part delta tracking, AcceptForSession -> always, provider/model split, serve args and Last-Event-ID; approval waiters are forgotten and aborted when Claude/Codex/OpenCode turns end; exact X-Forwarded-Proto https; t3-cli pairing list hides mcp-approval codes",
+              "Section C: auth-store (SQLite mutex) calls in HTTP/WS handlers, static-web filesystem calls, settings reads/writes, getHostResources /proc reads and the ACP instance resolver all run on the blocking pool",
+              "E2E: 139/139 against the live binary, 12 new; against 2e0e95db01 9 of the 12 fail on the exact defects (codex.binaryPath wiped, \"yes\" accepted as a boolean, concurrent keys lost, token B hijacks and deletes token A's MCP session, PUT /mcp not 405, filesystem:read lists threads, read-only pairing ignored, /oauth/token refuses pairing codes) and the run aborts when the corrupted settings.json no longer decodes",
+              "Coordinator: 1641 of 5316 .rs lines added; the web-auth and mcp-settings lanes tripped the 2-attempt circuit breaker (attempt 1 of every lane survived an environment hiccup, so attempts 1 and 2 briefly co-edited each worktree until the duplicates were stopped); one hung acp_and_pi_drivers test binary (the pre-fix Pi hang the lane was proving) was stopped by PID",
+              "Deliberate divergence: server.updateSettings refuses patch keys ClientServerSettingsPatch does not declare, where TS Schema.Struct silently drops them"
+            ],
+            "closedAt": "2026-12-07T16:27:46Z"
           },
           "tickets": [
             {
@@ -1390,17 +1414,17 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 610,
-      "total": 610
+      "passed": 669,
+      "total": 669
     },
     "goldenVectors": {
       "passed": 15247,
       "total": 15247
     },
-    "localShare": 0.908,
+    "localShare": 0.895,
     "e2eChecks": {
-      "passed": 127,
-      "total": 127,
+      "passed": 139,
+      "total": 139,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     }
   },
@@ -1412,15 +1436,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 610,
+    "rustTestsPassing": 669,
     "rustTestBinaries": 53,
     "goldenFixtureFiles": 21,
     "goldenFixtureFilesVerified": 21,
     "goldenCasesVerified": 15247,
-    "rustLinesInCrates": 90480,
-    "rustLinesByPiWorkers": 80410,
-    "rustLinesByCoordinator": 8194,
-    "piShareOfRustLines": 0.908,
+    "rustLinesInCrates": 95138,
+    "rustLinesByPiWorkers": 84085,
+    "rustLinesByCoordinator": 9835,
+    "piShareOfRustLines": 0.895,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -2167,6 +2191,58 @@
         "modelMs": 5896094,
         "lastExitCode": 0,
         "cacheHitRatio": 0.975
+      },
+      "R3B-ACP-PI": {
+        "attempts": 2,
+        "turns": 137,
+        "toolCalls": 144,
+        "inputTokens": 158681,
+        "outputTokens": 51728,
+        "cacheReadTokens": 6833920,
+        "reasoningTokens": 25484,
+        "wallSeconds": 6755,
+        "modelMs": 5502924,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.977
+      },
+      "R3B-CLAUDE-CODEX-OC": {
+        "attempts": 2,
+        "turns": 176,
+        "toolCalls": 181,
+        "inputTokens": 277203,
+        "outputTokens": 88032,
+        "cacheReadTokens": 10440288,
+        "reasoningTokens": 31041,
+        "wallSeconds": 7623,
+        "modelMs": 6951348,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.974
+      },
+      "R3B-MCP-SETTINGS": {
+        "attempts": 2,
+        "turns": 307,
+        "toolCalls": 315,
+        "inputTokens": 378896,
+        "outputTokens": 109824,
+        "cacheReadTokens": 18835744,
+        "reasoningTokens": 41014,
+        "wallSeconds": 9118,
+        "modelMs": 8173059,
+        "lastExitCode": -1,
+        "cacheHitRatio": 0.98
+      },
+      "R3B-WEB-AUTH": {
+        "attempts": 2,
+        "turns": 215,
+        "toolCalls": 245,
+        "inputTokens": 481005,
+        "outputTokens": 103882,
+        "cacheReadTokens": 14755552,
+        "reasoningTokens": 84743,
+        "wallSeconds": 9081,
+        "modelMs": 7937518,
+        "lastExitCode": -1,
+        "cacheHitRatio": 0.968
       }
     },
     "passes": {
@@ -2338,20 +2414,33 @@
         "workerWallSecondsSum": 29327,
         "waveWallSeconds": 8712,
         "circuitBreakerTrips": 2
+      },
+      "review-3b": {
+        "tickets": 4,
+        "attempts": 8,
+        "turns": 835,
+        "toolCalls": 885,
+        "inputTokens": 1295785,
+        "outputTokens": 353466,
+        "reasoningTokens": 182282,
+        "cacheReadTokens": 50865504,
+        "workerWallSecondsSum": 32577,
+        "waveWallSeconds": 5598,
+        "circuitBreakerTrips": 2
       }
     },
     "totals": {
-      "tickets": 57,
-      "attempts": 65,
-      "turns": 6474,
-      "toolCalls": 6950,
-      "inputTokens": 11003244,
-      "outputTokens": 3878435,
-      "reasoningTokens": 1811483,
-      "cacheReadTokens": 378146688,
-      "workerWallSecondsSum": 148980,
-      "waveWallSeconds": 54414,
-      "circuitBreakerTrips": 4
+      "tickets": 61,
+      "attempts": 73,
+      "turns": 7309,
+      "toolCalls": 7835,
+      "inputTokens": 12299029,
+      "outputTokens": 4231901,
+      "reasoningTokens": 1993765,
+      "cacheReadTokens": 429012192,
+      "workerWallSecondsSum": 181557,
+      "waveWallSeconds": 60012,
+      "circuitBreakerTrips": 6
     },
     "escalations": [
       {
@@ -2528,6 +2617,21 @@
         "ticket": "F3-integration",
         "lines": 13,
         "reason": "load races in the workspace suite: shutdown clears the interrupt registry synchronously, committed Claude/Codex mock launcher (ETXTBSY), PTY pids after a redrawn prompt"
+      },
+      {
+        "ticket": "R3B-WEB-AUTH",
+        "lines": 1432,
+        "reason": "circuit breaker (2 attempts, 215 turns, zero edits): the coordinator ported isBrowserOriginAllowed + TS credential order, JSON content type, pairing-token access/purpose, /oauth/token pairing redemption, resolveSessionCookieName, browser-session replacement, static-web containment and the Vite-manifest immutable rule, with their tests"
+      },
+      {
+        "ticket": "R3B-MCP-SETTINGS",
+        "lines": 192,
+        "reason": "circuit breaker (2 attempts; attempt 1 hung on its own test): updateSettings locked its write mutex twice (every update deadlocked), providerInstanceMutation null folded into absent, 5 patch keys mistyped vs ClientServerSettingsPatch, itemId did not narrow t3_thread_read, getHostResources read /proc on the runtime; the lane's missing settings tests"
+      },
+      {
+        "ticket": "R3B-integration",
+        "lines": 17,
+        "reason": "instance resolvers run on the blocking pool (the lane blocked an async worker on recv_timeout), OpenCode reconnects resend the newest Last-Event-ID"
       }
     ],
     "sccache": {
@@ -2570,29 +2674,33 @@
     }
   },
   "review": {
-    "id": "adversarial-3a",
+    "id": "adversarial-3b",
     "status": "done",
     "reviewer": "Gemini 4 Neon (cross-provider)",
-    "reviewedCommit": "3302f777e3",
-    "p0Closed": 6,
-    "p1Closed": 10,
+    "reviewedCommit": "2e0e95db01",
+    "p0Closed": 5,
+    "p1Closed": 9,
     "p2Closed": 4,
+    "asyncHygieneClosed": true,
     "closedIn": [
-      "679c290e19",
-      "fad1524ec2",
-      "85508a08a5",
-      "7bae460086",
-      "8496fa31ab"
+      "27251138a4",
+      "ea871f6036",
+      "f4a790df46",
+      "1e0ba8fcd9",
+      "3f187f42f4",
+      "600b0a3bf5"
     ],
     "evidence": [
-      "6 P0 + 10 P1 + 4 P2 closed, each with a regression test, plus 12 new live E2E checks (110/110 against the live binary)",
-      "P0: projects.writeFile rejects .git reached through a workspace symlink (canonical real target plus the TS inGitFolder ancestor walk) and any cwd outside KnownWorkspaces (project roots, managed worktrees, thread worktrees); searchContents and listEntries refuse symlinks out of the root, .git, FIFOs and files over 1 MiB; searchContents(wholeWord) checks word boundaries on UTF-8 byte offsets, so \"éé needle world\" no longer panics the server task; provider-turn.start settles once the turn is launched on a supervised JoinSet, so provider-turn.interrupt with the TS {providerSessionId, providerThreadId, providerTurnId} payload is claimable mid-turn (4-worker test); AcpConnection fails requests after stdout EOF with Closed under the same lock as pending and reads stdout/stderr lossily",
-      "P1: queue_after_active runs are promoted when the active turn settles (start_next_queued_run, command:system:start-queued:<run>); thread.delete/archive terminal.cleanup closes the thread's shells and the other cleanup effects settle instead of burning 5 retries; missing run state dead-letters as ProviderTurnStartRunStateMissingError; attach/observe end right after closed, honor maxHistoryBytes/supportsSnapshotSequenceState, and terminal.open restarts on a new cwd/env/worktreePath and resizes on a new grid; reader_done resets on restart and reaped pids are cleared; the baseline closing_a_terminal_kills_its_background_jobs test passes; refreshStatus keeps rename origPath and -M numstat and drops the non-contract status key; refreshBranch answers void on non-repos; listRefs honors includeMatchingRemoteRefs; createWorktree validates first, honors baseRefName and leaks no branch; browse lists directories only; listEntries(\"\") lists the root and omits ignored:false; searchEntries kind/imageOnly filter empty queries; getMetadata/readFile hide statev2.sqlite and secrets",
-      "P2: searchContents skips NUL files and readFile(allowMissing) no longer masks dangling symlinks or EACCES, omitting exists on found files; vcs.removeWorktree(\"--force\") and non-worktree paths fail; terminal open/attach/write/resize/clear run in spawn_blocking and drop events at or below the snapshot sequence; AcpConnection clears its pid after wait and aborts reader and stderr tasks on drop",
-      "E2E: 110/110 checks against the live binary, 12 new; against 3302f777e3 the gitlink and unregistered-cwd writes succeed and the run aborts when searchContents(wholeWord) panics the server task (\"end byte index 3 is not a char boundary\")",
-      "Coordinator: 38 of 3575 lines (3 fixes listed as escalations); one hung acp_transport test binary in the provider lane was stopped so the worker could see the failure"
+      "5 P0 + 9 P1 + 4 P2 + Section C closed, each with regression tests (669/669 Rust tests, 53 binaries), plus 12 new live E2E checks (139/139 against the live binary)",
+      "P0: browser cookies count only from the app's own origin (TS isBrowserOriginAllowed: Origin, Sec-Fetch-Site same-origin, Host/X-Forwarded-Host, desktop renderer origins) on /api/auth/session, websocket-ticket, pairing-token, pairing-links/revoke, clients/revoke(-others) and /ws, and JSON routes refuse non-application/json bodies; pairing-token decodes AuthCreatePairingCredentialInput with deny_unknown_fields, so {access:\"read-only\"} mints only orchestration:read; static web canonicalizes index.html inside --web-dist, normalizes // and /./ before the reserved-prefix check and 404s extensionless escapes; server.updateSettings ports applyServerSettingsPatch's deep merge, validates every ClientServerSettingsPatch key before writing and serializes the read-modify-write; OpenCode speaks opencode2-http.sse (replayed from opencode2_simple), fails on HTTP 4xx/5xx and drops other sessions' events",
+      "P1: /mcp sessions bind to the opening principal (foreign use/DELETE is 404), thread tools need orchestration:read, only POST/DELETE are served, the registry caps 256 sessions with a 30 min idle TTL; MCP bearer needs a bearer-access-token row; t3_thread_read reports archived/pinned from non-null stamps, pages ascending with exact boundaries, narrows to itemId and ends text chunks with textTruncated:false; run.interrupt takes the pre-provider-turn path for preparing/starting/running runs whatever startedAt says; Pi arms a 2 s abort grace then SIGKILLs the group, Pi and ACP ignore a dropped interrupt sender, interrupted EOF is TurnInterrupted in Pi/Claude/Codex, absent isError is success; Claude and Pi refuse '-'-prefixed model/resume; Codex arms the interrupt deadline during the handshake and maps mcpToolCall.result/fileChange.changes; Claude usage counts absent cache counters as 0 and resets saw_stream_text per message; /oauth/token redeems pairing credentials; resolveSessionCookieName (+ legacy name) is the one cookie name everywhere; re-pairing revokes the previous browser session; providerInstanceMutation:null never decodes",
+      "P2: Cache-Control immutable only for non-HTML assets/<name>-<8>.<ext> the Vite manifest lists; OpenCode per-part delta tracking, AcceptForSession -> always, provider/model split, serve args and Last-Event-ID; approval waiters are forgotten and aborted when Claude/Codex/OpenCode turns end; exact X-Forwarded-Proto https; t3-cli pairing list hides mcp-approval codes",
+      "Section C: auth-store (SQLite mutex) calls in HTTP/WS handlers, static-web filesystem calls, settings reads/writes, getHostResources /proc reads and the ACP instance resolver all run on the blocking pool",
+      "E2E: 139/139 against the live binary, 12 new; against 2e0e95db01 9 of the 12 fail on the exact defects (codex.binaryPath wiped, \"yes\" accepted as a boolean, concurrent keys lost, token B hijacks and deletes token A's MCP session, PUT /mcp not 405, filesystem:read lists threads, read-only pairing ignored, /oauth/token refuses pairing codes) and the run aborts when the corrupted settings.json no longer decodes",
+      "Coordinator: 1641 of 5316 .rs lines added; the web-auth and mcp-settings lanes tripped the 2-attempt circuit breaker (attempt 1 of every lane survived an environment hiccup, so attempts 1 and 2 briefly co-edited each worktree until the duplicates were stopped); one hung acp_and_pi_drivers test binary (the pre-fix Pi hang the lane was proving) was stopped by PID",
+      "Deliberate divergence: server.updateSettings refuses patch keys ClientServerSettingsPatch does not declare, where TS Schema.Struct silently drops them"
     ],
-    "closedAt": "2026-12-07T10:32:39Z"
+    "closedAt": "2026-12-07T16:27:46Z"
   },
   "toolchain": {
     "rustc": "1.97.1",
