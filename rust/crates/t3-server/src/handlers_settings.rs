@@ -377,8 +377,7 @@ fn rule_field<'a>(entry: &'a Value, name: &str) -> &'a str {
     entry
         .get(name)
         .and_then(Value::as_str)
-        .map(t3_contracts::js::js_trim)
-        .unwrap_or("")
+        .map_or("", t3_contracts::js::js_trim)
 }
 
 /// Whether a saved rule matches the trimmed `key`, `command` and `when` identity.
@@ -409,7 +408,7 @@ fn write_keybindings(path: &Path, rules: &[Value]) -> Result<(), SettingsError> 
 /// Saves one rule, dropping the rules it replaces and the one it overrides.
 fn upsert_keybinding(
     ctx: &ServerContext,
-    input: UpsertKeybindingInput,
+    input: &UpsertKeybindingInput,
 ) -> Result<Value, SettingsError> {
     let path = ctx.paths.keybindings_config_path.clone();
     let saved = read_keybindings(&path)?;
@@ -422,7 +421,7 @@ fn upsert_keybinding(
         .into_iter()
         .filter(|entry| {
             !is_same_rule(entry, &input.key, &input.command, input.when.as_deref())
-                && input.replace.as_ref().map_or(true, |replace| {
+                && input.replace.as_ref().is_none_or(|replace| {
                     !is_same_rule(
                         entry,
                         &replace.key,
@@ -602,7 +601,7 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             "server.upsertKeybinding",
             move |_context, payload: UpsertKeybindingInput| {
                 let ctx = Arc::clone(&upsert_keybinding_ctx);
-                async move { upsert_keybinding(&ctx, payload) }
+                async move { upsert_keybinding(&ctx, &payload) }
             },
         )
         .typed_unary(
@@ -905,24 +904,38 @@ mod tests {
     fn the_config_value_advertises_the_replay_provider() {
         let dir = tempfile::tempdir().expect("tempdir");
         let ctx = test_context(dir.path());
-        let providers = dev_replay_providers();
+        let actual = serde_json::to_value(&ctx.config.providers).expect("encode providers");
+        let providers = actual.as_array().expect("providers is an array");
         assert_eq!(providers.len(), 1, "case one provider advertises");
+        let provider = &providers[0];
         assert_eq!(
-            providers[0]["instanceId"], "devReplay",
+            provider["instanceId"], "devReplay",
             "case the provider is the replay instance"
         );
-        let strip = |mut value: Value| {
-            if let Some(object) = value.as_object_mut() {
-                object.remove("checkedAt");
-            }
-            value
-        };
+        // The TS `ServerProvider` schema field order; compared as strings so the key order is
+        // checked, not just the values.
+        let expected = json!([{
+            "instanceId": "devReplay",
+            "driver": "acpRegistry",
+            "displayName": "Replay (dev)",
+            "enabled": true,
+            "installed": true,
+            "version": null,
+            "status": "ready",
+            "auth": { "status": "unknown" },
+            "checkedAt": provider["checkedAt"],
+            "models": [],
+            "slashCommands": [],
+            "skills": [],
+        }]);
+        assert!(
+            provider["checkedAt"].is_string(),
+            "case the provider carries a checkedAt timestamp"
+        );
         assert_eq!(
-            vec![strip(
-                serde_json::to_value(&ctx.config.providers).expect("encode providers")
-            )],
-            providers.into_iter().map(strip).collect::<Vec<_>>(),
-            "case server.getConfig carries the same providers value"
+            serde_json::to_string(&expected).expect("encode expected"),
+            serde_json::to_string(&ctx.config.providers).expect("encode providers"),
+            "case server.getConfig carries the providers value in the TS ServerProvider order"
         );
     }
 
