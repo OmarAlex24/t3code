@@ -280,35 +280,32 @@ impl ProviderDriver for CodexDriver {
                                         Some(text) => text.to_owned(),
                                         None => id.to_string(),
                                     };
-                                    match ApprovalRequest::from_method(method, &params, request_id) {
-                                        Some(approval) => {
-                                            emit(&events, ProviderRuntimeEvent::ApprovalRequested {
-                                                request_id: approval.request_id.clone(),
-                                                kind: approval.kind.to_owned(),
-                                                title: approval.title.clone(),
-                                                detail: approval.detail.clone(),
-                                            })?;
-                                            let receiver = self.approvals.register(&approval.request_id);
-                                            let reply_tx = reply_tx.clone();
-                                            let reply_id = id.clone();
-                                            let reply_request_id = approval.request_id.clone();
-                                            tokio::spawn(async move {
-                                                let decision = receiver.await.unwrap_or(ApprovalDecision::Cancel);
-                                                let frame = approval.decision_frame(&reply_id, decision);
-                                                let _ = reply_tx.send(ServerReply {
-                                                    request_id: reply_request_id,
-                                                    decision,
-                                                    frame,
-                                                });
+                                    if let Some(approval) = ApprovalRequest::from_method(method, &params, request_id) {
+                                        emit(&events, ProviderRuntimeEvent::ApprovalRequested {
+                                            request_id: approval.request_id.clone(),
+                                            kind: approval.kind.to_owned(),
+                                            title: approval.title.clone(),
+                                            detail: approval.detail.clone(),
+                                        })?;
+                                        let receiver = self.approvals.register(&approval.request_id);
+                                        let reply_tx = reply_tx.clone();
+                                        let reply_id = id.clone();
+                                        let reply_request_id = approval.request_id.clone();
+                                        tokio::spawn(async move {
+                                            let decision = receiver.await.unwrap_or(ApprovalDecision::Cancel);
+                                            let frame = approval.decision_frame(&reply_id, decision);
+                                            let _ = reply_tx.send(ServerReply {
+                                                request_id: reply_request_id,
+                                                decision,
+                                                frame,
                                             });
-                                        }
-                                        None => {
-                                            let frame = json!({
-                                                "id": id,
-                                                "error": {"code": -32601, "message": format!("unknown method {method}")}
-                                            });
-                                            let _ = process.send(&frame).await;
-                                        }
+                                        });
+                                    } else {
+                                        let frame = json!({
+                                            "id": id,
+                                            "error": {"code": -32601, "message": format!("unknown method {method}")}
+                                        });
+                                        let _ = process.send(&frame).await;
                                     }
                                 } else {
                                     // Notification.
@@ -553,7 +550,7 @@ impl ProviderDriver for CodexDriver {
                         }
                     }
                 }
-                _ = next_tick, if interrupt_deadline.is_some() => {
+                () = next_tick, if interrupt_deadline.is_some() => {
                     process.signal_group(nix::sys::signal::Signal::SIGKILL);
                     emit(&events, ProviderRuntimeEvent::TurnInterrupted)?;
                     break;
@@ -583,7 +580,7 @@ impl CodexDriver {
                 match item.get("type").and_then(Value::as_str) {
                     Some("commandExecution") => {
                         emit(
-                            &events,
+                            events,
                             ProviderRuntimeEvent::ToolCallStarted {
                                 item_key: item
                                     .get("id")
@@ -601,7 +598,7 @@ impl CodexDriver {
                     }
                     Some("fileChange") => {
                         emit(
-                            &events,
+                            events,
                             ProviderRuntimeEvent::ToolCallStarted {
                                 item_key: item
                                     .get("id")
@@ -615,7 +612,7 @@ impl CodexDriver {
                     }
                     Some("mcpToolCall") => {
                         emit(
-                            &events,
+                            events,
                             ProviderRuntimeEvent::ToolCallStarted {
                                 item_key: item
                                     .get("id")
@@ -646,17 +643,17 @@ impl CodexDriver {
                 match item.get("type").and_then(Value::as_str) {
                     Some("agentMessage") => {
                         emit(
-                            &events,
+                            events,
                             ProviderRuntimeEvent::AssistantCompleted { item_key },
                         )?;
                     }
-                    Some("commandExecution") | Some("fileChange") | Some("mcpToolCall") => {
+                    Some("commandExecution" | "fileChange" | "mcpToolCall") => {
                         let status = item
                             .get("status")
                             .and_then(Value::as_str)
                             .unwrap_or_default();
                         emit(
-                            &events,
+                            events,
                             ProviderRuntimeEvent::ToolCallCompleted {
                                 item_key,
                                 output: item
@@ -672,7 +669,7 @@ impl CodexDriver {
             }
             "item/agentMessage/delta" => {
                 emit(
-                    &events,
+                    events,
                     ProviderRuntimeEvent::AssistantDelta {
                         item_key: params
                             .get("itemId")
@@ -689,7 +686,7 @@ impl CodexDriver {
             }
             "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
                 emit(
-                    &events,
+                    events,
                     ProviderRuntimeEvent::ReasoningDelta {
                         item_key: params
                             .get("itemId")
@@ -706,7 +703,7 @@ impl CodexDriver {
             }
             "thread/tokenUsage/updated" => {
                 emit(
-                    &events,
+                    events,
                     ProviderRuntimeEvent::TokenUsage {
                         usage: params.get("tokenUsage").cloned().unwrap_or(Value::Null),
                     },
@@ -714,7 +711,7 @@ impl CodexDriver {
             }
             "turn/plan/updated" => {
                 emit(
-                    &events,
+                    events,
                     ProviderRuntimeEvent::PlanUpdated {
                         entries: params.get("plan").cloned().unwrap_or(Value::Null),
                     },
@@ -726,7 +723,7 @@ impl CodexDriver {
                     *turn_id = Some(id.to_owned());
                 }
                 if phase == Phase::Interrupting || *interrupted {
-                    emit(&events, ProviderRuntimeEvent::TurnInterrupted)?;
+                    emit(events, ProviderRuntimeEvent::TurnInterrupted)?;
                     return Ok(true);
                 }
                 match turn.get("status").and_then(Value::as_str) {
@@ -736,14 +733,14 @@ impl CodexDriver {
                             .and_then(Value::as_str)
                             .unwrap_or("the codex turn failed")
                             .to_owned();
-                        emit(&events, ProviderRuntimeEvent::TurnFailed { message })?;
+                        emit(events, ProviderRuntimeEvent::TurnFailed { message })?;
                     }
                     Some("interrupted") => {
-                        emit(&events, ProviderRuntimeEvent::TurnInterrupted)?;
+                        emit(events, ProviderRuntimeEvent::TurnInterrupted)?;
                     }
                     Some(other) => {
                         emit(
-                            &events,
+                            events,
                             ProviderRuntimeEvent::TurnCompleted {
                                 stop_reason: other.to_owned(),
                             },
@@ -751,7 +748,7 @@ impl CodexDriver {
                     }
                     None => {
                         emit(
-                            &events,
+                            events,
                             ProviderRuntimeEvent::TurnCompleted {
                                 stop_reason: "completed".to_owned(),
                             },

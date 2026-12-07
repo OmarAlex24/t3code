@@ -138,11 +138,10 @@ async fn run_case(
         tokio::select! {
             event = events_rx.recv() => {
                 let Some(event) = event else { break };
-                if let (Some((wanted_id, decision)), ProviderRuntimeEvent::ApprovalRequested { request_id, .. }) = (&resolve, &event) {
-                    if wanted_id == request_id {
+                if let (Some((wanted_id, decision)), ProviderRuntimeEvent::ApprovalRequested { request_id, .. }) = (&resolve, &event)
+                    && wanted_id == request_id {
                         broker.resolve(request_id, *decision);
                     }
-                }
                 let terminal = matches!(
                     event,
                     ProviderRuntimeEvent::TurnCompleted { .. }
@@ -154,7 +153,7 @@ async fn run_case(
                     break;
                 }
             }
-            _ = &mut deadline => panic!("the turn did not settle within 30s"),
+            () = &mut deadline => panic!("the turn did not settle within 30s"),
         }
     }
     drop(interrupt_tx);
@@ -440,7 +439,7 @@ async fn claude_scripted_interrupt() {
                     break;
                 }
             }
-            _ = &mut deadline => panic!("the interrupted turn did not settle within 30s"),
+            () = &mut deadline => panic!("the interrupted turn did not settle within 30s"),
         }
     }
     let result = tokio::time::timeout(Duration::from_secs(5), handle)
@@ -856,7 +855,7 @@ async fn codex_replays_provider_thread_resume() {
     let (first_script, first_log) = write_replay(
         dir.path(),
         "codex_resume_run1.ndjson",
-        &first_run,
+        first_run,
         "codex_resume_run1.log",
     );
     let (second_script, second_log) = write_replay(
@@ -1201,7 +1200,7 @@ async fn opencode_interrupt_posts_abort() {
                     break;
                 }
             }
-            _ = &mut deadline => panic!("the interrupted opencode turn did not settle within 30s"),
+            () = &mut deadline => panic!("the interrupted opencode turn did not settle within 30s"),
         }
     }
     let result = tokio::time::timeout(Duration::from_secs(5), handle)

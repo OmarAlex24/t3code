@@ -241,23 +241,20 @@ impl ClaudeDriver {
                                 },
                             )?;
                         }
-                        Some("text") => {
-                            if !state.saw_stream_text {
-                                let key =
-                                    message_id.clone().unwrap_or_else(|| "assistant".to_owned());
-                                state.last_assistant_key = Some(key.clone());
-                                emit(
-                                    events,
-                                    ProviderRuntimeEvent::AssistantDelta {
-                                        item_key: key,
-                                        text: block
-                                            .get("text")
-                                            .and_then(Value::as_str)
-                                            .unwrap_or_default()
-                                            .to_owned(),
-                                    },
-                                )?;
-                            }
+                        Some("text") if !state.saw_stream_text => {
+                            let key = message_id.clone().unwrap_or_else(|| "assistant".to_owned());
+                            state.last_assistant_key = Some(key.clone());
+                            emit(
+                                events,
+                                ProviderRuntimeEvent::AssistantDelta {
+                                    item_key: key,
+                                    text: block
+                                        .get("text")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_owned(),
+                                },
+                            )?;
                         }
                         _ => {}
                     }
@@ -505,7 +502,7 @@ impl ProviderDriver for ClaudeDriver {
                     }
                     interrupt_deadline = Some(tokio::time::Instant::now() + INTERRUPT_RESULT_GRACE);
                 }
-                _ = next_tick, if interrupt_deadline.is_some() => {
+                () = next_tick, if interrupt_deadline.is_some() => {
                     process.signal_group(nix::sys::signal::Signal::SIGKILL);
                     emit(&events, ProviderRuntimeEvent::TurnInterrupted)?;
                     break;

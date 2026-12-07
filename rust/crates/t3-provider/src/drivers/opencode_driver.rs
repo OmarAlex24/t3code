@@ -213,19 +213,18 @@ impl OpenCodeDriver {
         .await
         .ok()
         .flatten();
-        match listening {
-            Some(url) => Ok((Some(url), Some(process))),
-            None => {
-                let tail = process.stderr_tail().join("\n");
-                let message = if tail.is_empty() {
-                    "the opencode server exited before it started listening".to_owned()
-                } else {
-                    tail
-                };
-                emit(&events, ProviderRuntimeEvent::TurnFailed { message })?;
-                process.shutdown(Duration::ZERO).await;
-                Ok((None, Some(process)))
-            }
+        if let Some(url) = listening {
+            Ok((Some(url), Some(process)))
+        } else {
+            let tail = process.stderr_tail().join("\n");
+            let message = if tail.is_empty() {
+                "the opencode server exited before it started listening".to_owned()
+            } else {
+                tail
+            };
+            emit(events, ProviderRuntimeEvent::TurnFailed { message })?;
+            process.shutdown(Duration::ZERO).await;
+            Ok((None, Some(process)))
         }
     }
 
@@ -272,24 +271,22 @@ impl OpenCodeDriver {
         let url = format!("{base_url}/event");
         let client = self.client();
         let handle = tokio::spawn(async move {
-            let request = match hyper::Request::builder()
+            let request = if let Ok(request) = hyper::Request::builder()
                 .method(Method::GET)
                 .uri(url)
                 .header("accept", "text/event-stream")
                 .body(Full::new(Bytes::new()))
             {
-                Ok(request) => request,
-                Err(_) => {
-                    let _ = tx.send(StreamMessage::Ended);
-                    return;
-                }
+                request
+            } else {
+                let _ = tx.send(StreamMessage::Ended);
+                return;
             };
-            let response = match client.request(request).await {
-                Ok(response) => response,
-                Err(_) => {
-                    let _ = tx.send(StreamMessage::Ended);
-                    return;
-                }
+            let response = if let Ok(response) = client.request(request).await {
+                response
+            } else {
+                let _ = tx.send(StreamMessage::Ended);
+                return;
             };
             let mut body = response.into_body();
             let mut parser = SseStreamParser::new();
@@ -531,7 +528,7 @@ impl OpenCodeDriver {
                     .to_owned(),
                 Err(error) => {
                     emit(
-                        &events,
+                        events,
                         ProviderRuntimeEvent::TurnFailed {
                             message: error.to_string(),
                         },
@@ -542,7 +539,7 @@ impl OpenCodeDriver {
         };
         if session_id.is_empty() {
             emit(
-                &events,
+                events,
                 ProviderRuntimeEvent::TurnFailed {
                     message: "the opencode session response carried no id".to_owned(),
                 },
@@ -570,7 +567,7 @@ impl OpenCodeDriver {
         {
             stream.abort();
             emit(
-                &events,
+                events,
                 ProviderRuntimeEvent::TurnFailed {
                     message: error.to_string(),
                 },
@@ -647,12 +644,11 @@ impl OpenCodeDriver {
                             request_id: reply.request_id,
                             decision: reply.decision,
                         })?;
-                        if let Some(terminal) = pending_terminal.take() {
-                            if state.pending_permissions.is_empty() {
+                        if let Some(terminal) = pending_terminal.take()
+                            && state.pending_permissions.is_empty() {
                                 emit(events, terminal)?;
                                 break;
                             }
-                        }
                     }
                 }
                 changed = interrupt.changed(), if !interrupt_watch_closed => {
@@ -669,7 +665,7 @@ impl OpenCodeDriver {
                     emit(events, ProviderRuntimeEvent::TurnInterrupted)?;
                     break;
                 }
-                _ = next_tick => {
+                () = next_tick => {
                     // The grace period for pending permission replies expired.
                     match pending_terminal.take() {
                         Some(terminal) => emit(events, terminal)?,
