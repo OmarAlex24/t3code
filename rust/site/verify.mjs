@@ -348,6 +348,7 @@ async function sectionShots(page, name) {
   await shot("#progress", "1-hero");
   await shot("#activity", "2-activity");
   await shot("#surfaces", "3-surfaces");
+  await shot("#upstream", "3b-upstream");
   await shot("#tokens", "4-tokens");
   await shot("#plan", "5-plan-roadmap");
   await page.click("#tab-crates");
@@ -409,16 +410,21 @@ try {
       walls.walls.length === 0,
       `${run.name}: no text block over 3 lines by default (max ${walls.max}${walls.walls.length ? `; ${walls.walls.slice(0, 4).join(" | ")}` : ""})`,
     );
-    const anims = await page.evaluate(
-      () =>
-        document
-          .getAnimations()
-          .filter(
-            (a) =>
-              a.playState === "running" || a.effect?.getComputedTiming().iterations === Infinity,
-          ).length,
+    const anims = await page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter(
+          (a) => a.playState === "running" || a.effect?.getComputedTiming().iterations === Infinity,
+        )
+        .map(
+          (a) =>
+            `${a.transitionProperty || a.animationName} on .${a.effect?.target?.classList?.[0] ?? "?"}`,
+        ),
     );
-    check(anims === 0, `${run.name}: nothing animates once settled (${anims} running)`);
+    check(
+      anims.length === 0,
+      `${run.name}: nothing animates once settled (${anims.length} running${anims.length ? `: ${[...new Set(anims)].join(", ")}` : ""})`,
+    );
     heights[run.name] = await page.evaluate(() => document.documentElement.scrollHeight);
     if (!args["skip-shots"]) {
       await page.screenshot({ path: join(args.out, `${run.name}-0-viewport.png`) });
@@ -449,6 +455,42 @@ try {
   // Numbers and interactions on desktop, no stored theme.
   {
     const { context, page, errors, requests } = await open(base, DESKTOP, null);
+    const driftPath = join(REPO, "rust/status/upstream-drift.json");
+    if (NodeFS.existsSync(driftPath)) {
+      const drift = JSON.parse(await readFile(driftPath, "utf8"));
+      const shown = await page.evaluate(() =>
+        Object.fromEntries(
+          [...document.querySelectorAll("#upstream .dr")].map((el) => [
+            el.dataset.channel,
+            el.textContent.replace(/\s+/g, " ").trim(),
+          ]),
+        ),
+      );
+      const expectDelta = (c) =>
+        c.added || c.removed || c.changed ? `+${fmtInt(c.added)}−${fmtInt(c.removed)}` : "In sync";
+      for (const channel of ["stable", "nightly"]) {
+        const c = drift[channel];
+        if (!c) continue;
+        check(
+          (shown[channel] ?? "").includes(expectDelta(c)) && shown[channel].includes(c.version),
+          `upstream: ${channel} card shows ${c.version} ${expectDelta(c)} (${shown[channel]})`,
+        );
+      }
+      const merged = drift.baseline.contentHash === drift.stable?.contentHash;
+      check(
+        merged
+          ? shown.baseline === undefined &&
+              (shown.stable ?? "").startsWith("Baseline · everdoc stable")
+          : (shown.baseline ?? "").includes(drift.baseline.version),
+        `upstream: baseline ${merged ? "shares the stable card" : `card shows ${drift.baseline.version}`}`,
+      );
+    }
+    check(
+      (await page.getAttribute('#upstream a[href$="/releases/tag/nightly-rust"]', "href")) ===
+        "https://github.com/OmarAlex24/t3code/releases/tag/nightly-rust" &&
+        (await page.textContent("#upstream .dr-ch")).includes("t3 update --check"),
+      "upstream: links the nightly-rust release and shows t3 update --check",
+    );
     check(
       (await page.evaluate(() => document.documentElement.dataset.theme)) === "dark",
       "default theme is dark with no stored preference",
@@ -1092,9 +1134,35 @@ try {
         bad.push(`${JSON.stringify(raw).slice(0, 60)} threw ${error.message}`);
       }
     }
+    const brokenDrift = [
+      null,
+      [],
+      "x",
+      {},
+      { baseline: 3, stable: "x", nightly: [] },
+      {
+        baseline: { version: 1 },
+        stable: { added: "9", byKind: { rpc: null, http: { added: -1 } } },
+        nightly: {
+          version: null,
+          byKind: "x",
+          sample: { added: [1, null, "rpc:a"], removed: "x" },
+        },
+      },
+    ];
+    for (const raw of brokenDrift) {
+      try {
+        const html = sandbox.T3RustRender.drift(raw);
+        if (/undefined|NaN|\[object Object\]/.test(html) || zeroClaim.test(html))
+          bad.push(`drift ${JSON.stringify(raw).slice(0, 60)}`);
+        zeroClaim.lastIndex = 0;
+      } catch (error) {
+        bad.push(`drift ${JSON.stringify(raw).slice(0, 60)} threw ${error.message}`);
+      }
+    }
     check(
       bad.length === 0,
-      `malformed data: ${broken.length} shapes render cleanly${bad.length ? ` (${bad.join(" | ")})` : ""}`,
+      `malformed data: ${broken.length + brokenDrift.length} shapes render cleanly${bad.length ? ` (${bad.join(" | ")})` : ""}`,
     );
 
     const dir = await mkdtemp(join(NodeOS.tmpdir(), "rust-site-bad-"));

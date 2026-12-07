@@ -1,0 +1,170 @@
+name: Rust nightly release
+
+# Every 3 hours: when feat/rust-migration has moved since the last nightly, run the Rust test
+# gate, build t3-cli + t3-server for Linux x86_64 and macOS arm64, and refresh the rolling
+# `nightly-rust` release (tarballs, SHA256SUMS.txt, release-manifest.json for `t3 update`).
+on:
+  schedule:
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if feat/rust-migration has not moved since the last nightly
+        type: boolean
+        default: false
+
+concurrency:
+  group: rust-nightly-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REF: feat/rust-migration
+  RELEASE_TAG: nightly-rust
+  CARGO_TERM_COLOR: always
+  RUSTC_WRAPPER: ""
+
+jobs:
+  gate:
+    if: github.repository == 'OmarAlex24/t3code'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.source.outputs.build }}
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - name: Compare feat/rust-migration with the published nightly
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          commit="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SOURCE_REF}" --jq .sha)"
+          published="$(gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
+            -p release-manifest.json -O - 2>/dev/null | jq -r '.commit // empty' || true)"
+          build=true
+          if [ "$commit" = "$published" ] && [ "$FORCE" != "true" ]; then build=false; fi
+          echo "source ${commit}, published ${published:-none}, build ${build}"
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+          echo "build=${build}" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: nightly-test
+      - name: Rust test gate
+        working-directory: rust
+        run: cargo test --locked --workspace --exclude t3-contracts-generated --no-fail-fast
+
+  build:
+    needs: [gate, test]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: nightly-${{ matrix.target }}
+      - name: Build release binaries
+        working-directory: rust
+        env:
+          T3_BUILD_COMMIT: ${{ needs.gate.outputs.commit }}
+        run: cargo build --locked --release --target "${{ matrix.target }}" -p t3-cli -p t3-server
+      - name: Package
+        run: |
+          name="t3-rust-${{ matrix.target }}"
+          mkdir -p "dist/${name}"
+          # t3-cli ships as `t3`, the name its usage text and `t3 update --check` use.
+          cp "rust/target/${{ matrix.target }}/release/t3-cli" "dist/${name}/t3"
+          cp "rust/target/${{ matrix.target }}/release/t3-server" LICENSE "dist/${name}/"
+          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t3-rust-${{ matrix.target }}
+          path: dist/t3-rust-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [gate, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          sparse-checkout: apps/server/package.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS.txt and release-manifest.json
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: |
+          cd dist
+          sha256sum t3-rust-*.tar.gz > SHA256SUMS.txt
+          base_version="$(jq -r .version ../apps/server/package.json)"
+          built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          version="${base_version}-nightly.$(date -u +%Y%m%d%H%M).${COMMIT:0:7}"
+          download="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
+          assets="$(for file in t3-rust-*.tar.gz; do
+            target="${file#t3-rust-}"; target="${target%.tar.gz}"
+            jq -n --arg target "$target" --arg name "$file" --arg url "${download}/${file}" \
+              --arg sha256 "$(sha256sum "$file" | cut -d' ' -f1)" --argjson size "$(stat -c%s "$file")" \
+              '{target: $target, name: $name, url: $url, sha256: $sha256, size: $size}'
+          done | jq -s 'sort_by(.target)')"
+          jq -n --arg channel "$RELEASE_TAG" --arg version "$version" --arg commit "$COMMIT" \
+            --arg builtAt "$built_at" --argjson assets "$assets" \
+            '{channel: $channel, version: $version, commit: $commit, builtAt: $builtAt, assets: $assets}' \
+            > release-manifest.json
+          cat SHA256SUMS.txt release-manifest.json
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+      - name: Publish the rolling nightly-rust release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: |
+          notes="Rolling Rust build of ${SOURCE_REF} at ${COMMIT}. Check with \`t3 update --check\`."
+          if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" \
+              -f sha="$COMMIT" -F force=true > /dev/null
+          else
+            gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --target "$COMMIT" \
+              --prerelease --title "Rust nightly" --notes "$notes"
+          fi
+          # Tarballs first: the manifest must never point at an asset that is not uploaded yet.
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --clobber dist/t3-rust-*.tar.gz
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --clobber \
+            dist/SHA256SUMS.txt dist/release-manifest.json
+          gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --prerelease \
+            --title "Rust nightly ${VERSION}" --notes "$notes"

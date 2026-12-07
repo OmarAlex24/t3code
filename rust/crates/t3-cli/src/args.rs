@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use t3_contracts::auth::AuthEnvironmentScope;
 
+use crate::update::{DEFAULT_MANIFEST_URL, DEFAULT_TIMEOUT_MS, UpdateArgs};
+
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Invocation {
@@ -21,6 +23,8 @@ pub enum Invocation {
     AuthPairingList(PairingListArgs),
     /// Revoke one pairing credential of a T3 home.
     AuthPairingRevoke(PairingRevokeArgs),
+    /// Compare this build against the nightly release, or verify a downloaded tarball.
+    Update(UpdateArgs),
 }
 
 /// The arguments of `t3 pair`.
@@ -121,6 +125,8 @@ pub fn usage() -> String {
 [--label <label>] [--base-url <url>] [--json]",
         "       t3 auth pairing list [--t3-home <dir>] [--json]",
         "       t3 auth pairing revoke <id> [--t3-home <dir>]",
+        "       t3 update [--check] [--manifest-url <url>] [--timeout-ms <ms>] [--json] \
+[--verify <file>]",
         "       t3 [--host <host>] [--port <port>] [--t3-home <dir>] [--web-dist <dir>]",
     ]
     .join("\n")
@@ -139,6 +145,7 @@ pub fn parse(args: Vec<String>) -> Result<Invocation, ArgsError> {
         "--version" => Ok(Invocation::Version),
         "pair" => Ok(Invocation::Pair(parse_pair(Cursor::new(args))?)),
         "auth" => parse_auth(Cursor::new(args)),
+        "update" => Ok(Invocation::Update(parse_update(Cursor::new(args))?)),
         _ => {
             let mut server_args = vec![first];
             server_args.extend(args);
@@ -374,6 +381,33 @@ fn parse_pairing_revoke(mut cursor: Cursor) -> Result<PairingRevokeArgs, ArgsErr
     Ok(PairingRevokeArgs { t3_home, id })
 }
 
+fn parse_update(mut cursor: Cursor) -> Result<UpdateArgs, ArgsError> {
+    let mut update = UpdateArgs {
+        manifest_url: DEFAULT_MANIFEST_URL.to_owned(),
+        timeout_ms: DEFAULT_TIMEOUT_MS,
+        json: false,
+        verify: None,
+    };
+    while let Some(arg) = cursor.args.next() {
+        match arg.as_str() {
+            "--check" => {}
+            "--manifest-url" => update.manifest_url = cursor.value("--manifest-url")?,
+            "--timeout-ms" => {
+                update.timeout_ms = cursor
+                    .value("--timeout-ms")?
+                    .parse()
+                    .ok()
+                    .filter(|ms| *ms > 0)
+                    .ok_or_else(|| ArgsError::usage("--timeout-ms expects a positive integer"))?;
+            }
+            "--json" => update.json = true,
+            "--verify" => update.verify = Some(PathBuf::from(cursor.value("--verify")?)),
+            other => return Err(ArgsError::usage(format!("unknown argument {other}"))),
+        }
+    }
+    Ok(update)
+}
+
 /// Parses one `--scope` value, TS `authScopesFlag`'s element schema.
 fn parse_scope(raw: &str) -> Result<AuthEnvironmentScope, ArgsError> {
     serde_json::from_str::<AuthEnvironmentScope>(&format!("\"{raw}\""))
@@ -546,6 +580,11 @@ mod tests {
             ),
             (vec!["auth", "session"], "session without issue"),
             (vec!["pair", "--ttl"], "pair with a dangling flag"),
+            (
+                vec!["update", "--timeout-ms", "0"],
+                "update with a zero timeout",
+            ),
+            (vec!["update", "--nope"], "update with an unknown flag"),
             (
                 vec!["auth", "session", "issue", "--scope", "nope:nope"],
                 "unknown scope",
