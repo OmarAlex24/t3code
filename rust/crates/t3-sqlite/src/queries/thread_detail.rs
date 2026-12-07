@@ -100,13 +100,25 @@ fn payloads(
         .collect()
 }
 
+/// What a read does when a run fork's source thread has no projection row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingForkSource {
+    /// `ProjectionStore.getThreadProjection`: the read fails, naming the missing source.
+    Fail,
+    /// `ProjectionStore.getThreadRecords`, which the reducer plans against: no fork history is
+    /// read, so the thread keeps its local rows.
+    LocalOnly,
+}
+
 /// Reads the `OrchestrationV2ThreadProjection` of one thread, or `None` when it has no projection.
 ///
 /// # Errors
-/// A failed statement, or a `payload_json` column that does not hold JSON.
+/// A failed statement, a `payload_json` column that does not hold JSON, or (with
+/// [`MissingForkSource::Fail`]) a run fork whose source thread has no projection.
 pub fn load_thread_projection(
     conn: &rusqlite::Connection,
     thread_id: &str,
+    missing_source: MissingForkSource,
 ) -> Result<Option<Map<String, Value>>, SqliteError> {
     // Every SELECT must see one snapshot, like `ProjectionStore`'s `sql.withTransaction`.
     let transaction = if conn.is_autocommit() {
@@ -114,7 +126,7 @@ pub fn load_thread_projection(
     } else {
         None
     };
-    let result = read_thread_projection(conn, thread_id, &HashSet::new());
+    let result = read_thread_projection(conn, thread_id, &HashSet::new(), missing_source);
     match result {
         Ok(projection) => {
             if let Some(transaction) = transaction {
@@ -133,6 +145,7 @@ fn read_thread_projection(
     conn: &rusqlite::Connection,
     thread_id: &str,
     seen: &HashSet<String>,
+    missing_source: MissingForkSource,
 ) -> Result<Option<Map<String, Value>>, SqliteError> {
     let thread: Option<Value> = match conn.query_row(
         "SELECT payload_json FROM orchestration_v2_projection_threads \
@@ -274,6 +287,7 @@ fn read_thread_projection(
         &attempts,
         &turn_items,
         seen,
+        missing_source,
     )?;
 
     let collections: [(&str, Vec<Value>); 15] = [
@@ -493,6 +507,7 @@ fn build_visible_turn_items(
     attempts: &[Value],
     turn_items: &[Value],
     seen: &HashSet<String>,
+    missing_source: MissingForkSource,
 ) -> Result<Vec<Value>, SqliteError> {
     let fork = inherited_run_fork(thread);
     let source = match fork.as_ref() {
@@ -501,7 +516,17 @@ fn build_visible_turn_items(
             let mut seen_with_self = HashSet::with_capacity(seen.len() + 1);
             seen_with_self.insert(thread_id.to_owned());
             seen_with_self.extend(seen.iter().cloned());
-            read_thread_projection(conn, source_thread_id, &seen_with_self)?
+            let source =
+                read_thread_projection(conn, source_thread_id, &seen_with_self, missing_source)?;
+            if source.is_none() && missing_source == MissingForkSource::Fail {
+                return Err(SqliteError::InvalidColumn {
+                    column: "thread_id".to_owned(),
+                    reason: format!(
+                        "no orchestration projection exists for thread {source_thread_id}"
+                    ),
+                });
+            }
+            source
         }
         _ => None,
     };
@@ -850,7 +875,7 @@ mod tests {
         assert!(!ids.is_empty(), "case the golden database holds threads");
         let mut checked = 0;
         for thread_id in &ids {
-            let projection = load_thread_projection(&conn, thread_id)
+            let projection = load_thread_projection(&conn, thread_id, MissingForkSource::Fail)
                 .expect("projection read")
                 .unwrap_or_else(|| panic!("case {thread_id} has a projection"));
             let keys: Vec<&str> = projection.keys().map(String::as_str).collect();
@@ -1098,7 +1123,7 @@ mod tests {
         );
         insert_item(&conn, "thread-fork", "item-3", None, 1);
 
-        let projection = load_thread_projection(&conn, "thread-fork")
+        let projection = load_thread_projection(&conn, "thread-fork", MissingForkSource::Fail)
             .expect("read")
             .expect("the fork has a projection");
         let visible = projection["visibleTurnItems"]
@@ -1189,7 +1214,7 @@ mod tests {
             &fork_thread_payload("thread-side", "thread-src", "run-1", true),
         );
         insert_item(&conn, "thread-side", "item-side", None, 1);
-        let side = load_thread_projection(&conn, "thread-side")
+        let side = load_thread_projection(&conn, "thread-side", MissingForkSource::Fail)
             .expect("read")
             .expect("the side chat has a projection");
         let visible = side["visibleTurnItems"].as_array().expect("visible");
@@ -1208,14 +1233,20 @@ mod tests {
             json!("item-side"),
             "case the side chat's own item"
         );
-        // A fork whose source has no projection stays local, with no marker.
+        // A fork whose source has no projection fails the TS read; the planner's read stays local.
         insert_thread(
             &conn,
             "thread-orphan",
             &fork_thread_payload("thread-orphan", "thread-gone", "run-gone", false),
         );
         insert_item(&conn, "thread-orphan", "item-orphan", None, 1);
-        let orphan = load_thread_projection(&conn, "thread-orphan")
+        let failure = load_thread_projection(&conn, "thread-orphan", MissingForkSource::Fail)
+            .expect_err("the missing source fails the read");
+        assert!(
+            failure.to_string().contains("thread-gone"),
+            "case the error names the source: {failure}"
+        );
+        let orphan = load_thread_projection(&conn, "thread-orphan", MissingForkSource::LocalOnly)
             .expect("read")
             .expect("the orphan fork has a projection");
         let visible = orphan["visibleTurnItems"].as_array().expect("visible");
@@ -1254,9 +1285,11 @@ mod tests {
     #[test]
     fn a_missing_thread_reads_as_none() {
         let (_dir, conn) = fixture();
-        let missing = load_thread_projection(&conn, "thread-that-never-existed").expect("read");
+        let missing =
+            load_thread_projection(&conn, "thread-that-never-existed", MissingForkSource::Fail)
+                .expect("read");
         assert!(missing.is_none(), "case a missing thread has no projection");
-        let empty = load_thread_projection(&conn, "").expect("read");
+        let empty = load_thread_projection(&conn, "", MissingForkSource::Fail).expect("read");
         assert!(empty.is_none(), "case an empty id has no projection");
     }
 

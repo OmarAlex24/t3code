@@ -1122,7 +1122,14 @@ async fn dispatch_command(ctx: &ServerContext, command: &Value) -> Result<Value,
         .pool
         .read({
             let thread_id = thread_id.clone();
-            move |conn| t3_sqlite::queries::thread_detail::load_thread_projection(conn, &thread_id)
+            // The reducer plans against TS `getThreadRecords`, which reads no fork history.
+            move |conn| {
+                t3_sqlite::queries::thread_detail::load_thread_projection(
+                    conn,
+                    &thread_id,
+                    t3_sqlite::queries::thread_detail::MissingForkSource::LocalOnly,
+                )
+            }
         })
         .await
         .map_err(|error: SqliteError| dispatch_failure(&error))?;
@@ -1526,7 +1533,13 @@ async fn get_thread_projection(
         .pool
         .read({
             let thread_id = thread_id.clone();
-            move |conn| t3_sqlite::queries::thread_detail::load_thread_projection(conn, &thread_id)
+            move |conn| {
+                t3_sqlite::queries::thread_detail::load_thread_projection(
+                    conn,
+                    &thread_id,
+                    t3_sqlite::queries::thread_detail::MissingForkSource::Fail,
+                )
+            }
         })
         .await
         .map_err(|error| thread_projection_failure(&thread_id, &error))?;
