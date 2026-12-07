@@ -162,8 +162,14 @@ async function main() {
   // --- rule 2: http --------------------------------------------------------------
   const normalizePath = (p) => p.replace(/:[A-Za-z0-9_]+/g, ":param").replace(/\{[^}]+\}/g, ":param");
   const httpRustRoutes = []; // { method, path, evidence }
-  for (const [path, { code }] of serverFiles) {
-    const re = /\.route\(\s*(?:"([^"]+)"|([A-Z][A-Z0-9_]*))\s*,\s*(get|post|put|delete|patch|head|options|link)\s*\(/g;
+  // The app merges the router modules of t3-rpc (`/oauth/token`, websocket tickets, `/ws`) and
+  // t3-mcp (`/mcp`) into t3-server's, so their non-test routes count as served too.
+  const routerFiles = [
+    ...serverFiles,
+    ...[...files].filter(([p]) => p === NodePath.join("crates", "t3-rpc", "src", "ws.rs") || p.startsWith(NodePath.join("crates", "t3-mcp", "src") + NodePath.sep)),
+  ];
+  for (const [path, { code }] of routerFiles) {
+    const re = /\.route\(\s*(?:"([^"]+)"|([A-Z][A-Z0-9_]*))\s*,\s*(?:axum::routing::)?(get|post|put|delete|patch|head|options|link)\s*\(/g;
     for (const match of code.matchAll(re)) {
       let routePath = match[1];
       if (routePath === undefined) {
@@ -181,8 +187,10 @@ async function main() {
   const matchedRustRoutes = new Set();
   const httpVerifiedEntityIds = new Set();
   for (const entity of [...everdoc.httpRoutes].sort((a, b) => a.id.localeCompare(b.id))) {
-    const [method, ...pathParts] = entity.id.slice("http-route:".length).split(":");
-    const routePath = pathParts.join(":");
+    // The id percent-encodes `:` in params (`%3Ause`); the name keeps the route as written.
+    const space = entity.name.indexOf(" ");
+    const method = entity.name.slice(0, space);
+    const routePath = entity.name.slice(space + 1);
     const rust = httpRustRoutes.find((r) =>
       r.wildcard
         ? method === "GET" && (routePath === "*" || routePath === "/*")
@@ -197,7 +205,14 @@ async function main() {
     if (rust.wildcard) {
       e2eEvidenceHit = e2eEvidence((line) => /httpRequest\("GET",[^\n]*\$\{baseUrl\([^)]*\)\}\/`/.test(line));
     } else {
-      e2eEvidenceHit = e2eEvidence((line) => line.includes(routePath));
+      // A `:param` segment matches any concrete segment the E2E calls it with.
+      const routePattern = new RegExp(
+        routePath
+          .split(/(:[A-Za-z0-9_]+)/)
+          .map((part) => (part.startsWith(":") ? "[A-Za-z0-9_.-]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+          .join("") + "(?![A-Za-z0-9_/-])",
+      );
+      e2eEvidenceHit = e2eEvidence((line) => (routePath.includes(":") ? routePattern.test(line) : line.includes(routePath)));
     }
     const item = { name: entity.name, id: entity.id, rust: rust.evidence };
     if (e2eEvidenceHit) {
@@ -413,7 +428,7 @@ async function main() {
     baselineContentHash: baseline.contentHash,
     rules: [
       "rpc served: method registered via RpcRouter helper in non-test crates/t3-server/src/*.rs; verified: quoted in an E2E script",
-      "http verified: axum .route( in non-test t3-server matched to everdoc http-route by method+path AND path in an E2E script; /{*path} fallback matches GET * or GET /*",
+      "http verified: axum .route( in the non-test routers the app merges (t3-server, t3-rpc ws.rs, t3-mcp) matched to everdoc http-route by method+path AND path in an E2E script; /{*path} fallback matches GET * or GET /*",
       "cli verified: everdoc t3* command whose subcommand words are quoted literals in t3-cli/src/args.rs AND invoked by an E2E script through the t3-cli binary",
       "mcp verified: everdoc mcp-tool name registered in non-test crates/t3-mcp/src/*.rs AND called in an E2E script",
       "env ported: everdoc env-var name read via env::var/var_os (literal or const) in non-test Rust code; .env(\"NAME\", ..) passes to children and is not counted",
