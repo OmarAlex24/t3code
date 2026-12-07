@@ -716,13 +716,16 @@ impl AcpDriver {
         )
     }
 
-    /// Cancels any pending permission and sends the `session/cancel` notification.
+    /// Sends the `session/cancel` notification, then cancels any pending permission.
     async fn interrupt_turn(
         &self,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
         session: &mut AcpSession,
         state: &mut TurnState,
     ) -> Result<(), ProviderError> {
+        // `session/cancel` goes first, like `AcpSessionRuntime.ts`: the agent then answers the
+        // prompt `cancelled` once its pending permission is answered.
+        let _ = session.cancel(&state.session_id).await;
         if let Some(permission) = state.permission.take() {
             let _ = session
                 .connection()
@@ -740,7 +743,6 @@ impl AcpDriver {
                 },
             )?;
         }
-        let _ = session.cancel(&state.session_id).await;
         state.interrupted = true;
         Ok(())
     }

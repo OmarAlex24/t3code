@@ -14,6 +14,8 @@
 //   the turn continues based on the selected option.
 // - `acp-interrupt`: the prompt streams one chunk, then waits for `session/cancel`; the cancel
 //   ends the prompt with `stopReason: "cancelled"`.
+// - `acp-bad-utf8`: the prompt streams one chunk, writes a raw line of invalid UTF-8 bytes,
+//   then streams a second chunk and ends the prompt.
 // - `acp-crash`: the prompt streams one chunk, then writes to stderr and exits nonzero.
 //
 // Pi modes:
@@ -22,12 +24,16 @@
 // - `pi-approval`: the prompt opens an `extension_ui_request` (`confirm`) and waits for the
 //   `extension_ui_response` before finishing.
 // - `pi-interrupt`: the prompt waits for the driver's `abort`, then emits `agent_end`.
+// - `pi-replay`: plays the recorded transcript named by `T3_MOCK_TRANSCRIPT` over stdio:
+//   each `expect_outbound` consumes the driver's next stdin line (remembering command ids so
+//   recorded `response` frames are rewritten with them), each `emit_inbound` is written to
+//   stdout, and the replay stops after the first `agent_end`.
 // - `pi-crash`: the prompt writes to stderr and exits nonzero.
 //
 // When `T3_MOCK_TRACE` names a file, every received frame (plus progress markers) is appended
 // to it as one JSON line, so tests can synchronize on the mock's state.
 
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const mode = process.env.T3_MOCK_MODE ?? process.argv[2] ?? "";
@@ -51,6 +57,7 @@ const rl = createInterface({ input: process.stdin });
 let acpSessionId = "acp-session-1";
 let acpPromptCancelled = false;
 let acpPromptDone = false;
+let acpPermissionCancelled = false;
 
 function acpUpdate(update) {
   send({
@@ -91,6 +98,11 @@ function acpAnswerPermission(message) {
       sessionUpdate: "agent_message_chunk",
       content: { type: "text", text: "cancelled" },
     });
+    // The driver sends `session/cancel` before the cancelled outcome, so the prompt ends cancelled.
+    acpPermissionCancelled = true;
+    trace({ marker: "acp-permission-cancelled" });
+    acpFinishPrompt("cancelled");
+    return;
   }
   acpFinishPrompt("end_turn");
 }
@@ -139,6 +151,20 @@ function handleAcp(message) {
         });
         process.stderr.write("mock acp crash\n");
         process.exit(3);
+        return;
+      }
+      if (mode === "acp-bad-utf8") {
+        acpUpdate({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "first" },
+        });
+        // A raw line of invalid UTF-8 between the two chunks; the driver must skip it.
+        process.stdout.write(Buffer.from([0xff, 0xfe, 0x0a]));
+        acpUpdate({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "second" },
+        });
+        acpFinishPrompt("end_turn");
         return;
       }
       if (mode === "acp-permission") {
@@ -202,7 +228,10 @@ function handleAcp(message) {
       break;
     }
     case "session/cancel":
-      if (mode === "acp-interrupt" && !acpPromptDone) {
+      if (
+        (mode === "acp-interrupt" || (mode === "acp-permission" && acpPermissionCancelled)) &&
+        !acpPromptDone
+      ) {
         acpFinishPrompt("cancelled");
       }
       break;
@@ -322,9 +351,86 @@ function handlePi(frame) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Pi replay
+// ---------------------------------------------------------------------------
+
+const stdinQueue = [];
+let stdinWaiter = null;
+
+function offerStdinLine(line) {
+  if (stdinWaiter) {
+    const waiter = stdinWaiter;
+    stdinWaiter = null;
+    waiter(line);
+    return;
+  }
+  stdinQueue.push(line);
+}
+
+function drainStdinLine() {
+  return stdinQueue.length > 0 ? stdinQueue.shift() : null;
+}
+
+async function readStdinLine() {
+  const queued = drainStdinLine();
+  if (queued !== null) return queued;
+  return new Promise((resolve) => {
+    stdinWaiter = resolve;
+    const timer = setTimeout(() => {
+      if (stdinWaiter === resolve) stdinWaiter = null;
+      resolve(null);
+    }, 10_000);
+    timer.unref();
+  });
+}
+
+async function runPiReplay(transcriptPath) {
+  const records = readFileSync(transcriptPath, "utf8")
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line));
+  // The id the driver actually sent per command name; recorded `response` frames are
+  // rewritten with it so the driver matches them.
+  const sentIds = new Map();
+  let firstExpect = true;
+  for (const record of records) {
+    if (record.type === "expect_outbound") {
+      const frame = record.frame ?? {};
+      if (frame.type === "process_start") continue;
+      // The recorded session sends commands this driver never sends, so only the first
+      // command is awaited; the rest are consumed opportunistically from the queue.
+      const line = firstExpect ? await readStdinLine() : drainStdinLine();
+      firstExpect = false;
+      if (line === null) continue;
+      let command;
+      try {
+        command = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      trace(command);
+      if (command && typeof command.id !== "undefined" && typeof command.type === "string") {
+        sentIds.set(command.type, command.id);
+      }
+    } else if (record.type === "emit_inbound") {
+      let frame = record.frame;
+      if (frame.type === "response" && sentIds.has(frame.command)) {
+        frame = { ...frame, id: sentIds.get(frame.command) };
+      }
+      send(frame);
+      if (frame.type === "agent_end") break;
+    }
+  }
+}
+
 rl.on("line", (line) => {
   line = line.trim();
   if (!line) return;
+  if (mode === "pi-replay") {
+    offerStdinLine(line);
+    return;
+  }
   let frame;
   try {
     frame = JSON.parse(line);
@@ -335,3 +441,10 @@ rl.on("line", (line) => {
   if (mode.startsWith("acp")) handleAcp(frame);
   else handlePi(frame);
 });
+
+if (mode === "pi-replay") {
+  runPiReplay(process.env.T3_MOCK_TRANSCRIPT ?? "").catch((error) => {
+    process.stderr.write(`pi replay failed: ${error}\n`);
+    process.exit(1);
+  });
+}

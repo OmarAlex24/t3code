@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use t3_provider::drivers::{
     ApprovalBroker, ApprovalDecision,
     acp_driver::{AcpAgentKind, AcpDriver, AcpDriverConfig},
@@ -112,6 +112,16 @@ fn assistant_text(events: &[ProviderRuntimeEvent]) -> String {
     text
 }
 
+fn reasoning_text(events: &[ProviderRuntimeEvent]) -> String {
+    let mut text = String::new();
+    for event in events {
+        if let ProviderRuntimeEvent::ReasoningDelta { text: chunk, .. } = event {
+            text.push_str(chunk);
+        }
+    }
+    text
+}
+
 async fn wait_for_trace(trace_path: &Path, needle: &str) -> String {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
@@ -129,6 +139,56 @@ async fn wait_for_trace(trace_path: &Path, needle: &str) -> String {
 
 fn trace_file() -> tempfile::NamedTempFile {
     tempfile::NamedTempFile::new().expect("a temp trace file")
+}
+
+fn pi_transcript() -> PathBuf {
+    PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/server/src/orchestration-v2/testkit/fixtures/provider_thread_resume/pi_transcript.ndjson"
+    ))
+}
+
+/// The `text_delta` and `thinking_delta` streams the recorded transcript plays in its first
+/// turn (everything up to the first `agent_end`), concatenated.
+fn transcript_first_turn_deltas() -> (String, String) {
+    let contents =
+        std::fs::read_to_string(pi_transcript()).expect("the pi transcript fixture exists");
+    let mut assistant = String::new();
+    let mut reasoning = String::new();
+    let mut checked = 0usize;
+    for line in contents.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let record: Value = serde_json::from_str(line).expect("transcript lines are JSON");
+        if record.get("type").and_then(Value::as_str) != Some("emit_inbound") {
+            continue;
+        }
+        let frame = &record["frame"];
+        match frame.get("type").and_then(Value::as_str) {
+            Some("agent_end") => break,
+            Some("message_update") => {
+                let event = &frame["assistantMessageEvent"];
+                let delta = event
+                    .get("delta")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                match event.get("type").and_then(Value::as_str) {
+                    Some("text_delta") => assistant.push_str(delta),
+                    Some("thinking_delta") => reasoning.push_str(delta),
+                    _ => {}
+                }
+                checked += 1;
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        checked > 0,
+        "the transcript's first turn carries message_update frames"
+    );
+    (assistant, reasoning)
 }
 
 fn acp_config(trace: &Path, mode: &str) -> AcpDriverConfig {
@@ -471,6 +531,135 @@ async fn acp_interrupt_cancels_the_prompt_and_reports_interrupted() {
 }
 
 #[tokio::test]
+async fn acp_interrupt_while_permission_is_pending_replies_cancelled() {
+    require_node!();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let trace = trace_file();
+        let approvals = ApprovalBroker::new();
+        let driver = AcpDriver::new(
+            acp_config(trace.path(), "acp-permission"),
+            approvals.clone(),
+        );
+        let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let (interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+        let handle = tokio::spawn(async move {
+            driver
+                .run_turn(request("delete everything", None), events_tx, interrupt_rx)
+                .await
+        });
+
+        let request_id = loop {
+            if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } =
+                recv_event(&mut events).await
+            {
+                break request_id;
+            }
+        };
+        // Let the driver register the pending permission before the interrupt lands.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        interrupt_tx
+            .send(true)
+            .expect("the watch receiver is alive");
+
+        let events = collect_until_terminal(&mut events, handle).await;
+
+        assert!(
+            find(&events, |event| {
+                matches!(event, ProviderRuntimeEvent::TurnInterrupted)
+            })
+            .is_some()
+        );
+        assert!(
+            find(&events, |event| {
+                matches!(
+                    event,
+                    ProviderRuntimeEvent::TurnCompleted { .. }
+                        | ProviderRuntimeEvent::TurnFailed { .. }
+                )
+            })
+            .is_none()
+        );
+        assert!(
+            find(&events, |event| {
+                matches!(event, ProviderRuntimeEvent::ApprovalResolved { request_id: id, decision }
+                    if id == &request_id && *decision == ApprovalDecision::Cancel)
+            })
+            .is_some(),
+            "the interrupt resolves the pending permission with Cancel"
+        );
+        assert!(
+            approvals.pending_ids().is_empty(),
+            "the broker keeps no pending ids, got {:?}",
+            approvals.pending_ids()
+        );
+
+        let trace_contents = wait_for_trace(trace.path(), "session/cancel").await;
+        let frames: Vec<Value> = trace_contents
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .collect();
+        let answers: Vec<&Value> = frames
+            .iter()
+            .filter(|frame| {
+                frame.get("id") == Some(&Value::from("perm-1")) && frame.get("method").is_none()
+            })
+            .collect();
+        assert_eq!(
+            answers.len(),
+            1,
+            "the mock saw exactly one permission answer; trace: {trace_contents}"
+        );
+        assert_eq!(
+            answers[0].get("result"),
+            Some(&json!({ "outcome": { "outcome": "cancelled" } })),
+            "the interrupt answers the pending permission with cancelled"
+        );
+        assert!(
+            frames
+                .iter()
+                .any(|frame| { frame.get("method") == Some(&Value::from("session/cancel")) }),
+            "the driver sent session/cancel: {trace_contents}"
+        );
+    })
+    .await
+    .expect("the test finishes within 60s");
+}
+
+#[tokio::test]
+async fn acp_tolerates_invalid_utf8_on_stdout() {
+    require_node!();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let trace = trace_file();
+        let approvals = ApprovalBroker::new();
+        let driver = AcpDriver::new(acp_config(trace.path(), "acp-bad-utf8"), approvals);
+        let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let (_interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+        let handle = tokio::spawn(async move {
+            driver
+                .run_turn(request("hello", None), events_tx, interrupt_rx)
+                .await
+        });
+
+        let events = collect_until_terminal(&mut events, handle).await;
+
+        assert!(
+            find(&events, |event| {
+                matches!(event, ProviderRuntimeEvent::TurnCompleted { .. })
+            })
+            .is_some(),
+            "the invalid UTF-8 line does not end the turn"
+        );
+        assert_eq!(
+            assistant_text(&events),
+            "firstsecond",
+            "both chunks arrive around the invalid line"
+        );
+    })
+    .await
+    .expect("the test finishes within 60s");
+}
+
+#[tokio::test]
 async fn acp_crash_reports_turn_failed() {
     require_node!();
     let trace = trace_file();
@@ -738,28 +927,104 @@ async fn pi_crash_reports_turn_failed_with_the_stderr_tail() {
 }
 
 #[tokio::test]
+async fn pi_replays_the_recorded_provider_thread_resume_transcript() {
+    require_node!();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        make_executable(mock().as_path());
+        let trace = trace_file();
+        let approvals = ApprovalBroker::new();
+        let mut config = pi_config(trace.path(), "pi-replay");
+        config.env.push((
+            "T3_MOCK_TRANSCRIPT".to_owned(),
+            pi_transcript().to_string_lossy().into_owned(),
+        ));
+        let driver = PiDriver::new(config, approvals);
+        let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let (_interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+        let handle = tokio::spawn(async move {
+            driver
+                .run_turn(
+                    request(
+                        "Respond with exactly: provider thread resume fixture first turn complete",
+                        None,
+                    ),
+                    events_tx,
+                    interrupt_rx,
+                )
+                .await
+        });
+
+        let events = collect_until_terminal(&mut events, handle).await;
+        let (expected_assistant, expected_reasoning) = transcript_first_turn_deltas();
+
+        assert!(
+            find(&events, |event| {
+                matches!(event, ProviderRuntimeEvent::TurnCompleted { .. })
+            })
+            .is_some(),
+            "the replayed transcript ends the turn with TurnCompleted"
+        );
+        assert_eq!(
+            assistant_text(&events),
+            expected_assistant,
+            "the assistant deltas replay the transcript's text_delta stream"
+        );
+        let reasoning_events = events
+            .iter()
+            .filter(|event| matches!(event, ProviderRuntimeEvent::ReasoningDelta { .. }))
+            .count();
+        assert!(
+            reasoning_events > 0,
+            "the replay emitted at least one ReasoningDelta"
+        );
+        assert_eq!(
+            reasoning_text(&events),
+            expected_reasoning,
+            "the reasoning deltas replay the transcript's thinking_delta stream"
+        );
+    })
+    .await
+    .expect("the test finishes within 60s");
+}
+
+#[tokio::test]
 async fn drivers_report_their_kinds() {
     require_node!();
     let approvals = ApprovalBroker::new();
-    assert_eq!(
-        AcpDriver::new(
-            acp_config(Path::new("/dev/null"), "acp-happy"),
-            approvals.clone()
-        )
-        .kind(),
-        "acpRegistry"
+    let registry_driver = AcpDriver::new(
+        acp_config(Path::new("/dev/null"), "acp-happy"),
+        approvals.clone(),
     );
+    assert_eq!(registry_driver.kind(), "acpRegistry");
     assert_eq!(
-        AcpDriver::new(
-            AcpDriverConfig {
-                agent: AcpAgentKind::Kiro,
-                ..AcpDriverConfig::default()
-            },
-            approvals.clone()
-        )
-        .kind(),
-        "kiro"
+        registry_driver.native_metadata(),
+        json!({ "itemIdentityVersion": 2 })
     );
+    let kiro_driver = AcpDriver::new(
+        AcpDriverConfig {
+            agent: AcpAgentKind::Kiro,
+            ..AcpDriverConfig::default()
+        },
+        approvals.clone(),
+    );
+    assert_eq!(kiro_driver.kind(), "kiro");
+    assert_eq!(kiro_driver.native_metadata(), json!({}));
+    let antigravity_driver = AcpDriver::new(
+        AcpDriverConfig {
+            agent: AcpAgentKind::Antigravity,
+            ..AcpDriverConfig::default()
+        },
+        approvals.clone(),
+    );
+    assert_eq!(antigravity_driver.native_metadata(), json!({}));
+    let fx_driver = AcpDriver::new(
+        AcpDriverConfig {
+            agent: AcpAgentKind::Fx,
+            ..AcpDriverConfig::default()
+        },
+        approvals.clone(),
+    );
+    assert_eq!(fx_driver.native_metadata(), json!({}));
     assert_eq!(
         PiDriver::new(PiDriverConfig::default(), approvals).kind(),
         "pi"
