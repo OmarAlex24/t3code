@@ -2,15 +2,16 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-07T06:39:22Z",
+  "updatedAt": "2026-12-07T08:57:56Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "2cc0a99670"
+    "commit": "06f2058d54"
   },
   "current": {
-    "phase": "F3"
+    "phase": "F3",
+    "wave": "3A"
   },
   "phases": [
     {
@@ -971,7 +972,85 @@
     },
     {
       "id": "F3",
-      "status": "pending"
+      "status": "in_progress",
+      "title": "Providers/CLI",
+      "weight": 20,
+      "summary": "Wave 3A: the first live agent turn in Rust, PTY terminals, VCS and workspace files; 33 live RPCs.",
+      "waves": [
+        {
+          "id": "3A",
+          "title": "Turns, PTY, VCS",
+          "status": "done",
+          "closedAt": "2026-12-07T08:57:56Z",
+          "review": {
+            "id": "adversarial-3a",
+            "status": "pending",
+            "reviewer": "Gemini 4 Neon (cross-provider)"
+          },
+          "tickets": [
+            {
+              "id": "F3-01",
+              "title": "t3-provider: driver-neutral turn traits, Replay (dev) driver (acpRegistry kind), runtime-event -> DomainEvent projector matching the simple/pi golden provider sequence, EffectWorker bridge for provider-turn.start / provider-turn.interrupt, and the shared ACP JSON-RPC 2.0 stdio engine (process-group cleanup) tested against a subprocess mock agent",
+              "worker": "pi-1",
+              "crate": "t3-provider",
+              "golden": {
+                "passed": 23,
+                "total": 23
+              },
+              "tests": {
+                "passed": 14,
+                "total": 14
+              },
+              "status": "done"
+            },
+            {
+              "id": "F3-02",
+              "title": "t3-pty native PTY manager (portable-pty, process-group close, bounded history, sequenced broadcast) and the 7 terminal.* RPCs: open, attach, observe, write, resize, clear, close",
+              "worker": "pi-2",
+              "crate": "t3-pty, t3-server",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 36,
+                "total": 36
+              },
+              "status": "done"
+            },
+            {
+              "id": "F3-03",
+              "title": "t3-git::vcs (ref validation, --end-of-options, lossy UTF-8, managed worktrees) and the 9 vcs.* RPCs: init, refreshStatus, refreshBranch, listRefs, createRef, switchRef, pull, createWorktree, removeWorktree",
+              "worker": "pi-3",
+              "crate": "t3-git, t3-server",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 14,
+                "total": 14
+              },
+              "status": "done"
+            },
+            {
+              "id": "F3-04",
+              "title": "projects.listEntries, searchEntries, searchContents, listIgnoredFiles, readFile, writeFile and filesystem.browse, getMetadata, with canonical path containment (symlink and .. escapes rejected); ensureScratch, createNew and createFromThread stay fail-closed",
+              "worker": "pi-4",
+              "crate": "t3-server",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 20,
+                "total": 20
+              },
+              "status": "done"
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "F4",
@@ -1018,17 +1097,17 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 384,
-      "total": 384
+      "passed": 472,
+      "total": 472
     },
     "goldenVectors": {
       "passed": 15247,
       "total": 15247
     },
-    "localShare": 0.908,
+    "localShare": 0.911,
     "e2eChecks": {
-      "passed": 76,
-      "total": 76,
+      "passed": 98,
+      "total": 98,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     }
   },
@@ -1040,15 +1119,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 384,
-    "rustTestBinaries": 39,
+    "rustTestsPassing": 472,
+    "rustTestBinaries": 47,
     "goldenFixtureFiles": 21,
     "goldenFixtureFilesVerified": 21,
     "goldenCasesVerified": 15247,
-    "rustLinesInCrates": 60160,
-    "rustLinesByPiWorkers": 51903,
-    "rustLinesByCoordinator": 5238,
-    "piShareOfRustLines": 0.908,
+    "rustLinesInCrates": 73681,
+    "rustLinesByPiWorkers": 64415,
+    "rustLinesByCoordinator": 6255,
+    "piShareOfRustLines": 0.911,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -1639,6 +1718,58 @@
         "modelMs": 1639431,
         "lastExitCode": 0,
         "cacheHitRatio": 0.972
+      },
+      "F3-01": {
+        "attempts": 1,
+        "turns": 251,
+        "toolCalls": 270,
+        "inputTokens": 593042,
+        "outputTokens": 243116,
+        "cacheReadTokens": 15705408,
+        "reasoningTokens": 138862,
+        "wallSeconds": 6737,
+        "modelMs": 5779610,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.964
+      },
+      "F3-02": {
+        "attempts": 1,
+        "turns": 154,
+        "toolCalls": 163,
+        "inputTokens": 245190,
+        "outputTokens": 109932,
+        "cacheReadTokens": 9883712,
+        "reasoningTokens": 37324,
+        "wallSeconds": 4457,
+        "modelMs": 3641306,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.976
+      },
+      "F3-03": {
+        "attempts": 1,
+        "turns": 224,
+        "toolCalls": 227,
+        "inputTokens": 311206,
+        "outputTokens": 124698,
+        "cacheReadTokens": 14688448,
+        "reasoningTokens": 28937,
+        "wallSeconds": 4824,
+        "modelMs": 3895699,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.979
+      },
+      "F3-04": {
+        "attempts": 1,
+        "turns": 111,
+        "toolCalls": 124,
+        "inputTokens": 206385,
+        "outputTokens": 93454,
+        "cacheReadTokens": 6615712,
+        "reasoningTokens": 25436,
+        "wallSeconds": 3581,
+        "modelMs": 3188689,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.97
       }
     },
     "passes": {
@@ -1771,19 +1902,32 @@
         "workerWallSecondsSum": 5273,
         "waveWallSeconds": 2042,
         "circuitBreakerTrips": 0
+      },
+      "wave-3a": {
+        "tickets": 4,
+        "attempts": 4,
+        "turns": 740,
+        "toolCalls": 784,
+        "inputTokens": 1355823,
+        "outputTokens": 571200,
+        "reasoningTokens": 230559,
+        "cacheReadTokens": 46893280,
+        "workerWallSecondsSum": 19599,
+        "waveWallSeconds": 6737,
+        "circuitBreakerTrips": 0
       }
     },
     "totals": {
-      "tickets": 45,
-      "attempts": 50,
-      "turns": 4436,
-      "toolCalls": 4776,
-      "inputTokens": 7419295,
-      "outputTokens": 2460736,
-      "reasoningTokens": 1184338,
-      "cacheReadTokens": 251312224,
-      "workerWallSecondsSum": 92616,
-      "waveWallSeconds": 36229,
+      "tickets": 49,
+      "attempts": 54,
+      "turns": 5176,
+      "toolCalls": 5560,
+      "inputTokens": 8775118,
+      "outputTokens": 3031936,
+      "reasoningTokens": 1414897,
+      "cacheReadTokens": 298205504,
+      "workerWallSecondsSum": 112215,
+      "waveWallSeconds": 42966,
       "circuitBreakerTrips": 2
     },
     "escalations": [
@@ -1891,6 +2035,26 @@
         "ticket": "R2B-RPC-BUS",
         "lines": 43,
         "reason": "a missing fork source failed TS getThreadProjection but read as local-only in Rust (found by the live TS-vs-Rust fork differential); dispatch keeps the lenient read like TS getThreadRecords; clippy size limits"
+      },
+      {
+        "ticket": "F3-01",
+        "lines": 231,
+        "reason": "replay sessions carried empty capabilities (TS client failed to decode getThreadProjection: Missing key capabilities.sessions); later provider-thread updates dropped the attached nativeThreadRef and set a conversation head acpRegistry never sets, found once the golden test compared nested keys; a dropped turn left its driver task and interrupt registered (worker-shutdown orphan)"
+      },
+      {
+        "ticket": "F3-02",
+        "lines": 83,
+        "reason": "terminal close joined the PTY reader, so a setsid daemon holding the PTY stalled close (301 s) and Drop; close blocked an async worker; background-job close test added"
+      },
+      {
+        "ticket": "F3-03",
+        "lines": 29,
+        "reason": "vcs.pull answered fast-forwarded/up-to-date instead of pulled/skipped_up_to_date (caught by the TS RpcClient decode); refreshStatus fetch had no timeout (TS kills it after 5 s)"
+      },
+      {
+        "ticket": "F3-04",
+        "lines": 26,
+        "reason": "projects.writeFile followed a dangling symlink out of the workspace (canonicalize fell back to parent + name); readFile read whole files before its 1 MiB cap"
       }
     ],
     "sccache": {
@@ -1972,8 +2136,8 @@
     }
   },
   "parity": {
-    "measuredAt": "2026-12-07T05:07:48Z",
-    "commit": "b4b9c124bb",
+    "measuredAt": "2026-12-07T08:57:56Z",
+    "commit": "06f2058d54",
     "baselineContentHash": "622a4d01b97f1fcfeb4deaf9bdaae42a",
     "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
     "surfaces": [
@@ -1993,8 +2157,8 @@
       },
       {
         "id": "rpc",
-        "ported": 9,
-        "note": "server.getConfig, server.probe, subscribeServerConfig, orchestration.getArchivedShellSnapshot, orchestration.subscribeShell (snapshot, synchronized marker, Interrupt, live thread.updated/thread.removed deltas), orchestration.dispatchCommand (reducer -> EventSink, idempotent replays, typed rejections), orchestration.getThreadProjection, orchestration.getThreadTitles and projects.mutate, each decoded by the real TS client against a TS-seeded database. The 265 other methods are scope-checked and fail closed.",
+        "ported": 33,
+        "note": "Phase 2's 9 (server.getConfig, server.probe, subscribeServerConfig, orchestration.getArchivedShellSnapshot, orchestration.subscribeShell, orchestration.dispatchCommand, orchestration.getThreadProjection, orchestration.getThreadTitles, projects.mutate) plus wave 3A's 24: terminal.open, attach, observe, write, resize, clear and close; vcs.init, refreshStatus, refreshBranch, listRefs, createRef, switchRef, pull, createWorktree and removeWorktree; projects.listEntries, searchEntries, searchContents, listIgnoredFiles, readFile and writeFile; filesystem.browse and getMetadata. Each is decoded by the real TS client against the live binary, and message.dispatch now runs a live Replay (dev) turn through the EffectWorker. projects.ensureScratch, createNew and createFromThread and the other 241 methods are scope-checked and fail closed.",
         "criterion": "RPC methods the Rust t3-server serves and the real TS RpcClient (WsRpcGroup, RpcSerialization.layerJson) verifies end to end in smoke-ts-client-vs-rust.ts.",
         "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
@@ -2061,8 +2225,8 @@
         "id": "providers",
         "title": "Pure providers",
         "phase": "F3",
-        "status": "pending",
-        "body": "Provider adapters as pure Rust over the same CLIs and agents, plus the t3 binary as a drop-in for the Node server.",
+        "status": "in_progress",
+        "body": "Provider adapters as pure Rust over the same CLIs and agents, plus the t3 binary as a drop-in for the Node server. Wave 3A landed the driver-neutral turn interface, the EffectWorker bridge, the shared ACP JSON-RPC engine and the in-process Replay (dev) driver; none of the 10 shipped adapters is ported yet.",
         "gate": {
           "label": "provider adapters ported",
           "passed": 0,
