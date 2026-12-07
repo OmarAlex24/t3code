@@ -35,6 +35,7 @@ pub(crate) fn test_context(home: &std::path::Path) -> Arc<ServerContext> {
         desktop_readiness_secret: None,
         shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
+        effects_available: Arc::new(tokio::sync::Notify::new()),
     })
 }
 

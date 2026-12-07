@@ -8,6 +8,7 @@ pub mod handlers_projects_fs;
 pub mod handlers_terminal;
 pub mod handlers_vcs;
 pub mod http;
+pub mod provider_runtime;
 pub mod shell_bus;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -135,6 +136,7 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
             .and_then(|envelope| envelope.desktop_readiness_secret.clone()),
         shell_bus: Arc::new(shell_bus::ShellBus::new()),
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
+        effects_available: Arc::new(tokio::sync::Notify::new()),
     });
     let rpc = RpcState {
         auth: Arc::new(
@@ -154,6 +156,8 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
         router: Arc::new(rpc_router(&ctx)),
     };
 
+    let effect_workers = provider_runtime::start(&ctx);
+
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(listener, http::app(Arc::clone(&ctx), rpc))
         .with_graceful_shutdown(async move {
@@ -169,6 +173,8 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
             let _ = tokio::time::timeout(SHUTDOWN_GRACE, &mut server).await;
         }
     }
+    // Every effect loop stops before the database lock is released: no task outlives the server.
+    effect_workers.shutdown(SHUTDOWN_GRACE).await;
     drop(ownership_lock);
     Ok(bootstrap::EXIT_OK)
 }

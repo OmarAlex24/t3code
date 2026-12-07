@@ -50,6 +50,8 @@ pub struct ServerContext {
     pub shell_bus: Arc<crate::shell_bus::ShellBus>,
     /// Open PTY sessions behind the `terminal.*` RPCs.
     pub terminals: Arc<t3_pty::manager::TerminalManager>,
+    /// Wakes the EffectWorker loops when a commit enqueued outbox effects.
+    pub effects_available: Arc<tokio::sync::Notify>,
 }
 
 /// The pieces of a [`ServerConfig`] that are not derived from the state database.
@@ -713,7 +715,7 @@ fn probe() -> Result<Value, ServerError> {
 }
 
 /// The host clock as an ISO instant (`DateTime.formatIso`).
-fn now_iso() -> Result<String, ServerError> {
+pub(crate) fn now_iso() -> Result<String, ServerError> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|cause| ServerError::Invalid {
@@ -1053,6 +1055,7 @@ fn plan_command(
     state: &ThreadState,
     command: &Value,
     now: &str,
+    workspace_cwd: Option<&str>,
 ) -> Result<Decision, OrchestratorError> {
     let mut event_ids = Vec::new();
     let mut effect_ids = Vec::new();
@@ -1061,8 +1064,8 @@ fn plan_command(
             now: now.to_owned(),
             event_ids: event_ids.clone(),
             effect_ids: effect_ids.clone(),
-            provider_drivers: BTreeMap::new(),
-            workspace_cwd: None,
+            provider_drivers: t3_provider::registry::provider_drivers(),
+            workspace_cwd: workspace_cwd.map(str::to_owned),
         };
         match decide(state, command, &context) {
             Ok(decision) => return Ok(decision),
@@ -1126,8 +1129,9 @@ async fn dispatch_command(ctx: &ServerContext, command: &Value) -> Result<Value,
     let state = ThreadState {
         thread: planning_projection(ctx, &thread_id).await?,
     };
+    let workspace_cwd = project_workspace_root(ctx, state.thread.as_ref()).await?;
     let now = now_iso().map_err(|error| rpc_defect(&error))?;
-    let plan = match plan_command(&state, command, &now) {
+    let plan = match plan_command(&state, command, &now, workspace_cwd.as_deref()) {
         Ok(decision) => decision,
         // A command this port does not plan commits nothing, so the client may fix it and resend.
         Err(error @ OrchestratorError::Unsupported { .. }) => {
@@ -1211,7 +1215,33 @@ async fn dispatch_command(ctx: &ServerContext, command: &Value) -> Result<Value,
     ctx.shell_bus
         .publish_after(Some(committed_after), &items)
         .await;
+    ctx.effects_available.notify_waiters();
     dispatch_result(sequence)
+}
+
+/// The workspace a run of the thread works in when it has no worktree: its project's root.
+async fn project_workspace_root(
+    ctx: &ServerContext,
+    projection: Option<&Map<String, Value>>,
+) -> Result<Option<String>, RpcFailure> {
+    let Some(project_id) = projection
+        .and_then(|projection| projection.get("thread"))
+        .and_then(|thread| thread.get("projectId"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return Ok(None);
+    };
+    let row = ctx
+        .pool
+        .read(move |conn| t3_sqlite::queries::projects::read_project_row(conn, &project_id))
+        .await
+        .map_err(|error: SqliteError| dispatch_failure(&error))?;
+    Ok(row.and_then(|row| {
+        row.get("workspaceRoot")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }))
 }
 
 /// The projection a command plans against: TS `getThreadRecords`, which reads no fork history.
@@ -1233,7 +1263,7 @@ async fn planning_projection(
 }
 
 /// `shellStreamItemFromThreadShell`: an archived thread's shell is its removal, otherwise its delta.
-fn thread_shell_item(shell: &Value, sequence: i64) -> Value {
+pub(crate) fn thread_shell_item(shell: &Value, sequence: i64) -> Value {
     let archived = shell
         .get("archivedAt")
         .is_some_and(serde_json::Value::is_string);
@@ -1328,7 +1358,7 @@ fn dispatch_failure(error: &SqliteError) -> RpcFailure {
 }
 
 /// A rejected receipt the event sink refused to store: the write failed, so nothing committed.
-fn sink_write_failure(error: &EventSinkError) -> SqliteError {
+pub(crate) fn sink_write_failure(error: &EventSinkError) -> SqliteError {
     SqliteError::InvalidColumn {
         column: "orchestration_command_receipts".to_owned(),
         reason: error.to_string(),
@@ -1659,6 +1689,7 @@ mod tests {
             desktop_readiness_secret: Some("secret".to_owned()),
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
+            effects_available: Arc::new(tokio::sync::Notify::new()),
         });
         (dir, ctx)
     }
@@ -2070,6 +2101,7 @@ mod shell_tests {
             desktop_readiness_secret: Some("secret".to_owned()),
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
+            effects_available: Arc::new(tokio::sync::Notify::new()),
         });
         (dir, ctx)
     }
@@ -2365,6 +2397,7 @@ mod dispatch_tests {
             desktop_readiness_secret: Some("secret".to_owned()),
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
+            effects_available: Arc::new(tokio::sync::Notify::new()),
         });
         (dir, ctx)
     }

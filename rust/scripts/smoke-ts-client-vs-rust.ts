@@ -2353,6 +2353,414 @@ try {
       );
     }),
   );
+  // ---------------------------------------------------------------------------
+  // Wave 3A: a live Replay (dev) turn through the EffectWorker, PTY terminals, VCS, and
+  // workspace files, each answered by Rust and decoded by the real TS client.
+  // ---------------------------------------------------------------------------
+  const wave3aRoot = NodeFS.mkdtempSync(NodePath.join(t3Home, "wave3a-"));
+  const narrow3a = await exchangeToken(thirdPort, authContracts.AuthOrchestrationReadScope);
+  const narrow3aTicket = await mintTicket(thirdPort, narrow3a.access_token);
+  await withClient(thirdPort, Redacted.value(narrow3aTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const denied = yield* Effect.result(
+        client["terminal.open"]({ threadId: "t-narrow", terminalId: "term-1", cwd: wave3aRoot }),
+      );
+      record(
+        "narrow token terminal.open refused",
+        "EnvironmentAuthorizationError equal to TS rpcAuthorizationError(terminal:operate)",
+        Result.isFailure(denied) &&
+          eqJson(wire(denied.failure), {
+            _tag: "EnvironmentAuthorizationError",
+            message: "The authenticated token is missing required scope: terminal:operate.",
+            ...authContracts.authScopeRequiredResponse(authContracts.AuthTerminalOperateScope),
+          }),
+        `error=${Result.isFailure(denied) ? JSON.stringify(denied.failure) : "succeeded"}`,
+      );
+      const writeDenied = yield* Effect.result(
+        client["projects.writeFile"]({ cwd: wave3aRoot, relativePath: "x.txt", contents: "x" }),
+      );
+      record(
+        "narrow token projects.writeFile refused",
+        "EnvironmentAuthorizationError for filesystem:write",
+        Result.isFailure(writeDenied) &&
+          (writeDenied.failure as any)._tag === "EnvironmentAuthorizationError",
+        `error=${Result.isFailure(writeDenied) ? JSON.stringify(writeDenied.failure) : "succeeded"}`,
+      );
+    }),
+  );
+  const full3a = await exchangeToken(thirdPort);
+  const full3aTicket = await mintTicket(thirdPort, full3a.access_token);
+  await withClient(thirdPort, Redacted.value(full3aTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      // --- Live turn: dispatch -> reducer -> EventSink -> EffectWorker -> t3-provider replay.
+      const TURN_THREAD = "thread-replay-turn-e2e";
+      const TURN_TEXT = "Hello from the TS client";
+      const items: any[] = [];
+      const synced = yield* Deferred.make();
+      yield* Effect.forkChild(
+        client["orchestration.subscribeShell"]({ requestCompletionMarker: true }).pipe(
+          Stream.runForEach((item: any) =>
+            Effect.sync(() => items.push(item)).pipe(
+              Effect.andThen(
+                item.kind === "synchronized" ? Deferred.succeed(synced, undefined) : Effect.void,
+              ),
+            ),
+          ),
+        ),
+      );
+      yield* Deferred.await(synced).pipe(Effect.timeout("10 seconds"));
+      const waitFor = (predicate: (item: any) => boolean, tries = 200) =>
+        Effect.gen(function* () {
+          for (let attempt = 0; attempt < tries; attempt++) {
+            const found = items.find(predicate);
+            if (found !== undefined) return found;
+            yield* Effect.sleep("50 millis");
+          }
+          return undefined;
+        });
+      yield* client["orchestration.dispatchCommand"](
+        liveCommand({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: "cmd:replay:create",
+          threadId: TURN_THREAD,
+          projectId: PROJECT_IDS[0],
+          title: "Replay turn E2E",
+          modelSelection: { instanceId: "devReplay", model: "showcase" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        }),
+      );
+      const dispatched = yield* client["orchestration.dispatchCommand"](
+        liveCommand({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: "cmd:replay:message",
+          threadId: TURN_THREAD,
+          messageId: "message-replay-e2e",
+          text: TURN_TEXT,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        }),
+      );
+      const runningDelta = yield* waitFor(
+        (item) =>
+          item.kind === "thread.updated" &&
+          item.thread.id === TURN_THREAD &&
+          item.sequence > dispatched.sequence &&
+          item.thread.activityRunStatus === "running",
+      );
+      const completedDelta = yield* waitFor(
+        (item) =>
+          item.kind === "thread.updated" &&
+          item.thread.id === TURN_THREAD &&
+          item.sequence > dispatched.sequence &&
+          item.thread.activeRunId === null &&
+          item.thread.latestRunCompletedAt !== null,
+      );
+      const providerDeltas = items.filter(
+        (item) =>
+          item.kind === "thread.updated" &&
+          item.thread.id === TURN_THREAD &&
+          item.sequence > dispatched.sequence,
+      );
+      record(
+        "live turn: subscribeShell streams the provider run",
+        "message.dispatch -> EffectWorker claims provider-turn.start -> t3-provider replay commits through the EventSink; the open stream receives running and settled thread.updated deltas past the dispatch sequence",
+        runningDelta !== undefined && completedDelta !== undefined && providerDeltas.length >= 3,
+        `dispatch=${dispatched.sequence} deltas=${providerDeltas.length} running=${runningDelta !== undefined} completed=${JSON.stringify(completedDelta?.thread ?? null)?.slice(0, 300)}`,
+      );
+      const turnProjection = yield* client["orchestration.getThreadProjection"]({
+        threadId: TURN_THREAD,
+      });
+      const assistant = (turnProjection.turnItems ?? []).find(
+        (item: any) => item.type === "assistant_message",
+      );
+      const run = (turnProjection.runs ?? [])[0];
+      record(
+        "live turn: getThreadProjection shows the completed assistant message",
+        "the decoded OrchestrationV2ThreadProjection has the run completed and the replayed assistant reply",
+        run?.status === "completed" &&
+          assistant?.status === "completed" &&
+          assistant?.text === `Replay (dev) received: ${TURN_TEXT}`,
+        `run=${run?.status} assistant=${JSON.stringify(assistant)?.slice(0, 300)}`,
+      );
+
+      // --- Terminal PTY.
+      const TERM = { threadId: "thread-pty-e2e", terminalId: "term-e2e" };
+      const opened = yield* client["terminal.open"]({ ...TERM, cwd: wave3aRoot, cols: 100, rows: 30 });
+      record(
+        "terminal.open",
+        "answers a TerminalSessionSnapshot: running, a pid, the requested grid",
+        opened.status === "running" && typeof opened.pid === "number" && opened.cwd === wave3aRoot,
+        JSON.stringify({ ...opened, history: undefined }),
+      );
+      const termEvents: any[] = [];
+      const observeFiber = yield* Effect.forkChild(
+        client["terminal.observe"](TERM).pipe(
+          Stream.runForEach((event: any) => Effect.sync(() => termEvents.push(event))),
+        ),
+      );
+      const waitTerm = (predicate: (event: any) => boolean) =>
+        Effect.gen(function* () {
+          for (let attempt = 0; attempt < 200; attempt++) {
+            const found = termEvents.find(predicate);
+            if (found !== undefined) return found;
+            yield* Effect.sleep("50 millis");
+          }
+          return undefined;
+        });
+      const observedSnapshot = yield* waitTerm((event) => event.type === "snapshot");
+      yield* client["terminal.write"]({ ...TERM, data: "echo T3_RUST_PTY_$((40+2))_OK\n" });
+      const echoed = yield* waitTerm(
+        (event) => event.type === "output" && String(event.data).includes("T3_RUST_PTY_42_OK"),
+      );
+      record(
+        "terminal.observe + terminal.write",
+        "observe opens with a snapshot, then the shell's evaluated echo arrives as an output event",
+        observedSnapshot !== undefined && echoed !== undefined,
+        `events=${termEvents.map((event) => event.type).join(",").slice(0, 200)}`,
+      );
+      yield* client["terminal.resize"]({ ...TERM, cols: 132, rows: 40 });
+      const resized = yield* waitTerm((event) => event.type === "activity" && event.cols === 132);
+      record(
+        "terminal.resize",
+        "the shared grid change arrives as an activity event with cols/rows",
+        resized?.rows === 40,
+        JSON.stringify(resized),
+      );
+      yield* client["terminal.clear"](TERM);
+      const cleared = yield* waitTerm((event) => event.type === "cleared");
+      const attached: any = Array.from(
+        yield* Stream.runCollect(client["terminal.attach"]({ ...TERM }).pipe(Stream.take(1))),
+      )[0];
+      record(
+        "terminal.clear + terminal.attach",
+        "clear streams a cleared event; a new attach answers a snapshot whose history no longer holds the echo",
+        cleared !== undefined &&
+          attached?.type === "snapshot" &&
+          !String(attached.snapshot.history).includes("T3_RUST_PTY_42_OK"),
+        JSON.stringify({ cleared, attached: attached?.type, history: attached?.snapshot?.history?.slice(0, 80) }),
+      );
+      yield* client["terminal.close"]({ ...TERM });
+      const closed = yield* waitTerm((event) => event.type === "closed" || event.type === "exited");
+      let pidGone = false;
+      for (let attempt = 0; attempt < 100 && !pidGone; attempt++) {
+        try {
+          process.kill(opened.pid, 0);
+          yield* Effect.sleep("50 millis");
+        } catch {
+          pidGone = true;
+        }
+      }
+      record(
+        "terminal.close",
+        "the stream ends the session and the shell's pid no longer exists (no orphan)",
+        closed !== undefined && pidGone,
+        `closed=${JSON.stringify(closed)} pidGone=${pidGone}`,
+      );
+      yield* Fiber.interrupt(observeFiber);
+      const writeAfterClose = yield* Effect.result(client["terminal.write"]({ ...TERM, data: "x" }));
+      record(
+        "terminal.write after close fails typed",
+        "a closed terminal answers a TerminalError, decoded by the TS client",
+        Result.isFailure(writeAfterClose) &&
+          String((writeAfterClose.failure as any)._tag).startsWith("Terminal"),
+        Result.isFailure(writeAfterClose) ? JSON.stringify(writeAfterClose.failure) : "succeeded",
+      );
+
+      // --- VCS on a temp repository.
+      const repo = NodePath.join(wave3aRoot, "repo");
+      NodeFS.mkdirSync(repo);
+      yield* client["vcs.init"]({ cwd: repo });
+      const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+      const git = (...gitArgs: string[]) =>
+        NodeChildProcess.execFileSync("git", ["-C", repo, ...gitArgs], { env: gitEnv }).toString();
+      git("config", "user.email", "e2e@t3.invalid");
+      git("config", "user.name", "T3 E2E");
+      NodeFS.writeFileSync(NodePath.join(repo, "README.md"), "hello\n");
+      git("add", "README.md");
+      git("commit", "-m", "initial");
+      NodeFS.writeFileSync(NodePath.join(repo, "dirty.txt"), "dirty\n");
+      const status = yield* client["vcs.refreshStatus"]({ cwd: repo });
+      record(
+        "vcs.init + vcs.refreshStatus",
+        "init makes a repository; refreshStatus decodes as VcsRefreshStatusResult and reports the untracked file",
+        git("rev-parse", "--is-inside-work-tree").trim() === "true" &&
+          JSON.stringify(status).includes("dirty.txt"),
+        JSON.stringify(status).slice(0, 400),
+      );
+      const refreshedBranch = yield* Effect.exit(client["vcs.refreshBranch"]({ cwd: repo }));
+      record(
+        "vcs.refreshBranch",
+        "answers void (Schema.Void) for a repository",
+        Exit.isSuccess(refreshedBranch),
+        JSON.stringify(refreshedBranch).slice(0, 200),
+      );
+      const createdRef = yield* client["vcs.createRef"]({ cwd: repo, refName: "feature/e2e" });
+      const refs = yield* client["vcs.listRefs"]({ cwd: repo });
+      const refNames = JSON.stringify(refs);
+      record(
+        "vcs.createRef + vcs.listRefs",
+        "the new branch is created and listed",
+        refNames.includes("feature/e2e") && createdRef !== undefined,
+        `${JSON.stringify(createdRef)} ${refNames.slice(0, 300)}`,
+      );
+      yield* client["vcs.switchRef"]({ cwd: repo, refName: "feature/e2e" });
+      record(
+        "vcs.switchRef",
+        "HEAD moves to the switched branch",
+        git("rev-parse", "--abbrev-ref", "HEAD").trim() === "feature/e2e",
+        git("rev-parse", "--abbrev-ref", "HEAD").trim(),
+      );
+      const worktree = yield* client["vcs.createWorktree"]({
+        cwd: repo,
+        refName: "feature/e2e",
+        newRefName: "feature/e2e-wt",
+        path: null,
+      });
+      const worktreePath: string = worktree?.worktree?.path ?? worktree?.path;
+      const listedAfterAdd = git("worktree", "list", "--porcelain");
+      yield* client["vcs.removeWorktree"]({ cwd: repo, path: worktreePath, force: true });
+      const listedAfterRemove = git("worktree", "list", "--porcelain");
+      record(
+        "vcs.createWorktree + vcs.removeWorktree",
+        "a managed worktree is added on the new branch, then removed",
+        typeof worktreePath === "string" &&
+          listedAfterAdd.includes(worktreePath) &&
+          !listedAfterRemove.includes(worktreePath),
+        `${JSON.stringify(worktree)?.slice(0, 300)}`,
+      );
+      // vcs.pull: a bare remote, a second clone pushes a commit, Rust fast-forwards the first.
+      const bare = NodePath.join(wave3aRoot, "remote.git");
+      NodeChildProcess.execFileSync("git", ["init", "--quiet", "--bare", bare], { env: gitEnv });
+      git("remote", "add", "origin", bare);
+      git("push", "--quiet", "-u", "origin", "feature/e2e");
+      const clone = NodePath.join(wave3aRoot, "clone");
+      NodeChildProcess.execFileSync("git", ["clone", "--quiet", "-b", "feature/e2e", bare, clone], { env: gitEnv });
+      const inClone = (...gitArgs: string[]) =>
+        NodeChildProcess.execFileSync("git", ["-C", clone, ...gitArgs], { env: gitEnv }).toString();
+      inClone("config", "user.email", "e2e@t3.invalid");
+      inClone("config", "user.name", "T3 E2E");
+      NodeFS.writeFileSync(NodePath.join(clone, "upstream.txt"), "from the remote\n");
+      inClone("add", "upstream.txt");
+      inClone("commit", "--quiet", "-m", "upstream change");
+      inClone("push", "--quiet", "origin", "feature/e2e");
+      const pulled = yield* client["vcs.pull"]({ cwd: repo });
+      const upToDate = yield* client["vcs.pull"]({ cwd: repo });
+      record(
+        "vcs.pull",
+        "fast-forwards from the upstream (VcsPullResult pulled), then answers skipped_up_to_date",
+        pulled.status === "pulled" &&
+          pulled.refName === "feature/e2e" &&
+          upToDate.status === "skipped_up_to_date" &&
+          NodeFS.existsSync(NodePath.join(repo, "upstream.txt")),
+        `${JSON.stringify(pulled)} ${JSON.stringify(upToDate)}`,
+      );
+      const injected = yield* Effect.result(
+        client["vcs.createRef"]({ cwd: repo, refName: "--upload-pack=touch /tmp/pwned" }),
+      );
+      record(
+        "vcs.createRef argument injection rejected",
+        "a ref starting with `-` answers GitCommandError and creates nothing",
+        Result.isFailure(injected) &&
+          (injected.failure as any)._tag === "GitCommandError" &&
+          !git("for-each-ref", "--format=%(refname)").includes("upload-pack"),
+        Result.isFailure(injected) ? JSON.stringify(injected.failure).slice(0, 300) : "succeeded",
+      );
+
+      // --- Workspace files and filesystem.
+      const workspace = NodePath.join(wave3aRoot, "workspace");
+      NodeFS.mkdirSync(NodePath.join(workspace, "src"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(workspace, "src", "main.rs"), "fn main() { println!(\"needle\"); }\n");
+      const written = yield* client["projects.writeFile"]({
+        cwd: workspace,
+        relativePath: "notes/hello.txt",
+        contents: "hello needle\n",
+      });
+      const read = yield* client["projects.readFile"]({ cwd: workspace, relativePath: "notes/hello.txt" });
+      record(
+        "projects.writeFile + projects.readFile",
+        "a file written through Rust reads back with the same contents",
+        NodeFS.readFileSync(NodePath.join(workspace, "notes", "hello.txt"), "utf8") === "hello needle\n" &&
+          JSON.stringify(read).includes("hello needle"),
+        `${JSON.stringify(written)} ${JSON.stringify(read).slice(0, 200)}`,
+      );
+      const listed = yield* client["projects.listEntries"]({ cwd: workspace });
+      const searched = yield* client["projects.searchEntries"]({ cwd: workspace, query: "main", limit: 10 });
+      const contents = yield* client["projects.searchContents"]({
+        cwd: workspace,
+        query: "needle",
+        limit: 10,
+        caseSensitive: false,
+        wholeWord: false,
+        useRegex: false,
+      });
+      record(
+        "projects.listEntries + searchEntries + searchContents",
+        "entries list both files, the path search finds src/main.rs, content search finds both needles",
+        listed.entries.some((entry: any) => entry.path === "src/main.rs") &&
+          searched.entries.some((entry: any) => entry.path === "src/main.rs") &&
+          contents.matches.length === 2,
+        `${JSON.stringify(listed).slice(0, 200)} ${JSON.stringify(searched).slice(0, 120)} ${contents.matches.length}`,
+      );
+      NodeChildProcess.execFileSync("git", ["init", "--quiet", workspace], { env: gitEnv });
+      NodeFS.writeFileSync(NodePath.join(workspace, ".gitignore"), ".env\nnode_modules/\n");
+      NodeFS.writeFileSync(NodePath.join(workspace, ".env"), "SECRET=1\n");
+      NodeFS.mkdirSync(NodePath.join(workspace, "node_modules", "pkg"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(workspace, "node_modules", "pkg", "index.js"), "x\n");
+      const ignored = yield* client["projects.listIgnoredFiles"]({ cwd: workspace });
+      const ignoredListing = yield* client["projects.listEntries"]({ cwd: workspace });
+      record(
+        "projects.listIgnoredFiles",
+        "lists the ignored .env with its byteLength and leaves the wholly ignored node_modules out; listEntries hides it",
+        ignored.files.some((file: any) => file.path === ".env" && file.byteLength === 9) &&
+          !ignored.files.some((file: any) => String(file.path).startsWith("node_modules")) &&
+          !ignoredListing.entries.some((entry: any) => entry.path === ".env"),
+        `${JSON.stringify(ignored).slice(0, 200)}`,
+      );
+      const browsed = yield* client["filesystem.browse"]({ partialPath: `${workspace}/` });
+      const metadata = yield* client["filesystem.getMetadata"]({
+        paths: [NodePath.join(workspace, "notes", "hello.txt"), NodePath.join(workspace, "missing")],
+      });
+      record(
+        "filesystem.browse + filesystem.getMetadata",
+        "browse lists the workspace folders; metadata answers a file with its byteLength and null for a missing path",
+        browsed.entries.some((entry: any) => entry.name === "src") &&
+          metadata.entries[0]?.kind === "file" &&
+          metadata.entries[0]?.byteLength === 13 &&
+          metadata.entries[1] === null,
+        `${JSON.stringify(browsed).slice(0, 200)} ${JSON.stringify(metadata)}`,
+      );
+      const traversalRead = yield* Effect.result(
+        client["projects.readFile"]({ cwd: workspace, relativePath: "../../../../etc/passwd" }),
+      );
+      const traversalWrite = yield* Effect.result(
+        client["projects.writeFile"]({ cwd: workspace, relativePath: "../escaped.txt", contents: "x" }),
+      );
+      NodeFS.symlinkSync("/etc", NodePath.join(workspace, "etc-link"));
+      const symlinkRead = yield* Effect.result(
+        client["projects.readFile"]({ cwd: workspace, relativePath: "etc-link/passwd" }),
+      );
+      record(
+        "projects path traversal rejected",
+        "`../../etc/passwd`, a `../` write and a symlink out of the workspace answer typed errors and touch nothing",
+        Result.isFailure(traversalRead) &&
+          (traversalRead.failure as any)._tag === "ProjectReadFileError" &&
+          Result.isFailure(traversalWrite) &&
+          (traversalWrite.failure as any)._tag === "ProjectWriteFileError" &&
+          Result.isFailure(symlinkRead) &&
+          !NodeFS.existsSync(NodePath.join(wave3aRoot, "escaped.txt")),
+        `${Result.isFailure(traversalRead) ? JSON.stringify(traversalRead.failure).slice(0, 160) : "read succeeded"} | ${
+          Result.isFailure(symlinkRead) ? "symlink rejected" : "symlink read succeeded"
+        }`,
+      );
+    }),
+  );
   const tsAfterRestart = await sessionState(thirdPort, tsSession.token);
   record(
     "revocation survives a restart",
