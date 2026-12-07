@@ -326,6 +326,15 @@ impl AcpConnection {
             stderr.abort();
             let _ = stderr.await;
         }
+        // An abort that lands before the reader saw EOF skips its drain: fail what is left here.
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        pending.closed = true;
+        for (_, sender) in pending.requests.drain() {
+            let _ = sender.send(Err(AcpError::Closed));
+        }
     }
 
     /// The agent's process id, `None` before it spawns or after [`Self::shutdown`] reaped it.
