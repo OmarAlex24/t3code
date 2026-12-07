@@ -5,6 +5,9 @@
 pub mod acp_driver;
 pub mod claude_driver;
 pub mod codex_driver;
+pub mod cursor_driver;
+pub mod grok_driver;
+pub mod muse_driver;
 pub mod opencode_driver;
 pub mod pi_driver;
 
