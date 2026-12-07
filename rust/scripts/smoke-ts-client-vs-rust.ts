@@ -2677,6 +2677,14 @@ try {
       const workspace = NodePath.join(wave3aRoot, "workspace");
       NodeFS.mkdirSync(NodePath.join(workspace, "src"), { recursive: true });
       NodeFS.writeFileSync(NodePath.join(workspace, "src", "main.rs"), "fn main() { println!(\"needle\"); }\n");
+      // projects.writeFile only writes inside a known workspace (TS KnownWorkspaces).
+      yield* client["projects.mutate"]({
+        type: "project.create",
+        commandId: "cmd:wave3a:workspace",
+        projectId: "project-wave3a-workspace",
+        title: "Wave 3A workspace",
+        workspaceRoot: workspace,
+      });
       const written = yield* client["projects.writeFile"]({
         cwd: workspace,
         relativePath: "notes/hello.txt",
@@ -2758,6 +2766,322 @@ try {
         `${Result.isFailure(traversalRead) ? JSON.stringify(traversalRead.failure).slice(0, 160) : "read succeeded"} | ${
           Result.isFailure(symlinkRead) ? "symlink rejected" : "symlink read succeeded"
         }`,
+      );
+
+      // --- Review 3A hardening: each check below failed against 3302f777e3.
+      // P0-1 / P0-2: `.git` through a workspace-internal symlink, and an unregistered cwd.
+      NodeFS.symlinkSync(".git", NodePath.join(workspace, "gitlink"));
+      const gitConfigBefore = NodeFS.readFileSync(NodePath.join(workspace, ".git", "config"), "utf8");
+      const gitlinkWrite = yield* Effect.result(
+        client["projects.writeFile"]({ cwd: workspace, relativePath: "gitlink/config", contents: "pwned\n" }),
+      );
+      const unregistered = NodePath.join(wave3aRoot, "unregistered");
+      NodeFS.mkdirSync(unregistered);
+      const unregisteredWrite = yield* Effect.result(
+        client["projects.writeFile"]({ cwd: unregistered, relativePath: "x.txt", contents: "x" }),
+      );
+      record(
+        "projects.writeFile rejects gitlink -> .git and an unregistered cwd",
+        "a write through a workspace symlink to .git answers ProjectWriteFileError and leaves .git/config untouched; a cwd outside every known workspace answers workspace_path_outside_root and creates nothing",
+        Result.isFailure(gitlinkWrite) &&
+          (gitlinkWrite.failure as any)._tag === "ProjectWriteFileError" &&
+          NodeFS.readFileSync(NodePath.join(workspace, ".git", "config"), "utf8") === gitConfigBefore &&
+          Result.isFailure(unregisteredWrite) &&
+          (unregisteredWrite.failure as any)._tag === "ProjectWriteFileError" &&
+          (unregisteredWrite.failure as any).failure === "workspace_path_outside_root" &&
+          !NodeFS.existsSync(NodePath.join(unregistered, "x.txt")),
+        `gitlink=${Result.isFailure(gitlinkWrite) ? JSON.stringify(gitlinkWrite.failure).slice(0, 160) : "succeeded"} unregistered=${
+          Result.isFailure(unregisteredWrite) ? JSON.stringify(unregisteredWrite.failure).slice(0, 160) : "succeeded"
+        }`,
+      );
+      // P0-3 / P0-4 / P2-1: symlink exfiltration, NUL binary files, wholeWord on multi-byte text.
+      NodeFS.writeFileSync(NodePath.join(wave3aRoot, "outside-secret.txt"), "needle exfiltrated\n");
+      NodeFS.symlinkSync(NodePath.join(wave3aRoot, "outside-secret.txt"), NodePath.join(workspace, "leak.txt"));
+      NodeFS.writeFileSync(NodePath.join(workspace, "blob.bin"), "needle\0binary\n");
+      NodeFS.writeFileSync(NodePath.join(workspace, "uni.txt"), "éé needle world\n");
+      const wholeWord = yield* Effect.result(
+        client["projects.searchContents"]({
+          cwd: workspace,
+          query: "needle",
+          limit: 50,
+          caseSensitive: false,
+          wholeWord: true,
+          useRegex: false,
+        }),
+      );
+      const wordMatches: any[] = Result.isSuccess(wholeWord) ? wholeWord.success.matches : [];
+      const uniMatch = wordMatches.find((match) => match.path === "uni.txt");
+      record(
+        "projects.searchContents: no symlink exfiltration, no binary, no wholeWord panic",
+        "the external symlink and the NUL file are skipped, and wholeWord on \"éé needle world\" answers the UTF-16 range 3..9 instead of panicking the server",
+        Result.isSuccess(wholeWord) &&
+          !wordMatches.some((match) => match.path === "leak.txt" || match.path === "blob.bin") &&
+          eqJson(uniMatch?.matchRanges, [{ start: 3, end: 9 }]),
+        Result.isSuccess(wholeWord)
+          ? JSON.stringify(wordMatches.map((match) => [match.path, match.matchRanges]))
+          : JSON.stringify(wholeWord.failure).slice(0, 200),
+      );
+      // P0-3 / P1-8 / P1-9 / P1-10: listEntries, browse and getMetadata.
+      const rootListing = yield* Effect.result(
+        client["projects.listEntries"]({ cwd: workspace, directoryPath: "" }),
+      );
+      const gitListing = yield* Effect.result(
+        client["projects.listEntries"]({ cwd: workspace, directoryPath: ".git" }),
+      );
+      const gitlinkListing = yield* Effect.result(
+        client["projects.listEntries"]({ cwd: workspace, directoryPath: "gitlink" }),
+      );
+      const rootEntries: any[] = Result.isSuccess(rootListing) ? rootListing.success.entries : [];
+      const srcEntry = rootEntries.find((entry) => entry.path === "src");
+      record(
+        "projects.listEntries: root via \"\", .git and gitlink refused, ignored omitted",
+        "directoryPath \"\" lists the root's children, .git and a symlink to it fail, and a non-ignored entry carries no ignored key",
+        Result.isSuccess(rootListing) &&
+          srcEntry !== undefined &&
+          !("ignored" in srcEntry) &&
+          Result.isFailure(gitListing) &&
+          Result.isFailure(gitlinkListing),
+        `root=${JSON.stringify(rootEntries).slice(0, 200)} git=${Result.isFailure(gitListing)} gitlink=${Result.isFailure(gitlinkListing)}`,
+      );
+      NodeFS.symlinkSync(NodePath.join(workspace, "missing-target"), NodePath.join(workspace, "broken-link"));
+      const browsedDirs = yield* client["filesystem.browse"]({ partialPath: `${workspace}/` });
+      const browsedNames: string[] = browsedDirs.entries.map((entry: any) => entry.name);
+      const internal = yield* client["filesystem.getMetadata"]({
+        paths: [NodePath.join(t3Home, "userdata", "statev2.sqlite")],
+      });
+      record(
+        "filesystem.browse lists directories only; getMetadata hides statev2.sqlite",
+        "browse answers src/notes/etc-link but no regular file, file symlink or broken link; the server's own database reads as a missing path",
+        browsedNames.includes("src") &&
+          browsedNames.includes("etc-link") &&
+          !browsedNames.some((name) =>
+            ["uni.txt", "blob.bin", "leak.txt", ".gitignore", ".env", "broken-link"].includes(name),
+          ) &&
+          internal.entries[0] === null,
+        `browse=${browsedNames.join(",")} metadata=${JSON.stringify(internal)}`,
+      );
+
+      // P1-3: observe ends after close, maxHistoryBytes, open reacting to cwd/cols/rows.
+      const TERM2 = { threadId: "thread-pty-hardening-e2e", terminalId: "term-h" };
+      const first = yield* client["terminal.open"]({ ...TERM2, cwd: wave3aRoot, cols: 80, rows: 24 });
+      const otherCwd = NodePath.join(wave3aRoot, "other-cwd");
+      NodeFS.mkdirSync(otherCwd);
+      const moved = yield* client["terminal.open"]({ ...TERM2, cwd: otherCwd, cols: 80, rows: 24 });
+      const regrid = yield* client["terminal.open"]({ ...TERM2, cwd: otherCwd, cols: 90, rows: 20 });
+      record(
+        "terminal.open restarts on a new cwd and resizes on a new grid",
+        "a changed cwd restarts the shell (new pid, new cwd); changed cols/rows resize the same shell",
+        moved.cwd === otherCwd &&
+          moved.pid !== first.pid &&
+          regrid.pid === moved.pid &&
+          regrid.cols === 90 &&
+          regrid.rows === 20,
+        `first=${first.pid}@${first.cwd} moved=${moved.pid}@${moved.cwd} regrid=${regrid.pid} ${regrid.cols}x${regrid.rows}`,
+      );
+      yield* client["terminal.write"]({ ...TERM2, data: "echo HISTORY_$((1+1))_0123456789ABCDEF\n" });
+      let bounded: any;
+      for (let tries = 0; tries < 100; tries++) {
+        const full: any = Array.from(
+          yield* Stream.runCollect(client["terminal.attach"]({ ...TERM2 }).pipe(Stream.take(1))),
+        )[0];
+        if (String(full?.snapshot?.history).includes("HISTORY_2_0123456789ABCDEF")) {
+          bounded = Array.from(
+            yield* Stream.runCollect(
+              client["terminal.attach"]({
+                ...TERM2,
+                maxHistoryBytes: 16,
+                supportsSnapshotSequenceState: true,
+              }).pipe(Stream.take(1)),
+            ),
+          )[0];
+          break;
+        }
+        yield* Effect.sleep("50 millis");
+      }
+      record(
+        "terminal.attach honors maxHistoryBytes",
+        "an attach with maxHistoryBytes 16 answers a snapshot whose history is at most 16 bytes",
+        bounded?.type === "snapshot" && Buffer.byteLength(String(bounded.snapshot.history)) <= 16,
+        JSON.stringify(bounded?.snapshot?.history ?? null),
+      );
+      const observed2 = yield* Effect.forkChild(
+        Stream.runCollect(client["terminal.observe"](TERM2)),
+      );
+      yield* Effect.sleep("300 millis");
+      yield* client["terminal.close"]({ ...TERM2 });
+      const observedEnd = yield* Fiber.join(observed2).pipe(Effect.timeout("5 seconds"), Effect.result);
+      const observedEvents: any[] = Result.isSuccess(observedEnd) ? Array.from(observedEnd.success) : [];
+      record(
+        "terminal.observe ends right after terminal.close",
+        "the observe stream delivers the closed event and then completes (Exit), so no stream keeps the session alive",
+        Result.isSuccess(observedEnd) && observedEvents.at(-1)?.type === "closed",
+        Result.isSuccess(observedEnd)
+          ? observedEvents.map((event) => event.type).join(",")
+          : "the stream did not end within 5s",
+      );
+
+      // P1-5 / P1-6 / P1-7 / P2-3: VCS parity.
+      const longLines = Array.from({ length: 10 }, (_, index) => `line ${index}\n`).join("");
+      NodeFS.writeFileSync(NodePath.join(repo, "orig_long.txt"), longLines);
+      git("add", "orig_long.txt");
+      git("commit", "--quiet", "-m", "orig");
+      git("mv", "orig_long.txt", "renamed.txt");
+      NodeFS.appendFileSync(NodePath.join(repo, "renamed.txt"), "added 1\nadded 2\n");
+      git("add", "renamed.txt");
+      const renamedStatus = yield* client["vcs.refreshStatus"]({ cwd: repo });
+      const statusFiles: any[] = renamedStatus?.local?.workingTree?.files ?? renamedStatus?.workingTree?.files ?? [];
+      const renamedFile = statusFiles.find((file) => file.path === "renamed.txt");
+      record(
+        "vcs.refreshStatus keeps rename paths and numstat, no status key",
+        "the renamed file keeps its +2, the original path is listed, and files[] carry only path/insertions/deletions",
+        renamedFile?.insertions === 2 &&
+          statusFiles.some((file) => file.path === "orig_long.txt") &&
+          statusFiles.every((file) => eqJson(Object.keys(file), ["path", "insertions", "deletions"])),
+        JSON.stringify(statusFiles).slice(0, 400),
+      );
+      const notRepo = NodePath.join(wave3aRoot, "not-a-repo");
+      NodeFS.mkdirSync(notRepo);
+      const branchOnNonRepo = yield* Effect.exit(client["vcs.refreshBranch"]({ cwd: notRepo }));
+      const withRemotes = yield* client["vcs.listRefs"]({ cwd: repo, includeMatchingRemoteRefs: true });
+      const deduped = yield* client["vcs.listRefs"]({ cwd: repo });
+      const remoteE2e = (result: any): any[] =>
+        (result?.refs ?? []).filter((ref: any) => ref.isRemote && String(ref.name).endsWith("feature/e2e"));
+      record(
+        "vcs.refreshBranch on a non-repo + listRefs includeMatchingRemoteRefs",
+        "refreshBranch succeeds outside a repository; includeMatchingRemoteRefs keeps origin/feature/e2e next to its local branch, the default dedupes it",
+        Exit.isSuccess(branchOnNonRepo) &&
+          remoteE2e(withRemotes).length === 1 &&
+          remoteE2e(deduped).length === 0,
+        `branch=${JSON.stringify(branchOnNonRepo).slice(0, 160)} with=${JSON.stringify(remoteE2e(withRemotes))} deduped=${JSON.stringify(remoteE2e(deduped))}`,
+      );
+      const leakedWorktree = yield* Effect.result(
+        client["vcs.createWorktree"]({
+          cwd: repo,
+          refName: "does-not-exist",
+          newRefName: "leak/branch",
+          path: null,
+        }),
+      );
+      const forceRemove = yield* Effect.result(
+        client["vcs.removeWorktree"]({ cwd: repo, path: "--force", force: false }),
+      );
+      record(
+        "vcs.createWorktree leaks no branch; removeWorktree(\"--force\") fails",
+        "a createWorktree on a missing base fails without leaving leak/branch behind; removing the path \"--force\" is an error, not a silent success",
+        Result.isFailure(leakedWorktree) &&
+          git("branch", "--list", "leak/branch").trim() === "" &&
+          Result.isFailure(forceRemove),
+        `create=${Result.isFailure(leakedWorktree) ? JSON.stringify(leakedWorktree.failure).slice(0, 160) : "succeeded"} remove=${
+          Result.isFailure(forceRemove) ? "failed" : "succeeded"
+        }`,
+      );
+
+      // P1-1: a queue_after_active run starts after the active run settles.
+      const QUEUE_THREAD = "thread-replay-queue-e2e";
+      yield* client["orchestration.dispatchCommand"](
+        liveCommand({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: "cmd:queue:create",
+          threadId: QUEUE_THREAD,
+          projectId: PROJECT_IDS[0],
+          title: "Queue E2E",
+          modelSelection: { instanceId: "devReplay", model: "showcase" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        }),
+      );
+      for (const [index, mode] of [
+        [1, "start_immediately"],
+        [2, "queue_after_active"],
+      ] as const) {
+        yield* client["orchestration.dispatchCommand"](
+          liveCommand({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: `cmd:queue:message-${index}`,
+            threadId: QUEUE_THREAD,
+            messageId: `message-queue-${index}`,
+            text: `queued ${index}`,
+            attachments: [],
+            dispatchMode: { type: mode },
+          }),
+        );
+      }
+      const queuedCreated = queryDb(
+        "SELECT payload_json FROM orchestration_events WHERE command_id = ? AND event_type = 'run.created'",
+        "cmd:queue:message-2",
+      ).map((row) => JSON.parse(row.payload_json).status);
+      let queueProjection: any;
+      for (let tries = 0; tries < 400; tries++) {
+        queueProjection = yield* client["orchestration.getThreadProjection"]({ threadId: QUEUE_THREAD });
+        const runs: any[] = queueProjection.runs ?? [];
+        if (runs.length === 2 && runs.every((run) => run.status === "completed")) break;
+        yield* Effect.sleep("50 millis");
+      }
+      const queueReplies = (queueProjection?.turnItems ?? [])
+        .filter((item: any) => item.type === "assistant_message")
+        .map((item: any) => item.text);
+      record(
+        "queue_after_active run 2 starts after run 1",
+        "message 2 is created queued, then promoted and replayed once run 1 completes; both runs end completed",
+        queuedCreated[0] === "queued" &&
+          (queueProjection?.runs ?? []).length === 2 &&
+          (queueProjection?.runs ?? []).every((run: any) => run.status === "completed") &&
+          queueReplies.includes("Replay (dev) received: queued 2"),
+        `created=${JSON.stringify(queuedCreated)} runs=${JSON.stringify((queueProjection?.runs ?? []).map((run: any) => run.status))} replies=${JSON.stringify(queueReplies)}`,
+      );
+
+      // P1-2: thread.delete runs terminal.cleanup, closing the thread's shell, and settles its effects.
+      const DELETE_THREAD = "thread-delete-pty-e2e";
+      yield* client["orchestration.dispatchCommand"](
+        liveCommand({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: "cmd:delete:create",
+          threadId: DELETE_THREAD,
+          projectId: PROJECT_IDS[0],
+          title: "Delete E2E",
+          modelSelection: { instanceId: "devReplay", model: "showcase" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        }),
+      );
+      const doomed = yield* client["terminal.open"]({
+        threadId: DELETE_THREAD,
+        terminalId: "term-doomed",
+        cwd: wave3aRoot,
+      });
+      yield* client["orchestration.dispatchCommand"](
+        liveCommand({ type: "thread.delete", commandId: "cmd:delete:delete", threadId: DELETE_THREAD }),
+      );
+      let shellGone = false;
+      let effectRows: Array<Record<string, any>> = [];
+      for (let tries = 0; tries < 200; tries++) {
+        try {
+          process.kill(doomed.pid, 0);
+        } catch {
+          shellGone = true;
+        }
+        effectRows = queryDb(
+          "SELECT effect_type, status FROM orchestration_v2_effect_outbox WHERE command_id = ?",
+          "cmd:delete:delete",
+        );
+        if (shellGone && effectRows.length === 4 && effectRows.every((row) => row.status === "succeeded")) break;
+        yield* Effect.sleep("50 millis");
+      }
+      record(
+        "thread.delete closes the thread's PTY and settles its effects",
+        "terminal.cleanup kills the thread's shell; scheduled-tasks/preview/thread-content cleanups settle succeeded instead of burning retries",
+        shellGone && effectRows.length === 4 && effectRows.every((row) => row.status === "succeeded"),
+        `shellGone=${shellGone} effects=${JSON.stringify(effectRows)}`,
       );
     }),
   );

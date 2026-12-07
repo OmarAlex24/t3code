@@ -138,10 +138,12 @@ fn register_branches(router: RpcRouter) -> RpcRouter {
             "vcs.refreshBranch",
             |_context, payload: CwdInput| async move {
                 let cwd = payload.cwd.clone();
+                // `ws.ts` answers `refreshBranchStatus(..).pipe(Effect.asVoid)`.
                 run_vcs(cwd, "GitVcsDriver.readHeadBranch", |driver, path| {
-                    driver.branch_status(path)
+                    driver.branch_status(path).map(|_| ())
                 })
                 .await
+                .map(|()| Value::Null)
             },
         )
         .typed_unary(
@@ -438,7 +440,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refresh_branch_on_a_plain_folder_answers_the_non_repository_status() {
+    async fn refresh_branch_on_a_plain_folder_answers_void() {
         let dir = tempfile::tempdir().expect("tempdir");
         let plain = dir.path().join("plain");
         std::fs::create_dir_all(&plain).expect("mkdir");
@@ -452,7 +454,7 @@ mod tests {
         .expect("a folder outside a repository still answers");
         assert_eq!(
             branch,
-            json!({ "refName": null, "isRepo": false }),
+            Value::Null,
             "case vcs.refreshBranch on a plain folder: {branch}"
         );
     }

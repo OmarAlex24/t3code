@@ -520,7 +520,7 @@ async fn write_file_rpc(
         return Err(invalid_bound("relativePath is too long"));
     }
     // `KnownWorkspaces.assertContains` runs before the filesystem is touched at all.
-    assert_known_workspace(ctx, &cwd).await?;
+    assert_known_workspace(ctx, &cwd, &payload.relative_path).await?;
     let contents = payload.contents;
     let home = home_directory();
     let root_cwd = cwd.clone();
@@ -660,8 +660,24 @@ fn join_defect(error: impl std::fmt::Display) -> RpcFailure {
 }
 
 /// `KnownWorkspaces.assertContains`: the write's `cwd` must name a known workspace.
-async fn assert_known_workspace(ctx: &Arc<ServerContext>, cwd: &str) -> Result<(), RpcFailure> {
-    let unknown = || RpcFailure::Fail(json!({ "_tag": "UnknownWorkspaceError", "cwd": cwd }));
+/// `ws.ts` maps `UnknownWorkspaceError` to `ProjectWriteFileError` with
+/// `failure: "workspace_path_outside_root"`.
+async fn assert_known_workspace(
+    ctx: &Arc<ServerContext>,
+    cwd: &str,
+    relative_path: &str,
+) -> Result<(), RpcFailure> {
+    let unknown = || {
+        file_failure(
+            "ProjectWriteFileError",
+            "write",
+            cwd,
+            relative_path,
+            &FsOpsError::WorkspacePathOutsideRoot {
+                relative_path: relative_path.to_owned(),
+            },
+        )
+    };
     let real_cwd = tokio::task::spawn_blocking({
         let cwd = cwd.to_owned();
         move || std::fs::canonicalize(cwd)
@@ -1026,8 +1042,13 @@ mod tests {
             RpcFailure::Fail(value) => {
                 assert_eq!(
                     value["_tag"],
-                    json!("UnknownWorkspaceError"),
+                    json!("ProjectWriteFileError"),
                     "case unknown {value}"
+                );
+                assert_eq!(
+                    value["failure"],
+                    json!("workspace_path_outside_root"),
+                    "case unknown failure {value}"
                 );
                 assert_eq!(value["cwd"], json!(other_cwd), "case unknown cwd {value}");
             }
