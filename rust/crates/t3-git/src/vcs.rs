@@ -583,8 +583,6 @@ impl Vcs {
 pub struct WorkingTreeFile {
     /// Repository-relative path.
     pub path: String,
-    /// `added`, `deleted`, `modified`, `renamed`, `copied` or `unmodified`.
-    pub status: String,
     /// Insertions from `git diff-index --numstat`.
     pub insertions: u64,
     /// Deletions from `git diff-index --numstat`.
@@ -925,39 +923,49 @@ fn parse_branch_ab(value: &str) -> (u64, u64) {
     (ahead, behind)
 }
 
-/// Maps porcelain status letters to the `VcsChangedFileStatus` letters.
-fn working_tree_status(letters: &str) -> String {
-    match letters.chars().next() {
-        Some('D') => "deleted".to_string(),
-        Some('A') => "added".to_string(),
-        _ => "modified".to_string(),
+/// Parses one `ins\tdel\tpath` numstat count; `-` (a binary file) counts as zero.
+fn parse_numstat_count(value: &str) -> u64 {
+    if value == "-" {
+        0
+    } else {
+        value.parse().unwrap_or(0)
     }
 }
 
-/// `git diff-index --numstat` totals per path.
+/// `git diff-index --numstat -z` totals per path (`parseReviewNumstat`'s rename handling: an
+/// empty path field is followed by the previous path and then the new one).
 fn numstat_by_path(stdout: &str) -> Vec<(String, u64, u64)> {
     let mut entries: Vec<(String, u64, u64)> = Vec::new();
-    for field in stdout.split('\0') {
+    let fields: Vec<&str> = stdout.split('\0').collect();
+    let mut index = 0usize;
+    while index < fields.len() {
+        let field = fields[index];
+        index += 1;
         let mut parts = field.splitn(3, '\t');
         let (Some(insertions), Some(deletions), Some(path)) =
             (parts.next(), parts.next(), parts.next())
         else {
             continue;
         };
-        if path.is_empty() {
-            continue;
+        let insertions = parse_numstat_count(insertions);
+        let deletions = parse_numstat_count(deletions);
+        let owned = if path.is_empty() {
+            let Some(previous_path) = fields.get(index) else {
+                continue;
+            };
+            index += 1;
+            let Some(new_path) = fields.get(index) else {
+                continue;
+            };
+            index += 1;
+            let _ = previous_path;
+            Some((*new_path).to_string())
+        } else {
+            Some((*path).to_string())
+        };
+        if let Some(path) = owned {
+            entries.push((path, insertions, deletions));
         }
-        let insertions = if insertions == "-" {
-            0
-        } else {
-            insertions.parse().unwrap_or(0)
-        };
-        let deletions = if deletions == "-" {
-            0
-        } else {
-            deletions.parse().unwrap_or(0)
-        };
-        entries.push((path.to_string(), insertions, deletions));
     }
     entries
 }
@@ -1042,13 +1050,13 @@ fn utf8_prefix(value: &str, count: usize) -> String {
     value[..end].to_string()
 }
 
-/// The status parts read from `git status --porcelain=2 --branch -z`.
+/// The changed paths read from `git status --porcelain=2 --branch -z`.
 struct PorcelainSnapshot {
     branch: Option<String>,
     upstream: Option<String>,
     ahead: u64,
     behind: u64,
-    files: Vec<(String, String)>,
+    files: Vec<String>,
 }
 
 impl Vcs {
@@ -1123,7 +1131,7 @@ impl Vcs {
         let worktree_root = paths.worktree_root.display().to_string();
         let numstat = self.numstat(cwd, &paths)?;
         let mut files: Vec<WorkingTreeFile> = Vec::new();
-        for (path, status) in &porcelain.files {
+        for path in &porcelain.files {
             let (insertions, deletions) = numstat
                 .iter()
                 .find(|(candidate, _, _)| candidate == path)
@@ -1132,7 +1140,6 @@ impl Vcs {
                 });
             files.push(WorkingTreeFile {
                 path: path.clone(),
-                status: working_tree_status(status),
                 insertions,
                 deletions,
             });
@@ -1171,13 +1178,20 @@ impl Vcs {
     }
 
     /// The branch of `cwd` plus whether it is a repository, for `vcs.refreshBranch`.
+    /// A folder that is not a repository answers `{ refName: null, isRepo: false }` instead of
+    /// failing, mirroring `readHeadBranch`.
     ///
     /// # Errors
     /// Propagates git failures and a missing working directory.
     pub fn branch_status(&self, cwd: &Path) -> Result<VcsBranchStatus, VcsOpError> {
-        let snapshot = self.porcelain_snapshot(cwd)?;
+        if self.repository_paths(cwd)?.is_none() {
+            return Ok(VcsBranchStatus {
+                ref_name: None,
+                is_repo: false,
+            });
+        }
         Ok(VcsBranchStatus {
-            ref_name: snapshot.branch,
+            ref_name: self.current_branch(cwd),
             is_repo: true,
         })
     }
@@ -1276,8 +1290,12 @@ impl Vcs {
             behind: 0,
             files: Vec::new(),
         };
+        let fields: Vec<&str> = output.stdout.split('\0').collect();
         let mut ignored = false;
-        for record in output.stdout.split('\0') {
+        let mut index = 0usize;
+        while index < fields.len() {
+            let record = fields[index];
+            index += 1;
             if record.is_empty() {
                 continue;
             }
@@ -1316,17 +1334,16 @@ impl Vcs {
             let Some(path) = porcelain_path(record) else {
                 continue;
             };
-            let letters: String = record
-                .chars()
-                .skip(2)
-                .take_while(char::is_ascii_alphabetic)
-                .collect();
-            let letters = if kind == 'u' {
-                format!("U{letters}")
-            } else {
-                letters
-            };
-            snapshot.files.push((path.to_string(), letters));
+            snapshot.files.push(path.to_string());
+            // A rename or copy record is followed by its original path as a separate NUL field.
+            if kind == '2'
+                && let Some(original) = fields.get(index)
+            {
+                index += 1;
+                if !original.is_empty() {
+                    snapshot.files.push((*original).to_string());
+                }
+            }
         }
         Ok(snapshot)
     }
@@ -1715,12 +1732,17 @@ impl Vcs {
                 .cmp(&left.last_commit)
                 .then_with(|| left.reference.name.cmp(&right.reference.name))
         });
-        let refs = dedupe_remote_branches_with_local_matches(
-            &ranked
-                .iter()
-                .map(|entry| entry.reference.clone())
-                .collect::<Vec<VcsRef>>(),
-        );
+        let all = ranked
+            .iter()
+            .map(|entry| entry.reference.clone())
+            .collect::<Vec<VcsRef>>();
+        // TS `input.refresh === true` only bypasses the listRefs snapshot cache (it runs no
+        // `git fetch`), and this port keeps no such cache, so it is a no-op here.
+        let refs = if input.include_matching_remote_refs.unwrap_or(false) {
+            all
+        } else {
+            dedupe_remote_branches_with_local_matches(&all)
+        };
         Ok(paginate_refs(
             &refs,
             input,
@@ -2119,8 +2141,99 @@ fn managed_worktree_path(
     candidate
 }
 
+/// Builds a pre-flight validation failure for `createWorktree`.
+fn invalid_target(operation: &str, cwd: &Path, detail: String) -> VcsOpError {
+    VcsOpError::InvalidRef(Box::new(GitCommandFailure::new(
+        operation,
+        "git worktree add",
+        cwd,
+        detail,
+    )))
+}
+
+/// The directories `create_parent_dirs` created, so a later failure can remove them again.
+fn create_parent_dirs(
+    worktree_path: &Path,
+    cwd: &Path,
+    operation: &str,
+) -> Result<Vec<PathBuf>, VcsOpError> {
+    let Some(parent) = worktree_path.parent() else {
+        return Ok(Vec::new());
+    };
+    let mut missing: Vec<PathBuf> = Vec::new();
+    let mut ancestor = parent;
+    while !ancestor.exists() {
+        missing.push(ancestor.to_path_buf());
+        let Some(next) = ancestor.parent() else {
+            break;
+        };
+        ancestor = next;
+    }
+    if let Err(cause) = std::fs::create_dir_all(parent) {
+        return Err(VcsOpError::Spawn(Box::new(GitCommandFailure::new(
+            format!("{operation}.mkdir"),
+            "git worktree add",
+            cwd,
+            cause.to_string(),
+        ))));
+    }
+    missing.reverse();
+    Ok(missing)
+}
+
+/// Refuses a target `git worktree add` cannot use, so nothing is created for it.
+fn refuse_occupied_target(
+    worktree_path: &Path,
+    cwd: &Path,
+    operation: &str,
+) -> Result<(), VcsOpError> {
+    let Ok(metadata) = std::fs::symlink_metadata(worktree_path) else {
+        return Ok(());
+    };
+    if metadata.is_file() {
+        return Err(invalid_target(
+            operation,
+            cwd,
+            format!(
+                "The worktree location \"{}\" already exists and is not a directory.",
+                worktree_path.display()
+            ),
+        ));
+    }
+    if worktree_path.is_dir() {
+        let mut entries = std::fs::read_dir(worktree_path).map_err(|cause| {
+            VcsOpError::Spawn(Box::new(GitCommandFailure::new(
+                format!("{operation}.readdir"),
+                "git worktree add",
+                cwd,
+                cause.to_string(),
+            )))
+        })?;
+        if entries.next().is_some() {
+            return Err(invalid_target(
+                operation,
+                cwd,
+                format!(
+                    "The worktree location \"{}\" already exists and is not empty.",
+                    worktree_path.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Removes the directories this call created when a later step failed; only empty ones go.
+fn remove_created_dirs(created: &[PathBuf]) {
+    for path in created.iter().rev() {
+        let _ = std::fs::remove_dir(path);
+    }
+}
+
 impl Vcs {
-    /// `git worktree add` (`GitVcsDriver.createWorktree`).
+    /// `git worktree add` (`GitVcsDriver.createWorktree`): refs and the target are validated
+    /// first, then one atomic `git worktree add -b <newRefName> -- <path> <base>` creates the
+    /// branch and the checkout together, so a failure leaves no branch or directory behind.
     ///
     /// `managed_root` is the T3 worktrees directory used when `input.path` is `null`.
     ///
@@ -2140,6 +2253,10 @@ impl Vcs {
             validate_ref_name(new_ref_name)
                 .map_err(|error| rewrap_validation(error, OPERATION, COMMAND, cwd))?;
         }
+        if let Some(base_ref_name) = input.base_ref_name.as_deref() {
+            validate_ref_name(base_ref_name)
+                .map_err(|error| rewrap_validation(error, OPERATION, COMMAND, cwd))?;
+        }
         let paths = self.repository_paths(cwd)?.ok_or_else(|| {
             VcsOpError::Git(Box::new(GitCommandFailure::new(
                 OPERATION,
@@ -2153,37 +2270,44 @@ impl Vcs {
             .new_ref_name
             .clone()
             .unwrap_or_else(|| input.ref_name.clone());
-        if input.new_ref_name.is_some() {
-            self.run_checked(
-                "GitVcsDriver.createWorktree.createBranch",
-                "git branch",
-                cwd,
-                &[
-                    "branch",
-                    "--no-track",
-                    "--",
-                    target_branch.as_str(),
-                    input.ref_name.as_str(),
-                ],
-                "Could not create the branch.",
-            )?;
-        }
         let worktree_path =
-            Self::resolve_worktree_path(cwd, &paths, input, &target_branch, managed_root)?;
+            Self::resolve_worktree_path(cwd, &paths, input, &target_branch, managed_root);
+        refuse_occupied_target(&worktree_path, cwd, OPERATION)?;
+        let created = create_parent_dirs(&worktree_path, cwd, OPERATION)?;
+        // `baseRefName` only applies to a new branch; otherwise the ref is checked out itself.
+        let start_ref: &str = match (
+            input.new_ref_name.as_deref(),
+            input.base_ref_name.as_deref(),
+        ) {
+            (Some(_), Some(base_ref_name)) => base_ref_name,
+            _ => input.ref_name.as_str(),
+        };
         let path_arg = worktree_path.display().to_string();
-        self.run_checked(
-            "GitVcsDriver.createWorktree",
+        let mut args: Vec<&str> = vec!["worktree", "add"];
+        if input.new_ref_name.is_some() {
+            args.push("-b");
+            args.push(target_branch.as_str());
+        }
+        args.extend(["--", path_arg.as_str(), start_ref]);
+        if let Err(cause) = self.run_checked(
+            OPERATION,
             COMMAND,
             cwd,
-            &[
-                "worktree",
-                "add",
-                "--",
-                path_arg.as_str(),
-                target_branch.as_str(),
-            ],
+            &args,
             "Could not create the worktree.",
-        )?;
+        ) {
+            if let Some(new_ref_name) = input.new_ref_name.as_deref() {
+                let _ = self.run(
+                    "GitVcsDriver.createWorktree.cleanup",
+                    "git branch",
+                    cwd,
+                    &["branch", "-D", "--end-of-options", new_ref_name],
+                    false,
+                );
+            }
+            remove_created_dirs(&created);
+            return Err(cause);
+        }
         Ok(CreateWorktreeResult {
             worktree: CreatedWorktree {
                 path: path_arg,
@@ -2236,8 +2360,8 @@ impl Vcs {
         input: &CreateWorktreeInput,
         target_branch: &str,
         managed_root: &Path,
-    ) -> Result<PathBuf, VcsOpError> {
-        let worktree_path = match input.path.as_deref() {
+    ) -> PathBuf {
+        match input.path.as_deref() {
             Some(requested) if !requested.is_empty() => resolve_worktree_path(cwd, requested),
             _ => {
                 let repo_name = cwd.file_name().map_or_else(
@@ -2246,27 +2370,82 @@ impl Vcs {
                 );
                 managed_worktree_path(managed_root, &repo_name, &paths.common_dir, target_branch)
             }
-        };
-        if let Some(parent) = worktree_path.parent()
-            && let Err(cause) = std::fs::create_dir_all(parent)
-        {
-            return Err(VcsOpError::Spawn(Box::new(GitCommandFailure::new(
-                "GitVcsDriver.createWorktree.mkdir",
-                "git worktree add",
-                cwd,
-                cause.to_string(),
-            ))));
         }
-        Ok(worktree_path)
+    }
+
+    /// The paths `git worktree list --porcelain` registers.
+    fn registered_worktree_paths(&self, cwd: &Path) -> Vec<PathBuf> {
+        let Ok(output) = self.run(
+            "worktreeRemoval.registeredWorktrees",
+            "git worktree list",
+            cwd,
+            &["worktree", "list", "--porcelain"],
+            false,
+        ) else {
+            return Vec::new();
+        };
+        if !output.success() {
+            return Vec::new();
+        }
+        output
+            .stdout
+            .lines()
+            .filter_map(|line| line.strip_prefix("worktree "))
+            .map(|path| PathBuf::from(trim_ascii(path)))
+            .collect()
+    }
+
+    /// True when `worktree_path` is one of the repository's registered worktrees.
+    fn is_registered_worktree(&self, cwd: &Path, worktree_path: &Path) -> bool {
+        let canonical = std::fs::canonicalize(worktree_path).ok();
+        self.registered_worktree_paths(cwd)
+            .iter()
+            .any(|registered| {
+                if registered == worktree_path {
+                    return true;
+                }
+                match (&canonical, std::fs::canonicalize(registered).ok()) {
+                    (Some(target), Some(other)) => target == &other,
+                    _ => false,
+                }
+            })
     }
 
     /// `git worktree remove` (`worktreeRemoval.removeLinkedWorktree`).
     ///
     /// # Errors
-    /// Propagates git failures, including a refusal without `force` on a dirty worktree.
+    /// Propagates validation and git failures, including a refusal without `force` on a dirty
+    /// worktree and a path that is not a registered worktree.
     pub fn remove_worktree(&self, input: &RemoveWorktreeInput) -> Result<(), VcsOpError> {
+        const OPERATION: &str = "worktreeRemoval.removeLinkedWorktree";
+        const COMMAND: &str = "git worktree remove";
         let cwd = Path::new(&input.cwd);
+        let requested = trim_ascii(&input.path);
+        if requested.is_empty() {
+            return Err(invalid_target(
+                OPERATION,
+                cwd,
+                "The worktree path cannot be empty.".to_string(),
+            ));
+        }
+        if requested.starts_with('-') {
+            return Err(invalid_target(
+                OPERATION,
+                cwd,
+                "Worktree paths cannot start with '-'.".to_string(),
+            ));
+        }
         let worktree_path = resolve_worktree_path(cwd, &input.path);
+        if !self.is_registered_worktree(cwd, &worktree_path) {
+            return Err(invalid_target(
+                OPERATION,
+                cwd,
+                format!(
+                    "'{}' is not a Git worktree of this repository.",
+                    worktree_path.display()
+                ),
+            ));
+        }
         let path_arg = worktree_path.display().to_string();
         let mut args: Vec<String> = vec![
             "-c".to_string(),
@@ -2280,13 +2459,7 @@ impl Vcs {
         args.push("--".to_string());
         args.push(path_arg.clone());
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let output = self.run(
-            "worktreeRemoval.removeLinkedWorktree",
-            "git worktree remove",
-            cwd,
-            &args,
-            false,
-        )?;
+        let output = self.run(OPERATION, COMMAND, cwd, &args, false)?;
         if output.success() {
             return Ok(());
         }
@@ -2297,7 +2470,7 @@ impl Vcs {
             && !worktree_path.exists();
         if missing {
             self.run(
-                "worktreeRemoval.removeLinkedWorktree.prune",
+                format!("{OPERATION}.prune").as_str(),
                 "git worktree prune",
                 cwd,
                 &["worktree", "prune"],
@@ -2306,19 +2479,14 @@ impl Vcs {
             return Ok(());
         }
         Err(VcsOpError::Git(Box::new(
-            GitCommandFailure::new(
-                "worktreeRemoval.removeLinkedWorktree",
-                "git worktree remove",
-                cwd,
-                output.stderr.trim().to_string(),
-            )
-            .with_argument_count(args.len())
-            .with_exit(
-                output.exit_code,
-                output.stdout.len(),
-                output.stderr.len(),
-                &output.stderr,
-            ),
+            GitCommandFailure::new(OPERATION, COMMAND, cwd, output.stderr.trim().to_string())
+                .with_argument_count(args.len())
+                .with_exit(
+                    output.exit_code,
+                    output.stdout.len(),
+                    output.stderr.len(),
+                    &output.stderr,
+                ),
         )))
     }
 }

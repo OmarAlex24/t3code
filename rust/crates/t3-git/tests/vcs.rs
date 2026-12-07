@@ -419,3 +419,276 @@ fn status_decodes_a_non_utf8_file_name_lossily() {
         "expected a replacement character, got {names:?}"
     );
 }
+
+#[test]
+fn a_staged_rename_keeps_its_numstat_and_the_original_path() {
+    let (_dir, path) = repository("rename");
+    let mut contents = String::new();
+    for line in 1..=10 {
+        let _ = std::fmt::Write::write_fmt(&mut contents, format_args!("line {line}\n"));
+    }
+    write(&path, "orig_long.txt", &contents);
+    git(&path, &["add", "--", "orig_long.txt"]);
+    git(&path, &["commit", "--message", "long"]);
+    git(&path, &["mv", "--", "orig_long.txt", "renamed.txt"]);
+    write(
+        &path,
+        "renamed.txt",
+        &format!("{contents}more one\nmore two\n"),
+    );
+    git(&path, &["add", "--", "renamed.txt"]);
+
+    let status = vcs()
+        .status(&path, true)
+        .unwrap_or_else(|error| panic!("status failed: {}", error.to_wire()));
+    let files = &status.working_tree.files;
+    let renamed = files
+        .iter()
+        .find(|file| file.path == "renamed.txt")
+        .unwrap_or_else(|| panic!("expected renamed.txt in {files:?}"));
+    assert_eq!(renamed.insertions, 2, "case renamed.txt: {files:?}");
+    assert_eq!(renamed.deletions, 0, "case renamed.txt: {files:?}");
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    assert!(
+        paths.contains(&"orig_long.txt"),
+        "case the rename original path: {paths:?}"
+    );
+    let wire = serde_json::to_value(&status.working_tree.files)
+        .unwrap_or_else(|cause| panic!("serialize: {cause}"));
+    let entries = wire
+        .as_array()
+        .unwrap_or_else(|| panic!("expected an array, got {wire}"));
+    assert!(!entries.is_empty(), "case expected files, got {wire}");
+    for entry in entries {
+        assert!(
+            entry.get("status").is_none(),
+            "case the contract has no status key: {entry}"
+        );
+        assert_eq!(
+            entry
+                .as_object()
+                .unwrap_or_else(|| panic!("expected an object, got {entry}"))
+                .keys()
+                .collect::<Vec<&String>>(),
+            ["path", "insertions", "deletions"],
+            "case the file key order"
+        );
+    }
+}
+
+#[test]
+fn branch_status_answers_a_non_repository_without_failing() {
+    let dir = TempDir::with_prefix("plain-folder").expect("temp dir");
+    let branch = vcs()
+        .branch_status(dir.path())
+        .unwrap_or_else(|error| panic!("refreshBranch failed: {}", error.to_wire()));
+    assert_eq!(
+        branch,
+        t3_git::vcs::VcsBranchStatus {
+            ref_name: None,
+            is_repo: false
+        },
+        "case a folder outside a repository"
+    );
+}
+
+#[test]
+fn list_refs_includes_a_remote_branch_only_when_asked() {
+    let root = TempDir::with_prefix("remote-refs").expect("temp dir");
+    let remote = root.path().join("remote.git");
+    git(
+        root.path(),
+        &[
+            "init",
+            "--bare",
+            "--initial-branch=main",
+            remote.to_str().unwrap_or("remote.git"),
+        ],
+    );
+    let (_dir, path) = repository("remote-clone");
+    let remote_arg = remote.to_str().unwrap_or("remote.git");
+    git(&path, &["remote", "add", "origin", remote_arg]);
+    git(&path, &["push", "--", "origin", "main"]);
+
+    let driver = vcs();
+    let deduped = driver
+        .list_refs(&t3_git::vcs::ListRefsInput {
+            cwd: path.display().to_string(),
+            ref_kind: Some(RefKind::All),
+            ..Default::default()
+        })
+        .unwrap_or_else(|error| panic!("listRefs failed: {}", error.to_wire()));
+    let deduped_names: Vec<&str> = deduped.refs.iter().map(|r| r.name.as_str()).collect();
+    assert!(
+        !deduped_names.contains(&"origin/main"),
+        "case the matching remote ref is deduped: {deduped_names:?}"
+    );
+    let included = driver
+        .list_refs(&t3_git::vcs::ListRefsInput {
+            cwd: path.display().to_string(),
+            ref_kind: Some(RefKind::All),
+            include_matching_remote_refs: Some(true),
+            ..Default::default()
+        })
+        .unwrap_or_else(|error| panic!("listRefs failed: {}", error.to_wire()));
+    let names: Vec<&str> = included.refs.iter().map(|r| r.name.as_str()).collect();
+    assert!(
+        names.contains(&"origin/main") && names.contains(&"main"),
+        "case includeMatchingRemoteRefs keeps both: {names:?}"
+    );
+}
+
+#[test]
+fn create_worktree_honours_base_ref_name_and_refuses_a_occupied_target() {
+    let (_dir, path) = repository("worktree-base");
+    let base = TempDir::with_prefix("managed-base").expect("temp dir");
+    git(&path, &["checkout", "--quiet", "-b", "base-point"]);
+    write(&path, "tracked.txt", "base\n");
+    git(&path, &["add", "--", "tracked.txt"]);
+    git(&path, &["commit", "--message", "base"]);
+    let driver = vcs();
+
+    let created = driver
+        .create_worktree(
+            &t3_git::vcs::CreateWorktreeInput {
+                cwd: path.display().to_string(),
+                ref_name: "main".to_string(),
+                new_ref_name: Some("from-base".to_string()),
+                base_ref_name: Some("base-point".to_string()),
+                path: None,
+            },
+            base.path(),
+        )
+        .unwrap_or_else(|error| panic!("createWorktree failed: {}", error.to_wire()));
+    let worktree = PathBuf::from(&created.worktree.path);
+    assert_eq!(
+        std::fs::read_to_string(worktree.join("tracked.txt"))
+            .unwrap_or_else(|cause| panic!("read: {cause}"))
+            .trim(),
+        "base",
+        "case the branch starts at baseRefName"
+    );
+    let head = git_stdout(&path, &["rev-parse", "refs/heads/from-base"]);
+    let base_head = git_stdout(&path, &["rev-parse", "base-point"]);
+    assert_eq!(head.trim(), base_head.trim(), "case refs/heads/from-base");
+
+    let occupied = base.path().join("occupied");
+    std::fs::create_dir_all(&occupied).expect("mkdir");
+    write(&occupied, "blocker.txt", "no\n");
+    let refused = driver
+        .create_worktree(
+            &t3_git::vcs::CreateWorktreeInput {
+                cwd: path.display().to_string(),
+                ref_name: "main".to_string(),
+                new_ref_name: Some("leaked-branch".to_string()),
+                base_ref_name: None,
+                path: Some(occupied.display().to_string()),
+            },
+            base.path(),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("case an occupied target is refused"));
+    assert!(
+        matches!(refused, VcsOpError::InvalidRef(_)),
+        "case an occupied target: {refused:?}"
+    );
+    assert_eq!(
+        git_stdout(&path, &["branch", "--list", "leaked-branch"]).trim(),
+        "",
+        "case no branch leaked"
+    );
+    assert!(
+        !occupied.join("tracked.txt").exists(),
+        "case the occupied target is untouched"
+    );
+
+    let missing_base = driver
+        .create_worktree(
+            &t3_git::vcs::CreateWorktreeInput {
+                cwd: path.display().to_string(),
+                ref_name: "main".to_string(),
+                new_ref_name: Some("no-such-base".to_string()),
+                base_ref_name: Some("definitely-missing".to_string()),
+                path: None,
+            },
+            base.path(),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("case a missing base ref is refused"));
+    let _ = missing_base;
+    assert_eq!(
+        git_stdout(&path, &["branch", "--list", "no-such-base"]).trim(),
+        "",
+        "case no branch leaked for the missing base"
+    );
+    assert_eq!(
+        base.path()
+            .read_dir()
+            .unwrap_or_else(|cause| panic!("read_dir: {cause}"))
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("no-such-base")
+            })
+            .count(),
+        0,
+        "case no directory leaked for the missing base"
+    );
+}
+
+/// Runs `git` in a test repository and returns stdout, for assertions only.
+fn git_stdout(cwd: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .current_dir(cwd)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap_or_else(|cause| panic!("git {args:?}: {cause}"));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn remove_worktree_refuses_paths_that_are_not_worktrees() {
+    let (_dir, path) = repository("remove-refusal");
+    let driver = vcs();
+    let refused = driver
+        .remove_worktree(&t3_git::vcs::RemoveWorktreeInput {
+            cwd: path.display().to_string(),
+            path: "--force".to_string(),
+            force: Some(true),
+        })
+        .err()
+        .unwrap_or_else(|| panic!("case '--force' is not a worktree"));
+    assert!(
+        matches!(refused, VcsOpError::InvalidRef(_)),
+        "case '--force': {refused:?}"
+    );
+    std::fs::create_dir_all(path.join("plain")).expect("mkdir");
+    let refused = driver
+        .remove_worktree(&t3_git::vcs::RemoveWorktreeInput {
+            cwd: path.display().to_string(),
+            path: "plain".to_string(),
+            force: Some(true),
+        })
+        .err()
+        .unwrap_or_else(|| panic!("case a plain directory is not a worktree"));
+    assert!(
+        matches!(refused, VcsOpError::InvalidRef(_)),
+        "case a plain directory: {refused:?}"
+    );
+    assert!(
+        path.join("plain").is_dir(),
+        "case the directory still exists"
+    );
+    assert_eq!(
+        git_stdout(&path, &["worktree", "list", "--porcelain"])
+            .lines()
+            .filter(|line| line.starts_with("worktree "))
+            .count(),
+        1,
+        "case only the main worktree is registered"
+    );
+}
