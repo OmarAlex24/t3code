@@ -1,6 +1,7 @@
 //! The left sidebar: wordmark, search, the thread list with status, settled count and footer.
 
 use rune::{El, ScrollSpec, col, el, row, text};
+use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::view_model::SidebarRow;
 
 use crate::app::App;
@@ -23,7 +24,7 @@ fn wordmark(palette: &Palette) -> El {
                 &icons::PANEL_LEFT,
                 palette,
             )
-            .on_press(App::toggle_sidebar),
+            .on_press(App::hide_sidebar),
         )
         .child(
             row()
@@ -184,30 +185,38 @@ fn footer(palette: &Palette) -> El {
         ))
 }
 
-fn empty(palette: &Palette) -> El {
+fn empty(has_projects: bool, palette: &Palette) -> El {
+    let (title, body) = if has_projects {
+        (
+            "No threads yet",
+            "Threads you start in T3 Code show up here.",
+        )
+    } else {
+        (
+            "No projects yet",
+            "Projects you add in T3 Code show up here.",
+        )
+    };
     col()
         .key("sidebar/empty")
         .px(20.0)
         .py(16.0)
         .gap(4.0)
         .child(
-            text("No threads yet")
+            text(title)
                 .font(type_::BODY_MEDIUM)
                 .color(palette.foreground),
         )
-        .child(
-            text("Start one from the composer.")
-                .font(type_::SMALL)
-                .color(palette.muted),
-        )
+        .child(text(body).font(type_::SMALL).color(palette.muted).wrap())
 }
 
 /// The sidebar column.
 pub fn sidebar(app: &App, palette: &Palette) -> El {
     let model = &app.vm.sidebar;
     let mut list = col().key("sidebar/threads").gap(2.0).pb(8.0);
-    if model.rows.is_empty() {
-        list = list.child(empty(palette));
+    // Before the shell is live an empty list means "not loaded", which the banner says.
+    if model.rows.is_empty() && app.vm.connection == ConnectionStatus::Live {
+        list = list.child(empty(model.has_projects, palette));
     }
     for item in &model.rows {
         list = list.child(thread_row(item, palette));

@@ -177,3 +177,51 @@ async fn a_closed_socket_fails_every_pending_call() {
         .await
         .expect("the state turns closed");
 }
+
+#[tokio::test]
+async fn calls_after_the_socket_closed_fail_at_once() {
+    let (connection, mut server) = pair().await;
+    let mut state = connection.state();
+    server.close(None).await.expect("closed");
+    drop(server);
+    state
+        .wait_for(|state| matches!(state, t3_client_runtime::rpc::ConnectionState::Closed(_)))
+        .await
+        .expect("the state turns closed");
+    let call = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        connection.call("test.after-close", json!({})),
+    )
+    .await
+    .expect("a call after close never hangs");
+    assert!(matches!(call, Err(ClientError::Closed)), "{call:?}");
+    assert!(matches!(
+        connection.stream("test.after-close", json!({})),
+        Err(ClientError::Closed)
+    ));
+    assert_eq!(connection.pending_count(), 0);
+}
+
+#[tokio::test]
+async fn a_cancelled_call_is_forgotten_and_interrupted() {
+    let (connection, mut server) = pair().await;
+    let call = tokio::spawn({
+        let connection = connection.clone();
+        async move { connection.call("test.slow", json!({})).await }
+    });
+    let (id, tag, _) = request_of(receive(&mut server).await);
+    assert_eq!(tag, "test.slow");
+    assert_eq!(connection.pending_count(), 1);
+    call.abort();
+    assert!(call.await.expect_err("aborted").is_cancelled());
+    assert_eq!(
+        connection.pending_count(),
+        0,
+        "the dropped call left nothing behind"
+    );
+    assert_eq!(
+        receive(&mut server).await,
+        Message::Interrupt { request_id: id },
+        "the server is told to stop"
+    );
+}

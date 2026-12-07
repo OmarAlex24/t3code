@@ -1,6 +1,8 @@
 //! The server endpoint and the HTTP half of authentication: the OAuth token exchange that turns a
 //! bootstrap credential into the bearer the WebSocket upgrade carries.
 
+use std::time::Duration;
+
 use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
 use hyper::header;
@@ -20,18 +22,25 @@ pub struct ServerEndpoint {
 }
 
 impl ServerEndpoint {
-    /// Parses an `http://host:port` origin; any path, query or fragment is dropped.
+    /// Parses an `http://host:port` origin; any path, query or fragment is dropped. Errors never
+    /// echo the raw text, which may carry credentials.
     pub fn parse(raw: &str) -> Result<Self, ClientError> {
         let mut origin =
             url::Url::parse(raw).map_err(|error| ClientError::InvalidUrl(error.to_string()))?;
         if origin.scheme() != "http" {
             // TLS origins need a TLS connector this runtime does not carry yet.
             return Err(ClientError::InvalidUrl(format!(
-                "{raw}: only http:// origins are supported"
+                "{}:// origins are not supported; use http://",
+                origin.scheme()
             )));
         }
+        if !origin.username().is_empty() || origin.password().is_some() {
+            return Err(ClientError::InvalidUrl(
+                "credentials in the url are not allowed".into(),
+            ));
+        }
         if origin.host_str().is_none() {
-            return Err(ClientError::InvalidUrl(format!("{raw}: no host")));
+            return Err(ClientError::InvalidUrl("the url has no host".into()));
         }
         origin.set_path("/");
         origin.set_query(None);
@@ -63,8 +72,8 @@ impl ServerEndpoint {
     }
 }
 
-/// A bearer credential the server issued.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A bearer credential the server issued; `Debug` redacts the token.
+#[derive(Clone, PartialEq, Eq)]
 pub struct AccessToken {
     /// The bearer token.
     pub token: String,
@@ -72,6 +81,29 @@ pub struct AccessToken {
     pub expires_in: Option<u64>,
     /// The granted scopes, space separated.
     pub scope: String,
+}
+
+impl std::fmt::Debug for AccessToken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AccessToken")
+            .field("token", &"[REDACTED]")
+            .field("expires_in", &self.expires_in)
+            .field("scope", &self.scope)
+            .finish()
+    }
+}
+
+/// How long one token exchange may take.
+const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Aborts the HTTP connection driver however the request ends, timeout included.
+struct AbortOnDrop(tokio::task::JoinHandle<Result<(), hyper::Error>>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// One HTTP answer: status and body text.
@@ -83,8 +115,27 @@ pub struct HttpAnswer {
     pub body: String,
 }
 
-/// Sends one HTTP/1.1 request over a fresh connection and reads the whole answer.
+/// Sends one HTTP/1.1 request over a fresh connection and reads the whole answer, failing with
+/// [`ClientError::Timeout`] when the exchange takes longer than `timeout`.
 pub async fn http_request(
+    endpoint: &ServerEndpoint,
+    method: hyper::Method,
+    path_and_query: &str,
+    content_type: Option<&str>,
+    body: Vec<u8>,
+    timeout: Duration,
+) -> Result<HttpAnswer, ClientError> {
+    tokio::time::timeout(
+        timeout,
+        exchange(endpoint, method, path_and_query, content_type, body),
+    )
+    .await
+    .map_err(|_elapsed| {
+        ClientError::Timeout(format!("{} {path_and_query}", endpoint.authority()))
+    })?
+}
+
+async fn exchange(
     endpoint: &ServerEndpoint,
     method: hyper::Method,
     path_and_query: &str,
@@ -99,7 +150,7 @@ pub async fn http_request(
         hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
             .await
             .map_err(|error| ClientError::Http(error.to_string()))?;
-    let driver = tokio::spawn(connection);
+    let _driver = AbortOnDrop(tokio::spawn(connection));
     let mut request = hyper::Request::builder()
         .method(method)
         .uri(path_and_query)
@@ -121,7 +172,6 @@ pub async fn http_request(
         .await
         .map_err(|error| ClientError::Http(error.to_string()))?
         .to_bytes();
-    driver.abort();
     Ok(HttpAnswer {
         status,
         body: String::from_utf8_lossy(&body).into_owned(),
@@ -170,6 +220,7 @@ pub async fn exchange_bootstrap_token(
         "/oauth/token",
         Some("application/x-www-form-urlencoded"),
         bootstrap_exchange_form(bootstrap_token).into_bytes(),
+        EXCHANGE_TIMEOUT,
     )
     .await?;
     if answer.status != 200 {
@@ -206,6 +257,59 @@ mod tests {
                 "case {raw}"
             );
         }
+    }
+
+    #[test]
+    fn endpoint_refuses_credentials_and_never_echoes_the_url() {
+        for raw in [
+            "http://user:hunter2@127.0.0.1:3773",
+            "http://user@127.0.0.1:3773",
+        ] {
+            let Err(ClientError::InvalidUrl(message)) = ServerEndpoint::parse(raw) else {
+                panic!("case {raw} is refused");
+            };
+            assert!(
+                !message.contains("hunter2") && !message.contains("user"),
+                "{message}"
+            );
+        }
+        let Err(ClientError::InvalidUrl(message)) =
+            ServerEndpoint::parse("https://x.example/?token=hunter2")
+        else {
+            panic!("https is refused");
+        };
+        assert!(!message.contains("hunter2"), "{message}");
+    }
+
+    #[test]
+    fn tokens_are_redacted_from_debug_output() {
+        let token = AccessToken {
+            token: "hunter2".into(),
+            expires_in: Some(60),
+            scope: "a".into(),
+        };
+        let debug = format!("{token:?}");
+        assert!(!debug.contains("hunter2"), "{debug}");
+        assert!(debug.contains("[REDACTED]"), "{debug}");
+    }
+
+    #[tokio::test]
+    async fn a_silent_server_times_out_instead_of_hanging() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = tokio::spawn(async move { listener.accept().await });
+        let endpoint = ServerEndpoint::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+        let answer = http_request(
+            &endpoint,
+            hyper::Method::GET,
+            "/",
+            None,
+            Vec::new(),
+            Duration::from_millis(200),
+        )
+        .await;
+        assert!(matches!(answer, Err(ClientError::Timeout(_))), "{answer:?}");
+        drop(accepted);
     }
 
     #[test]

@@ -15,6 +15,12 @@ use t3_shared::crypto::desktop_readiness_proof::{
 use crate::auth::{ServerEndpoint, http_request};
 use crate::error::ClientError;
 
+/// How long one readiness probe may take.
+const READY_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long a stopping server gets to exit after SIGTERM before it is killed.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
 /// How a local server is started.
 #[derive(Debug, Clone)]
 pub struct LocalServerOptions {
@@ -129,8 +135,20 @@ impl LocalServer {
             {
                 return Err(ClientError::Process(format!("the server exited: {status}")));
             }
-            if let Ok(answer) =
-                http_request(&self.endpoint, hyper::Method::GET, &path, None, Vec::new()).await
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(ClientError::Timeout("the local server".into()));
+            }
+            let attempt = remaining.min(READY_ATTEMPT_TIMEOUT);
+            if let Ok(answer) = http_request(
+                &self.endpoint,
+                hyper::Method::GET,
+                &path,
+                None,
+                Vec::new(),
+                attempt,
+            )
+            .await
                 && answer.status == 200
                 && is_valid_desktop_readiness_proof(
                     &self.readiness_secret,
@@ -166,24 +184,50 @@ impl LocalServer {
     }
 
     /// Asks the server to stop (SIGTERM, so it closes its terminals) and waits up to five
-    /// seconds before killing it.
+    /// seconds before killing it. Blocks the thread; async callers use [`LocalServer::shutdown`].
     pub fn stop(&mut self) {
         let Some(mut child) = self.child.take() else {
             return;
         };
-        let _ = Command::new("kill")
-            .args(["-TERM", &child.id().to_string()])
-            .status();
-        let deadline = Instant::now() + Duration::from_secs(5);
+        terminate(&child);
+        let deadline = Instant::now() + STOP_GRACE;
         while Instant::now() < deadline {
             if matches!(child.try_wait(), Ok(Some(_))) {
                 return;
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        let _ = child.kill();
-        let _ = child.wait();
+        kill(&mut child);
     }
+
+    /// [`LocalServer::stop`] without blocking a runtime thread.
+    pub async fn shutdown(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        terminate(&child);
+        let deadline = Instant::now() + STOP_GRACE;
+        while Instant::now() < deadline {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        kill(&mut child);
+    }
+}
+
+fn terminate(child: &Child) {
+    let _ = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+fn kill(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 impl Drop for LocalServer {
@@ -193,12 +237,63 @@ impl Drop for LocalServer {
 }
 
 /// True when `path` is inside the user's live T3 state (`~/.t3`), which a spawned server must
-/// never open.
+/// never open, however it is spelled: relative, through `..`, or through a symlink.
 #[must_use]
 pub fn is_live_t3_home(path: &Path) -> bool {
-    std::env::var_os("HOME")
-        .map(|home| PathBuf::from(home).join(".t3"))
-        .is_some_and(|live| path.starts_with(live))
+    let Some(home) = std::env::var_os("HOME") else {
+        return false;
+    };
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    is_inside(path, &PathBuf::from(home).join(".t3"), &cwd)
+}
+
+/// Whether `path` (relative to `cwd`) lies in `root`, lexically or once symlinks resolve.
+fn is_inside(path: &Path, root: &Path, cwd: &Path) -> bool {
+    let path = lexical_absolute(path, cwd);
+    let root = lexical_absolute(root, cwd);
+    let resolved_root = resolve_existing(&root);
+    let resolved_path = resolve_existing(&path);
+    [&path, &resolved_path]
+        .iter()
+        .any(|candidate| candidate.starts_with(&root) || candidate.starts_with(&resolved_root))
+}
+
+/// `path` made absolute against `cwd`, with `.` and `..` collapsed by name.
+fn lexical_absolute(path: &Path, cwd: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for component in cwd.join(path).components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Canonicalizes the nearest existing ancestor of `path` and re-appends the part that does not
+/// exist yet, so a symlink anywhere above a future directory still resolves.
+fn resolve_existing(path: &Path) -> PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut missing = Vec::new();
+    loop {
+        if let Ok(resolved) = existing.canonicalize() {
+            return missing
+                .iter()
+                .rev()
+                .fold(resolved, |resolved, part| resolved.join(part));
+        }
+        match existing.file_name() {
+            Some(name) => {
+                missing.push(name.to_owned());
+                existing.pop();
+            }
+            None => return path.to_path_buf(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -218,5 +313,44 @@ mod tests {
             assert!(is_live_t3_home(&PathBuf::from(&home).join(".t3/userdata")));
             assert!(!is_live_t3_home(&PathBuf::from(&home).join("scratch/t3")));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_spelling_of_the_live_state_is_refused() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let live = home.join(".t3");
+        std::fs::create_dir_all(live.join("userdata")).unwrap();
+        std::fs::create_dir_all(home.join("scratch")).unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let link = elsewhere.path().join("sym_t3_live");
+        std::os::unix::fs::symlink(&live, &link).unwrap();
+        let cases = [
+            ("relative", PathBuf::from(".t3/userdata")),
+            ("dot-dot", home.join("scratch/../.t3/userdata")),
+            ("symlink", link.clone()),
+            ("symlink child", link.join("userdata")),
+            ("missing symlink child", link.join("not/yet")),
+        ];
+        for (name, path) in &cases {
+            assert!(
+                is_inside(path, &live, &home),
+                "case {name}: {}",
+                path.display()
+            );
+        }
+        assert!(!is_inside(Path::new("scratch/t3"), &live, &home));
+        assert!(!is_inside(&home.join(".t3-scratch"), &live, &home));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_live_state_that_does_not_exist_yet_is_matched_by_name() {
+        let home = tempfile::tempdir().unwrap();
+        let live = home.path().join(".t3");
+        assert!(is_inside(&live.join("userdata"), &live, home.path()));
+        assert!(is_inside(Path::new("./.t3"), &live, home.path()));
+        assert!(!is_inside(Path::new("scratch"), &live, home.path()));
     }
 }

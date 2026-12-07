@@ -23,6 +23,8 @@ hyper-util.workspace = true
 http-body-util.workspace = true
 bytes.workspace = true
 url.workspace = true
+icu_normalizer.workspace = true
+icu_properties.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "macros", "time", "net", "io-util", "process"] }
 

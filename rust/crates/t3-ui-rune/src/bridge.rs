@@ -13,12 +13,12 @@ use t3_client_runtime::local_server::{LocalServer, LocalServerOptions};
 use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::wire::TerminalOpenInput;
 use t3_client_runtime::{ClientError, StoreHandle, T3Client, sync};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::app::{DRAWER_TERMINAL_ID, Link, UiCommand};
 
 /// Where the window's server is.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Target {
     /// A running server and a bootstrap credential for it.
     Remote {
@@ -36,13 +36,50 @@ pub enum Target {
     },
 }
 
+impl std::fmt::Debug for Target {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Remote { origin, .. } => formatter
+                .debug_struct("Remote")
+                .field("origin", origin)
+                .field("bootstrap_token", &"[REDACTED]")
+                .finish(),
+            Self::Local { binary, t3_home } => formatter
+                .debug_struct("Local")
+                .field("binary", binary)
+                .field("t3_home", t3_home)
+                .finish(),
+        }
+    }
+}
+
 /// Where the window's waker goes once Rune hands it over (`AppSpec::setup`).
 pub type WakerSlot = Arc<Mutex<Option<Waker>>>;
 
-/// Starts the runtime thread; returns the link the window sends commands through.
+/// Owns the runtime thread: dropping it stops the local server (if any) and joins the thread, so
+/// no `t3-server` outlives the window.
+pub struct BridgeGuard {
+    shutdown: Option<oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for BridgeGuard {
+    fn drop(&mut self) {
+        if let Some(shutdown) = self.shutdown.take() {
+            let _ = shutdown.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Starts the runtime thread; returns the link the window sends commands through and the guard
+/// that stops it.
 #[must_use]
-pub fn start(target: Target, store: &StoreHandle, waker: WakerSlot) -> Link {
+pub fn start(target: Target, store: &StoreHandle, waker: WakerSlot) -> (Link, BridgeGuard) {
     let (commands, received) = mpsc::unbounded_channel();
+    let (shutdown, shutdown_rx) = oneshot::channel();
     let link = Link {
         commands,
         waker: Arc::clone(&waker),
@@ -56,16 +93,32 @@ pub fn start(target: Target, store: &StoreHandle, waker: WakerSlot) -> Link {
                 .enable_all()
                 .build();
             match runtime {
-                Ok(runtime) => runtime.block_on(run(target, thread_store, received, waker)),
+                Ok(runtime) => runtime.block_on(run_until_shutdown(
+                    target,
+                    thread_store,
+                    received,
+                    waker,
+                    shutdown_rx,
+                )),
                 Err(error) => thread_store.update(|state| {
                     state.set_connection(ConnectionStatus::Offline(error.to_string()));
                 }),
             }
         });
-    if let Err(error) = spawned {
-        store.update(|state| state.set_connection(ConnectionStatus::Offline(error.to_string())));
-    }
-    link
+    let thread = match spawned {
+        Ok(thread) => Some(thread),
+        Err(error) => {
+            store.update(|state| {
+                state.set_connection(ConnectionStatus::Offline(error.to_string()));
+            });
+            None
+        }
+    };
+    let guard = BridgeGuard {
+        shutdown: Some(shutdown),
+        thread,
+    };
+    (link, guard)
 }
 
 fn wake(slot: &WakerSlot) {
@@ -75,43 +128,62 @@ fn wake(slot: &WakerSlot) {
     }
 }
 
-async fn connect(target: Target) -> Result<(T3Client, Option<LocalServer>), ClientError> {
+/// Runs the session until the window shuts the bridge down (or drops its link), then stops the
+/// local server without blocking a runtime thread.
+async fn run_until_shutdown(
+    target: Target,
+    store: StoreHandle,
+    commands_rx: mpsc::UnboundedReceiver<UiCommand>,
+    waker: WakerSlot,
+    shutdown: oneshot::Receiver<()>,
+) {
+    let mut server = None;
+    tokio::select! {
+        () = run(target, &store, commands_rx, &waker, &mut server) => {}
+        _ = shutdown => {}
+    }
+    if let Some(mut server) = server {
+        server.shutdown().await;
+    }
+}
+
+/// Connects; a local server lands in `server` as soon as it spawns, so shutdown can stop it
+/// even while it is still starting.
+async fn connect(
+    target: Target,
+    server: &mut Option<LocalServer>,
+) -> Result<T3Client, ClientError> {
     match target {
         Target::Remote {
             origin,
             bootstrap_token,
         } => {
-            let client =
-                T3Client::connect_with_bootstrap(ServerEndpoint::parse(&origin)?, &bootstrap_token)
-                    .await?;
-            Ok((client, None))
+            T3Client::connect_with_bootstrap(ServerEndpoint::parse(&origin)?, &bootstrap_token)
+                .await
         }
         Target::Local { binary, t3_home } => {
-            let mut server = LocalServer::spawn(&LocalServerOptions {
+            let local = server.insert(LocalServer::spawn(&LocalServerOptions {
                 binary,
                 t3_home,
                 port: None,
-            })?;
-            server.wait_ready(Duration::from_secs(30)).await?;
-            let client = T3Client::connect_with_bootstrap(
-                server.endpoint().clone(),
-                server.bootstrap_token(),
-            )
-            .await?;
-            Ok((client, Some(server)))
+            })?);
+            local.wait_ready(Duration::from_secs(30)).await?;
+            T3Client::connect_with_bootstrap(local.endpoint().clone(), local.bootstrap_token())
+                .await
         }
     }
 }
 
 async fn run(
     target: Target,
-    store: StoreHandle,
+    store: &StoreHandle,
     mut commands_rx: mpsc::UnboundedReceiver<UiCommand>,
-    waker: WakerSlot,
+    waker: &WakerSlot,
+    server: &mut Option<LocalServer>,
 ) {
     let mut revisions = store.subscribe();
     tokio::spawn({
-        let waker = Arc::clone(&waker);
+        let waker = Arc::clone(waker);
         let mut revisions = store.subscribe();
         async move {
             while revisions.changed().await.is_ok() {
@@ -119,15 +191,15 @@ async fn run(
             }
         }
     });
-    let (client, _server) = match connect(target).await {
-        Ok(connected) => connected,
+    let client = match connect(target, server).await {
+        Ok(client) => client,
         Err(error) => {
             store
                 .update(|state| state.set_connection(ConnectionStatus::Offline(error.to_string())));
             return;
         }
     };
-    if let Err(error) = sync::load_config(&client, &store).await {
+    if let Err(error) = sync::load_config(&client, store).await {
         tracing::warn!(%error, "server.getConfig failed");
     }
     tokio::spawn({
@@ -136,22 +208,28 @@ async fn run(
         async move { sync::run_shell_sync(&client, &store).await }
     });
     let mut open: Option<(String, Option<String>)> = None;
-    let mut loaded_at: Option<i64> = None;
+    let mut loaded_sequence: Option<u64> = None;
     let mut terminals: HashSet<String> = HashSet::new();
+    let mut archive_load: Option<tokio::task::JoinHandle<()>> = None;
     loop {
         tokio::select! {
             command = commands_rx.recv() => {
                 let Some(command) = command else { return };
                 match command {
                     UiCommand::OpenThread { thread_id, cwd } => {
-                        loaded_at = None;
+                        loaded_sequence = None;
                         open = Some((thread_id, cwd));
-                        refresh_open(&client, &store, open.as_ref(), &mut loaded_at).await;
+                        refresh_open(&client, store, open.as_ref(), &mut loaded_sequence).await;
                     }
                     UiCommand::Send { thread_id, text } => send(&client, &thread_id, &text).await,
+                    UiCommand::Interrupt { thread_id, run_id } => {
+                        interrupt(&client, &thread_id, &run_id).await;
+                    }
                     UiCommand::OpenTerminal { thread_id, cwd } => {
-                        if terminals.insert(thread_id.clone()) {
-                            open_terminal(&client, &store, thread_id, cwd).await;
+                        if !terminals.contains(&thread_id)
+                            && open_terminal(&client, store, &thread_id, cwd).await
+                        {
+                            terminals.insert(thread_id);
                         }
                     }
                 }
@@ -160,38 +238,54 @@ async fn run(
                 if changed.is_err() {
                     return;
                 }
-                refresh_open(&client, &store, open.as_ref(), &mut loaded_at).await;
+                refresh_open(&client, store, open.as_ref(), &mut loaded_sequence).await;
+                if store.read(t3_client_runtime::ClientStore::archive_stale)
+                    && archive_load.as_ref().is_none_or(tokio::task::JoinHandle::is_finished)
+                {
+                    archive_load = Some(tokio::spawn({
+                        let client = client.clone();
+                        let store = store.clone();
+                        async move {
+                            if let Err(error) = sync::load_archived(&client, &store).await {
+                                tracing::warn!(%error, "orchestration.getArchivedShellSnapshot failed");
+                            }
+                        }
+                    }));
+                }
             }
         }
     }
 }
 
-/// Reloads the open thread's projection when its shell moved past what was loaded.
+/// Reloads the open thread's projection when a shell delta at a newer sequence touched it; the
+/// VCS line refreshes in the background so `git status` never holds up a send.
 async fn refresh_open(
     client: &T3Client,
     store: &StoreHandle,
     open: Option<&(String, Option<String>)>,
-    loaded_at: &mut Option<i64>,
+    loaded_sequence: &mut Option<u64>,
 ) {
     let Some((thread_id, cwd)) = open else {
         return;
     };
-    let updated = store.read(|state| {
-        state
-            .thread(thread_id)
-            .map(|thread| thread.updated_at.epoch_millis())
-    });
-    if updated.is_none() || updated == *loaded_at {
+    let Some(sequence) = store.read(|state| state.thread_sequence(thread_id)) else {
+        return;
+    };
+    if loaded_sequence.is_some_and(|loaded| loaded >= sequence) {
         return;
     }
-    *loaded_at = updated;
-    if let Err(error) = sync::load_projection(client, store, thread_id).await {
-        tracing::warn!(%error, "orchestration.getThreadProjection failed");
+    match sync::load_projection(client, store, thread_id).await {
+        Ok(()) => *loaded_sequence = Some(sequence),
+        Err(error) => tracing::warn!(%error, "orchestration.getThreadProjection failed"),
     }
-    if let Some(cwd) = cwd
-        && let Err(error) = sync::load_vcs_status(client, store, cwd).await
-    {
-        tracing::warn!(%error, "vcs.refreshStatus failed");
+    if let Some(cwd) = cwd.clone() {
+        let client = client.clone();
+        let store = store.clone();
+        tokio::spawn(async move {
+            if let Err(error) = sync::load_vcs_status(&client, &store, &cwd).await {
+                tracing::warn!(%error, "vcs.refreshStatus failed");
+            }
+        });
     }
 }
 
@@ -207,9 +301,26 @@ async fn send(client: &T3Client, thread_id: &str, text: &str) {
     }
 }
 
-async fn open_terminal(client: &T3Client, store: &StoreHandle, thread_id: String, cwd: String) {
+async fn interrupt(client: &T3Client, thread_id: &str, run_id: &str) {
+    let Ok(command_id) = commands::new_id("cmd") else {
+        return;
+    };
+    let command = commands::run_interrupt(&command_id, thread_id, run_id);
+    if let Err(error) = client.dispatch_command(command).await {
+        tracing::warn!(%error, "run.interrupt failed");
+    }
+}
+
+/// Opens the drawer terminal and observes it; false (with the failure in the store) when the
+/// server refused, so a later toggle tries again.
+async fn open_terminal(
+    client: &T3Client,
+    store: &StoreHandle,
+    thread_id: &str,
+    cwd: String,
+) -> bool {
     let input = TerminalOpenInput {
-        thread_id: thread_id.clone(),
+        thread_id: thread_id.to_owned(),
         terminal_id: DRAWER_TERMINAL_ID.to_owned(),
         cwd,
         cols: Some(120),
@@ -217,10 +328,19 @@ async fn open_terminal(client: &T3Client, store: &StoreHandle, thread_id: String
     };
     if let Err(error) = client.terminal_open(&input).await {
         tracing::warn!(%error, "terminal.open failed");
-        return;
+        store.update(|state| {
+            state.fail_terminal(
+                thread_id,
+                DRAWER_TERMINAL_ID,
+                &input.cwd,
+                &format!("Could not start the shell: {error}"),
+            );
+        });
+        return false;
     }
     let client = client.clone();
     let store = store.clone();
+    let thread_id = thread_id.to_owned();
     tokio::spawn(async move {
         if let Err(error) =
             sync::run_terminal_sync(&client, &store, &thread_id, DRAWER_TERMINAL_ID).await
@@ -228,4 +348,5 @@ async fn open_terminal(client: &T3Client, store: &StoreHandle, thread_id: String
             tracing::warn!(%error, "terminal.observe ended");
         }
     });
+    true
 }

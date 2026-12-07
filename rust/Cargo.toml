@@ -44,6 +44,9 @@ serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 thiserror = "2"
 regex = "1"
 url = "2"
+# Already in the tree through `url`'s IDNA: NFKC and script data for project monograms.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "2", default-features = false, features = ["compiled_data"] }
 # Pinned to the digest-0.10 RustCrypto line, which all of these share.
 base64 = "0.22"
 hex = "0.4"
@@ -74,7 +77,8 @@ portable-pty = "0.9"
 # Gitignore semantics for workspace listing when the folder is not a git repository.
 ignore = "0.4"
 # The native desktop UI framework, pinned to one `dev` rev (Rune rewrites nothing on `dev`).
-rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+# `tooling` keeps `--snap` / `--tree` (the headless snapshots) in release builds too.
+rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac", features = ["tooling"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac", default-features = false, features = ["markdown"] }
 
 [workspace.lints.rust]

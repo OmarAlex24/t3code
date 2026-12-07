@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use rune::App as RuneApp;
 use t3_client_runtime::StoreHandle;
+use t3_client_runtime::store::ConnectionStatus;
 use t3_ui_rune::app::{App, now_ms};
 use t3_ui_rune::cli::{self, Mode};
 use t3_ui_rune::{bridge, headless, spec};
@@ -41,12 +42,27 @@ fn main() {
         }
         Mode::Window { target, rune_args } => {
             let store = StoreHandle::new();
-            let link =
-                target.map(|target| bridge::start(target, &store, Arc::new(Mutex::new(None))));
-            RuneApp::new(spec())
+            let (link, bridge) = if let Some(target) = target {
+                let (link, guard) = bridge::start(target, &store, Arc::new(Mutex::new(None)));
+                (Some(link), Some(guard))
+            } else {
+                store.update(|state| {
+                    state.set_connection(ConnectionStatus::Offline(
+                        "no server; pass --server or --t3-home".into(),
+                    ));
+                });
+                (None, None)
+            };
+            let ran = RuneApp::new(spec())
                 .init(move || App::new(store, link, now_ms()))
                 .args(rune_args)
-                .run();
+                .try_run();
+            // Stops the local server and joins the runtime thread before the process exits.
+            drop(bridge);
+            if let Err(error) = ran {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
         }
     }
 }

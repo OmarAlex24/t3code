@@ -3,6 +3,7 @@
 
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Kit, TextArea};
+use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::view_model::{ConversationModel, TerminalModel};
 
 use crate::app::App;
@@ -20,7 +21,7 @@ fn header(app: &App, palette: &Palette, sidebar_visible: bool) -> El {
                 &icons::PANEL_LEFT,
                 palette,
             )
-            .on_press(App::toggle_sidebar),
+            .on_press(App::show_sidebar),
         );
     }
     if let Some(conversation) = &app.vm.conversation {
@@ -75,8 +76,13 @@ fn header(app: &App, palette: &Palette, sidebar_visible: bool) -> El {
         "Toggle terminal",
         &icons::PANEL_BOTTOM,
         palette,
-    )
-    .on_press(App::toggle_terminal);
+    );
+    terminal_toggle = if app.vm.conversation.is_some() || app.ui.terminal_open {
+        terminal_toggle.on_press(App::toggle_terminal)
+    } else {
+        // The drawer runs a shell in a thread's checkout; with no thread there is nothing to open.
+        terminal_toggle.disabled(true).opacity(0.4)
+    };
     if app.ui.terminal_open {
         terminal_toggle = terminal_toggle.fill(palette.accent);
     }
@@ -173,7 +179,11 @@ fn send_button(app: &App, palette: &Palette) -> El {
         .radius(16.0)
         .center()
         .fill(fill)
-        .on_press(App::submit)
+        .on_press(if app.vm.composer.running {
+            App::interrupt
+        } else {
+            App::submit
+        })
         .child(glyph(glyph_icon, 16.0, ink))
 }
 
@@ -233,7 +243,7 @@ fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
     chat_column(card).pb(20.0)
 }
 
-fn terminal_drawer(terminal: Option<&TerminalModel>, palette: &Palette) -> El {
+fn terminal_drawer(terminal: Option<&TerminalModel>, can_start: bool, palette: &Palette) -> El {
     let title = terminal.map_or_else(|| "Terminal".to_owned(), |terminal| terminal.title.clone());
     let cwd = terminal
         .map(|terminal| terminal.cwd.clone())
@@ -293,9 +303,13 @@ fn terminal_drawer(terminal: Option<&TerminalModel>, palette: &Palette) -> El {
         }
         None => {
             lines = lines.child(
-                text("Starting shell…")
-                    .font(type_::MONO)
-                    .color(palette.muted),
+                text(if can_start {
+                    "Starting shell…"
+                } else {
+                    "This thread has no working directory for a shell."
+                })
+                .font(type_::MONO)
+                .color(palette.muted),
             );
         }
     }
@@ -339,6 +353,54 @@ fn no_thread(palette: &Palette) -> El {
         .child(prompt)
 }
 
+/// A quiet status pill under the header while the server is not live.
+fn connection_banner(connection: &ConnectionStatus, palette: &Palette) -> Option<El> {
+    let (glyph_icon, ink, title, detail, fill) = match connection {
+        ConnectionStatus::Live => return None,
+        ConnectionStatus::Connecting => (
+            &icons::LOADER,
+            palette.muted,
+            "Connecting to the server…",
+            None,
+            palette.accent,
+        ),
+        ConnectionStatus::Offline(reason) => (
+            &icons::WIFI_OFF,
+            palette.error,
+            "Offline",
+            Some(reason.clone()),
+            palette.error.alpha(0.08),
+        ),
+    };
+    let mut pill = row()
+        .key("connection")
+        .role("status")
+        .label(match &detail {
+            Some(reason) => format!("{title}: {reason}"),
+            None => title.to_owned(),
+        })
+        .h(30.0)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .max_w(metrics::CHAT_MAX_WIDTH)
+        .radius(15.0)
+        .fill(fill)
+        .border(1.0, ink.alpha(0.2))
+        .child(glyph(glyph_icon, 14.0, ink))
+        .child(text(title).font(type_::SMALL_MEDIUM).color(ink));
+    if let Some(reason) = detail {
+        pill = pill.child(
+            text(reason)
+                .font(type_::SMALL)
+                .color(palette.muted)
+                .truncate()
+                .shrink(),
+        );
+    }
+    Some(row().w_full().justify_center().px(24.0).pb(4.0).child(pill))
+}
+
 /// The workspace column.
 pub fn workspace(app: &App, palette: &Palette, sidebar_visible: bool) -> El {
     let kit = palette.kit();
@@ -352,11 +414,22 @@ pub fn workspace(app: &App, palette: &Palette, sidebar_visible: bool) -> El {
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .child(header(app, palette, sidebar_visible))
-        .child(body)
-        .child(composer(app, &kit, palette));
+        .child(header(app, palette, sidebar_visible));
+    if let Some(banner) = connection_banner(&app.vm.connection, palette) {
+        column = column.child(banner);
+    }
+    column = column.child(body).child(composer(app, &kit, palette));
     if app.ui.terminal_open {
-        column = column.child(terminal_drawer(app.vm.terminal.as_ref(), palette));
+        let can_start = app
+            .vm
+            .conversation
+            .as_ref()
+            .is_some_and(|conversation| conversation.cwd.is_some());
+        column = column.child(terminal_drawer(
+            app.vm.terminal.as_ref(),
+            can_start,
+            palette,
+        ));
     }
     column
 }

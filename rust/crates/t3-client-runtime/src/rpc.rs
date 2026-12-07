@@ -69,16 +69,24 @@ impl Pending {
     }
 }
 
+/// The calls waiting on the server, and whether the socket is gone; one lock so a call can never
+/// register after the close drained the map.
+#[derive(Default)]
+struct Registry {
+    pending: HashMap<String, Pending>,
+    closed: bool,
+}
+
 struct Shared {
     outgoing: mpsc::UnboundedSender<Outgoing>,
-    pending: Mutex<HashMap<String, Pending>>,
+    registry: Mutex<Registry>,
     next_id: AtomicU64,
     state: watch::Sender<ConnectionState>,
 }
 
 impl Shared {
-    fn pending(&self) -> std::sync::MutexGuard<'_, HashMap<String, Pending>> {
-        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+    fn registry(&self) -> std::sync::MutexGuard<'_, Registry> {
+        self.registry.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn send(&self, message: Message) -> Result<(), ClientError> {
@@ -87,10 +95,69 @@ impl Shared {
             .map_err(|_closed| ClientError::Closed)
     }
 
+    /// Records a call, unless the socket already closed.
+    fn register(&self, key: String, pending: Pending) -> Result<(), ClientError> {
+        let mut registry = self.registry();
+        if registry.closed {
+            return Err(ClientError::Closed);
+        }
+        registry.pending.insert(key, pending);
+        Ok(())
+    }
+
+    fn remove(&self, key: &str) -> Option<Pending> {
+        self.registry().pending.remove(key)
+    }
+
     fn fail_all(&self, error: &ClientError) {
-        let drained: Vec<Pending> = self.pending().drain().map(|(_, pending)| pending).collect();
+        let drained: Vec<Pending> = self
+            .registry()
+            .pending
+            .drain()
+            .map(|(_, pending)| pending)
+            .collect();
         for pending in drained {
             pending.fail(error.clone());
+        }
+    }
+
+    /// Marks the socket closed for good: pending and later calls fail, both loops stop.
+    fn close(&self, reason: String) {
+        let drained: Vec<Pending> = {
+            let mut registry = self.registry();
+            registry.closed = true;
+            registry
+                .pending
+                .drain()
+                .map(|(_, pending)| pending)
+                .collect()
+        };
+        for pending in drained {
+            pending.fail(ClientError::Closed);
+        }
+        self.state.send_if_modified(|state| {
+            if matches!(state, ConnectionState::Closed(_)) {
+                return false;
+            }
+            *state = ConnectionState::Closed(reason);
+            true
+        });
+        let _ = self.outgoing.send(Outgoing::Close);
+    }
+}
+
+/// Forgets a unary call whose future was dropped before its `Exit`, and interrupts it on the server.
+struct UnaryGuard<'a> {
+    shared: &'a Shared,
+    id: RequestId,
+}
+
+impl Drop for UnaryGuard<'_> {
+    fn drop(&mut self) {
+        if self.shared.remove(&request_key(&self.id)).is_some() {
+            let _ = self.shared.send(Message::Interrupt {
+                request_id: self.id.clone(),
+            });
         }
     }
 }
@@ -188,12 +255,12 @@ impl RpcConnection {
         let (state, _) = watch::channel(ConnectionState::Open);
         let shared = Arc::new(Shared {
             outgoing: outgoing.clone(),
-            pending: Mutex::new(HashMap::new()),
+            registry: Mutex::new(Registry::default()),
             next_id: AtomicU64::new(0),
             state,
         });
         let (sink, stream) = socket.split();
-        tokio::spawn(write_loop(sink, outgoing_rx));
+        tokio::spawn(write_loop(sink, outgoing_rx, Arc::clone(&shared)));
         tokio::spawn(read_loop(stream, Arc::clone(&shared)));
         Self {
             shared,
@@ -230,21 +297,22 @@ impl RpcConnection {
         }
     }
 
-    /// Calls a unary method and waits for its value.
+    /// Calls a unary method and waits for its value. Dropping the future first interrupts it.
     pub async fn call(&self, method: &str, payload: Value) -> Result<Value, ClientError> {
         let id = self.next_request_id();
         let (reply, answer) = oneshot::channel();
-        self.shared.pending().insert(
+        self.shared.register(
             request_key(&id),
             Pending::Unary {
                 method: method.to_owned(),
                 reply,
             },
-        );
-        if let Err(error) = self.shared.send(Self::request(id.clone(), method, payload)) {
-            self.shared.pending().remove(&request_key(&id));
-            return Err(error);
-        }
+        )?;
+        let _guard = UnaryGuard {
+            shared: &self.shared,
+            id: id.clone(),
+        };
+        self.shared.send(Self::request(id, method, payload))?;
         answer.await.unwrap_or(Err(ClientError::Closed))
     }
 
@@ -253,15 +321,15 @@ impl RpcConnection {
         let id = self.next_request_id();
         let key = request_key(&id);
         let (events, events_rx) = mpsc::unbounded_channel();
-        self.shared.pending().insert(
+        self.shared.register(
             key.clone(),
             Pending::Stream {
                 method: method.to_owned(),
                 events,
             },
-        );
+        )?;
         if let Err(error) = self.shared.send(Self::request(id.clone(), method, payload)) {
-            self.shared.pending().remove(&key);
+            self.shared.remove(&key);
             return Err(error);
         }
         Ok(RpcStream {
@@ -278,7 +346,7 @@ impl RpcConnection {
     /// How many calls and streams are waiting on the server.
     #[must_use]
     pub fn pending_count(&self) -> usize {
-        self.shared.pending().len()
+        self.shared.registry().pending.len()
     }
 }
 
@@ -336,12 +404,7 @@ impl Drop for RpcStream {
         if self.finished {
             return;
         }
-        if self
-            .shared
-            .pending()
-            .remove(&request_key(&self.id))
-            .is_some()
-        {
+        if self.shared.remove(&request_key(&self.id)).is_some() {
             let _ = self.shared.send(Message::Interrupt {
                 request_id: self.id.clone(),
             });
@@ -352,30 +415,28 @@ impl Drop for RpcStream {
 async fn write_loop<S>(
     mut sink: futures_util::stream::SplitSink<WebSocketStream<S>, tungstenite::Message>,
     mut outgoing: mpsc::UnboundedReceiver<Outgoing>,
+    shared: Arc<Shared>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let mut keepalive = tokio::time::interval(KEEPALIVE);
     keepalive.tick().await;
-    loop {
+    let reason = loop {
         let message = tokio::select! {
             next = outgoing.recv() => match next {
                 Some(Outgoing::Rpc(message)) => message,
-                Some(Outgoing::Close) | None => break,
+                Some(Outgoing::Close) | None => break "closed".to_owned(),
             },
             _ = keepalive.tick() => Message::Ping,
         };
         let Ok(text) = encode_message(&message) else {
             continue;
         };
-        if sink
-            .send(tungstenite::Message::Text(text.into()))
-            .await
-            .is_err()
-        {
-            break;
+        if let Err(error) = sink.send(tungstenite::Message::Text(text.into())).await {
+            break error.to_string();
         }
-    }
+    };
+    shared.close(reason);
     let _ = sink.close().await;
 }
 
@@ -404,29 +465,28 @@ async fn read_loop<S>(
             Err(error) => tracing::warn!(%error, "dropped an undecodable server frame"),
         }
     };
-    shared.fail_all(&ClientError::Closed);
-    shared.state.send_replace(ConnectionState::Closed(reason));
+    shared.close(reason);
 }
 
 fn handle_message(shared: &Shared, message: Message) {
     match message {
         Message::Chunk { request_id, values } => {
             let key = request_key(&request_id);
-            let mut pending = shared.pending();
-            let delivered = match pending.get(&key) {
+            let mut registry = shared.registry();
+            let delivered = match registry.pending.get(&key) {
                 Some(Pending::Stream { events, .. }) => {
                     events.send(StreamEvent::Chunk(values)).is_ok()
                 }
                 _ => true,
             };
             if !delivered {
-                pending.remove(&key);
-                drop(pending);
+                registry.pending.remove(&key);
+                drop(registry);
                 let _ = shared.send(Message::Interrupt { request_id });
             }
         }
         Message::Exit { request_id, exit } => {
-            let removed = shared.pending().remove(&request_key(&request_id));
+            let removed = shared.remove(&request_key(&request_id));
             match removed {
                 Some(Pending::Unary { method, reply }) => {
                     let _ = reply.send(exit_result(&method, exit));
@@ -449,12 +509,17 @@ fn handle_message(shared: &Shared, message: Message) {
                 .map(request_key)
                 .collect();
             let failed: Vec<(String, Pending)> = {
-                let mut pending = shared.pending();
+                let mut registry = shared.registry();
                 if keys.is_empty() {
-                    pending.drain().collect()
+                    registry.pending.drain().collect()
                 } else {
                     keys.iter()
-                        .filter_map(|key| pending.remove(key).map(|entry| (key.clone(), entry)))
+                        .filter_map(|key| {
+                            registry
+                                .pending
+                                .remove(key)
+                                .map(|entry| (key.clone(), entry))
+                        })
                         .collect()
                 }
             };

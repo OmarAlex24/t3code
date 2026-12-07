@@ -13,10 +13,31 @@ fn field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     value.get(key)
 }
 
-fn sequence_of(value: &Value) -> u64 {
+fn sequence_of(value: &Value, what: &str) -> Result<u64, ClientError> {
     field(value, "sequence")
         .and_then(Value::as_u64)
-        .unwrap_or_default()
+        .ok_or_else(|| ClientError::decode(what, "missing or invalid sequence"))
+}
+
+/// Which list a thread delta belongs to (`location`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellLocation {
+    /// The active shell.
+    Active,
+    /// The archive.
+    Archive,
+}
+
+fn location_of(value: &Value, what: &str) -> Result<ShellLocation, ClientError> {
+    match field(value, "location").and_then(Value::as_str) {
+        Some("active") => Ok(ShellLocation::Active),
+        Some("archive") => Ok(ShellLocation::Archive),
+        Some(other) => Err(ClientError::decode(
+            what,
+            format!("unknown location {other}"),
+        )),
+        None => Err(ClientError::decode(what, "missing location")),
+    }
 }
 
 fn string_of(value: &Value, key: &str, what: &str) -> Result<String, ClientError> {
@@ -50,6 +71,8 @@ pub enum ShellStreamItem {
     ThreadUpdated {
         /// The committed sequence.
         sequence: u64,
+        /// Whether the thread is in the active shell or the archive.
+        location: ShellLocation,
         /// The thread shell.
         thread: Box<OrchestrationV2ThreadShell>,
     },
@@ -91,19 +114,20 @@ impl ShellStreamItem {
             "synchronized" => Self::Synchronized,
             "snapshot-required" => Self::SnapshotRequired,
             "thread.updated" => Self::ThreadUpdated {
-                sequence: sequence_of(value),
+                sequence: sequence_of(value, WHAT)?,
+                location: location_of(value, WHAT)?,
                 thread: Box::new(typed(value, "thread", "thread shell")?),
             },
             "thread.removed" => Self::ThreadRemoved {
-                sequence: sequence_of(value),
+                sequence: sequence_of(value, WHAT)?,
                 thread_id: string_of(value, "threadId", WHAT)?,
             },
             "project.updated" => Self::ProjectUpdated {
-                sequence: sequence_of(value),
+                sequence: sequence_of(value, WHAT)?,
                 project: Box::new(typed(value, "project", "project shell")?),
             },
             "project.removed" => Self::ProjectRemoved {
-                sequence: sequence_of(value),
+                sequence: sequence_of(value, WHAT)?,
                 project_id: string_of(value, "projectId", WHAT)?,
             },
             _ => Self::Unknown { kind },
@@ -357,6 +381,23 @@ mod tests {
         assert!(
             ShellStreamItem::decode(&json!({"kind": "thread.updated", "sequence": 1})).is_err()
         );
+    }
+
+    #[test]
+    fn deltas_without_a_sequence_fail_to_decode() {
+        for item in [
+            json!({"kind": "thread.removed", "location": "active", "threadId": "t1"}),
+            json!({"kind": "thread.removed", "sequence": -1, "location": "active", "threadId": "t1"}),
+            json!({"kind": "project.removed", "sequence": "3", "projectId": "p"}),
+        ] {
+            assert!(
+                matches!(
+                    ShellStreamItem::decode(&item),
+                    Err(ClientError::Decode { .. })
+                ),
+                "case {item}"
+            );
+        }
     }
 
     #[test]

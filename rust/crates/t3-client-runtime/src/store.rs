@@ -2,7 +2,7 @@
 //! terminal events and VCS status. Every visible change bumps a revision, and [`StoreHandle`]
 //! publishes it so a UI re-renders only when something it shows changed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use t3_contracts::orchestration_v2::{
@@ -11,7 +11,10 @@ use t3_contracts::orchestration_v2::{
 use t3_contracts::server::ServerConfig;
 use tokio::sync::watch;
 
-use crate::wire::{ShellStreamItem, TerminalSnapshot, TerminalStreamEvent, VcsStatusSummary};
+use crate::wire::{
+    ArchivedShellSnapshot, ShellLocation, ShellStreamItem, TerminalSnapshot, TerminalStreamEvent,
+    VcsStatusSummary,
+};
 
 /// The most terminal scrollback a client keeps per session, in bytes.
 pub const TERMINAL_SCROLLBACK_BYTES: usize = 256 * 1024;
@@ -151,7 +154,9 @@ pub struct ClientStore {
     connection: Option<ConnectionStatus>,
     projects: Vec<OrchestrationProjectShell>,
     threads: Vec<OrchestrationV2ThreadShell>,
-    archived_count: usize,
+    archived: HashSet<String>,
+    archive_stale: bool,
+    thread_sequences: HashMap<String, u64>,
     sequence: u64,
     synchronized: bool,
     projections: HashMap<String, OrchestrationV2ThreadProjection>,
@@ -231,10 +236,44 @@ impl ClientStore {
             .find(|project| project.id.to_string() == project_id)
     }
 
-    /// How many archived threads the last snapshot counted.
+    /// How many archived threads the client knows of.
     #[must_use]
     pub fn archived_count(&self) -> usize {
-        self.archived_count
+        self.archived.len()
+    }
+
+    /// Whether a thread left the active shell without saying where it went, so the archive
+    /// count needs `orchestration.getArchivedShellSnapshot`.
+    #[must_use]
+    pub fn archive_stale(&self) -> bool {
+        self.archive_stale
+    }
+
+    /// The sequence that last changed one active thread's shell, for reloading its projection.
+    #[must_use]
+    pub fn thread_sequence(&self, thread_id: &str) -> Option<u64> {
+        self.thread_sequences.get(thread_id).copied()
+    }
+
+    /// Records the archive the server reported.
+    pub fn set_archived(&mut self, archive: &ArchivedShellSnapshot) {
+        let archived: HashSet<String> = archive
+            .threads
+            .iter()
+            .map(|thread| thread.id.to_string())
+            .collect();
+        self.archive_stale = false;
+        if archived != self.archived {
+            self.archived = archived;
+            self.changed();
+        }
+    }
+
+    fn remove_active(&mut self, thread_id: &str) {
+        self.threads
+            .retain(|thread| thread.id.to_string() != thread_id);
+        self.thread_sequences.remove(thread_id);
+        self.projections.remove(thread_id);
     }
 
     /// A thread's projection, once fetched.
@@ -277,10 +316,23 @@ impl ClientStore {
     pub fn apply_shell_item(&mut self, item: ShellStreamItem) -> ShellApply {
         if let ShellStreamItem::Snapshot(snapshot) = item {
             let snapshot = *snapshot;
-            self.sequence = snapshot.snapshot_sequence.get();
+            let sequence = snapshot.snapshot_sequence.get();
+            self.sequence = sequence;
             self.projects = snapshot.projects;
             self.threads = snapshot.threads;
-            self.archived_count = snapshot.archived_threads.len();
+            self.thread_sequences = self
+                .threads
+                .iter()
+                .map(|thread| (thread.id.to_string(), sequence))
+                .collect();
+            let active: HashSet<String> = self.thread_sequences.keys().cloned().collect();
+            self.projections
+                .retain(|thread_id, _| active.contains(thread_id));
+            self.archived = snapshot
+                .archived_threads
+                .iter()
+                .map(|thread| thread.id.to_string())
+                .collect();
             self.synchronized = true;
             self.changed();
             return ShellApply::Applied;
@@ -298,18 +350,35 @@ impl ClientStore {
                 self.synchronized = true;
             }
             ShellStreamItem::SnapshotRequired => return ShellApply::NeedsSnapshot,
-            ShellStreamItem::ThreadUpdated { thread, .. } => {
+            ShellStreamItem::ThreadUpdated {
+                sequence,
+                location,
+                thread,
+            } => {
                 let thread = *thread;
-                match self.threads.iter_mut().find(|known| known.id == thread.id) {
-                    Some(known) => *known = thread,
-                    None => self.threads.push(thread),
+                let thread_id = thread.id.to_string();
+                // `shellReducer.ts`: only an active, unarchived thread stays in the active shell.
+                if location == ShellLocation::Active && thread.archived_at.is_none() {
+                    self.archived.remove(&thread_id);
+                    self.thread_sequences.insert(thread_id, sequence);
+                    match self.threads.iter_mut().find(|known| known.id == thread.id) {
+                        Some(known) => *known = thread,
+                        None => self.threads.push(thread),
+                    }
+                } else {
+                    self.remove_active(&thread_id);
+                    if thread.archived_at.is_some() {
+                        self.archived.insert(thread_id);
+                    }
                 }
             }
             ShellStreamItem::ThreadRemoved { thread_id, .. } => {
-                self.threads
-                    .retain(|thread| thread.id.to_string() != thread_id);
-                self.projections.remove(&thread_id);
-                self.archived_count += 1;
+                let was_active = self.thread_sequences.contains_key(&thread_id);
+                self.remove_active(&thread_id);
+                // A removal does not say whether the thread was archived or deleted.
+                if !self.archived.remove(&thread_id) && was_active {
+                    self.archive_stale = true;
+                }
             }
             ShellStreamItem::ProjectUpdated { project, .. } => {
                 let project = *project;
@@ -375,6 +444,22 @@ impl ClientStore {
                 }
             }
         }
+        self.changed();
+    }
+
+    /// Records that a terminal session could not start, so the drawer says so instead of waiting.
+    pub fn fail_terminal(&mut self, thread_id: &str, terminal_id: &str, cwd: &str, message: &str) {
+        let mut buffer = TerminalBuffer {
+            thread_id: thread_id.to_owned(),
+            terminal_id: terminal_id.to_owned(),
+            cwd: cwd.to_owned(),
+            label: String::new(),
+            status: "error".to_owned(),
+            output: String::new(),
+        };
+        buffer.push(message);
+        self.terminals
+            .insert((thread_id.to_owned(), terminal_id.to_owned()), buffer);
         self.changed();
     }
 

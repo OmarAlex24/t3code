@@ -32,16 +32,22 @@ pub struct Variant {
     pub dark: bool,
     /// Whether the terminal drawer is open.
     pub terminal_open: bool,
+    /// Render as offline, with this reason.
+    pub offline: Option<&'static str>,
+    /// The user's sidebar choice (`None` follows the window width).
+    pub sidebar: Option<bool>,
 }
 
 /// The variants a snapshot run renders.
-pub const VARIANTS: [Variant; 4] = [
+pub const VARIANTS: [Variant; 6] = [
     Variant {
         name: "dark-1440x900",
         width: 1440,
         height: 900,
         dark: true,
         terminal_open: false,
+        offline: None,
+        sidebar: None,
     },
     Variant {
         name: "light-1440x900",
@@ -49,6 +55,8 @@ pub const VARIANTS: [Variant; 4] = [
         height: 900,
         dark: false,
         terminal_open: false,
+        offline: None,
+        sidebar: None,
     },
     Variant {
         name: "dark-terminal-1280x720",
@@ -56,6 +64,8 @@ pub const VARIANTS: [Variant; 4] = [
         height: 720,
         dark: true,
         terminal_open: true,
+        offline: None,
+        sidebar: None,
     },
     Variant {
         name: "dark-compact-1024x700",
@@ -63,6 +73,26 @@ pub const VARIANTS: [Variant; 4] = [
         height: 700,
         dark: true,
         terminal_open: false,
+        offline: None,
+        sidebar: None,
+    },
+    Variant {
+        name: "dark-offline-1440x900",
+        width: 1440,
+        height: 900,
+        dark: true,
+        terminal_open: false,
+        offline: Some("websocket failed: Connection refused (os error 111)"),
+        sidebar: None,
+    },
+    Variant {
+        name: "light-narrow-sidebar-700x600",
+        width: 700,
+        height: 600,
+        dark: false,
+        terminal_open: false,
+        offline: None,
+        sidebar: Some(true),
     },
 ];
 
@@ -378,7 +408,7 @@ impl Live {
             .terminal_close(&self.thread_id, DRAWER_TERMINAL_ID)
             .await;
         drop(self.client);
-        self.server.stop();
+        self.server.shutdown().await;
     }
 }
 
@@ -434,6 +464,7 @@ fn render(
         let mut app = App::new(store, None, now);
         app.ui.selected_thread = Some(thread_id);
         app.ui.terminal_open = variant.terminal_open;
+        app.sidebar_choice = variant.sidebar;
         app.refresh();
         app
     };
@@ -471,7 +502,17 @@ pub fn run(out_dir: &Path, server_bin: PathBuf) -> Result<Vec<PathBuf>, UiError>
     let live = runtime.block_on(live_store(server_bin, scratch.path()))?;
     let rendered = VARIANTS
         .iter()
-        .map(|variant| render(*variant, &live.store, &live.thread_id, out_dir))
+        .map(|variant| {
+            let live_status = live.store.read(ClientStore::connection);
+            if let Some(reason) = variant.offline {
+                live.store.update(|state| {
+                    state.set_connection(ConnectionStatus::Offline(reason.to_owned()));
+                });
+            }
+            let png = render(*variant, &live.store, &live.thread_id, out_dir);
+            live.store.update(|state| state.set_connection(live_status));
+            png
+        })
         .collect();
     runtime.block_on(live.shutdown());
     rendered

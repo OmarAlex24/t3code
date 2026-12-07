@@ -42,10 +42,17 @@ fn thread(id: &str, title: &str, status: &str) -> Value {
     ] {
         thread[key] = value;
     }
+    if status == "running" {
+        thread["activeRunId"] = json!(format!("run-{id}"));
+    }
     thread
 }
 
 fn store() -> StoreHandle {
+    store_with(ConnectionStatus::Live)
+}
+
+fn store_with(connection: ConnectionStatus) -> StoreHandle {
     let mut project = sample("OrchestrationProjectShell", "sample0");
     project["id"] = json!("p1");
     project["title"] = json!("postplan");
@@ -69,19 +76,26 @@ fn store() -> StoreHandle {
     let store = StoreHandle::new();
     store.update(|state| {
         state.apply_shell_item(snapshot);
-        state.set_connection(ConnectionStatus::Live);
+        state.set_connection(connection);
     });
     store
 }
 
 fn shell(size: (f32, f32)) -> (Runtime<App>, mpsc::UnboundedReceiver<UiCommand>) {
+    shell_over(store(), size)
+}
+
+fn shell_over(
+    store: StoreHandle,
+    size: (f32, f32),
+) -> (Runtime<App>, mpsc::UnboundedReceiver<UiCommand>) {
     let (commands, received) = mpsc::unbounded_channel();
     let link = Link {
         commands,
         waker: std::sync::Arc::default(),
     };
     let mut runtime = Runtime::new(
-        App::new(store(), Some(link), NOW),
+        App::new(store, Some(link), NOW),
         root,
         size,
         Env::new(true, 2.0),
@@ -143,13 +157,78 @@ fn the_shell_lays_out_like_the_web_client() {
 }
 
 #[test]
-fn the_sidebar_folds_away_below_the_breakpoint() {
-    let (runtime, _) = shell((700.0, 600.0));
+fn the_sidebar_folds_away_below_the_breakpoint_and_toggles_both_ways() {
+    let (mut runtime, _) = shell((700.0, 600.0));
     assert!(runtime.presented("sidebar").is_none());
+    runtime.click("header/sidebar");
+    settle(&mut runtime);
     assert!(
-        runtime.presented("header/sidebar").is_some(),
-        "a toggle brings it back"
+        runtime.presented("sidebar").is_some(),
+        "the toggle brings it back below the breakpoint"
     );
+    assert!(runtime.presented("header/sidebar").is_none());
+    runtime.click("sidebar/toggle");
+    settle(&mut runtime);
+    assert!(runtime.presented("sidebar").is_none(), "and hides it again");
+    assert!(runtime.presented("header/sidebar").is_some());
+}
+
+#[test]
+fn stop_interrupts_the_active_run_and_keeps_the_draft() {
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    runtime.click("thread/t2");
+    runtime.frame(0.016);
+    let _ = commands.try_recv();
+    runtime.state.draft = TextEdit::new("Next: tighten the upload check");
+    runtime.frame(0.016);
+    assert!(runtime.state.vm.composer.running);
+    runtime.click("composer/send");
+    runtime.frame(0.016);
+    assert_eq!(
+        commands.try_recv().expect("a command"),
+        UiCommand::Interrupt {
+            thread_id: "t2".into(),
+            run_id: "run-t2".into(),
+        }
+    );
+    assert!(commands.try_recv().is_err(), "stop sends nothing else");
+    assert_eq!(
+        runtime.state.draft.text, "Next: tighten the upload check",
+        "the draft survives a stop"
+    );
+}
+
+#[test]
+fn the_terminal_toggle_does_nothing_without_a_thread() {
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    runtime.click("header/terminal");
+    settle(&mut runtime);
+    assert!(!runtime.state.ui.terminal_open);
+    assert!(runtime.presented("terminal").is_none());
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn connection_trouble_shows_a_banner_and_live_hides_it() {
+    let (runtime, _) = shell_over(
+        store_with(ConnectionStatus::Offline("connect refused".into())),
+        (1440.0, 900.0),
+    );
+    assert!(
+        runtime.presented("connection").is_some(),
+        "offline is visible"
+    );
+    assert!(
+        runtime.presented("sidebar/empty").is_none(),
+        "no empty-state claims while offline"
+    );
+    let (runtime, _) = shell_over(store_with(ConnectionStatus::Connecting), (1440.0, 900.0));
+    assert!(
+        runtime.presented("connection").is_some(),
+        "connecting is visible"
+    );
+    let (runtime, _) = shell((1440.0, 900.0));
+    assert!(runtime.presented("connection").is_none());
 }
 
 #[test]

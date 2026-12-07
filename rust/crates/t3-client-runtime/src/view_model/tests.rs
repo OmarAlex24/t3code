@@ -66,11 +66,30 @@ fn monograms_follow_the_web_rules() {
         ("x", "XX"),
         ("", "PR"),
         ("  my cool app ", "MA"),
+        // `projectMonogram.test.ts`.
+        ("Paseo", "PO"),
+        ("OpenLess", "OS"),
+        ("Auto Monogram", "AM"),
+        ("web2 app", "W2"),
+        ("Café Ünïcode", "CÜ"),
+        ("健康顾问", "健"),
+        ("定时任务与编排", "定"),
+        ("ひらがな", "ひ"),
+        ("カタカナ", "カ"),
+        ("건강 상담", "건"),
+        ("〆切管理", "〆"),
+        ("ー長", "ー"),
+        ("か\u{309A}な", "か\u{309A}"),
+        ("東京", "東"),
+        ("서울", "서"),
+        // NFKC folds full-width letters before anything else.
+        ("ｈａｒｂｏｒ－ａｐｉ", "HA"),
+        ("straße", "SE"),
     ];
     for (name, expected) in cases {
         assert_eq!(project_monogram(name), expected, "case {name:?}");
     }
-    assert_eq!(cases.len(), 8);
+    assert_eq!(cases.len(), 25);
 }
 
 #[test]
@@ -78,6 +97,11 @@ fn project_colours_are_stable_and_spread() {
     assert_eq!(
         ProjectColor::for_name("postplan"),
         ProjectColor::for_name(" Postplan ")
+    );
+    assert_eq!(
+        ProjectColor::for_name("postplan"),
+        ProjectColor::for_name("ｐｏｓｔｐｌａｎ"),
+        "NFKC before hashing, like projectIdentity.ts"
     );
     let colours: HashSet<_> = [
         "postplan",

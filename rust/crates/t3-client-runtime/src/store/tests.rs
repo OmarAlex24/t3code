@@ -36,6 +36,7 @@ fn deltas_upsert_remove_and_drop_duplicates() {
     let mut store = seeded();
     let renamed = ShellStreamItem::ThreadUpdated {
         sequence: 11,
+        location: ShellLocation::Active,
         thread: Box::new(thread("t1", "p1", "Renamed", &json!({}))),
     };
     assert_eq!(store.apply_shell_item(renamed.clone()), ShellApply::Applied);
@@ -54,6 +55,7 @@ fn deltas_upsert_remove_and_drop_duplicates() {
 
     let added = ShellStreamItem::ThreadUpdated {
         sequence: 12,
+        location: ShellLocation::Active,
         thread: Box::new(thread("t3", "p1", "Third", &json!({}))),
     };
     assert_eq!(store.apply_shell_item(added), ShellApply::Applied);
@@ -71,7 +73,12 @@ fn deltas_upsert_remove_and_drop_duplicates() {
         store.projection("t2").is_none(),
         "a removed thread drops its projection"
     );
-    assert_eq!(store.archived_count(), 1);
+    assert_eq!(
+        store.archived_count(),
+        0,
+        "a removal alone does not say the thread was archived"
+    );
+    assert!(store.archive_stale(), "so the archive is fetched again");
     assert_eq!(store.sequence(), 13);
 }
 
@@ -230,4 +237,124 @@ fn the_handle_publishes_only_real_changes() {
     assert!(!watcher.has_changed().unwrap(), "no change, no wake");
     assert_eq!(handle.revision(), 1);
     assert_eq!(handle.read(ClientStore::connection), ConnectionStatus::Live);
+}
+
+fn archived_shell(threads: &[OrchestrationV2ThreadShell]) -> crate::wire::ArchivedShellSnapshot {
+    crate::wire::ArchivedShellSnapshot {
+        schema_version: 1,
+        snapshot_sequence: 20,
+        projects: Vec::new(),
+        threads: threads.to_vec(),
+    }
+}
+
+#[test]
+fn archive_located_or_archived_thread_updates_leave_the_active_shell() {
+    let mut store = seeded();
+    store.set_projection(projection("t1"));
+    let to_archive = ShellStreamItem::ThreadUpdated {
+        sequence: 11,
+        location: ShellLocation::Archive,
+        thread: Box::new(thread(
+            "t1",
+            "p1",
+            "First",
+            &json!({"archivedAt": "2026-12-07T11:00:00.000Z"}),
+        )),
+    };
+    assert_eq!(store.apply_shell_item(to_archive), ShellApply::Applied);
+    assert!(store.thread("t1").is_none());
+    assert!(store.projection("t1").is_none());
+    assert_eq!(store.archived_count(), 1);
+
+    let archived_but_active = ShellStreamItem::ThreadUpdated {
+        sequence: 12,
+        location: ShellLocation::Active,
+        thread: Box::new(thread(
+            "t2",
+            "p1",
+            "Second",
+            &json!({"archivedAt": "2026-12-07T11:00:00.000Z"}),
+        )),
+    };
+    assert_eq!(
+        store.apply_shell_item(archived_but_active),
+        ShellApply::Applied
+    );
+    assert!(
+        store.thread("t2").is_none(),
+        "archivedAt wins over location"
+    );
+    assert_eq!(store.archived_count(), 2);
+
+    let restored = ShellStreamItem::ThreadUpdated {
+        sequence: 13,
+        location: ShellLocation::Active,
+        thread: Box::new(thread("t2", "p1", "Second", &json!({}))),
+    };
+    assert_eq!(store.apply_shell_item(restored), ShellApply::Applied);
+    assert!(store.thread("t2").is_some(), "unarchiving brings it back");
+    assert_eq!(store.archived_count(), 1);
+    assert_eq!(store.thread_sequence("t2"), Some(13));
+}
+
+#[test]
+fn archiving_then_deleting_counts_the_thread_once_then_not_at_all() {
+    let mut store = seeded();
+    let archived = ShellStreamItem::ThreadUpdated {
+        sequence: 11,
+        location: ShellLocation::Archive,
+        thread: Box::new(thread(
+            "t1",
+            "p1",
+            "First",
+            &json!({"archivedAt": "2026-12-07T11:00:00.000Z"}),
+        )),
+    };
+    store.apply_shell_item(archived);
+    assert_eq!(store.archived_count(), 1);
+    let deleted = ShellStreamItem::ThreadRemoved {
+        sequence: 12,
+        thread_id: "t1".into(),
+    };
+    store.apply_shell_item(deleted);
+    assert_eq!(store.archived_count(), 0, "never double-counted");
+    assert!(!store.archive_stale());
+
+    let removed_active = ShellStreamItem::ThreadRemoved {
+        sequence: 13,
+        thread_id: "t2".into(),
+    };
+    store.apply_shell_item(removed_active);
+    assert!(store.archive_stale());
+    let t2 = thread(
+        "t2",
+        "p1",
+        "Second",
+        &json!({"archivedAt": "2026-12-07T11:00:00.000Z"}),
+    );
+    store.set_archived(&archived_shell(&[t2]));
+    assert_eq!(
+        store.archived_count(),
+        1,
+        "the server's archive is the source"
+    );
+    assert!(!store.archive_stale());
+}
+
+#[test]
+fn a_fresh_snapshot_drops_projections_of_threads_it_no_longer_has() {
+    let mut store = seeded();
+    store.set_projection(projection("t1"));
+    store.set_projection(projection("t2"));
+    let fresh = ShellStreamItem::Snapshot(Box::new(snapshot(
+        30,
+        &[project_json("p1", "postplan", "/w/postplan")],
+        &[thread_json("t2", "p1", "Second", &json!({}))],
+    )));
+    assert_eq!(store.apply_shell_item(fresh), ShellApply::Applied);
+    assert!(store.projection("t1").is_none(), "t1 left the shell");
+    assert!(store.projection("t2").is_some(), "t2 is still there");
+    assert_eq!(store.thread_sequence("t2"), Some(30));
+    assert_eq!(store.thread_sequence("t1"), None);
 }

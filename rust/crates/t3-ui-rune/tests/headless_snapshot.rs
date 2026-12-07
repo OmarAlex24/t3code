@@ -1,34 +1,10 @@
 //! `--headless-snapshot` end to end: a spawned `t3-server` is seeded through the client runtime and
 //! the workspace renders to real PNGs and layout trees with Rune's renderer.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+mod common;
 
-use t3_client_runtime::local_server::locate_server_binary;
+use common::server_binary;
 use t3_ui_rune::headless::{self, VARIANTS};
-
-/// The `t3-server` binary of this workspace, built first when it is missing.
-fn server_binary() -> PathBuf {
-    if let Some(binary) = locate_server_binary() {
-        return binary;
-    }
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let status = Command::new(cargo)
-        .args([
-            "build",
-            "-p",
-            "t3-server",
-            "--bin",
-            "t3-server",
-            "--manifest-path",
-        ])
-        .arg(&manifest)
-        .status()
-        .expect("cargo runs");
-    assert!(status.success(), "building t3-server failed");
-    locate_server_binary().expect("t3-server next to the test binary")
-}
 
 /// The PNG's pixel size, read from its IHDR chunk.
 fn png_size(bytes: &[u8]) -> (u32, u32) {
@@ -69,6 +45,12 @@ fn every_variant_renders_from_a_live_server() {
             keys.contains(&"terminal"),
             variant.terminal_open,
             "case {} drawer",
+            variant.name
+        );
+        assert_eq!(
+            keys.contains(&"connection"),
+            variant.offline.is_some(),
+            "case {} connection banner",
             variant.name
         );
         assert_eq!(

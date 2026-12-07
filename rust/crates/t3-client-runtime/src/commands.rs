@@ -121,6 +121,17 @@ pub fn thread_archive(command_id: &str, thread_id: &str) -> Value {
     json!({ "type": "thread.archive", "commandId": command_id, "threadId": thread_id })
 }
 
+/// `run.interrupt`: stops a thread's active run.
+#[must_use]
+pub fn run_interrupt(command_id: &str, thread_id: &str, run_id: &str) -> Value {
+    json!({
+        "type": "run.interrupt",
+        "commandId": command_id,
+        "threadId": thread_id,
+        "runId": run_id,
+    })
+}
+
 /// The `projects.mutate` `project.create` payload.
 #[must_use]
 pub fn project_create(
@@ -167,6 +178,7 @@ mod tests {
                 thread_visit("cmd-4", "thread-1", &now_iso().unwrap()),
             ),
             ("thread.settle", thread_settle("cmd-5", "thread-1")),
+            ("run.interrupt", run_interrupt("cmd-6", "thread-1", "run-1")),
         ];
         let mut checked = 0;
         for (name, command) in cases {
@@ -178,7 +190,7 @@ mod tests {
             assert_eq!(round_trip["commandId"], command["commandId"], "case {name}");
             checked += 1;
         }
-        assert_eq!(checked, 5);
+        assert_eq!(checked, 6);
     }
 
     #[test]

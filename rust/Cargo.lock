@@ -4493,6 +4493,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "icu_normalizer",
+ "icu_properties",
  "serde",
  "serde_json",
  "t3-contracts",

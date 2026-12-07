@@ -96,10 +96,11 @@ impl ProjectColor {
         Self::Rose,
     ];
 
-    /// `projectIdentity.ts`'s `projectColor`: a stable hash of the lowercased, trimmed name.
+    /// `projectIdentity.ts`'s `projectColor`: a stable hash of the NFKC, trimmed, lowercased
+    /// name.
     #[must_use]
     pub fn for_name(name: &str) -> Self {
-        let seed = name.trim().to_lowercase();
+        let seed = nfkc(name).trim().to_lowercase();
         let seed = if seed.is_empty() {
             "project".to_owned()
         } else {
@@ -133,36 +134,85 @@ impl ProjectBadge {
     }
 }
 
-/// `projectMonogram` for alphanumeric scripts: the first glyph, then a digit from the first word,
-/// else the last word's first glyph, else the first word's last glyph.
+fn nfkc(text: &str) -> std::borrow::Cow<'_, str> {
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfkc().normalize(text)
+}
+
+fn is_mark(glyph: char) -> bool {
+    use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
+    GeneralCategoryGroup::Mark
+        .contains(icu_properties::CodePointMapData::<GeneralCategory>::new().get(glyph))
+}
+
+/// `SINGLE_GLYPH_SCRIPT`: one ideograph or syllable block already reads as a compact mark.
+fn is_single_glyph_script(glyph: char) -> bool {
+    use icu_properties::props::Script;
+    let scripts = icu_properties::script::ScriptWithExtensions::new();
+    [
+        Script::Han,
+        Script::Hiragana,
+        Script::Katakana,
+        Script::Hangul,
+    ]
+    .into_iter()
+    .any(|script| scripts.has_script(glyph, script))
+}
+
+/// A word's glyphs: each base character with the combining marks after it.
+fn glyphs(word: &str) -> Vec<String> {
+    let mut glyphs: Vec<String> = Vec::new();
+    for glyph in word.chars() {
+        match glyphs.last_mut() {
+            Some(last) if is_mark(glyph) => last.push(glyph),
+            _ => glyphs.push(glyph.to_string()),
+        }
+    }
+    glyphs
+}
+
+/// The first glyph of `glyph` uppercased (`ß` → `S`), so neither initial is lost.
+fn upper_initial(glyph: &str) -> String {
+    glyphs(&glyph.to_uppercase())
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| glyph.to_owned())
+}
+
+/// `projectMonogram.ts`: on the NFKC name, one glyph for CJK and Hangul; otherwise the first
+/// glyph, then a digit from the first word, else the last word's first glyph, else the first
+/// word's last glyph. (Brahmic conjunct clusters are treated as their base glyphs.)
 #[must_use]
 pub fn project_monogram(name: &str) -> String {
-    let words: Vec<Vec<char>> = name
-        .split(|glyph: char| !glyph.is_alphanumeric())
+    let normalized = nfkc(name);
+    let words: Vec<Vec<String>> = normalized
+        .trim()
+        .split(|glyph: char| !(glyph.is_alphanumeric() || is_mark(glyph)))
+        .map(|word| word.trim_start_matches(is_mark))
         .filter(|word| !word.is_empty())
-        .map(|word| word.chars().collect())
+        .map(glyphs)
         .collect();
     let Some(first_word) = words.first() else {
         return "PR".to_owned();
     };
-    let Some(first) = first_word.first().copied() else {
+    let Some(first) = first_word.first() else {
         return "PR".to_owned();
     };
+    if first.chars().next().is_some_and(is_single_glyph_script) {
+        return first.clone();
+    }
     let second = first_word
         .iter()
         .skip(1)
-        .find(|glyph| glyph.is_numeric())
-        .copied()
+        .find(|glyph| glyph.chars().any(char::is_numeric))
         .or_else(|| {
             if words.len() > 1 {
-                words.last().and_then(|word| word.first().copied())
+                words.last().and_then(|word| word.first())
             } else {
-                first_word.last().copied()
+                first_word.last()
             }
         })
         .unwrap_or(first);
-    let upper = |glyph: char| glyph.to_uppercase().next().unwrap_or(glyph);
-    format!("{}{}", upper(first), upper(second))
+    format!("{}{}", upper_initial(first), upper_initial(second))
 }
 
 /// What a thread row's status slot says.
@@ -212,6 +262,8 @@ pub struct SidebarModel {
     pub settled_count: usize,
     /// Archived threads.
     pub archived_count: usize,
+    /// Whether the server has any project, for the empty state.
+    pub has_projects: bool,
 }
 
 /// A tool call's kind.
@@ -535,6 +587,7 @@ fn sidebar(store: &ClientStore, ui: &UiState, now_ms: i64) -> SidebarModel {
         rows,
         settled_count,
         archived_count: store.archived_count(),
+        has_projects: !store.projects().is_empty(),
     }
 }
 

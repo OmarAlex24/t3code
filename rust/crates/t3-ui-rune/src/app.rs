@@ -28,6 +28,13 @@ pub enum UiCommand {
         /// The prompt.
         text: String,
     },
+    /// Stop a thread's active run.
+    Interrupt {
+        /// The thread.
+        thread_id: String,
+        /// The run to stop.
+        run_id: String,
+    },
     /// Open (or reattach) a thread's drawer terminal.
     OpenTerminal {
         /// The thread.
@@ -56,8 +63,8 @@ pub struct App {
     pub vm: AppViewModel,
     /// The UI's selection.
     pub ui: UiState,
-    /// Whether the sidebar is shown (it also folds away below the breakpoint).
-    pub sidebar_open: bool,
+    /// The user's own sidebar choice; `None` follows the window (folded below the breakpoint).
+    pub sidebar_choice: Option<bool>,
     /// The composer's draft.
     pub draft: TextEdit,
     /// The runtime link; `None` for a static (headless) state.
@@ -98,7 +105,7 @@ impl App {
             seen_revision,
             vm,
             ui,
-            sidebar_open: true,
+            sidebar_choice: None,
             draft: TextEdit::default(),
             link,
             now_ms,
@@ -153,8 +160,11 @@ impl App {
         });
     }
 
-    /// Opens or closes the terminal drawer.
+    /// Opens or closes the terminal drawer; it only opens on a thread.
     pub fn toggle_terminal(&mut self) {
+        if !self.ui.terminal_open && self.vm.conversation.is_none() {
+            return;
+        }
         self.ui.terminal_open = !self.ui.terminal_open;
         self.refresh();
         if self.ui.terminal_open {
@@ -162,9 +172,36 @@ impl App {
         }
     }
 
-    /// Shows or hides the sidebar.
-    pub fn toggle_sidebar(&mut self) {
-        self.sidebar_open = !self.sidebar_open;
+    /// Whether the sidebar shows in a window `width` points wide.
+    #[must_use]
+    pub fn sidebar_visible(&self, width: f32) -> bool {
+        self.sidebar_choice
+            .unwrap_or(width >= metrics::SIDEBAR_BREAKPOINT)
+    }
+
+    /// Shows the sidebar, at any width.
+    pub fn show_sidebar(&mut self) {
+        self.sidebar_choice = Some(true);
+    }
+
+    /// Hides the sidebar, at any width.
+    pub fn hide_sidebar(&mut self) {
+        self.sidebar_choice = Some(false);
+    }
+
+    /// Stops the open thread's run; the draft stays for the next send.
+    pub fn interrupt(&mut self) {
+        let Some(thread_id) = self.ui.selected_thread.clone() else {
+            return;
+        };
+        let run_id = self.store.read(|state| {
+            state
+                .thread(&thread_id)
+                .and_then(|thread| thread.active_run_id.as_ref().map(ToString::to_string))
+        });
+        if let Some(run_id) = run_id {
+            self.send(UiCommand::Interrupt { thread_id, run_id });
+        }
     }
 
     /// Sends the draft on the open thread.
@@ -195,7 +232,7 @@ pub fn poll(app: &mut App, _: f64, _: &mut Tx) -> bool {
 pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     let palette = Palette::new(cx.system_dark());
     let (width, _) = cx.window_size();
-    let sidebar_visible = app.sidebar_open && width >= metrics::SIDEBAR_BREAKPOINT;
+    let sidebar_visible = app.sidebar_visible(width);
     let mut shell = row()
         .key("shell")
         .w_full()
