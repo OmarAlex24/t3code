@@ -1,0 +1,21 @@
+//! Native T3 Code client runtime: the Effect RPC v4.2 WebSocket client of `t3-server`, the
+//! reactive [`store::ClientStore`] it feeds, and the [`view_model::AppViewModel`] native UIs
+//! render.
+
+pub mod auth;
+pub mod client;
+pub mod commands;
+pub mod error;
+pub mod local_server;
+pub mod rpc;
+pub mod store;
+pub mod sync;
+#[cfg(test)]
+pub(crate) mod test_fixtures;
+pub mod view_model;
+pub mod wire;
+
+pub use client::T3Client;
+pub use error::ClientError;
+pub use store::{ClientStore, StoreHandle};
+pub use view_model::{AppViewModel, UiState};

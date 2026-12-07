@@ -1,0 +1,230 @@
+//! The left sidebar: wordmark, search, the thread list with status, settled count and footer.
+
+use rune::{El, ScrollSpec, col, el, row, text};
+use t3_client_runtime::view_model::SidebarRow;
+
+use crate::app::App;
+use crate::icons;
+use crate::theme::{Palette, metrics, type_};
+use crate::view::{glyph, icon_button, monogram, status_badge};
+
+fn wordmark(palette: &Palette) -> El {
+    row()
+        .key("sidebar/top")
+        .h(metrics::TOPBAR_HEIGHT)
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .window_drag()
+        .child(
+            icon_button(
+                "sidebar/toggle",
+                "Hide sidebar",
+                &icons::PANEL_LEFT,
+                palette,
+            )
+            .on_press(App::toggle_sidebar),
+        )
+        .child(
+            row()
+                .child(text("T3").font(type_::BRAND).color(palette.foreground))
+                .child(
+                    text(" Code")
+                        .font(type_::BRAND_LIGHT)
+                        .color(palette.foreground),
+                ),
+        )
+}
+
+fn search(palette: &Palette) -> El {
+    row()
+        .key("sidebar/search")
+        .h(36.0)
+        .mx(8.0)
+        .pl(8.0)
+        .pr(2.0)
+        .gap(8.0)
+        .center_y()
+        .radius(metrics::RADIUS_MD)
+        .hover(palette.row_hover)
+        .child(glyph(&icons::SEARCH, 16.0, palette.muted))
+        .child(
+            text("Search")
+                .font(type_::BODY)
+                .color(palette.muted)
+                .grow(1.0),
+        )
+        .child(icon_button(
+            "sidebar/filter",
+            "Filter threads",
+            &icons::LIST_FILTER,
+            palette,
+        ))
+        .child(icon_button(
+            "sidebar/add-project",
+            "Add project",
+            &icons::FOLDER_PLUS,
+            palette,
+        ))
+        .child(icon_button(
+            "sidebar/new-thread",
+            "New thread",
+            &icons::SQUARE_PEN,
+            palette,
+        ))
+}
+
+fn thread_row(item: &SidebarRow, palette: &Palette) -> El {
+    let thread_id = item.thread_id.clone();
+    let head = row()
+        .gap(8.0)
+        .center_y()
+        .child(monogram(&item.badge, palette))
+        .child(
+            text(item.project_title.clone())
+                .font(type_::SMALL)
+                .color(palette.secondary)
+                .truncate()
+                .grow(1.0),
+        )
+        .child(status_badge(item.status, &item.meta, palette));
+    let title = text(item.title.clone())
+        .font(type_::BODY)
+        .color(palette.foreground)
+        .truncate();
+    let mut body = col().gap(3.0).child(head).child(title);
+    if let Some(branch) = &item.branch {
+        body = body.child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(glyph(&icons::GIT_BRANCH, 12.0, palette.secondary))
+                .child(
+                    text(branch.clone())
+                        .font(type_::SMALL)
+                        .color(palette.secondary)
+                        .truncate()
+                        .grow(1.0),
+                )
+                .child(glyph(&icons::REPLAY, 12.0, palette.secondary)),
+        );
+    }
+    let mut item_el = el()
+        .key(format!("thread/{}", item.thread_id))
+        .role("button")
+        .label(item.title.clone())
+        .mx(8.0)
+        .px(10.0)
+        .py(9.0)
+        .radius(10.0)
+        .hover(palette.row_hover)
+        .on_press(move |app: &mut App| app.select_thread(&thread_id))
+        .child(body.w_full());
+    if item.selected {
+        item_el = item_el.fill(palette.row_selected);
+        if !palette.dark {
+            item_el = item_el.border(1.0, palette.border).shadow(
+                1.0,
+                2.0,
+                rune::Color::BLACK.alpha(0.04),
+            );
+        }
+    }
+    item_el
+}
+
+fn settled(count: usize, palette: &Palette) -> El {
+    row()
+        .key("sidebar/settled")
+        .h(32.0)
+        .mx(8.0)
+        .px(10.0)
+        .center_y()
+        .radius(metrics::RADIUS_MD)
+        .hover(palette.row_hover)
+        .child(
+            text("Settled")
+                .font(type_::BODY)
+                .color(palette.muted)
+                .grow(1.0),
+        )
+        .child(
+            text(count.to_string())
+                .font(type_::SMALL)
+                .color(palette.muted)
+                .mr(6.0),
+        )
+        .child(glyph(&icons::CHEVRON_RIGHT, 14.0, palette.muted))
+}
+
+fn footer(palette: &Palette) -> El {
+    row()
+        .key("sidebar/footer")
+        .h(48.0)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .child(icon_button(
+            "sidebar/settings",
+            "Settings",
+            &icons::SETTINGS,
+            palette,
+        ))
+        .child(icon_button(
+            "sidebar/review",
+            "Review changes",
+            &icons::GIT_COMPARE,
+            palette,
+        ))
+        .child(icon_button(
+            "sidebar/usage",
+            "Usage",
+            &icons::CHART,
+            palette,
+        ))
+}
+
+fn empty(palette: &Palette) -> El {
+    col()
+        .key("sidebar/empty")
+        .px(20.0)
+        .py(16.0)
+        .gap(4.0)
+        .child(
+            text("No threads yet")
+                .font(type_::BODY_MEDIUM)
+                .color(palette.foreground),
+        )
+        .child(
+            text("Start one from the composer.")
+                .font(type_::SMALL)
+                .color(palette.muted),
+        )
+}
+
+/// The sidebar column.
+pub fn sidebar(app: &App, palette: &Palette) -> El {
+    let model = &app.vm.sidebar;
+    let mut list = col().key("sidebar/threads").gap(2.0).pb(8.0);
+    if model.rows.is_empty() {
+        list = list.child(empty(palette));
+    }
+    for item in &model.rows {
+        list = list.child(thread_row(item, palette));
+    }
+    let mut column = col()
+        .key("sidebar")
+        .role("navigation")
+        .label("Threads")
+        .w(metrics::SIDEBAR_WIDTH)
+        .h_full()
+        .fill(palette.sidebar)
+        .border_sides([0.0, 1.0, 0.0, 0.0], palette.border)
+        .child(wordmark(palette))
+        .child(search(palette).mb(8.0))
+        .child(list.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0));
+    if model.settled_count > 0 {
+        column = column.child(settled(model.settled_count, palette));
+    }
+    column.child(footer(palette))
+}
