@@ -987,6 +987,332 @@ async fn pi_replays_the_recorded_provider_thread_resume_transcript() {
     .expect("the test finishes within 60s");
 }
 
+fn pi_interrupt_mock() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("pi_interrupt_mock.mjs")
+}
+
+/// The Pi fixture mock under `tests/fixtures/`, which owns the interrupt and flag-injection
+/// cases the shared `acp_pi_mock.mjs` does not model.
+fn pi_interrupt_config(trace: &Path, mode: &str) -> PiDriverConfig {
+    PiDriverConfig {
+        program: pi_interrupt_mock().to_string_lossy().into_owned(),
+        args: Vec::new(),
+        env: vec![
+            ("T3_MOCK_MODE".to_owned(), mode.to_owned()),
+            (
+                "T3_MOCK_TRACE".to_owned(),
+                trace.to_string_lossy().into_owned(),
+            ),
+        ],
+    }
+}
+
+#[tokio::test]
+async fn pi_interrupt_kills_the_process_when_abort_is_ignored() {
+    require_node!();
+    make_executable(pi_interrupt_mock().as_path());
+    let trace = trace_file();
+    let approvals = ApprovalBroker::new();
+    let driver = PiDriver::new(
+        pi_interrupt_config(trace.path(), "pi-ignore-abort"),
+        approvals,
+    );
+    let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+    let handle = tokio::spawn(async move {
+        driver
+            .run_turn(request("never answers", None), events_tx, interrupt_rx)
+            .await
+    });
+
+    wait_for_trace(trace.path(), "pi-prompt-started").await;
+    let started = tokio::time::Instant::now();
+    interrupt_tx
+        .send(true)
+        .expect("the watch receiver is alive");
+
+    let events = collect_until_terminal(&mut events, handle).await;
+
+    assert!(
+        find(&events, |event| {
+            matches!(event, ProviderRuntimeEvent::TurnInterrupted)
+        })
+        .is_some(),
+        "an ignored abort still ends the turn as interrupted: {events:?}"
+    );
+    assert!(
+        find(&events, |event| {
+            matches!(
+                event,
+                ProviderRuntimeEvent::TurnCompleted { .. }
+                    | ProviderRuntimeEvent::TurnFailed { .. }
+            )
+        })
+        .is_none(),
+        "no failure or completion follows the interrupt: {events:?}"
+    );
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(1),
+        "the driver waited out the interrupt grace period before killing, elapsed {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(8),
+        "the unresponsive process is killed inside the grace period, elapsed {elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn pi_eof_after_an_interrupt_reports_interrupted_not_failed() {
+    require_node!();
+    make_executable(pi_interrupt_mock().as_path());
+    let trace = trace_file();
+    let approvals = ApprovalBroker::new();
+    let driver = PiDriver::new(pi_interrupt_config(trace.path(), "pi-eof-abort"), approvals);
+    let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+    let handle = tokio::spawn(async move {
+        driver
+            .run_turn(request("dies on abort", None), events_tx, interrupt_rx)
+            .await
+    });
+
+    wait_for_trace(trace.path(), "pi-prompt-started").await;
+    interrupt_tx
+        .send(true)
+        .expect("the watch receiver is alive");
+
+    let events = collect_until_terminal(&mut events, handle).await;
+
+    assert!(
+        find(&events, |event| {
+            matches!(event, ProviderRuntimeEvent::TurnInterrupted)
+        })
+        .is_some(),
+        "stdout EOF after the interrupt is an interrupt, not a failure: {events:?}"
+    );
+    assert!(
+        find(&events, |event| {
+            matches!(event, ProviderRuntimeEvent::TurnFailed { .. })
+        })
+        .is_none(),
+        "the turn does not report a failure: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn pi_dropping_the_interrupt_sender_does_not_cancel_the_turn() {
+    require_node!();
+    let trace = trace_file();
+    let approvals = ApprovalBroker::new();
+    let driver = PiDriver::new(pi_config(trace.path(), "pi-approval"), approvals.clone());
+    let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+    let handle = tokio::spawn(async move {
+        driver
+            .run_turn(request("run bash", None), events_tx, interrupt_rx)
+            .await
+    });
+
+    let request_id = loop {
+        if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } =
+            recv_event(&mut events).await
+        {
+            break request_id;
+        }
+    };
+    // The interrupt sender goes away while the UI request is pending.
+    drop(interrupt_tx);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        approvals.resolve(&request_id, ApprovalDecision::Accept),
+        "the pending approval is still answerable after the sender is dropped"
+    );
+
+    let events = collect_until_terminal(&mut events, handle).await;
+
+    assert!(
+        find(&events, |event| {
+            matches!(event, ProviderRuntimeEvent::TurnCompleted { .. })
+        })
+        .is_some(),
+        "the turn completes normally: {events:?}"
+    );
+    assert!(
+        find(&events, |event| {
+            matches!(
+                event,
+                ProviderRuntimeEvent::TurnInterrupted | ProviderRuntimeEvent::TurnFailed { .. }
+            )
+        })
+        .is_none(),
+        "a dropped sender is not a cancel: {events:?}"
+    );
+    assert_eq!(assistant_text(&events), "allowed");
+}
+
+#[tokio::test]
+async fn acp_dropping_the_interrupt_sender_does_not_cancel_the_turn() {
+    require_node!();
+    let trace = trace_file();
+    let approvals = ApprovalBroker::new();
+    let driver = AcpDriver::new(
+        acp_config(trace.path(), "acp-permission"),
+        approvals.clone(),
+    );
+    let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+    let handle = tokio::spawn(async move {
+        driver
+            .run_turn(request("delete everything", None), events_tx, interrupt_rx)
+            .await
+    });
+
+    let request_id = loop {
+        if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } =
+            recv_event(&mut events).await
+        {
+            break request_id;
+        }
+    };
+    drop(interrupt_tx);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        approvals.resolve(&request_id, ApprovalDecision::Accept),
+        "the pending permission is still answerable after the sender is dropped"
+    );
+
+    let events = collect_until_terminal(&mut events, handle).await;
+
+    assert!(
+        find(&events, |event| {
+            matches!(
+                event,
+                ProviderRuntimeEvent::TurnCompleted { stop_reason }
+                if stop_reason == "end_turn"
+            )
+        })
+        .is_some(),
+        "the turn completes normally: {events:?}"
+    );
+    assert!(
+        find(&events, |event| {
+            matches!(
+                event,
+                ProviderRuntimeEvent::TurnInterrupted | ProviderRuntimeEvent::TurnFailed { .. }
+            )
+        })
+        .is_none(),
+        "a dropped sender is not a cancel: {events:?}"
+    );
+    let trace_contents = std::fs::read_to_string(trace.path()).unwrap_or_default();
+    assert!(
+        !trace_contents.contains("session/cancel"),
+        "the driver never sent session/cancel: {trace_contents}"
+    );
+}
+
+#[tokio::test]
+async fn pi_tool_execution_end_without_is_error_reports_success() {
+    require_node!();
+    make_executable(pi_interrupt_mock().as_path());
+    let trace = trace_file();
+    let approvals = ApprovalBroker::new();
+    let driver = PiDriver::new(
+        pi_interrupt_config(trace.path(), "pi-tool-without-iserror"),
+        approvals,
+    );
+    let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (_interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+    let handle = tokio::spawn(async move {
+        driver
+            .run_turn(request("list files", None), events_tx, interrupt_rx)
+            .await
+    });
+
+    let events = collect_until_terminal(&mut events, handle).await;
+
+    let cases = [
+        ("tc-plain", true, "an omitted isError is a success"),
+        ("tc-false", true, "isError false is a success"),
+        ("tc-error", false, "isError true is a failure"),
+    ];
+    let mut checked = 0usize;
+    for (item_key, expected, name) in cases {
+        let completed = events.iter().find_map(|event| match event {
+            ProviderRuntimeEvent::ToolCallCompleted {
+                item_key: key,
+                success,
+                ..
+            } if key == item_key => Some(*success),
+            _ => None,
+        });
+        assert_eq!(
+            completed,
+            Some(expected),
+            "{name} (case {item_key}, events {events:?})"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, cases.len(), "every tool case was checked");
+    assert!(
+        find(&events, |event| {
+            matches!(event, ProviderRuntimeEvent::TurnCompleted { .. })
+        })
+        .is_some(),
+        "the turn still completes: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn pi_rejects_launch_inputs_that_look_like_cli_flags() {
+    require_node!();
+    let approvals = ApprovalBroker::new();
+    let cases = [
+        ("model", Some("--dangerously-x".to_owned()), None),
+        ("resume", None, Some("-x".to_owned())),
+        ("model", Some(String::new()), None),
+        ("resume", None, Some(String::new())),
+    ];
+    let mut checked = 0usize;
+    for (field, model, resume) in &cases {
+        let trace = trace_file();
+        let driver = PiDriver::new(
+            pi_interrupt_config(trace.path(), "pi-ignore-abort"),
+            approvals.clone(),
+        );
+        let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let (_interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+        let mut turn = request("hello", resume.as_deref());
+        turn.model = model.clone();
+        let Err(error) = driver.run_turn(turn, events_tx, interrupt_rx).await else {
+            panic!("{field} like a flag must be rejected");
+        };
+        assert!(
+            matches!(error, t3_provider::traits::ProviderError::InvalidRequest(_)),
+            "the {field} case is a typed InvalidRequest, got {error:?}"
+        );
+        assert!(
+            events.try_recv().is_err(),
+            "nothing is emitted for the {field} case"
+        );
+        let trace_contents = std::fs::read_to_string(trace.path()).unwrap_or_default();
+        assert!(
+            trace_contents.is_empty(),
+            "the {field} case never spawns the child, trace: {trace_contents}"
+        );
+        checked += 1;
+    }
+    assert_eq!(
+        checked,
+        cases.len(),
+        "every flag-injection case was checked"
+    );
+}
+
 #[tokio::test]
 async fn drivers_report_their_kinds() {
     require_node!();

@@ -174,6 +174,25 @@ fn executor(ctx: &Arc<ServerContext>) -> ProviderEffectExecutor<ServerEventSink>
     }))
 }
 
+/// How long the resolver waits for the blocking settings read to hand its bytes back.
+const SETTINGS_READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Reads `settings_path` on the tokio blocking pool: the instance resolver is synchronous (it
+/// runs inside the spawned turn task), so the syscall must not run on the async worker.
+fn read_settings_bytes(settings_path: &std::path::Path) -> Option<Vec<u8>> {
+    let path = settings_path.to_path_buf();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let task = tokio::task::spawn_blocking(move || {
+        let _ = sender.send(std::fs::read(&path));
+    });
+    if let Ok(result) = receiver.recv_timeout(SETTINGS_READ_TIMEOUT) {
+        result.ok()
+    } else {
+        task.abort();
+        None
+    }
+}
+
 /// An `acpRegistry` instance `settings.json` configures with a local command, like the TS
 /// `Replay (dev)` seed (`config.commandPath` + `config.commandArgs`); read per turn, so a
 /// settings change applies to the next turn.
@@ -182,7 +201,7 @@ fn configured_acp_instance(
     instance_id: &str,
     approvals: &ApprovalBroker,
 ) -> Option<DriverHandle> {
-    let settings: Value = serde_json::from_slice(&std::fs::read(settings_path).ok()?).ok()?;
+    let settings: Value = serde_json::from_slice(&read_settings_bytes(settings_path)?).ok()?;
     let instance = settings.get("providerInstances")?.get(instance_id)?;
     if instance.get("driver").and_then(Value::as_str) != Some("acpRegistry") {
         return None;
@@ -306,6 +325,9 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::{Value, json};
+
+    use t3_provider::drivers::ApprovalBroker;
+    use t3_provider::registry::DriverHandle;
 
     use super::{EFFECT_WORKER_COUNT, EffectWorkers};
 
@@ -798,5 +820,68 @@ mod tests {
         }
 
         workers.shutdown(Duration::from_secs(2)).await;
+    }
+
+    /// The instance resolver reads `settings.json` off the async worker and resolves only the
+    /// instances that configure an `acpRegistry` driver.
+    #[tokio::test]
+    async fn the_resolver_reads_settings_for_an_acp_instance_only() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let settings_path = dir.path().join("settings.json");
+        let approvals = ApprovalBroker::new();
+
+        assert!(
+            super::configured_acp_instance(&settings_path, "acpDev", &approvals).is_none(),
+            "case a missing settings file"
+        );
+
+        std::fs::write(
+            &settings_path,
+            json!({
+                "providerInstances": {
+                    "devReplay": { "driver": "replay", "config": {} },
+                    "acpDev": {
+                        "driver": "acpRegistry",
+                        "config": { "commandPath": "node", "commandArgs": ["agent.mjs"] },
+                    },
+                },
+            })
+            .to_string(),
+        )
+        .expect("the settings file is written");
+
+        assert!(
+            super::configured_acp_instance(&settings_path, "devReplay", &approvals).is_none(),
+            "case a non-acp instance"
+        );
+        let DriverHandle::Acp(driver) =
+            super::configured_acp_instance(&settings_path, "acpDev", &approvals)
+                .expect("case the acpRegistry instance resolves")
+        else {
+            panic!("case the acpRegistry instance resolves to an ACP driver");
+        };
+        assert_eq!(
+            driver.config().program,
+            "node",
+            "case the configured commandPath"
+        );
+        assert_eq!(
+            driver.config().args,
+            vec!["agent.mjs".to_owned()],
+            "case the configured commandArgs"
+        );
+    }
+
+    /// A settings file that is not JSON resolves to no instance instead of failing the read.
+    #[tokio::test]
+    async fn the_resolver_treats_malformed_settings_as_no_instance() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let settings_path = dir.path().join("settings.json");
+        std::fs::write(&settings_path, "not json").expect("the settings file is written");
+        assert!(
+            super::configured_acp_instance(&settings_path, "acpDev", &ApprovalBroker::new())
+                .is_none(),
+            "case malformed settings"
+        );
     }
 }
