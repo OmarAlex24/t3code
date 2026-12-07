@@ -13,6 +13,9 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
+/// How long a status refresh waits for `git fetch` (TS `STATUS_UPSTREAM_REFRESH_TIMEOUT`).
+const UPSTREAM_REFRESH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Every `git` call carries these config overrides: T3's frequent background calls must not
 /// run maintenance, and a project can ship a fake bare repository that runs commands via
 /// `safe.bareRepository` (see `VcsProcess.serverGitConfigEnv`).
@@ -1206,17 +1209,30 @@ impl Vcs {
     }
 
     /// Refreshes the remote-tracking refs so `aheadCount`/`behindCount` are not stale.
-    /// A failing fetch never fails the status.
+    /// A failing or slow fetch never fails the status: like TS `STATUS_UPSTREAM_REFRESH_TIMEOUT`,
+    /// it is killed after [`UPSTREAM_REFRESH_TIMEOUT`].
     fn fetch_upstreams(&self, cwd: &Path) {
-        if let Ok(output) = self.run(
-            "GitVcsDriver.refreshRemote",
-            "git fetch",
-            cwd,
-            &["fetch", "--quiet", "--no-tags", "--prune", "--all"],
-            false,
-        ) {
-            let _ = output;
+        let mut git = Command::new("git");
+        git.current_dir(cwd)
+            .args(SERVER_GIT_CONFIG_ARGS)
+            .args(["fetch", "--quiet", "--no-tags", "--prune", "--all"])
+            .env_clear()
+            .envs(self.base_env())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let Ok(mut child) = git.spawn() else {
+            return;
+        };
+        let deadline = std::time::Instant::now() + UPSTREAM_REFRESH_TIMEOUT;
+        while std::time::Instant::now() < deadline {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
         }
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     fn porcelain_snapshot(&self, cwd: &Path) -> Result<PorcelainSnapshot, VcsOpError> {
