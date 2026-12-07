@@ -72,6 +72,20 @@ pub struct ProviderEffectExecutor<S: RuntimeEventSink> {
     resolver: Option<InstanceResolver>,
 }
 
+/// Runs the configured resolver on the blocking pool: resolvers may read settings from disk.
+async fn resolve_configured(
+    resolver: Option<InstanceResolver>,
+    instance_id: &str,
+    approvals: &ApprovalBroker,
+) -> Option<DriverHandle> {
+    let resolve = resolver?;
+    let (id, broker) = (instance_id.to_owned(), approvals.clone());
+    tokio::task::spawn_blocking(move || resolve(&id, &broker))
+        .await
+        .ok()
+        .flatten()
+}
+
 /// Resolves a configured provider instance to its driver before the built-in defaults apply.
 pub type InstanceResolver =
     Arc<dyn Fn(&str, &ApprovalBroker) -> Option<DriverHandle> + Send + Sync>;
@@ -212,9 +226,7 @@ impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
         let request_for_driver = turn_request.clone();
         let driver_task = tokio::spawn(async move {
             let instance_id = request_for_driver.provider_instance_id.as_str();
-            let configured = resolver
-                .as_ref()
-                .and_then(|resolve| resolve(instance_id, &approvals));
+            let configured = resolve_configured(resolver, instance_id, &approvals).await;
             let Some(driver) = configured.or_else(|| {
                 DriverHandle::for_instance(instance_id, &approvals, replay_chunk_delay)
             }) else {

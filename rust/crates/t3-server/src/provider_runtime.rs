@@ -174,25 +174,6 @@ fn executor(ctx: &Arc<ServerContext>) -> ProviderEffectExecutor<ServerEventSink>
     }))
 }
 
-/// How long the resolver waits for the blocking settings read to hand its bytes back.
-const SETTINGS_READ_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Reads `settings_path` on the tokio blocking pool: the instance resolver is synchronous (it
-/// runs inside the spawned turn task), so the syscall must not run on the async worker.
-fn read_settings_bytes(settings_path: &std::path::Path) -> Option<Vec<u8>> {
-    let path = settings_path.to_path_buf();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let task = tokio::task::spawn_blocking(move || {
-        let _ = sender.send(std::fs::read(&path));
-    });
-    if let Ok(result) = receiver.recv_timeout(SETTINGS_READ_TIMEOUT) {
-        result.ok()
-    } else {
-        task.abort();
-        None
-    }
-}
-
 /// An `acpRegistry` instance `settings.json` configures with a local command, like the TS
 /// `Replay (dev)` seed (`config.commandPath` + `config.commandArgs`); read per turn, so a
 /// settings change applies to the next turn.
@@ -201,7 +182,7 @@ fn configured_acp_instance(
     instance_id: &str,
     approvals: &ApprovalBroker,
 ) -> Option<DriverHandle> {
-    let settings: Value = serde_json::from_slice(&read_settings_bytes(settings_path)?).ok()?;
+    let settings: Value = serde_json::from_slice(&std::fs::read(settings_path).ok()?).ok()?;
     let instance = settings.get("providerInstances")?.get(instance_id)?;
     if instance.get("driver").and_then(Value::as_str) != Some("acpRegistry") {
         return None;

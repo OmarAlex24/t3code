@@ -703,7 +703,7 @@ impl OpenCodeDriver {
                             )));
                         }
                         Some(StreamMessage::Ended(id)) => {
-                            if last_event_id.is_none() {
+                            if id.is_some() {
                                 last_event_id = id;
                             }
                             if pending_terminal.is_some() {
