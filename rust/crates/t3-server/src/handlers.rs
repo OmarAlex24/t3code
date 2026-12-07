@@ -1793,6 +1793,15 @@ mod tests {
                 "server.getConfig",
                 "server.probe",
                 "subscribeServerConfig",
+                "vcs.createRef",
+                "vcs.createWorktree",
+                "vcs.init",
+                "vcs.listRefs",
+                "vcs.pull",
+                "vcs.refreshBranch",
+                "vcs.refreshStatus",
+                "vcs.removeWorktree",
+                "vcs.switchRef",
             ],
             "case the registered tags"
         );
