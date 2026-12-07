@@ -1118,22 +1118,9 @@ async fn dispatch_command(ctx: &ServerContext, command: &Value) -> Result<Value,
     let thread_id = command_thread_id(command)
         .map(str::to_owned)
         .ok_or_else(|| rpc_defect(&missing_command_field("threadId")))?;
-    let projection = ctx
-        .pool
-        .read({
-            let thread_id = thread_id.clone();
-            // The reducer plans against TS `getThreadRecords`, which reads no fork history.
-            move |conn| {
-                t3_sqlite::queries::thread_detail::load_thread_projection(
-                    conn,
-                    &thread_id,
-                    t3_sqlite::queries::thread_detail::MissingForkSource::LocalOnly,
-                )
-            }
-        })
-        .await
-        .map_err(|error: SqliteError| dispatch_failure(&error))?;
-    let state = ThreadState { thread: projection };
+    let state = ThreadState {
+        thread: planning_projection(ctx, &thread_id).await?,
+    };
     let now = now_iso().map_err(|error| rpc_defect(&error))?;
     let plan = match plan_command(&state, command, &now) {
         Ok(decision) => decision,
@@ -1220,6 +1207,24 @@ async fn dispatch_command(ctx: &ServerContext, command: &Value) -> Result<Value,
         .publish_after(Some(committed_after), &items)
         .await;
     dispatch_result(sequence)
+}
+
+/// The projection a command plans against: TS `getThreadRecords`, which reads no fork history.
+async fn planning_projection(
+    ctx: &ServerContext,
+    thread_id: &str,
+) -> Result<Option<Map<String, Value>>, RpcFailure> {
+    let thread_id = thread_id.to_owned();
+    ctx.pool
+        .read(move |conn| {
+            t3_sqlite::queries::thread_detail::load_thread_projection(
+                conn,
+                &thread_id,
+                t3_sqlite::queries::thread_detail::MissingForkSource::LocalOnly,
+            )
+        })
+        .await
+        .map_err(|error: SqliteError| dispatch_failure(&error))
 }
 
 /// `shellStreamItemFromThreadShell`: an archived thread's shell is its removal, otherwise its delta.

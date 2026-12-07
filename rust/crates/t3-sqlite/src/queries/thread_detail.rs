@@ -279,16 +279,12 @@ fn read_thread_projection(
     // A message's turn item fixes its place in the conversation.
     let ordinals = message_ordinals(&turn_items);
     messages.sort_by(|left, right| compare_messages(left, right, &ordinals));
-    let visible_turn_items = build_visible_turn_items(
-        conn,
-        thread_id,
-        &thread,
-        &runs,
-        &attempts,
-        &turn_items,
-        seen,
-        missing_source,
-    )?;
+    let local_rows = visible_items(&runs, &attempts, &turn_items)
+        .into_iter()
+        .map(local_row)
+        .collect();
+    let visible_turn_items =
+        build_visible_turn_items(conn, thread_id, &thread, local_rows, seen, missing_source)?;
 
     let collections: [(&str, Vec<Value>); 15] = [
         ("runs", runs),
@@ -503,9 +499,7 @@ fn build_visible_turn_items(
     conn: &rusqlite::Connection,
     thread_id: &str,
     thread: &Value,
-    runs: &[Value],
-    attempts: &[Value],
-    turn_items: &[Value],
+    local_rows: Vec<VisibleRow>,
     seen: &HashSet<String>,
     missing_source: MissingForkSource,
 ) -> Result<Vec<Value>, SqliteError> {
@@ -541,9 +535,7 @@ fn build_visible_turn_items(
         ));
         rows.push(fork_marker_row(thread, &source_thread_id, &source_run_id));
     }
-    for item in visible_items(runs, attempts, turn_items) {
-        rows.push(local_row(item));
-    }
+    rows.extend(local_rows);
     Ok(rows
         .into_iter()
         .enumerate()
