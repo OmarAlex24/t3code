@@ -34,8 +34,13 @@ for (const e of snapshot.entities)
   if (e.kind === "schema") everdoc.set(e.name, [...(everdoc.get(e.name) ?? []), e.source.path]);
 
 const entries = [];
+// Overlapping fixtures may name the same schema; each name + kind counts once.
+const seen = new Set();
 const add = (fixture, group, kind) => {
   for (const [name, value] of Object.entries(group ?? {})) {
+    const key = `${kind}:${name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     const own = typeof value?.source === "string" ? [value.source.split(":")[0]] : null;
     entries.push({ name, value, kind, files: own ?? Object.keys(fixture.sources) });
   }
