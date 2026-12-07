@@ -441,6 +441,9 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let router = crate::handlers_lifecycle::register(router, ctx);
     let router = crate::handlers_launch::register(router, ctx);
     let router = crate::handlers_thread_stream::register(router, ctx);
+    let router = crate::handlers_checkpoints::register(router, ctx);
+    let router = crate::handlers_mcp_config::register(router, ctx);
+    let router = crate::handlers_attachments::register(router, ctx);
     crate::handlers_projects_fs::register(router, ctx)
 }
 
@@ -2014,12 +2017,19 @@ mod tests {
         assert_eq!(
             router.methods(),
             vec![
+                "assets.createUrl",
+                "attachments.createUploadUrl",
+                "attachments.delete",
                 "filesystem.browse",
                 "filesystem.getMetadata",
+                "mcpGateway.serverIcons",
+                "mcpGateway.servers",
                 "orchestration.dispatchCommand",
                 "orchestration.getArchivedShellSnapshot",
+                "orchestration.getFullThreadDiff",
                 "orchestration.getThreadProjection",
                 "orchestration.getThreadTitles",
+                "orchestration.getTurnDiff",
                 "orchestration.launchThread",
                 "orchestration.subscribeShell",
                 "orchestration.subscribeThread",

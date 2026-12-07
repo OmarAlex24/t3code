@@ -317,6 +317,7 @@ pub fn app(ctx: Arc<ServerContext>, rpc: t3_rpc::ws::RpcState) -> axum::Router {
         )
         .with_state(state.clone())
         .merge(crate::http_pairing::routes(rpc.clone()))
+        .merge(crate::handlers_attachments::routes(Arc::clone(&state.ctx)))
         .merge(t3_mcp::router(mcp_state(&state)))
         .merge(t3_rpc::ws::rpc_routes(rpc))
         .fallback_service(
