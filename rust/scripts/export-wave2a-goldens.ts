@@ -733,6 +733,18 @@ if (wants("shell")) {
         latestSequence,
         options: { omitIdleSubagents: false, omitOlderSettled: false },
       });
+      const trimmed = yield* ShellStream.loadSubscriberShellSnapshot({
+        sql: s.sql,
+        listShellIndex: s.projections.listActiveShellIndex(),
+        readThreads: (threadIds: any) =>
+          s.projections.readShellSnapshot({
+            location: "active",
+            ...(threadIds === undefined ? {} : { threadIds }),
+          }),
+        listProjects: s.projects.listShells(),
+        latestSequence,
+        options: { omitIdleSubagents: true, omitOlderSettled: true },
+      });
       yield* s.sql.unsafe(`VACUUM INTO '${dbPath.replaceAll("'", "''")}'`);
       return {
         shellSnapshot,
@@ -740,6 +752,7 @@ if (wants("shell")) {
         listShells,
         latest,
         subscriber: subscriber.snapshot,
+        trimmed: trimmed.snapshot,
       };
     }),
   );
@@ -780,7 +793,8 @@ if (wants("shell")) {
       "getShellSnapshot is ProjectionStore.getShellSnapshot() (live and archived threads, encoded with OrchestrationV2ThreadShellSnapshot's JSON codec). getShellSnapshotArchive is getShellSnapshot({ location: 'archive' }).",
       "latestApplicationSequence is OrchestrationEventStore.latestApplicationSequence (MAX(sequence) over project events and V2 thread events), the snapshotSequence ws.ts reports.",
       "rpc.getArchivedShellSnapshot is the exact success value of ws.ts orchestration.getArchivedShellSnapshot for this database (OrchestrationV2ArchivedShellSnapshot JSON codec), with ProjectEnrichmentService cold: repositoryIdentity null for every project.",
-      "rpc.subscribeShellFirst is the first item orchestration.subscribeShell({}) streams (OrchestrationV2ShellStreamItem JSON codec), built by the real ShellStream.loadSubscriberShellSnapshot (no trims); requestCompletionMarker: true adds { kind: 'synchronized' } right after it.",
+      "rpc.subscribeShellFirst is the first item orchestration.subscribeShell({}) streams (OrchestrationV2ShellStreamItem JSON codec), built by the real ShellStream.loadSubscriberShellSnapshot (no trims); requestCompletionMarker: true adds { kind: 'synchronized' } right after it. ShellStream.shellStreamItemsFromInitialSnapshot omits resolvedRepositoryIdentityRoots when it is empty.",
+      "rpc.subscribeShellTrimmedFirst is the same first item for subscribeShell({ omitIdleSubagents: true, omitOlderSettled: true }): idle subagent children dropped, settled threads older than the 25 newest counted per project in snapshot.olderSettled.",
       "Regenerate with: node rust/scripts/export-wave2a-goldens.ts shell",
     ],
     database: "orchestration/shell_reference.sqlite",
@@ -795,11 +809,20 @@ if (wants("shell")) {
         projects: projectShells,
         threads: result.archivedThreads.archivedThreads,
       }),
-      subscribeShellFirst: encode(v2.OrchestrationV2ShellStreamItem, {
-        kind: "snapshot",
-        snapshot: activeSnapshot,
-        resolvedRepositoryIdentityRoots: [],
-      }),
+      subscribeShellFirst: encode(
+        v2.OrchestrationV2ShellStreamItem,
+        ShellStream.shellStreamItemsFromInitialSnapshot({
+          snapshot: activeSnapshot,
+          resolvedRepositoryIdentityRoots: [],
+        })[0],
+      ),
+      subscribeShellTrimmedFirst: encode(
+        v2.OrchestrationV2ShellStreamItem,
+        ShellStream.shellStreamItemsFromInitialSnapshot({
+          snapshot: { ...result.trimmed, projects: projectShells },
+          resolvedRepositoryIdentityRoots: [],
+        })[0],
+      ),
     },
   });
 }
@@ -839,6 +862,7 @@ if (wants("reducer")) {
   type Step = { name: string; at: number; command: JsonObject };
   const T = "thread-life";
   const W = "thread-work";
+  const D = "thread-defer";
   const steps: Step[] = [
     { name: "thread.create", at: 10, command: createThread(T, "project-alpha") },
     {
@@ -1049,6 +1073,22 @@ if (wants("reducer")) {
         type: "thread.unarchive",
         commandId: "cmd:unarchive:missing",
         threadId: "thread-missing",
+      },
+    },
+    { name: "thread.create defer target", at: 64, command: createThread(D, "project-alpha") },
+    {
+      name: "message.dispatch defer_start on idle thread",
+      at: 65,
+      command: dispatchMessage(D, 1, { type: "defer_start" }),
+    },
+    {
+      name: "thread.snooze wake time in the past",
+      at: 66,
+      command: {
+        type: "thread.snooze",
+        commandId: "cmd:snooze:past",
+        threadId: D,
+        snoozedUntil: iso(1),
       },
     },
   ];

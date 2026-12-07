@@ -1312,6 +1312,7 @@ dependencies = [
 name = "t3-orchestrator"
 version = "0.0.0"
 dependencies = [
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1322,6 +1323,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "url",
 ]
 
 [[package]]

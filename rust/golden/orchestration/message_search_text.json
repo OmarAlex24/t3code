@@ -1,0 +1,100 @@
+{
+  "generatedBy": "rust/scripts/export-search-text-goldens.ts",
+  "notes": [
+    "expected is readableSearchText(input) from apps/server/src/orchestration-v2/messageSearchIndex.ts: the message's search_text, null when the readable text equals the input."
+  ],
+  "cases": [
+    {
+      "input": "plain text with no links",
+      "expected": null
+    },
+    {
+      "input": "Check [\\_\\_init\\_\\_.py](src/__init__.py) now",
+      "expected": "Check __init__.py now"
+    },
+    {
+      "input": "See [docs](https://example.com) here",
+      "expected": null
+    },
+    {
+      "input": "Lead [a\\*b](x) mid [plain](y) tail [c\\~d](z) end",
+      "expected": "Lead a*b mid [plain](y) tail c~d end"
+    },
+    {
+      "input": "![img\\_name](pic.png) caption",
+      "expected": "img_name caption"
+    },
+    {
+      "input": "[&#91;bracket&#93;](u)",
+      "expected": "[bracket]"
+    },
+    {
+      "input": "[outer [inner\\_x] label](u)",
+      "expected": "outer [inner_x] label"
+    },
+    {
+      "input": "[file\\_a.ts](<path with spaces/file_a.ts>)",
+      "expected": "file_a.ts"
+    },
+    {
+      "input": "[file\\_a.ts](path/file_a.ts \"Title here\")",
+      "expected": "file_a.ts"
+    },
+    {
+      "input": "[file\\_b.ts](path/(nested)/b.ts)",
+      "expected": "file_b.ts"
+    },
+    {
+      "input": "[file\\_c](path\\)escaped)",
+      "expected": "file_c"
+    },
+    {
+      "input": "[label\\_x\nsplit](u)",
+      "expected": null
+    },
+    {
+      "input": "unclosed [a\\_b](no close",
+      "expected": null
+    },
+    {
+      "input": "émoji 🎉 before [\\_x](u) after ü",
+      "expected": "émoji 🎉 before _x after ü"
+    },
+    {
+      "input": "back\\\\slash [a\\\\b](u)",
+      "expected": "back\\\\slash a\\b"
+    },
+    {
+      "input": "amp [a\\&b](u) and [no\\-escape](u)",
+      "expected": "amp a&b and [no\\-escape](u)"
+    },
+    {
+      "input": "Look at [Assistant quote](t3-citation://v1/env-1/thread%20a%2Fb/msg%281%29?text=Quoted+*text*+%26+more&start=3&end=22&prefix=pre&suffix=suf) please",
+      "expected": "Look at Quoted *text* & more please"
+    },
+    {
+      "input": "[Assistant quote](t3-citation://v1/env-1/thread%20a%2Fb/msg%281%29?text=Quoted+*text*+%26+more&start=3&end=22&prefix=pre&suffix=suf&comment=my+comment)",
+      "expected": "Quoted *text* & more\nComment: my comment"
+    },
+    {
+      "input": "two [Assistant quote](t3-citation://v1/env-1/thread%20a%2Fb/msg%281%29?text=Quoted+*text*+%26+more&start=3&end=22&prefix=pre&suffix=suf) and [Assistant quote](t3-citation://v1/env-1/thread%20a%2Fb/msg%281%29?text=second&start=3&end=22&prefix=pre&suffix=suf) done",
+      "expected": "two Quoted *text* & more and second done"
+    },
+    {
+      "input": "[Assistant quote](t3-citation://v1/a/b?text=x) invalid",
+      "expected": null
+    },
+    {
+      "input": "[Assistant quote](https://example.com) not citation",
+      "expected": null
+    },
+    {
+      "input": "[Assistant quote](t3-citation://v1/env-1/thread%20a%2Fb/msg%281%29?text=Quoted+*text*+%26+more&start=3&end=22&prefix=pre&suffix=suf) then [\\_\\_init\\_\\_.py](x)",
+      "expected": "Quoted *text* & more then __init__.py"
+    },
+    {
+      "input": "",
+      "expected": null
+    }
+  ]
+}

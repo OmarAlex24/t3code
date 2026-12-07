@@ -5034,6 +5034,670 @@
           "receiptError": "No orchestration projection exists for thread thread-missing."
         }
       }
+    },
+    {
+      "name": "thread.create defer target",
+      "state": {
+        "thread": null
+      },
+      "command": {
+        "type": "thread.create",
+        "createdBy": "user",
+        "creationSource": "web",
+        "commandId": "cmd:create:thread-defer",
+        "threadId": "thread-defer",
+        "projectId": "project-alpha",
+        "title": "Thread thread-defer",
+        "modelSelection": {
+          "instanceId": "codex",
+          "model": "gpt-5"
+        },
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "branch": null,
+        "worktreePath": null
+      },
+      "context": {
+        "now": "2026-01-01T00:01:04.000Z",
+        "eventIds": [
+          "event:thread:thread-defer:command:cmd%3Acreate%3Athread-defer:d5374ea8-91aa-49ec-9fa6-4d0f6307cf45"
+        ],
+        "effectIds": []
+      },
+      "expected": {
+        "ok": {
+          "events": [
+            {
+              "id": "event:thread:thread-defer:command:cmd%3Acreate%3Athread-defer:d5374ea8-91aa-49ec-9fa6-4d0f6307cf45",
+              "threadId": "thread-defer",
+              "providerInstanceId": "codex",
+              "occurredAt": "2026-01-01T00:01:04.000Z",
+              "type": "thread.created",
+              "payload": {
+                "createdBy": "user",
+                "creationSource": "web",
+                "id": "thread-defer",
+                "projectId": "project-alpha",
+                "title": "Thread thread-defer",
+                "providerInstanceId": "codex",
+                "modelSelection": {
+                  "instanceId": "codex",
+                  "model": "gpt-5"
+                },
+                "runtimeMode": "full-access",
+                "interactionMode": "default",
+                "branch": null,
+                "worktreePath": null,
+                "pullRequests": [],
+                "activeProviderThreadId": null,
+                "lineage": {
+                  "parentThreadId": null,
+                  "relationshipToParent": null,
+                  "rootThreadId": "thread-defer"
+                },
+                "forkedFrom": null,
+                "createdAt": "2026-01-01T00:01:04.000Z",
+                "updatedAt": "2026-01-01T00:01:04.000Z",
+                "archivedAt": null,
+                "settledOverride": null,
+                "settledAt": null,
+                "snoozedUntil": null,
+                "snoozedAt": null,
+                "lastVisitedAt": null,
+                "deletedAt": null
+              }
+            }
+          ],
+          "effects": [],
+          "receiptStatus": "accepted"
+        }
+      }
+    },
+    {
+      "name": "message.dispatch defer_start on idle thread",
+      "state": {
+        "thread": {
+          "thread": {
+            "createdBy": "user",
+            "creationSource": "web",
+            "id": "thread-defer",
+            "projectId": "project-alpha",
+            "title": "Thread thread-defer",
+            "providerInstanceId": "codex",
+            "modelSelection": {
+              "instanceId": "codex",
+              "model": "gpt-5"
+            },
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+            "branch": null,
+            "worktreePath": null,
+            "pullRequests": [],
+            "activeProviderThreadId": null,
+            "lineage": {
+              "parentThreadId": null,
+              "relationshipToParent": null,
+              "rootThreadId": "thread-defer"
+            },
+            "forkedFrom": null,
+            "createdAt": "2026-01-01T00:01:04.000Z",
+            "updatedAt": "2026-01-01T00:01:04.000Z",
+            "archivedAt": null,
+            "settledOverride": null,
+            "settledAt": null,
+            "snoozedUntil": null,
+            "snoozedAt": null,
+            "lastVisitedAt": null,
+            "deletedAt": null
+          },
+          "runs": [],
+          "attempts": [],
+          "nodes": [],
+          "subagents": [],
+          "providerSessions": [],
+          "providerThreads": [],
+          "providerTurns": [],
+          "runtimeRequests": [],
+          "messages": [],
+          "plans": [],
+          "turnItems": [],
+          "checkpointScopes": [],
+          "checkpoints": [],
+          "contextHandoffs": [],
+          "contextTransfers": [],
+          "visibleTurnItems": [],
+          "updatedAt": "2026-01-01T00:01:04.000Z"
+        }
+      },
+      "command": {
+        "type": "message.dispatch",
+        "createdBy": "user",
+        "creationSource": "web",
+        "commandId": "cmd:message:thread-defer:1",
+        "threadId": "thread-defer",
+        "messageId": "message:thread-defer:1",
+        "text": "Message 1 for thread-defer",
+        "attachments": [],
+        "dispatchMode": {
+          "type": "defer_start"
+        }
+      },
+      "context": {
+        "now": "2026-01-01T00:01:05.000Z",
+        "eventIds": [
+          "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:b3f4517b-67cf-4592-a673-8da5198c7dd7",
+          "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:aebaeec0-25c9-4efd-8ee8-d20d39894054",
+          "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:aaaf2760-fad2-4967-a17d-e219365fe746",
+          "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:2da375f7-b4f2-4dab-9211-33d2bf6fa721",
+          "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:2f6f49b3-5786-4847-8736-dce38a2c21b4",
+          "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:37c36fc6-1654-4807-b356-a6bc0f7b9803",
+          "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:e66f5e41-32a2-4f2e-add0-3d8ac152bacc",
+          "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:ed612156-462f-470b-8bd7-903f0a03c613"
+        ],
+        "effectIds": []
+      },
+      "expected": {
+        "ok": {
+          "events": [
+            {
+              "id": "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:b3f4517b-67cf-4592-a673-8da5198c7dd7",
+              "threadId": "thread-defer",
+              "providerInstanceId": "codex",
+              "occurredAt": "2026-01-01T00:01:05.000Z",
+              "type": "thread.metadata-updated",
+              "payload": {
+                "createdBy": "user",
+                "creationSource": "web",
+                "id": "thread-defer",
+                "projectId": "project-alpha",
+                "title": "Thread thread-defer",
+                "providerInstanceId": "codex",
+                "modelSelection": {
+                  "instanceId": "codex",
+                  "model": "gpt-5"
+                },
+                "runtimeMode": "full-access",
+                "interactionMode": "default",
+                "branch": null,
+                "worktreePath": null,
+                "pullRequests": [],
+                "activeProviderThreadId": null,
+                "lineage": {
+                  "parentThreadId": null,
+                  "relationshipToParent": null,
+                  "rootThreadId": "thread-defer"
+                },
+                "forkedFrom": null,
+                "createdAt": "2026-01-01T00:01:04.000Z",
+                "updatedAt": "2026-01-01T00:01:04.000Z",
+                "archivedAt": null,
+                "settledOverride": null,
+                "settledAt": null,
+                "snoozedUntil": null,
+                "snoozedAt": null,
+                "lastVisitedAt": "2026-01-01T00:01:04.999Z",
+                "deletedAt": null
+              }
+            },
+            {
+              "id": "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:aebaeec0-25c9-4efd-8ee8-d20d39894054",
+              "threadId": "thread-defer",
+              "driver": "codex",
+              "providerInstanceId": "codex",
+              "occurredAt": "2026-01-01T00:01:05.000Z",
+              "type": "provider-thread.updated",
+              "payload": {
+                "id": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "driver": "codex",
+                "providerInstanceId": "codex",
+                "providerSessionId": "provider-session:provider-instance:codex:shared",
+                "appThreadId": "thread-defer",
+                "ownerNodeId": null,
+                "nativeThreadRef": null,
+                "nativeConversationHeadRef": null,
+                "status": "not_loaded",
+                "firstRunOrdinal": 1,
+                "lastRunOrdinal": 1,
+                "handoffIds": [],
+                "forkedFrom": null,
+                "pendingBackgroundTasks": [],
+                "contextUsage": null,
+                "nativeMetadata": null,
+                "goal": null,
+                "createdAt": "2026-01-01T00:01:05.000Z",
+                "updatedAt": "2026-01-01T00:01:05.000Z"
+              }
+            },
+            {
+              "id": "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:aaaf2760-fad2-4967-a17d-e219365fe746",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "providerInstanceId": "codex",
+              "occurredAt": "2026-01-01T00:01:05.000Z",
+              "type": "run.created",
+              "payload": {
+                "id": "run:thread:thread-defer:ordinal:1",
+                "threadId": "thread-defer",
+                "ordinal": 1,
+                "providerInstanceId": "codex",
+                "modelSelection": {
+                  "instanceId": "codex",
+                  "model": "gpt-5"
+                },
+                "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "userMessageId": "message:thread-defer:1",
+                "rootNodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+                "activeAttemptId": "run-attempt:run:run%3Athread%3Athread-defer%3Aordinal%3A1:attempt:1",
+                "status": "preparing",
+                "queuePosition": null,
+                "requestedAt": "2026-01-01T00:01:05.000Z",
+                "startedAt": null,
+                "completedAt": null,
+                "checkpointId": null,
+                "contextHandoffId": null
+              }
+            },
+            {
+              "id": "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:2da375f7-b4f2-4dab-9211-33d2bf6fa721",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "providerInstanceId": "codex",
+              "occurredAt": "2026-01-01T00:01:05.000Z",
+              "type": "run-attempt.created",
+              "payload": {
+                "id": "run-attempt:run:run%3Athread%3Athread-defer%3Aordinal%3A1:attempt:1",
+                "runId": "run:thread:thread-defer:ordinal:1",
+                "attemptOrdinal": 1,
+                "rootNodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+                "providerInstanceId": "codex",
+                "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "providerTurnId": null,
+                "reason": "initial",
+                "status": "pending",
+                "startedAt": null,
+                "completedAt": null
+              }
+            },
+            {
+              "id": "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:2f6f49b3-5786-4847-8736-dce38a2c21b4",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "providerInstanceId": "codex",
+              "occurredAt": "2026-01-01T00:01:05.000Z",
+              "type": "node.updated",
+              "payload": {
+                "id": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+                "threadId": "thread-defer",
+                "runId": "run:thread:thread-defer:ordinal:1",
+                "parentNodeId": null,
+                "rootNodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+                "kind": "root_turn",
+                "status": "pending",
+                "countsForRun": true,
+                "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "providerTurnId": null,
+                "nativeItemRef": null,
+                "runtimeRequestId": null,
+                "checkpointScopeId": null,
+                "startedAt": null,
+                "completedAt": null
+              }
+            },
+            {
+              "id": "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:37c36fc6-1654-4807-b356-a6bc0f7b9803",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "providerInstanceId": "codex",
+              "occurredAt": "2026-01-01T00:01:05.000Z",
+              "type": "message.updated",
+              "payload": {
+                "createdBy": "user",
+                "creationSource": "web",
+                "id": "message:thread-defer:1",
+                "threadId": "thread-defer",
+                "runId": "run:thread:thread-defer:ordinal:1",
+                "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+                "role": "user",
+                "text": "Message 1 for thread-defer",
+                "attachments": [],
+                "streaming": false,
+                "createdAt": "2026-01-01T00:01:05.000Z",
+                "updatedAt": "2026-01-01T00:01:05.000Z"
+              }
+            },
+            {
+              "id": "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:e66f5e41-32a2-4f2e-add0-3d8ac152bacc",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "providerInstanceId": "codex",
+              "occurredAt": "2026-01-01T00:01:05.000Z",
+              "type": "turn-item.updated",
+              "payload": {
+                "id": "turn-item:message:message%3Athread-defer%3A1",
+                "threadId": "thread-defer",
+                "runId": "run:thread:thread-defer:ordinal:1",
+                "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+                "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "providerTurnId": null,
+                "nativeItemRef": null,
+                "parentItemId": null,
+                "ordinal": 1000001,
+                "status": "completed",
+                "title": null,
+                "startedAt": "2026-01-01T00:01:05.000Z",
+                "completedAt": "2026-01-01T00:01:05.000Z",
+                "updatedAt": "2026-01-01T00:01:05.000Z",
+                "createdBy": "user",
+                "creationSource": "web",
+                "type": "user_message",
+                "messageId": "message:thread-defer:1",
+                "inputIntent": "turn_start",
+                "text": "Message 1 for thread-defer",
+                "attachments": []
+              }
+            },
+            {
+              "id": "event:thread:thread-defer:command:cmd%3Amessage%3Athread-defer%3A1:ed612156-462f-470b-8bd7-903f0a03c613",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "providerInstanceId": "codex",
+              "occurredAt": "2026-01-01T00:01:05.000Z",
+              "type": "turn-item.updated",
+              "payload": {
+                "id": "turn-item:provider:codex:native-item:workspace-preparation%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "threadId": "thread-defer",
+                "runId": "run:thread:thread-defer:ordinal:1",
+                "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+                "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "providerTurnId": null,
+                "nativeItemRef": null,
+                "parentItemId": null,
+                "ordinal": 1000002,
+                "status": "running",
+                "title": "Preparing workspace",
+                "startedAt": "2026-01-01T00:01:05.000Z",
+                "completedAt": null,
+                "updatedAt": "2026-01-01T00:01:05.000Z",
+                "type": "command_execution",
+                "input": "Preparing workspace"
+              }
+            }
+          ],
+          "effects": [],
+          "receiptStatus": "accepted"
+        }
+      }
+    },
+    {
+      "name": "thread.snooze wake time in the past",
+      "state": {
+        "thread": {
+          "thread": {
+            "createdBy": "user",
+            "creationSource": "web",
+            "id": "thread-defer",
+            "projectId": "project-alpha",
+            "title": "Thread thread-defer",
+            "providerInstanceId": "codex",
+            "modelSelection": {
+              "instanceId": "codex",
+              "model": "gpt-5"
+            },
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+            "branch": null,
+            "worktreePath": null,
+            "pullRequests": [],
+            "activeProviderThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+            "lineage": {
+              "parentThreadId": null,
+              "relationshipToParent": null,
+              "rootThreadId": "thread-defer"
+            },
+            "forkedFrom": null,
+            "createdAt": "2026-01-01T00:01:04.000Z",
+            "updatedAt": "2026-01-01T00:01:05.000Z",
+            "archivedAt": null,
+            "settledOverride": null,
+            "settledAt": null,
+            "snoozedUntil": null,
+            "snoozedAt": null,
+            "lastVisitedAt": "2026-01-01T00:01:04.999Z",
+            "deletedAt": null
+          },
+          "runs": [
+            {
+              "id": "run:thread:thread-defer:ordinal:1",
+              "threadId": "thread-defer",
+              "ordinal": 1,
+              "providerInstanceId": "codex",
+              "modelSelection": {
+                "instanceId": "codex",
+                "model": "gpt-5"
+              },
+              "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+              "userMessageId": "message:thread-defer:1",
+              "rootNodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "activeAttemptId": "run-attempt:run:run%3Athread%3Athread-defer%3Aordinal%3A1:attempt:1",
+              "status": "preparing",
+              "queuePosition": null,
+              "requestedAt": "2026-01-01T00:01:05.000Z",
+              "startedAt": null,
+              "completedAt": null,
+              "checkpointId": null,
+              "contextHandoffId": null
+            }
+          ],
+          "attempts": [
+            {
+              "id": "run-attempt:run:run%3Athread%3Athread-defer%3Aordinal%3A1:attempt:1",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "attemptOrdinal": 1,
+              "rootNodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "providerInstanceId": "codex",
+              "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+              "providerTurnId": null,
+              "reason": "initial",
+              "status": "pending",
+              "startedAt": null,
+              "completedAt": null
+            }
+          ],
+          "nodes": [
+            {
+              "id": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "parentNodeId": null,
+              "rootNodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "kind": "root_turn",
+              "status": "pending",
+              "countsForRun": true,
+              "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+              "providerTurnId": null,
+              "nativeItemRef": null,
+              "runtimeRequestId": null,
+              "checkpointScopeId": null,
+              "startedAt": null,
+              "completedAt": null
+            }
+          ],
+          "subagents": [],
+          "providerSessions": [],
+          "providerThreads": [
+            {
+              "id": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+              "driver": "codex",
+              "providerInstanceId": "codex",
+              "providerSessionId": "provider-session:provider-instance:codex:shared",
+              "appThreadId": "thread-defer",
+              "ownerNodeId": null,
+              "nativeThreadRef": null,
+              "nativeConversationHeadRef": null,
+              "status": "not_loaded",
+              "firstRunOrdinal": 1,
+              "lastRunOrdinal": 1,
+              "handoffIds": [],
+              "forkedFrom": null,
+              "pendingBackgroundTasks": [],
+              "contextUsage": null,
+              "nativeMetadata": null,
+              "goal": null,
+              "createdAt": "2026-01-01T00:01:05.000Z",
+              "updatedAt": "2026-01-01T00:01:05.000Z"
+            }
+          ],
+          "providerTurns": [],
+          "runtimeRequests": [],
+          "messages": [
+            {
+              "createdBy": "user",
+              "creationSource": "web",
+              "id": "message:thread-defer:1",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "role": "user",
+              "text": "Message 1 for thread-defer",
+              "attachments": [],
+              "streaming": false,
+              "createdAt": "2026-01-01T00:01:05.000Z",
+              "updatedAt": "2026-01-01T00:01:05.000Z"
+            }
+          ],
+          "plans": [],
+          "turnItems": [
+            {
+              "id": "turn-item:message:message%3Athread-defer%3A1",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+              "providerTurnId": null,
+              "nativeItemRef": null,
+              "parentItemId": null,
+              "ordinal": 1000001,
+              "status": "completed",
+              "title": null,
+              "startedAt": "2026-01-01T00:01:05.000Z",
+              "completedAt": "2026-01-01T00:01:05.000Z",
+              "updatedAt": "2026-01-01T00:01:05.000Z",
+              "createdBy": "user",
+              "creationSource": "web",
+              "type": "user_message",
+              "messageId": "message:thread-defer:1",
+              "inputIntent": "turn_start",
+              "text": "Message 1 for thread-defer",
+              "attachments": []
+            },
+            {
+              "id": "turn-item:provider:codex:native-item:workspace-preparation%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+              "threadId": "thread-defer",
+              "runId": "run:thread:thread-defer:ordinal:1",
+              "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+              "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+              "providerTurnId": null,
+              "nativeItemRef": null,
+              "parentItemId": null,
+              "ordinal": 1000002,
+              "status": "running",
+              "title": "Preparing workspace",
+              "startedAt": "2026-01-01T00:01:05.000Z",
+              "completedAt": null,
+              "updatedAt": "2026-01-01T00:01:05.000Z",
+              "type": "command_execution",
+              "input": "Preparing workspace"
+            }
+          ],
+          "checkpointScopes": [],
+          "checkpoints": [],
+          "contextHandoffs": [],
+          "contextTransfers": [],
+          "visibleTurnItems": [
+            {
+              "position": 0,
+              "visibility": "local",
+              "sourceThreadId": "thread-defer",
+              "sourceItemId": "turn-item:message:message%3Athread-defer%3A1",
+              "item": {
+                "id": "turn-item:message:message%3Athread-defer%3A1",
+                "threadId": "thread-defer",
+                "runId": "run:thread:thread-defer:ordinal:1",
+                "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+                "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "providerTurnId": null,
+                "nativeItemRef": null,
+                "parentItemId": null,
+                "ordinal": 1000001,
+                "status": "completed",
+                "title": null,
+                "startedAt": "2026-01-01T00:01:05.000Z",
+                "completedAt": "2026-01-01T00:01:05.000Z",
+                "updatedAt": "2026-01-01T00:01:05.000Z",
+                "createdBy": "user",
+                "creationSource": "web",
+                "type": "user_message",
+                "messageId": "message:thread-defer:1",
+                "inputIntent": "turn_start",
+                "text": "Message 1 for thread-defer",
+                "attachments": []
+              }
+            },
+            {
+              "position": 1,
+              "visibility": "local",
+              "sourceThreadId": "thread-defer",
+              "sourceItemId": "turn-item:provider:codex:native-item:workspace-preparation%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+              "item": {
+                "id": "turn-item:provider:codex:native-item:workspace-preparation%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "threadId": "thread-defer",
+                "runId": "run:thread:thread-defer:ordinal:1",
+                "nodeId": "node:run:run%3Athread%3Athread-defer%3Aordinal%3A1:root",
+                "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3Athread-defer%3Aordinal%3A1",
+                "providerTurnId": null,
+                "nativeItemRef": null,
+                "parentItemId": null,
+                "ordinal": 1000002,
+                "status": "running",
+                "title": "Preparing workspace",
+                "startedAt": "2026-01-01T00:01:05.000Z",
+                "completedAt": null,
+                "updatedAt": "2026-01-01T00:01:05.000Z",
+                "type": "command_execution",
+                "input": "Preparing workspace"
+              }
+            }
+          ],
+          "updatedAt": "2026-01-01T00:01:05.000Z"
+        }
+      },
+      "command": {
+        "type": "thread.snooze",
+        "commandId": "cmd:snooze:past",
+        "threadId": "thread-defer",
+        "snoozedUntil": "2026-01-01T00:00:01.000Z"
+      },
+      "context": {
+        "now": "2026-01-01T00:01:06.000Z",
+        "eventIds": [],
+        "effectIds": []
+      },
+      "expected": {
+        "error": {
+          "tag": "OrchestratorDispatchError",
+          "message": "Failed to dispatch orchestration command thread.snooze (cmd:snooze:past).",
+          "commandId": "cmd:snooze:past",
+          "commandType": "thread.snooze",
+          "receiptStatus": "rejected",
+          "receiptError": "Thread thread-defer snooze wake time 2026-01-01T00:00:01.000Z is not in the future."
+        }
+      }
     }
   ],
   "projectCases": [
