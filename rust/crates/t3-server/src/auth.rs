@@ -309,6 +309,69 @@ impl SessionRepository for SqliteAuthRepository {
             &iso_time(revoked_at_ms)?,
         ))
     }
+
+    fn revoke_connect_device(
+        &self,
+        proof_key_thumbprint: &str,
+        now_ms: i64,
+    ) -> Result<(bool, Vec<String>), SessionRepositoryError> {
+        let mut conn = self.lock()?;
+        let revoked_at = iso_time(now_ms)?;
+        let tx = conn
+            .transaction()
+            .map_err(|error| SessionRepositoryError::Storage(error.to_string()))?;
+        sqlite(auth::revoke_unspent_auth_pairing_links_by_proof_key(
+            &tx,
+            Some(proof_key_thumbprint),
+            None,
+            false,
+            &revoked_at,
+        ))?;
+        let device_removed = sqlite(auth::remove_auth_connect_device(&tx, proof_key_thumbprint))?;
+        let revoked = sqlite(auth::revoke_auth_sessions_by_proof_key(
+            &tx,
+            proof_key_thumbprint,
+            &revoked_at,
+        ))?;
+        tx.commit()
+            .map_err(|error| SessionRepositoryError::Storage(error.to_string()))?;
+        Ok((device_removed, revoked))
+    }
+
+    fn revoke_connect_devices_except(
+        &self,
+        keep_proof_key_thumbprint: Option<&str>,
+        now_ms: i64,
+    ) -> Result<usize, SessionRepositoryError> {
+        let mut conn = self.lock()?;
+        let revoked_at = iso_time(now_ms)?;
+        let tx = conn
+            .transaction()
+            .map_err(|error| SessionRepositoryError::Storage(error.to_string()))?;
+        sqlite(auth::revoke_unspent_auth_pairing_links_by_proof_key(
+            &tx,
+            None,
+            keep_proof_key_thumbprint,
+            true,
+            &revoked_at,
+        ))?;
+        let removed = sqlite(auth::remove_auth_connect_devices_except(
+            &tx,
+            keep_proof_key_thumbprint,
+        ))?;
+        tx.commit()
+            .map_err(|error| SessionRepositoryError::Storage(error.to_string()))?;
+        Ok(removed)
+    }
+
+    fn mark_connected(&self, session_id: &str, now_ms: i64) -> Result<(), SessionRepositoryError> {
+        let conn = self.lock()?;
+        sqlite(auth::set_auth_session_last_connected_at(
+            &conn,
+            session_id,
+            &iso_time(now_ms)?,
+        ))
+    }
 }
 
 /// A session row to the record the store carries.
@@ -326,7 +389,7 @@ fn session_from_row(row: &AuthSessionRow) -> AuthSessionRecord {
         expires_at_ms: epoch_millis(&row.expires_at),
         last_connected_at_ms: row.last_connected_at.as_deref().map(epoch_millis),
         revoked_at_ms: row.revoked_at.as_deref().map(epoch_millis),
-        proof_key_thumbprint: None,
+        proof_key_thumbprint: row.proof_key_thumbprint.clone(),
     }
 }
 

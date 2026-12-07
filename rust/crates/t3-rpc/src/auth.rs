@@ -28,6 +28,8 @@ const INVALIDATION_CHANNEL_CAPACITY: usize = 64;
 const WS_TICKET_TTL_MS: i64 = 5 * 60 * 1000;
 /// The subject every desktop bootstrap exchange produces.
 const DESKTOP_BOOTSTRAP_SUBJECT: &str = "desktop-bootstrap";
+/// The subject MCP client sessions carry; they are accepted only by the MCP endpoint.
+pub const MCP_CLIENT_SUBJECT: &str = "mcp-client";
 /// The signing key length the TS `PayloadSigner` uses.
 const SIGNING_KEY_BYTES: usize = 32;
 
@@ -270,6 +272,34 @@ pub trait SessionRepository: Send + Sync + std::fmt::Debug {
         id: &str,
         revoked_at_ms: i64,
     ) -> Result<bool, SessionRepositoryError>;
+
+    /// Revokes the connect device `proof_key_thumbprint` names: its unspent links, the device
+    /// row and every session bound to the key; returns `(device_removed, revoked_session_ids)`.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when a write fails.
+    fn revoke_connect_device(
+        &self,
+        proof_key_thumbprint: &str,
+        now_ms: i64,
+    ) -> Result<(bool, Vec<String>), SessionRepositoryError>;
+
+    /// Revokes every connect device but `keep_proof_key_thumbprint`: their unspent links and
+    /// device rows; returns how many device rows were removed.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when a write fails.
+    fn revoke_connect_devices_except(
+        &self,
+        keep_proof_key_thumbprint: Option<&str>,
+        now_ms: i64,
+    ) -> Result<usize, SessionRepositoryError>;
+
+    /// Stamps the live `session_id` row's last connection.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the write fails.
+    fn mark_connected(&self, session_id: &str, now_ms: i64) -> Result<(), SessionRepositoryError>;
 }
 
 /// The in-memory repository [`AuthStore::new`] uses, so tests need no SQLite.
@@ -472,6 +502,46 @@ impl SessionRepository for MemorySessionRepository {
         link.revoked_at_ms = Some(revoked_at_ms);
         Ok(true)
     }
+
+    fn revoke_connect_device(
+        &self,
+        proof_key_thumbprint: &str,
+        now_ms: i64,
+    ) -> Result<(bool, Vec<String>), SessionRepositoryError> {
+        let mut sessions = self.sessions.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the session map is poisoned".to_owned())
+        })?;
+        let mut revoked = Vec::new();
+        for (session_id, record) in sessions.iter_mut() {
+            if record.revoked_at_ms.is_none()
+                && record.proof_key_thumbprint.as_deref() == Some(proof_key_thumbprint)
+            {
+                record.revoked_at_ms = Some(now_ms);
+                revoked.push(session_id.clone());
+            }
+        }
+        Ok((false, revoked))
+    }
+
+    fn revoke_connect_devices_except(
+        &self,
+        _keep_proof_key_thumbprint: Option<&str>,
+        _now_ms: i64,
+    ) -> Result<usize, SessionRepositoryError> {
+        Ok(0)
+    }
+
+    fn mark_connected(&self, session_id: &str, now_ms: i64) -> Result<(), SessionRepositoryError> {
+        let mut sessions = self.sessions.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the session map is poisoned".to_owned())
+        })?;
+        if let Some(record) = sessions.get_mut(session_id)
+            && record.revoked_at_ms.is_none()
+        {
+            record.last_connected_at_ms = Some(now_ms);
+        }
+        Ok(())
+    }
 }
 
 /// Fills 32 bytes from the OS random source; auth never falls back to a weak source.
@@ -601,17 +671,62 @@ impl AuthStore {
             .unwrap_or(false)
     }
 
-    /// Stamps `revoked_at` on the `session_id` row at `now_ms` and announces it; true when the row
-    /// was live.
+    /// Stamps `revoked_at` on the `session_id` row at `now_ms` and announces it; true when the
+    /// row was live. A DPoP-bound row revokes its whole connect device instead.
     ///
     /// # Errors
     /// [`AuthError::Storage`] when the repository refuses the revoke.
     pub fn revoke_session_at(&self, session_id: &str, now_ms: i64) -> Result<bool, AuthError> {
+        let proof_key = self
+            .repository
+            .get_session(session_id)?
+            .and_then(|record| record.proof_key_thumbprint);
+        if let Some(proof_key) = proof_key {
+            let (device_removed, revoked) =
+                self.repository.revoke_connect_device(&proof_key, now_ms)?;
+            for revoked_session_id in &revoked {
+                let _ = self.invalidations.send(revoked_session_id.clone());
+            }
+            return Ok(device_removed || !revoked.is_empty());
+        }
         let revoked = self.repository.revoke_session(session_id, now_ms)?;
         if revoked {
             let _ = self.invalidations.send(session_id.to_owned());
         }
         Ok(revoked)
+    }
+
+    /// Revokes the `target_session_id` row for the caller `current_session_id`, following TS
+    /// `revokeClientSession`: when both sessions share a connect device proof key, only the
+    /// target row is revoked so the caller's own device survives.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the revoke.
+    pub fn revoke_client_session(
+        &self,
+        current_session_id: &str,
+        target_session_id: &str,
+        now_ms: i64,
+    ) -> Result<bool, AuthError> {
+        let target = self.repository.get_session(target_session_id)?;
+        let current = self.repository.get_session(current_session_id)?;
+        let shares_device = target
+            .as_ref()
+            .and_then(|record| record.proof_key_thumbprint.as_deref())
+            .is_some_and(|target_key| {
+                current
+                    .as_ref()
+                    .and_then(|record| record.proof_key_thumbprint.as_deref())
+                    == Some(target_key)
+            });
+        if shares_device {
+            let revoked = self.repository.revoke_session(target_session_id, now_ms)?;
+            if revoked {
+                let _ = self.invalidations.send(target_session_id.to_owned());
+            }
+            return Ok(revoked);
+        }
+        self.revoke_session_at(target_session_id, now_ms)
     }
 
     /// Revokes every live session but `current_session_id` and announces each one; returns how
@@ -624,6 +739,13 @@ impl AuthStore {
         current_session_id: &str,
         now_ms: i64,
     ) -> Result<usize, AuthError> {
+        let current = self.repository.get_session(current_session_id)?;
+        self.repository.revoke_connect_devices_except(
+            current
+                .as_ref()
+                .and_then(|record| record.proof_key_thumbprint.as_deref()),
+            now_ms,
+        )?;
         let revoked = self
             .repository
             .revoke_all_except_session(current_session_id, now_ms)?;
@@ -631,6 +753,14 @@ impl AuthStore {
             let _ = self.invalidations.send(session_id.clone());
         }
         Ok(revoked.len())
+    }
+
+    /// Stamps the live `session_id` row's last connection, like a successful `/ws` upgrade.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the write.
+    pub fn mark_connected(&self, session_id: &str, now_ms: i64) -> Result<(), AuthError> {
+        Ok(self.repository.mark_connected(session_id, now_ms)?)
     }
 
     /// Every live, unexpired session row at `now_ms`, newest first.
@@ -786,6 +916,9 @@ impl AuthStore {
         let record = self
             .active_record(&session_id, now_ms)?
             .ok_or(AuthError::InvalidCredential)?;
+        if rejects_outside_mcp_or_dpop(&record) {
+            return Err(AuthError::InvalidCredential);
+        }
         Ok(AuthenticatedSession {
             session: Arc::new(session_of(&record)),
             method: record.method,
@@ -831,6 +964,9 @@ impl AuthStore {
         now_ms: i64,
     ) -> Result<Arc<AuthSession>, AuthError> {
         let claims = self.verify_claims(ticket, "websocket", now_ms)?;
+        if claims.contains_key("jkt") {
+            return Err(AuthError::InvalidCredential);
+        }
         if claim_str(&claims, "aud").is_some_and(|aud| aud != ticket_use_audience(ticket_use)) {
             return Err(AuthError::InvalidCredential);
         }
@@ -838,6 +974,9 @@ impl AuthStore {
         let record = self
             .active_record(&session_id, now_ms)?
             .ok_or(AuthError::InvalidCredential)?;
+        if rejects_outside_mcp_or_dpop(&record) {
+            return Err(AuthError::InvalidCredential);
+        }
         Ok(Arc::new(session_of(&record)))
     }
 
@@ -929,6 +1068,14 @@ fn ticket_use_audience(ticket_use: AuthWebSocketTicketUse) -> &'static str {
         AuthWebSocketTicketUse::Rpc => "rpc",
         AuthWebSocketTicketUse::Media => "media",
     }
+}
+
+/// True for credentials this server must fail closed on: MCP client sessions and any
+/// DPoP-bound credential, whose proof this server cannot verify.
+fn rejects_outside_mcp_or_dpop(record: &AuthSessionRecord) -> bool {
+    record.subject == MCP_CLIENT_SUBJECT
+        || record.proof_key_thumbprint.is_some()
+        || record.method == ServerAuthSessionMethod::DpopAccessToken
 }
 
 /// The TS `SessionClaims` object, in the field order its schema declares.
@@ -1256,13 +1403,22 @@ fn is_sign_out_prompt(text: &str) -> bool {
     t3_contracts::js::js_trim(text).to_lowercase() == "/logout"
 }
 
-/// TS `containsSecretReference`, matching a `SecretReference` by shape (string `provider` and
-/// `reference`). Stricter TS brands could reject some; asking for more scope is the safe side.
+/// True when `value` is a string that `TrimmedNonEmptyString` accepts: non-empty and already
+/// trimmed of ECMAScript whitespace.
+fn is_trimmed_non_empty_string(value: Option<&Value>) -> bool {
+    value
+        .and_then(Value::as_str)
+        .is_some_and(|text| !text.is_empty() && t3_contracts::js::js_trim(text) == text)
+}
+
+/// TS `containsSecretReference`: a `SecretReference` needs a non-empty, already-trimmed string
+/// `provider` AND `reference`, matching its `TrimmedNonEmptyString` fields; nested values are
+/// searched too.
 fn contains_secret_reference(value: &Value) -> bool {
     match value {
         Value::Object(map) => {
-            (map.get("provider").is_some_and(Value::is_string)
-                && map.get("reference").is_some_and(Value::is_string))
+            (is_trimmed_non_empty_string(map.get("provider"))
+                && is_trimmed_non_empty_string(map.get("reference")))
                 || map.values().any(contains_secret_reference)
         }
         Value::Array(items) => items.iter().any(contains_secret_reference),
@@ -1649,6 +1805,203 @@ mod tests {
                 "requiredScope": "orchestration:operate",
                 "requiredPermission": "settings:write",
             })
+        );
+    }
+
+    /// Signs a session token for `record` the way `exchange_bootstrap_token` does.
+    fn signed_session_token(store: &AuthStore, record: &AuthSessionRecord) -> String {
+        let claims = session_claims(
+            &record.session_id,
+            &record.subject,
+            &record.scopes,
+            record.method,
+            record.issued_at_ms,
+            record.expires_at_ms,
+            record.proof_key_thumbprint.as_deref(),
+        );
+        store.sign_claims(&claims).expect("sign the claims")
+    }
+
+    fn stored_record(
+        session_id: &str,
+        mutate: impl FnOnce(&mut AuthSessionRecord),
+    ) -> AuthSessionRecord {
+        let mut record = AuthSessionRecord {
+            session_id: session_id.to_owned(),
+            subject: "desktop-bootstrap".to_owned(),
+            scopes: vec![AuthEnvironmentScope::OrchestrationRead],
+            method: ServerAuthSessionMethod::BearerAccessToken,
+            issued_at_ms: 0,
+            expires_at_ms: 600_000,
+            last_connected_at_ms: None,
+            revoked_at_ms: None,
+            proof_key_thumbprint: None,
+        };
+        mutate(&mut record);
+        record
+    }
+
+    #[test]
+    fn mcp_client_and_dpop_bound_credentials_fail_closed() {
+        let repository = Arc::new(MemorySessionRepository::new());
+        let store = AuthStore::with_repository(
+            AuthConfig::default(),
+            [9u8; 32],
+            repository.clone() as Arc<dyn SessionRepository>,
+        );
+        let mcp = stored_record("mcp-1", |record| {
+            record.subject = MCP_CLIENT_SUBJECT.to_owned();
+        });
+        let dpop = stored_record("dpop-1", |record| {
+            record.method = ServerAuthSessionMethod::DpopAccessToken;
+            record.proof_key_thumbprint = Some("jkt-1".to_owned());
+        });
+        for record in [&mcp, &dpop] {
+            repository
+                .create_session(record)
+                .expect("create the session");
+            let token = signed_session_token(&store, record);
+            assert_eq!(
+                store.authenticate_bearer(&token, 1_000),
+                Err(AuthError::InvalidCredential),
+                "case bearer for {}",
+                record.session_id
+            );
+            let ticket = store
+                .issue_ws_ticket(&session_of(record), None, 1_000)
+                .expect("issue the ticket");
+            assert_eq!(
+                store.verify_ws_ticket(&ticket.ticket, AuthWebSocketTicketUse::Rpc, 2_000),
+                Err(AuthError::InvalidCredential),
+                "case ticket for {}",
+                record.session_id
+            );
+        }
+    }
+
+    #[test]
+    fn a_ticket_carrying_a_jkt_claim_is_rejected() {
+        let repository = Arc::new(MemorySessionRepository::new());
+        let store = AuthStore::with_repository(
+            AuthConfig::default(),
+            [9u8; 32],
+            repository.clone() as Arc<dyn SessionRepository>,
+        );
+        let record = stored_record("normal-1", |_| {});
+        repository
+            .create_session(&record)
+            .expect("create the session");
+        let claims = ws_claims(&record.session_id, None, Some("jkt-1"), 0, 600_000);
+        let token = store.sign_claims(&claims).expect("sign the claims");
+        assert_eq!(
+            store.verify_ws_ticket(&token, AuthWebSocketTicketUse::Rpc, 1_000),
+            Err(AuthError::InvalidCredential),
+            "case a jkt claim on a normal session"
+        );
+    }
+
+    #[test]
+    fn revoking_a_proof_bound_session_revokes_its_device_sessions() {
+        let repository = Arc::new(MemorySessionRepository::new());
+        let store = AuthStore::with_repository(
+            AuthConfig::default(),
+            [9u8; 32],
+            repository.clone() as Arc<dyn SessionRepository>,
+        );
+        let bound = stored_record("bound-1", |record| {
+            record.proof_key_thumbprint = Some("jkt-1".to_owned());
+        });
+        let sibling = stored_record("bound-2", |record| {
+            record.proof_key_thumbprint = Some("jkt-1".to_owned());
+        });
+        let plain = stored_record("plain-1", |_| {});
+        for record in [&bound, &sibling, &plain] {
+            repository
+                .create_session(record)
+                .expect("create the session");
+        }
+        assert!(store.revoke_session_at("bound-1", 1_000).expect("revoke"));
+        assert!(
+            !store.is_session_active("bound-2", 1_001),
+            "case the sibling session died with the device"
+        );
+        assert!(
+            store.is_session_active("plain-1", 1_001),
+            "case the unbound session survives"
+        );
+        // The caller's own device revokes only the target session, TS `revokeClientSession`.
+        let caller = stored_record("bound-3", |record| {
+            record.proof_key_thumbprint = Some("jkt-2".to_owned());
+        });
+        let target = stored_record("bound-4", |record| {
+            record.proof_key_thumbprint = Some("jkt-2".to_owned());
+        });
+        let sibling = stored_record("bound-5", |record| {
+            record.proof_key_thumbprint = Some("jkt-2".to_owned());
+        });
+        for record in [&caller, &target, &sibling] {
+            repository
+                .create_session(record)
+                .expect("create the session");
+        }
+        assert!(
+            store
+                .revoke_client_session("bound-3", "bound-4", 2_000)
+                .expect("revoke")
+        );
+        assert!(
+            store.is_session_active("bound-3", 2_001),
+            "case the caller's own session survives"
+        );
+        assert!(
+            !store.is_session_active("bound-4", 2_001),
+            "case the target session is revoked"
+        );
+        assert!(
+            store.is_session_active("bound-5", 2_001),
+            "case the shared-device sibling is not revoked"
+        );
+        // Without a shared device, the revoke still takes the whole device down.
+        assert!(
+            store
+                .revoke_client_session("plain-1", "bound-5", 3_000)
+                .expect("revoke")
+        );
+        assert!(
+            !store.is_session_active("bound-5", 3_001),
+            "case the device sessions die"
+        );
+    }
+
+    #[test]
+    fn empty_secret_references_do_not_require_providers_manage() {
+        use AuthEnvironmentScope::{OrchestrationOperate, ProvidersManage, SettingsWrite};
+        let empty = json!({
+            "type": "project.update",
+            "scripts": [{ "provider": "", "reference": "" }]
+        });
+        assert_eq!(
+            required_scopes_for_call("projects.mutate", &empty).expect("scopes"),
+            [OrchestrationOperate, SettingsWrite],
+            "case empty provider and reference"
+        );
+        let untrimmed = json!({
+            "type": "project.update",
+            "scripts": [{ "provider": " op ", "reference": "x" }]
+        });
+        assert_eq!(
+            required_scopes_for_call("projects.mutate", &untrimmed).expect("scopes"),
+            [OrchestrationOperate, SettingsWrite],
+            "case an untrimmed provider"
+        );
+        let valid = json!({
+            "type": "project.update",
+            "scripts": [{ "provider": "op", "reference": "x" }]
+        });
+        assert_eq!(
+            required_scopes_for_call("projects.mutate", &valid).expect("scopes"),
+            [OrchestrationOperate, SettingsWrite, ProvidersManage],
+            "case a valid secret reference"
         );
     }
 }

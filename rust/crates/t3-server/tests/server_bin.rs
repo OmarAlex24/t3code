@@ -737,7 +737,7 @@ fn the_auth_session_route_reports_and_revokes_client_sessions() {
     assert_eq!(status, 401, "case an unknown credential, body {body}");
     let denied: serde_json::Value = serde_json::from_str(&body).expect("the denial");
     assert_eq!(
-        denied["reason"], "missing_credential",
+        denied["reason"], "invalid_credential",
         "case the denial reason, got {denied}"
     );
 

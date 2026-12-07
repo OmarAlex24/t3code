@@ -36,6 +36,8 @@ pub struct AuthSessionRow {
     pub last_connected_at: Option<String>,
     /// `revoked_at`.
     pub revoked_at: Option<String>,
+    /// `proof_key_thumbprint`.
+    pub proof_key_thumbprint: Option<String>,
 }
 
 /// The values `create_auth_session` writes into a new `auth_sessions` row.
@@ -140,7 +142,8 @@ const SESSION_ROW_COLUMNS: &str = "session_id AS \"sessionId\", \
      issued_at AS \"issuedAt\", \
      expires_at AS \"expiresAt\", \
      last_connected_at AS \"lastConnectedAt\", \
-     revoked_at AS \"revokedAt\"";
+     revoked_at AS \"revokedAt\", \
+     proof_key_thumbprint AS \"proofKeyThumbprint\"";
 
 const PAIRING_LINK_ROW_COLUMNS: &str = "id AS \"id\", \
      credential AS \"credential\", \
@@ -393,6 +396,114 @@ pub fn set_auth_session_last_connected_at(
     Ok(())
 }
 
+/// `AuthSessions.revokeByProofKey`: stamps `revoked_at` on every live row bound to the proof
+/// key; returns the revoked session ids.
+///
+/// # Errors
+/// [`SqliteError::Sqlite`] when the statement fails.
+pub fn revoke_auth_sessions_by_proof_key(
+    conn: &rusqlite::Connection,
+    proof_key_thumbprint: &str,
+    revoked_at: &str,
+) -> Result<Vec<String>, SqliteError> {
+    let rows = conn
+        .prepare(
+            "UPDATE auth_sessions SET revoked_at = ?2
+             WHERE proof_key_thumbprint = ?1 AND revoked_at IS NULL
+             RETURNING session_id AS \"sessionId\"",
+        )?
+        .query_map((proof_key_thumbprint, revoked_at), |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// `AuthPairingLinks.revokeUnspentByProofKey`: revokes the unspent, unrevoked links the
+/// proof-key rules select; returns their ids.
+///
+/// # Errors
+/// [`SqliteError::Sqlite`] when the statement fails.
+pub fn revoke_unspent_auth_pairing_links_by_proof_key(
+    conn: &rusqlite::Connection,
+    proof_key_thumbprint: Option<&str>,
+    keep_proof_key_thumbprint: Option<&str>,
+    include_unbound: bool,
+    revoked_at: &str,
+) -> Result<Vec<String>, SqliteError> {
+    // Only T3 Connect mints bind a proof key, so bound links are that key's connect credentials.
+    let rows = conn
+        .prepare(
+            "UPDATE auth_pairing_links
+             SET revoked_at = ?4
+             WHERE revoked_at IS NULL
+               AND consumed_at IS NULL
+               AND (
+                 (
+                   proof_key_thumbprint IS NOT NULL
+                   AND (?1 IS NULL OR proof_key_thumbprint = ?1)
+                   AND proof_key_thumbprint IS NOT ?2
+                 )
+                 OR (proof_key_thumbprint IS NULL AND ?3 = 1)
+               )
+             RETURNING id AS \"id\"",
+        )?
+        .query_map(
+            (
+                proof_key_thumbprint,
+                keep_proof_key_thumbprint,
+                i64::from(include_unbound),
+                revoked_at,
+            ),
+            |row| row.get(0),
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// `AuthConnectDevices.remove`: deletes the device row `proof_key_thumbprint` names; true when a
+/// row was removed.
+///
+/// # Errors
+/// [`SqliteError::Sqlite`] when the statement fails.
+pub fn remove_auth_connect_device(
+    conn: &rusqlite::Connection,
+    proof_key_thumbprint: &str,
+) -> Result<bool, SqliteError> {
+    let removed = conn
+        .query_row(
+            "DELETE FROM auth_connect_devices
+             WHERE proof_key_thumbprint = ?1
+             RETURNING proof_key_thumbprint AS \"proofKeyThumbprint\"",
+            [proof_key_thumbprint],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .is_some();
+    Ok(removed)
+}
+
+/// `AuthConnectDevices.removeAllExcept`: deletes every device row but `keep`'s; returns how many
+/// rows were removed.
+///
+/// # Errors
+/// [`SqliteError::Sqlite`] when the statement fails.
+pub fn remove_auth_connect_devices_except(
+    conn: &rusqlite::Connection,
+    keep: Option<&str>,
+) -> Result<usize, SqliteError> {
+    let mut statement = conn.prepare(
+        "DELETE FROM auth_connect_devices
+         WHERE proof_key_thumbprint IS NOT ?1
+         RETURNING proof_key_thumbprint AS \"proofKeyThumbprint\"",
+    )?;
+    let removed = statement.query_map([keep], |row| row.get::<_, String>(0))?;
+    let mut count = 0;
+    for row in removed {
+        row?;
+        count += 1;
+    }
+    Ok(count)
+}
+
 /// `AuthPairingLinks.create`: inserts a pairing link row.
 ///
 /// # Errors
@@ -586,6 +697,7 @@ fn read_session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AuthSessionRow>
         expires_at: row.get(11)?,
         last_connected_at: row.get(12)?,
         revoked_at: row.get(13)?,
+        proof_key_thumbprint: row.get(14)?,
     })
 }
 
@@ -871,6 +983,158 @@ mod tests {
                 .as_deref(),
             Some("2026-01-01T13:00:00.000Z"),
             "case revoked_at"
+        );
+    }
+
+    fn insert_connect_device(conn: &rusqlite::Connection, proof_key_thumbprint: &str) {
+        conn.execute(
+            "INSERT INTO auth_connect_devices (proof_key_thumbprint, client_json, approved_at)
+             VALUES (?1, NULL, '2026-01-01T00:00:00.000Z')",
+            [proof_key_thumbprint],
+        )
+        .expect("insert the device");
+    }
+
+    fn pairing_link(id: &str, proof_key_thumbprint: Option<&str>) -> NewAuthPairingLink {
+        NewAuthPairingLink {
+            id: id.to_owned(),
+            credential: format!("cred-{id}"),
+            method: "desktop-bootstrap".to_owned(),
+            scopes: vec!["orchestration:read".to_owned()],
+            subject: "desktop".to_owned(),
+            proof_key_thumbprint: proof_key_thumbprint.map(str::to_owned),
+            created_at: "2026-01-01T00:00:00.000Z".to_owned(),
+            expires_at: "2027-01-01T00:00:00.000Z".to_owned(),
+            ..NewAuthPairingLink::default()
+        }
+    }
+
+    #[test]
+    fn session_rows_carry_the_proof_key_thumbprint() {
+        let conn = migrated();
+        create_auth_session(
+            &conn,
+            &NewAuthSession {
+                proof_key_thumbprint: Some("jkt-1".to_owned()),
+                ..session("s-dpop", "desktop", "2027-01-01T00:00:00.000Z")
+            },
+        )
+        .expect("create");
+        let row = get_auth_session(&conn, "s-dpop")
+            .expect("get")
+            .expect("the row");
+        assert_eq!(
+            row.proof_key_thumbprint.as_deref(),
+            Some("jkt-1"),
+            "case the stored proof key"
+        );
+    }
+
+    #[test]
+    fn revoke_sessions_by_proof_key_revokes_only_live_bound_rows() {
+        let conn = migrated();
+        let bound = |id: &str, key: &str| NewAuthSession {
+            proof_key_thumbprint: Some(key.to_owned()),
+            ..session(id, "connect", "2027-01-01T00:00:00.000Z")
+        };
+        create_auth_session(&conn, &bound("s-1", "k1")).expect("create");
+        create_auth_session(&conn, &bound("s-2", "k2")).expect("create");
+        create_auth_session(
+            &conn,
+            &session("s-free", "desktop", "2027-01-01T00:00:00.000Z"),
+        )
+        .expect("create");
+        revoke_auth_session(&conn, "s-1", "2026-01-01T01:00:00.000Z").expect("revoke");
+        let revoked = revoke_auth_sessions_by_proof_key(&conn, "k1", "2026-01-02T00:00:00.000Z")
+            .expect("revoke by key");
+        assert_eq!(
+            revoked,
+            Vec::<String>::new(),
+            "case the live row was already revoked"
+        );
+        let revoked = revoke_auth_sessions_by_proof_key(&conn, "k1", "2026-01-03T00:00:00.000Z")
+            .expect("revoke by key");
+        assert_eq!(revoked, Vec::<String>::new(), "case no live row is left");
+        let revoked = revoke_auth_sessions_by_proof_key(&conn, "k2", "2026-01-03T00:00:00.000Z")
+            .expect("revoke by key");
+        assert_eq!(revoked, ["s-2"], "case the live bound row");
+        assert_eq!(
+            get_auth_session(&conn, "s-free")
+                .expect("get")
+                .expect("the row")
+                .revoked_at,
+            None,
+            "case the unbound row survives"
+        );
+    }
+
+    #[test]
+    fn revoke_unspent_links_by_proof_key_follows_the_ts_rules() {
+        let conn = migrated();
+        for link in [
+            pairing_link("link-k1", Some("k1")),
+            pairing_link("link-k2", Some("k2")),
+            pairing_link("link-free", None),
+        ] {
+            create_auth_pairing_link(&conn, &link).expect("create");
+        }
+        conn.execute(
+            "UPDATE auth_pairing_links SET consumed_at = '2026-01-01T01:00:00.000Z' WHERE id = 'link-k1'",
+            [],
+        )
+        .expect("spend link-k1");
+        let revoked = revoke_unspent_auth_pairing_links_by_proof_key(
+            &conn,
+            Some("k2"),
+            None,
+            false,
+            "2026-01-02T00:00:00.000Z",
+        )
+        .expect("revoke");
+        assert_eq!(revoked, ["link-k2"], "case only the key's own unspent link");
+        let revoked = revoke_unspent_auth_pairing_links_by_proof_key(
+            &conn,
+            None,
+            Some("k2"),
+            true,
+            "2026-01-03T00:00:00.000Z",
+        )
+        .expect("revoke");
+        assert_eq!(
+            revoked,
+            ["link-free"],
+            "case every other link but the kept key; k2 is kept and k1 is spent"
+        );
+    }
+
+    #[test]
+    fn connect_device_removal_answers_by_row() {
+        let conn = migrated();
+        insert_connect_device(&conn, "k1");
+        insert_connect_device(&conn, "k2");
+        assert!(
+            remove_auth_connect_device(&conn, "k1").expect("remove"),
+            "case the row exists"
+        );
+        assert!(
+            !remove_auth_connect_device(&conn, "k1").expect("remove"),
+            "case the row is gone"
+        );
+        assert_eq!(
+            remove_auth_connect_devices_except(&conn, Some("k2")).expect("remove except"),
+            0,
+            "case the kept row is the only one left"
+        );
+        insert_connect_device(&conn, "k3");
+        assert_eq!(
+            remove_auth_connect_devices_except(&conn, Some("k2")).expect("remove except"),
+            1,
+            "case k3 is removed"
+        );
+        assert_eq!(
+            remove_auth_connect_devices_except(&conn, None).expect("remove except"),
+            1,
+            "case keep = None removes the kept row too"
         );
     }
 }

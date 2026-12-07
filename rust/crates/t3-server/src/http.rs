@@ -56,8 +56,23 @@ struct AppState {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RevokeClientSessionPayload {
-    /// The session to revoke.
-    session_id: String,
+    /// The session to revoke, a `TrimmedNonEmptyString` on the wire.
+    session_id: AuthSessionId,
+}
+
+/// The result of reading the request's bearer credential.
+enum BearerCredential {
+    /// No `Authorization` header, no Bearer scheme, or an empty token.
+    Missing,
+    /// A token the store refuses, or a `DPoP ` scheme this server cannot verify.
+    Invalid,
+    /// A verified session plus the method its row records.
+    Authenticated {
+        /// The authenticated session.
+        session: Arc<AuthSession>,
+        /// How the session authenticates, as its row records it.
+        method: ServerAuthSessionMethod,
+    },
 }
 
 /// A scope as the wire text, for the `requiredPermission` name an error carries.
@@ -85,14 +100,65 @@ fn trace_id() -> Result<TrimmedNonEmptyString, StatusCode> {
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
-/// The session the `Authorization: Bearer` credential names, if it verifies.
-fn bearer_session(state: &AppState, headers: &HeaderMap) -> Option<Arc<AuthSession>> {
-    let token = headers
+/// True when `value` starts with `scheme`, matched case-insensitively like `/^scheme/i`.
+fn has_scheme_prefix(value: &str, scheme: &str) -> bool {
+    value.len() >= scheme.len()
+        && value
+            .get(..scheme.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+}
+
+/// The token of a case-insensitive `Bearer ` scheme; `None` without one or for an empty token.
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    headers
         .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())?
-        .strip_prefix("Bearer ")?
-        .trim();
-    state.rpc.auth.authenticate_bearer(token, now_ms()).ok()
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| has_scheme_prefix(value, "Bearer "))
+        .and_then(|value| value.get(7..))
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+}
+
+/// True when the `Authorization` header carries a `DPoP ` scheme, any case.
+fn dpop_scheme(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| has_scheme_prefix(value, "DPoP "))
+}
+
+/// The session the `Authorization: Bearer` credential names, if it verifies; a `DPoP ` scheme
+/// fails closed because this server verifies no DPoP proofs.
+fn bearer_session(state: &AppState, headers: &HeaderMap) -> BearerCredential {
+    if dpop_scheme(headers) {
+        return BearerCredential::Invalid;
+    }
+    match bearer_token(headers) {
+        None => BearerCredential::Missing,
+        Some(token) => match state.rpc.auth.authenticate_bearer_details(token, now_ms()) {
+            Ok(authenticated) => BearerCredential::Authenticated {
+                session: authenticated.session,
+                method: authenticated.method,
+            },
+            Err(_) => BearerCredential::Invalid,
+        },
+    }
+}
+
+/// The authenticated session and its method, or the auth error response the routes answer.
+fn bearer_session_or_error(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<(Arc<AuthSession>, ServerAuthSessionMethod), Response> {
+    match bearer_session(state, headers) {
+        BearerCredential::Authenticated { session, method } => Ok((session, method)),
+        BearerCredential::Missing => Err(auth_invalid(
+            EnvironmentAuthInvalidReason::MissingCredential,
+        )),
+        BearerCredential::Invalid => Err(auth_invalid(
+            EnvironmentAuthInvalidReason::InvalidCredential,
+        )),
+    }
 }
 
 fn internal_error() -> Response {
@@ -179,21 +245,24 @@ fn credential_headers(response: &mut Response) {
 /// `GET /api/auth/session`: the session state of the presented credential.
 async fn auth_session(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let auth = state.ctx.config.auth.clone();
-    let Some(session) = bearer_session(&state, &headers) else {
-        let mut response = (
-            StatusCode::OK,
-            Json(json!({ "authenticated": false, "auth": auth })),
-        )
-            .into_response();
-        credential_headers(&mut response);
-        return response;
+    let (session, method) = match bearer_session(&state, &headers) {
+        BearerCredential::Authenticated { session, method } => (session, method),
+        BearerCredential::Missing | BearerCredential::Invalid => {
+            let mut response = (
+                StatusCode::OK,
+                Json(json!({ "authenticated": false, "auth": auth })),
+            )
+                .into_response();
+            credential_headers(&mut response);
+            return response;
+        }
     };
     serde_json::to_value(AuthSessionState {
         authenticated: true,
         auth,
         scopes: Some(auth_scope_response(&session.scopes).scopes),
         permissions: Some(auth_scope_response(&session.scopes).permissions),
-        session_method: Some(ServerAuthSessionMethod::BearerAccessToken),
+        session_method: Some(method),
         session_id: AuthSessionId::decode(&session.session_id).ok(),
         expires_at: DateTimeUtc::from_epoch_millis(session.expires_at_ms).ok(),
     })
@@ -214,8 +283,9 @@ async fn revoke_client_session(
     headers: HeaderMap,
     body: String,
 ) -> Response {
-    let Some(session) = bearer_session(&state, &headers) else {
-        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential);
+    let (session, _method) = match bearer_session_or_error(&state, &headers) {
+        Ok(authenticated) => authenticated,
+        Err(response) => return response,
     };
     if !session.scopes.contains(&AuthEnvironmentScope::AccessWrite) {
         return scope_required(AuthEnvironmentScope::AccessWrite);
@@ -223,14 +293,14 @@ async fn revoke_client_session(
     let Ok(payload) = serde_json::from_str::<RevokeClientSessionPayload>(&body) else {
         return bad_request("the revoke payload");
     };
-    if payload.session_id == session.session_id {
+    if payload.session_id.as_ref() == session.session_id {
         return operation_forbidden();
     }
-    let Ok(revoked) = state
-        .rpc
-        .auth
-        .revoke_session_at(&payload.session_id, now_ms())
-    else {
+    let Ok(revoked) = state.rpc.auth.revoke_client_session(
+        &session.session_id,
+        payload.session_id.as_ref(),
+        now_ms(),
+    ) else {
         return internal_error();
     };
     json_response(json!({ "revoked": revoked }))
@@ -241,8 +311,9 @@ async fn revoke_other_client_sessions(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(session) = bearer_session(&state, &headers) else {
-        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential);
+    let (session, _method) = match bearer_session_or_error(&state, &headers) {
+        Ok(authenticated) => authenticated,
+        Err(response) => return response,
     };
     if !session.scopes.contains(&AuthEnvironmentScope::AccessWrite) {
         return scope_required(AuthEnvironmentScope::AccessWrite);
@@ -825,6 +896,53 @@ mod tests {
             body["revokedCount"],
             json!(0),
             "case only the caller's own session existed, got {body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn blank_session_ids_are_bad_requests_and_dpop_headers_are_invalid() {
+        let (router, token, _session_id) = authorized_app();
+        for session_id in [r#"{"sessionId":"   "}"#, r#"{"sessionId":""}"#] {
+            let (status, body) = send_to(
+                router.clone(),
+                axum::http::Method::POST,
+                AUTH_REVOKE_CLIENT_PATH,
+                Some(&token),
+                Some(session_id),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "case {session_id}");
+            assert_eq!(
+                body["_tag"],
+                json!("EnvironmentHttpBadRequestError"),
+                "case {session_id}, got {body}"
+            );
+        }
+        let request = axum::http::Request::builder()
+            .method(axum::http::Method::POST)
+            .uri(AUTH_REVOKE_CLIENT_PATH)
+            .header(axum::http::header::AUTHORIZATION, format!("dpop {token}"))
+            .body(Body::from(""))
+            .expect("request");
+        let response = tower::ServiceExt::oneshot(router, request)
+            .await
+            .expect("response");
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "case a DPoP scheme header"
+        );
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).expect("a JSON body");
+        assert_eq!(
+            body["reason"],
+            json!("invalid_credential"),
+            "case the reason, got {body}"
         );
     }
     #[tokio::test]

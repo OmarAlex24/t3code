@@ -129,11 +129,28 @@ fn request_invalid(reason: EnvironmentRequestInvalidReason) -> Response {
     response
 }
 
+/// True when `value` starts with `scheme`, matched case-insensitively like `/^scheme/i`.
+fn has_scheme_prefix(value: &str, scheme: &str) -> bool {
+    value.len() >= scheme.len()
+        && value
+            .get(..scheme.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+}
+
+/// True when the `Authorization` header carries a `DPoP ` scheme, any case.
+fn dpop_scheme(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| has_scheme_prefix(value, "DPoP "))
+}
+
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|value| has_scheme_prefix(value, "Bearer "))
+        .and_then(|value| value.get(7..))
         .map(str::trim)
         .filter(|token| !token.is_empty())
 }
@@ -282,6 +299,10 @@ fn ticket_with_bearer(
     ticket_use: Option<AuthWebSocketTicketUse>,
 ) -> Response {
     let Some(token) = bearer_token(headers) else {
+        if dpop_scheme(headers) {
+            // No DPoP proof verifier here, so a DPoP credential fails closed.
+            return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
+        }
         return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
     };
     match state.auth.authenticate_bearer(token, now_ms()) {
@@ -331,29 +352,30 @@ async fn websocket(State(state): State<RpcState>, request: axum::extract::Reques
             .into_response();
     }
     let ws_ticket = query.get("wsTicket").map(String::as_str);
-    let session = match ws_ticket.filter(|ticket| !js_trim(ticket).is_empty()) {
-        Some(ticket) => {
-            match state
-                .auth
-                .verify_ws_ticket(ticket, AuthWebSocketTicketUse::Rpc, now_ms())
-            {
-                Ok(session) => Some(session),
-                Err(_) => {
-                    return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
-                }
+    let session = if let Some(ticket) = ws_ticket.filter(|ticket| !js_trim(ticket).is_empty()) {
+        match state
+            .auth
+            .verify_ws_ticket(ticket, AuthWebSocketTicketUse::Rpc, now_ms())
+        {
+            Ok(session) => Some(session),
+            Err(_) => {
+                return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
             }
         }
-        None => match bearer_token(&headers) {
-            Some(token) => match state.auth.authenticate_bearer(token, now_ms()) {
-                Ok(session) => Some(session),
-                Err(_) => {
-                    return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
-                }
-            },
-            None => {
-                return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
+    } else {
+        let Some(token) = bearer_token(&headers) else {
+            if dpop_scheme(&headers) {
+                // No DPoP proof verifier here, so a DPoP credential fails closed.
+                return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
             }
-        },
+            return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
+        };
+        match state.auth.authenticate_bearer(token, now_ms()) {
+            Ok(session) => Some(session),
+            Err(_) => {
+                return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
+            }
+        }
     };
     let Some(session) = session else {
         return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
@@ -424,6 +446,7 @@ async fn handle_socket(
         let _ = sink.close().await;
         return;
     }
+    let _ = state.auth.mark_connected(&session_id, now_ms());
     let (outgoing, mut outgoing_rx) = tokio::sync::mpsc::channel::<String>(64);
     let writer = tokio::spawn(async move {
         while let Some(text) = outgoing_rx.recv().await {
