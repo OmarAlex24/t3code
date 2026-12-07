@@ -394,14 +394,25 @@ fn close(thread_id: &str, terminal_id: Option<&str>) -> TerminalCloseInput {
     serde_json::from_value(payload).expect("a close payload")
 }
 
-/// Whether `pid` still names a process.
+/// Whether `pid` still names a process, which a signal-zero `kill` answers. A zombie is gone:
+/// an orphaned grandchild of a killed shell can stay one when nobody reaps it.
 fn alive(pid: i64) -> bool {
     use nix::sys::signal::kill;
     use nix::unistd::Pid;
     let Ok(pid) = i32::try_from(pid) else {
         return false;
     };
-    kill(Pid::from_raw(pid), None).is_ok()
+    kill(Pid::from_raw(pid), None).is_ok() && !reaped_zombie(pid.into())
+}
+
+/// Whether `pid` reads as a zombie in `procfs`, the reaper-less case `kill` still answers for.
+fn reaped_zombie(pid: i64) -> bool {
+    let Ok(raw) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    // The state follows the command name, which may itself hold spaces and parentheses.
+    raw.rsplit_once(')')
+        .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
 }
 
 /// A clear payload placeholder for the compiler's unused-import check.
@@ -410,13 +421,53 @@ fn unused(clear: TerminalClearInput) -> TerminalClearInput {
     clear
 }
 
+/// A list of pids every one of which is killed when the guard goes away, so a failing assertion
+/// never leaves a shell or a job behind.
+#[derive(Default)]
+struct PidGuard(Vec<i64>);
+
+impl PidGuard {
+    /// Adds `pid` to the list the guard kills.
+    fn push(&mut self, pid: i64) {
+        self.0.push(pid);
+    }
+}
+
+impl Drop for PidGuard {
+    fn drop(&mut self) {
+        for pid in &self.0 {
+            let Ok(raw) = i32::try_from(*pid) else {
+                continue;
+            };
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(raw),
+                nix::sys::signal::Signal::SIGKILL,
+            );
+        }
+    }
+}
+
+/// The number a `LABEL123` line carries, read from the first line whose suffix is all digits.
+/// The typed line echoes the label with a `$` in it, so a suffix search would miss the real one.
+fn job_pid(history: &str, label: &str) -> Option<i64> {
+    history.lines().find_map(|line| {
+        let digits = line.trim().strip_prefix(label)?;
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        digits.parse::<i64>().ok()
+    })
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn closing_a_terminal_kills_its_background_jobs() {
     let workspace = tempfile::tempdir().expect("a workspace");
     let cwd = workspace.path().display().to_string();
     let manager = TerminalManager::new();
+    let mut guard = PidGuard::default();
     let snapshot = open(&manager, "thread-jobs", &cwd);
     let shell = snapshot.pid.expect("a shell pid");
+    guard.push(shell);
     // An interactive shell gives a background job its own process group.
     manager
         .write(&write_input(
@@ -424,17 +475,6 @@ async fn closing_a_terminal_kills_its_background_jobs() {
             "sleep 300 & echo JOB_PID=$!; setsid sh -c 'echo DAEMON_PID=$$; exec sleep 301' &\n",
         ))
         .expect("the write lands");
-    // The PTY echoes the typed line first, so read the last label, once it carries a number.
-    let job_pid = |history: &str, label: &str| -> Option<i64> {
-        history
-            .rsplit(label)
-            .next()?
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect::<String>()
-            .parse()
-            .ok()
-    };
     let deadline = tokio::time::Instant::now() + BUDGET;
     let jobs = loop {
         let history = wait_for_history(&manager, "thread-jobs", "DAEMON_PID=").await;
@@ -442,6 +482,8 @@ async fn closing_a_terminal_kills_its_background_jobs() {
             job_pid(&history, "JOB_PID="),
             job_pid(&history, "DAEMON_PID="),
         ) {
+            guard.push(job);
+            guard.push(daemon);
             break [job, daemon];
         }
         assert!(
@@ -471,8 +513,151 @@ async fn closing_a_terminal_kills_its_background_jobs() {
         );
     }
     // The daemon left the shell's session on purpose; only its captured pid is cleaned up.
+    let Ok(raw) = i32::try_from(jobs[1]) else {
+        panic!("the daemon pid does not fit a raw pid");
+    };
     let _ = nix::sys::signal::kill(
-        nix::unistd::Pid::from_raw(i32::try_from(jobs[1]).expect("pid")),
+        nix::unistd::Pid::from_raw(raw),
         nix::sys::signal::Signal::SIGKILL,
     );
+    let deadline = tokio::time::Instant::now() + BUDGET;
+    while alive(jobs[1]) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the daemon survived its cleanup"
+        );
+    }
+}
+
+/// Writes `data` and waits for the shell to report its exit.
+async fn wait_for_exit(manager: &TerminalManager, thread_id: &str, data: &str) {
+    let session = manager
+        .observe(thread_id, TERMINAL_ID)
+        .expect("the session is open");
+    let (_snapshot, mut receiver) = manager
+        .subscribe(thread_id, TERMINAL_ID, false)
+        .expect("the session subscribes");
+    manager
+        .write(&write_input(thread_id, data))
+        .expect("the write lands");
+    let deadline = tokio::time::Instant::now() + BUDGET;
+    loop {
+        let event = tokio::time::timeout(
+            deadline.saturating_duration_since(tokio::time::Instant::now()),
+            receiver.recv(),
+        )
+        .await
+        .expect("the shell exits")
+        .expect("an event");
+        if matches!(event, TerminalEvent::Exited { .. }) {
+            break;
+        }
+    }
+    assert_eq!(session.pid(), None, "case a reaped shell carries no pid");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restarted_session_waits_for_its_new_reader() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let cwd = workspace.path().display().to_string();
+    let manager = TerminalManager::new();
+    let first = open(&manager, "thread-reader", &cwd);
+    let mut guard = PidGuard::default();
+    guard.push(first.pid.expect("a shell pid"));
+    wait_for_exit(&manager, "thread-reader", "exit\r").await;
+    let restarted = open(&manager, "thread-reader", &cwd);
+    assert_eq!(restarted.status, TerminalSessionStatus::Running);
+    assert_ne!(
+        restarted.pid, first.pid,
+        "case the restart spawns a new shell"
+    );
+    guard.push(restarted.pid.expect("the restarted shell pid"));
+    let (_snapshot, mut receiver) = manager
+        .subscribe("thread-reader", TERMINAL_ID, false)
+        .expect("the session subscribes");
+    manager
+        .write(&write_input("thread-reader", "echo T3_RESTART_MARKER\r"))
+        .expect("the write lands");
+    manager
+        .write(&write_input("thread-reader", "exit\r"))
+        .expect("the write lands");
+    let deadline = tokio::time::Instant::now() + BUDGET;
+    let mut saw_output = false;
+    loop {
+        let event = tokio::time::timeout(
+            deadline.saturating_duration_since(tokio::time::Instant::now()),
+            receiver.recv(),
+        )
+        .await
+        .expect("the restarted shell answers")
+        .expect("an event");
+        match event {
+            TerminalEvent::Output { data, .. } if data.contains("T3_RESTART_MARKER") => {
+                saw_output = true;
+            }
+            TerminalEvent::Exited { .. } => break,
+            _ => {}
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the restarted shell never exited"
+        );
+    }
+    assert!(
+        saw_output,
+        "case the restarted reader drains before the exit"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_of_another_folder_restarts_the_session() {
+    let first_workspace = tempfile::tempdir().expect("a workspace");
+    let second_workspace = tempfile::tempdir().expect("another workspace");
+    let first_cwd = first_workspace.path().display().to_string();
+    let second_cwd = second_workspace.path().display().to_string();
+    let manager = TerminalManager::new();
+    let mut guard = PidGuard::default();
+    let first = open(&manager, "thread-cwd", &first_cwd);
+    guard.push(first.pid.expect("a shell pid"));
+    let moved = manager
+        .open(&TerminalOpenInput {
+            cwd: second_cwd.clone(),
+            ..open_input("thread-cwd", &first_cwd, TERMINAL_ID)
+        })
+        .expect("the moved terminal opens");
+    guard.push(moved.pid.expect("the restarted shell pid"));
+    assert_eq!(
+        moved.cwd, second_cwd,
+        "case the snapshot carries the new cwd"
+    );
+    assert_ne!(
+        moved.pid, first.pid,
+        "case a changed cwd restarts the shell"
+    );
+    assert_eq!(moved.history, "", "case the old history is dropped");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_of_another_grid_resizes_a_running_session() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let cwd = workspace.path().display().to_string();
+    let manager = TerminalManager::new();
+    let mut guard = PidGuard::default();
+    let first = open(&manager, "thread-grid-open", &cwd);
+    guard.push(first.pid.expect("a shell pid"));
+    let resized = manager
+        .open(&TerminalOpenInput {
+            cols: Some(100),
+            rows: Some(40),
+            ..open_input("thread-grid-open", &cwd, TERMINAL_ID)
+        })
+        .expect("the resized terminal opens");
+    assert_eq!(resized.pid, first.pid, "case a grid change keeps the shell");
+    assert_eq!(
+        resized.cols,
+        Some(100),
+        "case the snapshot carries the columns"
+    );
+    assert_eq!(resized.rows, Some(40), "case the snapshot carries the rows");
 }
