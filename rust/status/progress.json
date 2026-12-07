@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-07T16:27:46Z",
+  "updatedAt": "2026-12-07T20:40:00Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
@@ -974,7 +974,7 @@
       "status": "in_progress",
       "title": "Providers/CLI",
       "weight": 20,
-      "summary": "Wave 3B and Review 3B done: provider drivers, /mcp, settings, run.interrupt and t3-cli pairing (37 live RPCs).",
+      "summary": "Wave 3C done: the real apps/web runs on the Rust server, approvals, resume and a real pi turn work live (46 live RPCs).",
       "waves": [
         {
           "id": "3A",
@@ -1366,6 +1366,133 @@
               "rustLinesAdded": 3514
             }
           ]
+        },
+        {
+          "id": "3C",
+          "title": "Drop-in proof",
+          "status": "done",
+          "closedAt": "2026-12-07T20:40:00Z",
+          "review": {
+            "id": "adversarial-3c",
+            "status": "pending",
+            "reviewer": "Gemini 4 Neon (cross-provider)"
+          },
+          "tickets": [
+            {
+              "id": "F3-09",
+              "title": "Full provider event projection: reasoning turn items, todo_list plans (plan.updated), provider-turn tokenUsage, typed tool kinds (command_execution, file_change, dynamic_tool), approvals as runtime-request.updated + approval_request answered through runtime-request.respond (reducer planner, outbox effect, ApprovalBroker), and multi-turn native thread resume",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-provider, t3-orchestrator",
+              "commit": "2e8df9fe72",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 11,
+                "total": 11
+              },
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 133,
+                "toolCalls": 143,
+                "inputTokens": 240693,
+                "outputTokens": 76156,
+                "reasoningTokens": 37379,
+                "cacheReadTokens": 8260416,
+                "promptCacheHitRatio": 0.972,
+                "wallSeconds": 3540,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 1922,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "vm-restart",
+                "lines": 60,
+                "summary": "the VM restart cut the worker off mid-check; the coordinator fixed the integration test (missing awaits, the assistant's empty reasoning half, first-run resume ordering, TS cause texts), mapped ACP tool-kind spellings to ProviderRequestKind and cleared pedantic clippy; the live E2E then exposed two AcpDriver bugs fixed in b972430e50 (no session/set_model, one native turn id for every turn)"
+              }
+            },
+            {
+              "id": "F3-10",
+              "title": "server.upsertKeybinding / removeKeybinding (TS shared parsers, 93 defaults, golden-tested) with live keybindings in getConfig, server.updateProvider (TS no-one-click error), server.listTextGeneratorModels (OpenAI-compatible /models), server-runtime.json and t3 pair discovery, a pi snapshot in refreshProviders, and a real pi CLI turn",
+              "status": "done",
+              "worker": "pi-2",
+              "crate": "t3-server, t3-cli, t3-provider",
+              "commit": "48b82f84f6",
+              "golden": {
+                "passed": 62,
+                "total": 62
+              },
+              "tests": {
+                "passed": 29,
+                "total": 29
+              },
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 2,
+                "turns": 406,
+                "toolCalls": 418,
+                "inputTokens": 502741,
+                "outputTokens": 136824,
+                "reasoningTokens": 40754,
+                "cacheReadTokens": 24780512,
+                "promptCacheHitRatio": 0.98,
+                "wallSeconds": 7661,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 3465,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "hung-test",
+                "lines": 40,
+                "summary": "attempt 1 was cut off by a VM restart; in attempt 2 the when-expression tokenizer never advanced past !, ( or ) so every keybindings test hung; the coordinator fixed it, made the lock directory exclusive, tightened real_pi_cli.rs to RUST_PI_LIVE_OK, and after the merge made a stopping server keep a newer server's runtime record, served live keybindings in getConfig and added the T3CODE_HOME fallback to t3 pair"
+              }
+            },
+            {
+              "id": "F3-11",
+              "title": "Real apps/web in headless Chromium against the Rust t3-server (smoke-web-ui-vs-rust.ts) and the honest everdoc surface auditor (audit-everdoc-surfaces.mjs)",
+              "status": "done",
+              "worker": "pi-3",
+              "crate": "rust/scripts",
+              "commit": "56c77e506d",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 18,
+                "total": 18
+              },
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 49,
+                "toolCalls": 66,
+                "inputTokens": 64829,
+                "outputTokens": 31759,
+                "reasoningTokens": 17222,
+                "cacheReadTokens": 1536800,
+                "promptCacheHitRatio": 0.96,
+                "wallSeconds": 1090,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 0,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "coordinator-owned",
+                "lines": 710,
+                "summary": "the pi worker wrote the auditor; the coordinator wrote the Chromium E2E and fixed what the real web app hit (subscribeServerLifecycle, subscribeDeviceState, server.reportClientActivity, orchestration.launchThread, orchestration.subscribeThread, live settings in getConfig, replay scenario models, terminal worktreePath null, the launchThread/listTextGeneratorModels scope rules), and the auditor's merged-router, axum::routing:: and :param route matching"
+              }
+            }
+          ]
         }
       ]
     },
@@ -1414,8 +1541,8 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 669,
-      "total": 669
+      "passed": 712,
+      "total": 712
     },
     "goldenVectors": {
       "passed": 15247,
@@ -1423,9 +1550,14 @@
     },
     "localShare": 0.895,
     "e2eChecks": {
-      "passed": 139,
-      "total": 139,
+      "passed": 146,
+      "total": 146,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
+    },
+    "webE2eChecks": {
+      "passed": 18,
+      "total": 18,
+      "script": "rust/scripts/smoke-web-ui-vs-rust.ts"
     }
   },
   "cadence": {
@@ -1436,15 +1568,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 669,
-    "rustTestBinaries": 53,
-    "goldenFixtureFiles": 21,
-    "goldenFixtureFilesVerified": 21,
-    "goldenCasesVerified": 15247,
-    "rustLinesInCrates": 95138,
-    "rustLinesByPiWorkers": 84085,
-    "rustLinesByCoordinator": 9835,
-    "piShareOfRustLines": 0.895,
+    "rustTestsPassing": 712,
+    "rustTestBinaries": 44,
+    "goldenFixtureFiles": 22,
+    "goldenFixtureFilesVerified": 22,
+    "goldenCasesVerified": 15309,
+    "rustLinesInCrates": 101147,
+    "rustLinesByPiWorkers": 89472,
+    "rustLinesByCoordinator": 10674,
+    "piShareOfRustLines": 0.893,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -2243,6 +2375,45 @@
         "modelMs": 7937518,
         "lastExitCode": -1,
         "cacheHitRatio": 0.968
+      },
+      "F3-09": {
+        "attempts": 1,
+        "turns": 133,
+        "toolCalls": 143,
+        "inputTokens": 240693,
+        "outputTokens": 76156,
+        "cacheReadTokens": 8260416,
+        "reasoningTokens": 37379,
+        "wallSeconds": 3540,
+        "modelMs": 1905771,
+        "lastExitCode": -1,
+        "cacheHitRatio": 0.972
+      },
+      "F3-10": {
+        "attempts": 2,
+        "turns": 406,
+        "toolCalls": 418,
+        "inputTokens": 502741,
+        "outputTokens": 136824,
+        "cacheReadTokens": 24780512,
+        "reasoningTokens": 40754,
+        "wallSeconds": 7661,
+        "modelMs": 2961470,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.98
+      },
+      "F3-11": {
+        "attempts": 1,
+        "turns": 49,
+        "toolCalls": 66,
+        "inputTokens": 64829,
+        "outputTokens": 31759,
+        "cacheReadTokens": 1536800,
+        "reasoningTokens": 17222,
+        "wallSeconds": 1090,
+        "modelMs": 1081579,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.96
       }
     },
     "passes": {
@@ -2430,16 +2601,16 @@
       }
     },
     "totals": {
-      "tickets": 61,
-      "attempts": 73,
-      "turns": 7309,
-      "toolCalls": 7835,
-      "inputTokens": 12299029,
-      "outputTokens": 4231901,
-      "reasoningTokens": 1993765,
-      "cacheReadTokens": 429012192,
-      "workerWallSecondsSum": 181557,
-      "waveWallSeconds": 60012,
+      "tickets": 64,
+      "attempts": 77,
+      "turns": 7897,
+      "toolCalls": 8462,
+      "inputTokens": 13107292,
+      "outputTokens": 4476640,
+      "reasoningTokens": 2089120,
+      "cacheReadTokens": 463589920,
+      "workerWallSecondsSum": 193848,
+      "waveWallSeconds": 72972,
       "circuitBreakerTrips": 6
     },
     "escalations": [
@@ -2714,8 +2885,8 @@
     }
   },
   "parity": {
-    "measuredAt": "2026-12-07T14:21:00Z",
-    "commit": "7f78b696b9",
+    "measuredAt": "2026-12-07T20:40:00Z",
+    "commit": "6d3fb1053a",
     "baselineContentHash": "622a4d01b97f1fcfeb4deaf9bdaae42a",
     "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
     "surfaces": [
@@ -2735,17 +2906,17 @@
       },
       {
         "id": "rpc",
-        "ported": 37,
-        "note": "Phase 2's 9 (server.getConfig, server.probe, subscribeServerConfig, orchestration.getArchivedShellSnapshot, orchestration.subscribeShell, orchestration.dispatchCommand, orchestration.getThreadProjection, orchestration.getThreadTitles, projects.mutate) plus wave 3A's 24: terminal.open, attach, observe, write, resize, clear and close; vcs.init, refreshStatus, refreshBranch, listRefs, createRef, switchRef, pull, createWorktree and removeWorktree; projects.listEntries, searchEntries, searchContents, listIgnoredFiles, readFile and writeFile; filesystem.browse and getMetadata; wave 3B's 4: server.getSettings, server.updateSettings, server.refreshProviders and server.getHostResources. Each is decoded by the real TS client against the live binary; orchestration.dispatchCommand now runs devReplay turns through the Rust ACP driver against the real TS dev-replay agent and interrupts them live (run.interrupt). server.updateProvider, upsertKeybinding, removeKeybinding, listTextGeneratorModels and the other 258 methods are scope-checked and fail closed.",
-        "criterion": "RPC methods the Rust t3-server serves and the real TS RpcClient (WsRpcGroup, RpcSerialization.layerJson) verifies end to end in smoke-ts-client-vs-rust.ts.",
-        "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
+        "ported": 46,
+        "note": "Every method the Rust router registers is now exercised end to end (46 of 46 served; node rust/scripts/audit-everdoc-surfaces.mjs lists each with its registration and E2E line). Wave 3C adds server.upsertKeybinding, server.removeKeybinding, server.updateProvider and server.listTextGeneratorModels (decoded by the TS RpcClient in smoke-ts-client-vs-rust.ts), and orchestration.launchThread, orchestration.subscribeThread, subscribeServerLifecycle, subscribeDeviceState and server.reportClientActivity (driven by the real apps/web in smoke-web-ui-vs-rust.ts). orchestration.dispatchCommand now also plans runtime-request.respond. The web app still calls 9 methods this port answers with a not-served defect (assets.createUrl, scheduledTasks.subscribe, server.discoverSourceControl, server.getProviderRuntimeModeLimits, subscribeAuthAccess, subscribeDiscoveredLocalServers, subscribeProjectClones, subscribeTerminalMetadata, subscribeVcsStatus) and tolerates them.",
+        "criterion": "RPC methods the Rust t3-server registers that a real TS client (the TS RpcClient in smoke-ts-client-vs-rust.ts, or the production apps/web in smoke-web-ui-vs-rust.ts) calls end to end, as counted by audit-everdoc-surfaces.mjs.",
+        "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
         "id": "http",
         "ported": 13,
-        "note": "GET /.well-known/t3/desktop-readiness, GET /.well-known/t3/environment, GET /ws, POST /oauth/token, POST /api/auth/websocket-ticket and /api/auth/websocket-ticket/:use, GET /api/auth/session, POST /api/auth/clients/revoke and POST /api/auth/clients/revoke-others, with CORS, no-store and typed auth errors; sessions persist across restarts. Wave 3B adds POST /api/auth/browser-session (HttpOnly SameSite=Lax session cookie, single-use credential), POST /api/auth/pairing-token, POST /api/auth/pairing-links/revoke and GET * (static apps/web/dist with SPA fallback and canonical containment); the session cookie authenticates /api/auth/session, the websocket-ticket routes and /ws.",
+        "note": "The 13 routes, now matched to everdoc http-route entities by method and path by the auditor (including GET /ws, POST /oauth/token and POST /api/auth/websocket-ticket[/:use] from t3-rpc's merged router), each with an E2E line. The web E2E adds the production bundle served by GET * and the HttpOnly cookie pairing through POST /api/auth/browser-session.",
         "criterion": "HTTP routes the Rust t3-server serves and the E2E drives with real TS clients and schemas.",
-        "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
+        "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
         "id": "mcp",
@@ -2756,22 +2927,34 @@
       },
       {
         "id": "cli",
-        "ported": 5,
-        "note": "t3 (serve: --host, --port, --t3-home/--home/--base-dir, --bootstrap-fd, --bootstrap-delivery, --web-dist, --version), t3 auth session issue, t3 auth pairing create, list and revoke. t3 pair mints and prints a working credential but needs --t3-home/--base-url instead of discovering the running server, so it is not counted.",
+        "ported": 6,
+        "note": "t3, t3 pair, t3 auth session issue, t3 auth pairing create, list and revoke. t3 pair now discovers the running server like TS: <stateDir>/server-runtime.json (written by every Rust server, removed only by its owner), a live pid and a /.well-known/t3/environment probe, from --t3-home, T3CODE_HOME or ~/.t3, printing Pairing with / Pairing URL / Token / Expires; with no live server it exits 1 naming the paths it checked. `t3 serve` is not parsed (the bare `t3` serves). The dev-variant record (<home>/dev) is not checked yet.",
         "criterion": "t3 commands the t3-cli binary runs with TS semantics and the E2E drives against the live server.",
-        "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
+        "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
         "id": "flows",
-        "ported": 0
+        "ported": 69,
+        "total": 767,
+        "criterion": "everdoc flows whose trigger entity (an rpc, http-route, cli-command or mcp-tool) is in the verified sets above; ipc-channel flows never count. A flow counts by its trigger, not by every downstream step it touches.",
+        "note": "By trigger: cli-command 6, http-route 13, mcp-tool 4, rpc 46.",
+        "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
         "id": "processes",
-        "ported": 0
+        "ported": 2,
+        "total": 72,
+        "criterion": "everdoc external-process commands that non-test Rust code spawns (Command::new / CommandBuilder::new with a literal or const program), each with its file:line.",
+        "note": "claude and git; git also runs against the real binary in tests. pi, codex, opencode and the ACP agents are spawned too but are not everdoc external-process entities; the real pi CLI runs live in smoke-ts-client-vs-rust.ts with T3_REAL_PI_CLI=1.",
+        "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
         "id": "env",
-        "ported": 0
+        "ported": 2,
+        "total": 348,
+        "criterion": "everdoc env-var names that non-test Rust code reads (env::var / env::var_os, directly or through a const), each with its file:line.",
+        "note": "HOME and T3CODE_HOME. Variables Rust only passes to children (TERM) are not counted; the many TS build, desktop and integration variables have no Rust reader.",
+        "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       }
     ],
     "excluded": [
@@ -2810,10 +2993,10 @@
         "title": "Pure providers",
         "phase": "F3",
         "status": "in_progress",
-        "body": "Provider adapters as pure Rust over the same CLIs and agents, plus the t3 binary as a drop-in for the Node server. Wave 3B added turn-protocol drivers for 7 of the 10 (Codex, Claude Code, OpenCode, Antigravity, Kiro, Pi, fx) and the t3-cli binary; they pass mock and recorded-transcript tests, and the ACP driver runs the real TS dev-replay agent live, but none has run against its real provider CLI and approvals, reasoning and usage are not projected yet, so none counts as ported.",
+        "body": "Provider adapters as pure Rust over the same CLIs and agents, plus the t3 binary as a drop-in for the Node server. Wave 3B added turn-protocol drivers for 7 of the 10; Wave 3C projects reasoning, plans, usage, typed tool kinds and approvals, resumes multi-turn sessions, and runs Pi live: a real `pi --mode rpc` turn completes through PiDriver, the projector and the EventSink in the live server, with its reasoning item and token usage in the projection. Pi is the 1 counted; its live approvals (extension_ui_request), multi-turn resume (the first turn runs --no-session) and model selection (the driver does not forward the model) are not proven yet. The other drivers pass mock and recorded-transcript tests and the ACP driver runs the real TS dev-replay agent, but none has run against its real CLI.",
         "gate": {
           "label": "provider adapters ported",
-          "passed": 0,
+          "passed": 1,
           "total": 10,
           "source": "Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code and fx (AGENTS.md)"
         }
