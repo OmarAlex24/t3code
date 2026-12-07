@@ -130,6 +130,63 @@ pub mod optional_nullable {
     }
 }
 
+/// A key that may be omitted, explicitly `null`, or a value; each round-trips as it came.
+///
+/// Use with `#[serde(default, skip_serializing_if = "NullableOptional::is_absent")]`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum NullableOptional<T> {
+    /// The key is missing.
+    #[default]
+    Absent,
+    /// The key is present and `null`.
+    Null,
+    /// The key carries a value.
+    Value(T),
+}
+
+impl<T> NullableOptional<T> {
+    /// True when the key is missing.
+    #[must_use]
+    pub fn is_absent(&self) -> bool {
+        matches!(self, Self::Absent)
+    }
+
+    /// The value, when the key carries one.
+    #[must_use]
+    pub fn as_option(&self) -> Option<&T> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Absent | Self::Null => None,
+        }
+    }
+}
+
+impl<T: Serialize> Serialize for NullableOptional<T> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        match self {
+            Self::Absent | Self::Null => serializer.serialize_unit(),
+            Self::Value(value) => value.serialize(serializer),
+        }
+    }
+}
+
+impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for NullableOptional<T> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        match Value::deserialize(deserializer)? {
+            Value::Null => Ok(Self::Null),
+            raw => serde_json::from_value(raw)
+                .map(Self::Value)
+                .map_err(D::Error::custom),
+        }
+    }
+}
+
 /// `Schema.NullOr(T)` as a required key: unlike serde's default for `Option`, a missing key fails.
 ///
 /// Use with `#[serde(with = "required_nullable")]` and no `default`.

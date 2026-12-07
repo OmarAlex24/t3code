@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use crate::base::TrimmedNonEmptyString;
 use crate::datetime::DateTimeUtc;
-use crate::forward_compat::TaggedUnion;
+use crate::forward_compat::{NullableOptional, TaggedUnion};
 use crate::ids::{
     CheckpointId, ContextHandoffId, EventId, NodeId, ProviderDriverKind, ProviderInstanceId,
     ProviderSessionId, ProviderThreadId, ProviderTurnId, RawEventId, RunId, ThreadId,
@@ -27,21 +27,21 @@ pub struct DomainEventEnvelope {
     pub id: EventId,
     /// The thread that emitted the event.
     pub thread_id: ThreadId,
-    /// The run that emitted the event, when any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    /// The node that emitted the event, when any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    /// The provider driver kind, when any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    /// The provider instance id, when any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    /// The raw event id, when any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
+    /// The run that emitted the event; absent stays absent, `null` stays `null`.
+    #[serde(default, skip_serializing_if = "NullableOptional::is_absent")]
+    pub run_id: NullableOptional<RunId>,
+    /// The node that emitted the event; absent stays absent, `null` stays `null`.
+    #[serde(default, skip_serializing_if = "NullableOptional::is_absent")]
+    pub node_id: NullableOptional<NodeId>,
+    /// The provider driver kind; absent stays absent, `null` stays `null`.
+    #[serde(default, skip_serializing_if = "NullableOptional::is_absent")]
+    pub driver: NullableOptional<ProviderDriverKind>,
+    /// The provider instance id; absent stays absent, `null` stays `null`.
+    #[serde(default, skip_serializing_if = "NullableOptional::is_absent")]
+    pub provider_instance_id: NullableOptional<ProviderInstanceId>,
+    /// The raw event id; absent stays absent, `null` stays `null`.
+    #[serde(default, skip_serializing_if = "NullableOptional::is_absent")]
+    pub raw_event_id: NullableOptional<RawEventId>,
     /// The instant the event occurred.
     pub occurred_at: DateTimeUtc,
 }
@@ -162,22 +162,30 @@ pub struct OrchestrationV2ProviderThread {
     /// The fork origin, when any.
     #[serde(with = "crate::forward_compat::required_nullable")]
     pub forked_from: Option<OrchestrationV2ProviderThreadForkedFrom>,
-    /// The pending background tasks; absent reads as empty.
+    /// The pending background tasks; absent or `null` reads as empty.
+    #[serde(default, deserialize_with = "pending_background_tasks")]
+    pub pending_background_tasks: Vec<Map<String, Value>>,
+    /// The context usage snapshot; absent reads as `null`.
     #[serde(default)]
-    pub pending_background_tasks: Vec<Value>,
-    /// The context usage snapshot, when any; absent reads as `null`.
+    pub context_usage: Option<Map<String, Value>>,
+    /// The native metadata; absent reads as `null`.
     #[serde(default)]
-    pub context_usage: Option<Value>,
-    /// The native metadata, when any; absent reads as `null`.
+    pub native_metadata: Option<Map<String, Value>>,
+    /// The goal; absent reads as `null`.
     #[serde(default)]
-    pub native_metadata: Option<Value>,
-    /// The goal, when any; absent reads as `null`.
-    #[serde(default)]
-    pub goal: Option<Value>,
+    pub goal: Option<Map<String, Value>>,
     /// The creation instant.
     pub created_at: DateTimeUtc,
     /// The last update instant.
     pub updated_at: DateTimeUtc,
+}
+
+/// The `pendingBackgroundTasks` array: absent and `null` both decode to the empty list.
+fn pending_background_tasks<'de, D>(deserializer: D) -> Result<Vec<Map<String, Value>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<Vec<Map<String, Value>>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// Declares one `OrchestrationV2DomainEvent` member: envelope, tag, and payload.
@@ -930,5 +938,230 @@ impl TaggedUnion for OrchestrationV2DomainEvent {
 
     fn is_known_tag(tag: &str) -> bool {
         DOMAIN_EVENT_TAGS.contains(&tag)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Map, Value, json};
+
+    use super::{DomainEventEnvelope, OrchestrationV2DomainEvent, OrchestrationV2ProviderThread};
+
+    /// The envelope key order the TS codec writes: base fields, then `type`, then `payload`.
+    fn visit_recorded() -> Value {
+        json!({
+            "id": "e1",
+            "threadId": "t1",
+            "occurredAt": "2026-01-01T00:00:00.000Z",
+            "type": "thread.visit-recorded",
+            "payload": { "lastVisitedAt": "2026-01-01T00:00:00.000Z" },
+        })
+    }
+
+    #[test]
+    fn optional_envelope_fields_keep_absent_null_and_value_apart() {
+        let envelope = |extra: Value| {
+            let mut base = visit_recorded();
+            base.as_object_mut()
+                .expect("object")
+                .extend(extra.as_object().expect("patch object").clone());
+            base
+        };
+        let cases: Vec<(&str, Value, &str, Option<Option<&str>>)> = vec![
+            (
+                "absent",
+                visit_recorded(),
+                r#"{"id":"e1","threadId":"t1","occurredAt":"2026-01-01T00:00:00.000Z","type":"thread.visit-recorded","payload":{"lastVisitedAt":"2026-01-01T00:00:00.000Z"}}"#,
+                None,
+            ),
+            (
+                "null",
+                envelope(json!({ "runId": null })),
+                r#"{"id":"e1","threadId":"t1","runId":null,"occurredAt":"2026-01-01T00:00:00.000Z","type":"thread.visit-recorded","payload":{"lastVisitedAt":"2026-01-01T00:00:00.000Z"}}"#,
+                Some(None),
+            ),
+            (
+                "value",
+                envelope(json!({ "runId": "r1" })),
+                r#"{"id":"e1","threadId":"t1","runId":"r1","occurredAt":"2026-01-01T00:00:00.000Z","type":"thread.visit-recorded","payload":{"lastVisitedAt":"2026-01-01T00:00:00.000Z"}}"#,
+                Some(Some("r1")),
+            ),
+        ];
+        let mut checked = 0;
+        for (name, input, encoded, expected) in cases {
+            let event: OrchestrationV2DomainEvent = serde_json::from_value(input)
+                .unwrap_or_else(|error| panic!("case {name} decodes: {error}"));
+            assert_eq!(
+                serde_json::to_string(&event).expect("encodes"),
+                encoded,
+                "case {name} round-trips key-for-key"
+            );
+            let envelope = event_envelope(&event);
+            assert_eq!(
+                envelope.run_id.as_option().map(AsRef::as_ref),
+                expected.flatten(),
+                "case {name} decodes runId"
+            );
+            assert_eq!(
+                envelope.run_id.is_absent(),
+                expected.is_none(),
+                "case {name} keeps absent apart from null"
+            );
+            assert!(
+                envelope.node_id.is_absent()
+                    && envelope.driver.is_absent()
+                    && envelope.provider_instance_id.is_absent()
+                    && envelope.raw_event_id.is_absent(),
+                "case {name} leaves the other optional keys absent"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 3, "case every runId shape was checked");
+    }
+
+    /// The envelope of any decoded event.
+    fn event_envelope(event: &OrchestrationV2DomainEvent) -> &DomainEventEnvelope {
+        match event {
+            OrchestrationV2DomainEvent::ThreadVisitRecorded(event) => &event.envelope,
+            other => panic!("case thread.visit-recorded, got {other:?}"),
+        }
+    }
+
+    /// A provider thread payload with every required key.
+    fn provider_thread() -> Value {
+        json!({
+            "id": "pt1",
+            "driver": "claude",
+            "providerInstanceId": "inst1",
+            "providerSessionId": null,
+            "appThreadId": null,
+            "ownerNodeId": null,
+            "nativeThreadRef": null,
+            "nativeConversationHeadRef": null,
+            "status": "idle",
+            "firstRunOrdinal": null,
+            "lastRunOrdinal": null,
+            "handoffIds": [],
+            "forkedFrom": null,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+        })
+    }
+
+    fn decode_provider_thread(payload: Value) -> Result<OrchestrationV2ProviderThread, String> {
+        serde_json::from_value(payload).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn defaulted_provider_thread_fields_decode_and_encode_as_their_defaults() {
+        let thread = decode_provider_thread(provider_thread()).expect("defaults decode");
+        assert!(
+            thread.pending_background_tasks.is_empty(),
+            "case absent tasks"
+        );
+        assert!(thread.context_usage.is_none(), "case absent contextUsage");
+        assert!(
+            thread.native_metadata.is_none(),
+            "case absent nativeMetadata"
+        );
+        assert!(thread.goal.is_none(), "case absent goal");
+
+        let encoded = serde_json::to_value(&thread).expect("encodes");
+        assert_eq!(
+            encoded["pendingBackgroundTasks"],
+            json!([]),
+            "case tasks encode as an empty array"
+        );
+        assert_eq!(
+            encoded["contextUsage"],
+            Value::Null,
+            "case contextUsage encodes null"
+        );
+        assert_eq!(
+            encoded["nativeMetadata"],
+            Value::Null,
+            "case nativeMetadata encodes null"
+        );
+        assert_eq!(encoded["goal"], Value::Null, "case goal encodes null");
+
+        let tasks = json!({ "pendingBackgroundTasks": null });
+        let mut payload = provider_thread();
+        payload.as_object_mut().expect("object").insert(
+            "pendingBackgroundTasks".to_owned(),
+            tasks["pendingBackgroundTasks"].clone(),
+        );
+        let thread = decode_provider_thread(payload).expect("null tasks decode");
+        assert!(
+            thread.pending_background_tasks.is_empty(),
+            "case null tasks decode as empty"
+        );
+    }
+
+    #[test]
+    fn provider_thread_defaults_reject_the_wrong_shapes() {
+        let cases: Vec<(&str, Value)> = vec![
+            ("contextUsage number", json!({"contextUsage": 123})),
+            ("goal string", json!({"goal": "bogus"})),
+            ("nativeMetadata array", json!({"nativeMetadata": []})),
+            (
+                "tasks with a non-object element",
+                json!({"pendingBackgroundTasks": [1]}),
+            ),
+        ];
+        let mut checked = 0;
+        for (name, patch) in cases {
+            let mut payload = provider_thread();
+            let object = payload.as_object_mut().expect("object");
+            for (key, value) in patch.as_object().expect("patch object") {
+                object.insert(key.clone(), value.clone());
+            }
+            assert!(
+                decode_provider_thread(payload).is_err(),
+                "case {name} is rejected"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 4, "case every rejected shape was checked");
+    }
+
+    #[test]
+    fn provider_thread_defaults_accept_objects() {
+        let mut payload = provider_thread();
+        payload
+            .as_object_mut()
+            .expect("object")
+            .insert("nativeMetadata".to_owned(), json!({}));
+        payload.as_object_mut().expect("object").insert(
+            "pendingBackgroundTasks".to_owned(),
+            json!([{ "kind": "command" }]),
+        );
+        payload
+            .as_object_mut()
+            .expect("object")
+            .insert("contextUsage".to_owned(), json!({ "tokensUsed": 5 }));
+        payload.as_object_mut().expect("object").insert(
+            "goal".to_owned(),
+            json!({ "tokensUsed": 5, "tokenBudget": null }),
+        );
+        let thread = decode_provider_thread(payload).expect("objects decode");
+        assert_eq!(
+            thread.native_metadata,
+            Some(Map::new()),
+            "case empty nativeMetadata"
+        );
+        assert_eq!(
+            thread.pending_background_tasks.len(),
+            1,
+            "case one pending task"
+        );
+        assert_eq!(
+            thread
+                .context_usage
+                .as_ref()
+                .and_then(|value| value.get("tokensUsed")),
+            Some(&json!(5)),
+            "case contextUsage decodes"
+        );
+        assert!(thread.goal.is_some(), "case goal decodes");
     }
 }

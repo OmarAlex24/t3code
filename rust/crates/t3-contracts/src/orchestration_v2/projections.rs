@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::base::{GitRefName, NonNegativeInt, PositiveInt, TrimmedNonEmptyString};
 use crate::datetime::DateTimeUtc;
+use crate::forward_compat::NullableOptional;
 use crate::ids::{
     CheckpointId, CommandId, MessageId, NodeId, ProjectId, ProviderThreadId, ProviderTurnId,
     RunAttemptId, RunId, ScheduledTaskId, ThreadId,
@@ -820,15 +821,18 @@ mod finite_js_number {
         JsNumber(*value).serialize(serializer)
     }
 
-    /// Encodes `Some(v)` as a JS number and `None` as JSON `null`.
-    #[allow(clippy::ref_option)] // serde `serialize_with` on an `Option<f64>` field passes `&Option<f64>`.
-    pub fn serialize_option<S>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error>
+    /// Encodes a [`NullableOptional`] finite number: `null` and absent both print as `null`.
+    pub fn serialize_nullable<S>(
+        value: &crate::forward_compat::NullableOptional<f64>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
         match value {
-            Some(inner) => serialize(inner, serializer),
-            None => serializer.serialize_none(),
+            crate::forward_compat::NullableOptional::Value(inner) => serialize(inner, serializer),
+            crate::forward_compat::NullableOptional::Absent
+            | crate::forward_compat::NullableOptional::Null => serializer.serialize_none(),
         }
     }
 }
@@ -880,12 +884,13 @@ pub struct OrchestrationV2ThreadOpens {
     #[serde(serialize_with = "finite_js_number::serialize")]
     pub opened_at: f64,
     /// The halving anchor; the score halves every two weeks as of `scored_at ?? opened_at`.
+    /// Absent stays absent, an explicit `null` stays `null`.
     #[serde(
         default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "finite_js_number::serialize_option"
+        skip_serializing_if = "NullableOptional::is_absent",
+        serialize_with = "finite_js_number::serialize_nullable"
     )]
-    pub scored_at: Option<f64>,
+    pub scored_at: NullableOptional<f64>,
     /// The open count, halved every two weeks, at least zero.
     #[serde(serialize_with = "finite_js_number::serialize")]
     pub score: f64,
@@ -903,7 +908,7 @@ impl<'de> Deserialize<'de> for OrchestrationV2ThreadOpens {
         struct OpensWire {
             opened_at: f64,
             #[serde(default)]
-            scored_at: Option<Value>,
+            scored_at: NullableOptional<Value>,
             score: f64,
             picks: Vec<OrchestrationV2ThreadOpenPick>,
         }
@@ -912,17 +917,15 @@ impl<'de> Deserialize<'de> for OrchestrationV2ThreadOpens {
             return Err(D::Error::custom("expected a finite number for `openedAt`"));
         }
         let scored_at = match wire.scored_at {
-            None => None,
-            Some(Value::Null) => {
-                return Err(D::Error::custom("expected a finite number for `scoredAt`"));
-            }
-            Some(raw) => {
+            NullableOptional::Absent => NullableOptional::Absent,
+            NullableOptional::Null => NullableOptional::Null,
+            NullableOptional::Value(raw) => {
                 let value = serde_json::from_value::<f64>(raw)
                     .map_err(|_| D::Error::custom("expected a finite number for `scoredAt`"))?;
                 if !value.is_finite() {
                     return Err(D::Error::custom("expected a finite number for `scoredAt`"));
                 }
-                Some(value)
+                NullableOptional::Value(value)
             }
         };
         if !wire.score.is_finite() {
@@ -2050,6 +2053,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{OrchestrationV2ThreadOpenPick, OrchestrationV2ThreadOpens};
+    use crate::forward_compat::NullableOptional;
     use crate::orchestration_v2::snapshots::OrchestrationV2ThreadProjection;
 
     /// Probe applying the same lenient codec as the thread `opens` fields.
@@ -2122,7 +2126,7 @@ mod tests {
             opens,
             &OrchestrationV2ThreadOpens {
                 opened_at: 1.0,
-                scored_at: Some(2.5),
+                scored_at: NullableOptional::Value(2.5),
                 score: 3.0,
                 picks: vec![OrchestrationV2ThreadOpenPick {
                     query: "ab".to_string(),
@@ -2137,6 +2141,65 @@ mod tests {
                 {"query": "ab", "at": 4}
             ]}}),
             "unknown key dropped and 1.0 prints as 1"
+        );
+    }
+
+    #[test]
+    fn scored_at_keeps_absent_null_and_value_apart() {
+        let cases: Vec<(&str, &str, &str, OrchestrationV2ThreadOpens)> = vec![
+            (
+                "absent",
+                r#"{"openedAt":1,"score":1,"picks":[]}"#,
+                r#"{"openedAt":1,"score":1,"picks":[]}"#,
+                OrchestrationV2ThreadOpens {
+                    opened_at: 1.0,
+                    scored_at: NullableOptional::Absent,
+                    score: 1.0,
+                    picks: vec![],
+                },
+            ),
+            (
+                "null",
+                r#"{"openedAt":1,"score":1,"picks":[],"scoredAt":null}"#,
+                r#"{"openedAt":1,"scoredAt":null,"score":1,"picks":[]}"#,
+                OrchestrationV2ThreadOpens {
+                    opened_at: 1.0,
+                    scored_at: NullableOptional::Null,
+                    score: 1.0,
+                    picks: vec![],
+                },
+            ),
+            (
+                "value",
+                r#"{"openedAt":1,"scoredAt":2.5,"score":1,"picks":[]}"#,
+                r#"{"openedAt":1,"scoredAt":2.5,"score":1,"picks":[]}"#,
+                OrchestrationV2ThreadOpens {
+                    opened_at: 1.0,
+                    scored_at: NullableOptional::Value(2.5),
+                    score: 1.0,
+                    picks: vec![],
+                },
+            ),
+        ];
+        let mut checked = 0;
+        for (name, wire, encoded, expected) in cases {
+            let decoded: OrchestrationV2ThreadOpens = serde_json::from_str(wire).expect("decodes");
+            assert_eq!(decoded, expected, "case {name}");
+            assert_eq!(
+                serde_json::to_string(&decoded).expect("encodes"),
+                encoded,
+                "case {name} re-encodes in schema key order"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 3, "case every scoredAt shape was checked");
+        // `finite_js_number` still applies to a present value.
+        assert!(
+            serde_json::from_str::<OrchestrationV2ThreadOpens>(
+                r#"{"openedAt":1,"score":1,"picks":[],"scoredAt":"x"}"#
+            )
+            .is_err(),
+            "case a non-finite scoredAt is rejected"
         );
     }
 

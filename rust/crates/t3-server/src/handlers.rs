@@ -9,18 +9,20 @@ use serde_json::{Map, Value, json};
 use t3_contracts::auth::{
     ServerAuthBootstrapMethod, ServerAuthDescriptor, ServerAuthPolicy, ServerAuthSessionMethod,
 };
-use t3_contracts::base::{SafeInt, TrimmedNonEmptyString, WireInt, WireString};
+use t3_contracts::base::{NonNegativeInt, SafeInt, TrimmedNonEmptyString, WireInt, WireString};
 use t3_contracts::environment::{
     ExecutionEnvironmentCapabilities, ExecutionEnvironmentDescriptor, ExecutionEnvironmentPlatform,
     ExecutionEnvironmentPlatformArch, ExecutionEnvironmentPlatformOs,
     ORCHESTRATION_PROTOCOL_VERSION,
 };
+use t3_contracts::forward_compat::{LiteralTrue, optional_key};
 use t3_contracts::js::js_trim;
 use t3_contracts::server::{ServerConfig, ServerObservability, default_server_settings};
 use t3_contracts::{DateTimeUtc, EnvironmentId};
 use t3_rpc::server::{RpcFailure, RpcRouter};
 use t3_sqlite::error::SqliteError;
 use t3_sqlite::pool::SqlitePool;
+use t3_sqlite::queries::shell::ShellSubscriberOptions;
 
 use crate::bootstrap::{ServerPaths, hostname_label};
 
@@ -338,22 +340,151 @@ pub const ORCHESTRATION_GET_ARCHIVED_SHELL_SNAPSHOT: &str =
 pub const ORCHESTRATION_SUBSCRIBE_SHELL: &str = "orchestration.subscribeShell";
 
 /// The `orchestration.subscribeShell` payload: `OrchestrationV2SubscribeShellInput`, where every
-/// key is optional.
+/// key is `optionalKey`, so a missing key is `None` and an explicit `null` is invalid.
 #[derive(Debug, Default, serde::Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+// reason: this server has no project enrichment, so `knownProjectIdentities` is decoded unread.
+#[allow(dead_code)]
+#[serde(rename_all = "camelCase")]
 struct SubscribeShellPayload {
     /// Resume after a cursor; a gap the server cannot replay needs `httpSnapshotFallback`.
-    after_sequence: Option<i64>,
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    after_sequence: Option<NonNegativeInt>,
     /// Answer a missing replay with `snapshot-required` instead of a socket snapshot.
-    http_snapshot_fallback: Option<bool>,
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    http_snapshot_fallback: Option<LiteralTrue>,
     /// The project identities the client already has.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
     known_project_identities: Option<String>,
     /// Ask for the request completion marker after the snapshot.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
     request_completion_marker: Option<bool>,
     /// Omit idle subagent children.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
     omit_idle_subagents: Option<bool>,
     /// Omit older settled threads.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
     omit_older_settled: Option<bool>,
+}
+
+/// What one `orchestration.subscribeShell` request answers with: the items to send and whether the
+/// stream stays open afterwards.
+struct ShellStreamPlan {
+    /// The items in order; the transport sends them one per frame.
+    items: Vec<Result<Value, RpcFailure>>,
+    /// False when the server ends the stream after `items`.
+    stays_open: bool,
+}
+
+/// `ws.ts`'s `subscribeOrchestrationV2Shell`: the snapshot path, the resume path and the
+/// `snapshot-required` answer, with the completion marker only when the client asked for it.
+async fn shell_stream_plan(
+    ctx: &ServerContext,
+    after_sequence: Option<NonNegativeInt>,
+    http_snapshot_fallback: bool,
+    wants_marker: bool,
+    options: ShellSubscriberOptions,
+) -> Result<ShellStreamPlan, RpcFailure> {
+    let marker = || Ok(json!({ "kind": "synchronized" }));
+    let with_marker = |item: Value| {
+        if wants_marker {
+            vec![Ok(item), marker()]
+        } else {
+            vec![Ok(item)]
+        }
+    };
+    match after_sequence {
+        None => {
+            let snapshot = subscribe_shell_snapshot(ctx, options).await?;
+            Ok(ShellStreamPlan {
+                items: with_marker(snapshot),
+                stays_open: true,
+            })
+        }
+        Some(cursor) => {
+            let head = ctx
+                .pool
+                .read(|conn| t3_sqlite::queries::shell::latest_application_sequence(conn))
+                .await
+                .map_err(|error| shell_snapshot_failure(&error))?;
+            if i64::try_from(cursor.get()).is_ok_and(|cursor| cursor == head) {
+                // The cursor missed nothing, so there is nothing to replay and no snapshot to send.
+                Ok(ShellStreamPlan {
+                    items: if wants_marker {
+                        vec![marker()]
+                    } else {
+                        Vec::new()
+                    },
+                    stays_open: true,
+                })
+            } else if http_snapshot_fallback {
+                // This server replays nothing, so a gap is answered with the HTTP snapshot download
+                // and the socket stream ends.
+                Ok(ShellStreamPlan {
+                    items: vec![Ok(json!({ "kind": "snapshot-required" }))],
+                    stays_open: false,
+                })
+            } else {
+                let snapshot = subscribe_shell_snapshot(ctx, options).await?;
+                Ok(ShellStreamPlan {
+                    items: with_marker(snapshot),
+                    stays_open: true,
+                })
+            }
+        }
+    }
+}
+
+/// The first `orchestration.subscribeShell` item: the active shell snapshot, trimmed as asked.
+async fn subscribe_shell_snapshot(
+    ctx: &ServerContext,
+    options: ShellSubscriberOptions,
+) -> Result<Value, RpcFailure> {
+    let now = now_iso().map_err(|error| rpc_defect(&error))?;
+    ctx.pool
+        .read(move |conn| t3_sqlite::queries::shell::subscribe_shell_snapshot(conn, options, &now))
+        .await
+        .map(Value::Object)
+        .map_err(|error| shell_snapshot_failure(&error))
+}
+
+/// `subscribeOrchestrationV2Shell`: the snapshot or the resume answer, then a stream that stays
+/// open until the client drops it (or ends at once for `snapshot-required`).
+fn subscribe_shell(
+    ctx: Arc<ServerContext>,
+    payload: &SubscribeShellPayload,
+) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send + use<> {
+    let after_sequence = payload.after_sequence;
+    let http_snapshot_fallback = payload.http_snapshot_fallback.is_some();
+    let wants_marker = payload.request_completion_marker == Some(true);
+    let options = ShellSubscriberOptions {
+        omit_idle_subagents: payload.omit_idle_subagents == Some(true),
+        omit_older_settled: payload.omit_older_settled == Some(true),
+    };
+    futures_util::stream::once(async move {
+        shell_stream_plan(
+            &ctx,
+            after_sequence,
+            http_snapshot_fallback,
+            wants_marker,
+            options,
+        )
+        .await
+    })
+    .flat_map(|plan| {
+        let stream: futures_util::stream::BoxStream<'static, Result<Value, RpcFailure>> = match plan
+        {
+            Ok(plan) => {
+                let items = futures_util::stream::iter(plan.items);
+                if plan.stays_open {
+                    Box::pin(items.chain(futures_util::stream::pending()))
+                } else {
+                    Box::pin(items)
+                }
+            }
+            Err(failure) => Box::pin(futures_util::stream::iter(vec![Err(failure)])),
+        };
+        stream
+    })
 }
 
 /// The archived shell snapshot success value, or the typed error the transport fails the call with.
@@ -376,39 +507,6 @@ fn shell_snapshot_failure(error: &SqliteError) -> RpcFailure {
 /// `ws.ts`'s `getOrchestrationV2ArchivedShellSnapshot` error message.
 const ARCHIVED_SNAPSHOT_ERROR_MESSAGE: &str = "Failed to load archived thread snapshot";
 
-/// `subscribeOrchestrationV2Shell`: the active snapshot, the completion marker when asked for,
-/// then a stream that stays open until the client drops it.
-fn subscribe_shell(
-    ctx: Arc<ServerContext>,
-    payload: &SubscribeShellPayload,
-) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send + use<> {
-    let after_sequence = payload.after_sequence;
-    let http_snapshot_fallback = payload.http_snapshot_fallback == Some(true);
-    let events = futures_util::stream::once(async move {
-        let snapshot = ctx
-            .pool
-            .read(|conn| t3_sqlite::queries::shell::subscribe_shell_snapshot(conn))
-            .await
-            .map(Value::Object)
-            .map_err(|error| shell_snapshot_failure(&error))?;
-        match after_sequence {
-            // This server replays nothing, so every resume needs a fresh HTTP snapshot download.
-            Some(_) if http_snapshot_fallback => Ok(json!({ "kind": "snapshot-required" })),
-            _ => Ok(snapshot),
-        }
-    });
-    // The completion marker is only sent when the client asked for it.
-    let marker: Vec<Result<Value, RpcFailure>> = if payload.request_completion_marker == Some(true)
-    {
-        vec![Ok(json!({ "kind": "synchronized" }))]
-    } else {
-        Vec::new()
-    };
-    events
-        .chain(futures_util::stream::iter(marker))
-        .chain(futures_util::stream::pending())
-}
-
 fn config_value(ctx: &ServerContext) -> Result<Value, ServerError> {
     serde_json::to_value(&ctx.config).map_err(ServerError::from)
 }
@@ -427,6 +525,11 @@ fn subscribe_server_config(
 
 /// `serverProbe`: the host clock when the request arrived.
 fn probe() -> Result<Value, ServerError> {
+    Ok(json!({ "serverTime": now_iso()? }))
+}
+
+/// The host clock as an ISO instant (`DateTime.formatIso`).
+fn now_iso() -> Result<String, ServerError> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|cause| ServerError::Invalid {
@@ -437,15 +540,12 @@ fn probe() -> Result<Value, ServerError> {
         message: "the host clock".to_owned(),
         cause: Box::new(cause),
     })?;
-    let value = json!({
-        "serverTime": DateTimeUtc::from_epoch_millis(millis)
-            .map_err(|cause| ServerError::Invalid {
-                message: "the host clock".to_owned(),
-                cause: Box::new(cause),
-            })?
-            .to_iso_string(),
-    });
-    Ok(value)
+    Ok(DateTimeUtc::from_epoch_millis(millis)
+        .map_err(|cause| ServerError::Invalid {
+            message: "the host clock".to_owned(),
+            cause: Box::new(cause),
+        })?
+        .to_iso_string())
 }
 
 /// An unexpected handler failure: the transport encodes it as a `Die` cause.
@@ -882,16 +982,23 @@ mod shell_tests {
     }
 
     #[tokio::test]
-    async fn a_resume_without_replay_answers_snapshot_required() {
+    async fn a_fallback_resume_answers_snapshot_required_and_ends() {
         let (_dir, ctx) = context_with_shell_database();
+        let head = ctx
+            .pool
+            .read(|conn| t3_sqlite::queries::shell::latest_application_sequence(conn))
+            .await
+            .expect("head");
         let router = rpc_router(&ctx);
         let handler = match router.get(ORCHESTRATION_SUBSCRIBE_SHELL).expect("handler") {
             t3_rpc::server::RpcHandler::Stream(handler) => handler,
             t3_rpc::server::RpcHandler::Unary(_) => panic!("case subscribeShell is a stream"),
         };
-        let mut events = handler(request_context(
-            json!({ "afterSequence": 1, "httpSnapshotFallback": true }),
-        ));
+        let mut events = handler(request_context(json!({
+            "afterSequence": head - 1,
+            "httpSnapshotFallback": true,
+            "requestCompletionMarker": true,
+        })));
         let first = tokio::time::timeout(std::time::Duration::from_secs(10), events.next())
             .await
             .expect("first event arrives")
@@ -902,6 +1009,132 @@ mod shell_tests {
             json!({ "kind": "snapshot-required" }),
             "case an unplayable cursor asks for the HTTP snapshot"
         );
+        assert!(
+            events.next().await.is_none(),
+            "case the snapshot-required answer ends the stream"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_resume_at_the_head_answers_only_the_marker_and_stays_open() {
+        let (_dir, ctx) = context_with_shell_database();
+        let head = ctx
+            .pool
+            .read(|conn| t3_sqlite::queries::shell::latest_application_sequence(conn))
+            .await
+            .expect("head");
+        assert!(head > 0, "case the golden database carries events");
+        let router = rpc_router(&ctx);
+        let handler = match router.get(ORCHESTRATION_SUBSCRIBE_SHELL).expect("handler") {
+            t3_rpc::server::RpcHandler::Stream(handler) => handler,
+            t3_rpc::server::RpcHandler::Unary(_) => panic!("case subscribeShell is a stream"),
+        };
+        let mut events = handler(request_context(json!({
+            "afterSequence": head,
+            "requestCompletionMarker": true,
+        })));
+        let first = tokio::time::timeout(std::time::Duration::from_secs(10), events.next())
+            .await
+            .expect("marker arrives")
+            .expect("marker")
+            .expect("marker is a value");
+        assert_eq!(
+            first,
+            json!({ "kind": "synchronized" }),
+            "case a cursor at the head sends no snapshot"
+        );
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), events.next())
+                .await
+                .is_err(),
+            "case the resumed stream stays pending"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stale_cursor_without_fallback_answers_the_snapshot_and_the_marker() {
+        let (_dir, ctx) = context_with_shell_database();
+        let head = ctx
+            .pool
+            .read(|conn| t3_sqlite::queries::shell::latest_application_sequence(conn))
+            .await
+            .expect("head");
+        let router = rpc_router(&ctx);
+        let handler = match router.get(ORCHESTRATION_SUBSCRIBE_SHELL).expect("handler") {
+            t3_rpc::server::RpcHandler::Stream(handler) => handler,
+            t3_rpc::server::RpcHandler::Unary(_) => panic!("case subscribeShell is a stream"),
+        };
+        let mut events = handler(request_context(json!({
+            "afterSequence": head - 1,
+            "requestCompletionMarker": true,
+        })));
+        let first = tokio::time::timeout(std::time::Duration::from_secs(10), events.next())
+            .await
+            .expect("first event arrives")
+            .expect("first event")
+            .expect("first event is a value");
+        assert_eq!(
+            first["kind"],
+            json!("snapshot"),
+            "case the stale cursor gets a snapshot, got {}",
+            first["kind"]
+        );
+        let second = tokio::time::timeout(std::time::Duration::from_secs(10), events.next())
+            .await
+            .expect("marker arrives")
+            .expect("marker")
+            .expect("marker is a value");
+        assert_eq!(
+            second,
+            json!({ "kind": "synchronized" }),
+            "case the marker follows the snapshot"
+        );
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), events.next())
+                .await
+                .is_err(),
+            "case the stream stays pending"
+        );
+    }
+
+    #[tokio::test]
+    async fn subscribe_shell_payloads_are_validated_against_their_schema() {
+        let (_dir, ctx) = context_with_shell_database();
+        let router = rpc_router(&ctx);
+        let accepted: Vec<Value> = vec![
+            json!({}),
+            json!({ "httpSnapshotFallback": true, "afterSequence": 0 }),
+            json!({ "knownProjectIdentities": "abc", "omitIdleSubagents": false }),
+            json!({ "omitOlderSettled": true, "requestCompletionMarker": true }),
+        ];
+        let rejected: Vec<Value> = vec![
+            json!({ "afterSequence": -1 }),
+            json!({ "afterSequence": 1.5 }),
+            json!({ "httpSnapshotFallback": false }),
+            json!({ "afterSequence": null }),
+            json!({ "omitIdleSubagents": null }),
+            json!({ "knownProjectIdentities": null }),
+        ];
+        let mut checked = 0;
+        for payload in accepted {
+            assert!(
+                router
+                    .validate(ORCHESTRATION_SUBSCRIBE_SHELL, &payload)
+                    .is_ok(),
+                "case {payload} is accepted"
+            );
+            checked += 1;
+        }
+        for payload in rejected {
+            assert!(
+                router
+                    .validate(ORCHESTRATION_SUBSCRIBE_SHELL, &payload)
+                    .is_err(),
+                "case {payload} is rejected"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 10, "case every payload shape was checked");
     }
 
     #[tokio::test]
