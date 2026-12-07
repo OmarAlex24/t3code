@@ -7,6 +7,8 @@ use std::future::Future;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
+use tokio::task::JoinSet;
+
 use serde_json::Value;
 use t3_orchestrator::effect_worker::{EffectExecutor, OutboxEffect};
 use t3_orchestrator::event_sink;
@@ -25,6 +27,34 @@ use crate::traits::{
 const START_EFFECT: &str = "provider-turn.start";
 const INTERRUPT_EFFECT: &str = "provider-turn.interrupt";
 
+/// The running turn of one run: how its interrupt reaches the driver, and the ids a
+/// `provider-turn.interrupt` payload carries.
+struct ActiveTurn {
+    /// Flips the driver's cooperative interrupt flag.
+    interrupt: watch::Sender<bool>,
+    /// The run's provider thread id, from the run record of the planning projection.
+    provider_thread_id: String,
+    /// The projected provider turn id, set when the turn starts.
+    provider_turn_id: Option<String>,
+}
+
+/// The lock that keeps a poisoned lock from failing a turn.
+fn lock_or_recover<T>(mutex: &StdMutex<T>) -> Result<std::sync::MutexGuard<'_, T>, String> {
+    mutex
+        .lock()
+        .map_err(|_| "the interrupt registry is poisoned".to_owned())
+}
+
+/// A registry lock that treats a poisoned mutex as a healthy one: the map is still consistent.
+fn recover<'a, T>(
+    locked: Result<
+        std::sync::MutexGuard<'a, T>,
+        std::sync::PoisonError<std::sync::MutexGuard<'a, T>>,
+    >,
+) -> std::sync::MutexGuard<'a, T> {
+    locked.unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Runs provider turn effects against the registered drivers and commits their projected events.
 ///
 /// `provider-turn.start` loads the thread projection, rebuilds the `ProviderTurnRequest`, drives
@@ -35,7 +65,8 @@ pub struct ProviderEffectExecutor<S: RuntimeEventSink> {
     pool: Arc<SqlitePool>,
     sink: Arc<S>,
     clock: Arc<dyn Fn() -> String + Send + Sync>,
-    interrupts: Arc<StdMutex<HashMap<String, watch::Sender<bool>>>>,
+    interrupts: Arc<StdMutex<HashMap<String, ActiveTurn>>>,
+    tasks: Arc<StdMutex<JoinSet<()>>>,
     replay_chunk_delay: Option<Duration>,
 }
 
@@ -46,12 +77,13 @@ impl<S: RuntimeEventSink> Clone for ProviderEffectExecutor<S> {
             sink: self.sink.clone(),
             clock: self.clock.clone(),
             interrupts: self.interrupts.clone(),
+            tasks: self.tasks.clone(),
             replay_chunk_delay: self.replay_chunk_delay,
         }
     }
 }
 
-impl<S: RuntimeEventSink> ProviderEffectExecutor<S> {
+impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
     /// Builds an executor over `pool`, committing through `sink` and stamping with `clock`.
     pub fn new(
         pool: Arc<SqlitePool>,
@@ -63,7 +95,15 @@ impl<S: RuntimeEventSink> ProviderEffectExecutor<S> {
             sink,
             clock,
             interrupts: Arc::new(StdMutex::new(HashMap::new())),
+            tasks: Arc::new(StdMutex::new(JoinSet::new())),
             replay_chunk_delay: None,
+        }
+    }
+
+    /// Aborts every spawned turn task, so a server shutdown leaves no turn behind.
+    pub fn shutdown(&self) {
+        if let Ok(mut tasks) = self.tasks.lock() {
+            tasks.abort_all();
         }
     }
 
@@ -90,7 +130,7 @@ impl<S: RuntimeEventSink> ProviderEffectExecutor<S> {
             })
             .await
             .map_err(|error| error.to_string())?
-            .ok_or_else(|| format!("thread {thread_id} has no projection"))?;
+            .ok_or_else(|| state_missing(&format!("thread {thread_id} has no projection")))?;
         let worktree = projection
             .get("thread")
             .and_then(|thread| thread.get("worktreePath"))
@@ -118,22 +158,32 @@ impl<S: RuntimeEventSink> ProviderEffectExecutor<S> {
             }
         };
         let turn_request = build_turn_request(&projection, &thread_id, &run_id, cwd)?;
+        let provider_thread_id = projection
+            .get("runs")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|run| run.get("id").and_then(Value::as_str) == Some(run_id.as_str()))
+            .and_then(|run| run.get("providerThreadId"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
 
-        let (events_tx, mut events_rx) = mpsc::unbounded_channel::<ProviderRuntimeEvent>();
+        let (events_tx, events_rx) = mpsc::unbounded_channel::<ProviderRuntimeEvent>();
         let (interrupt_tx, interrupt_rx) = watch::channel(false);
-        self.interrupts
-            .lock()
-            .map_err(|_| "the interrupt registry is poisoned".to_owned())?
-            .insert(run_id.clone(), interrupt_tx);
-        let mut projector = crate::events::TurnProjector::new(
-            turn_request.clone(),
-            Box::new(id_allocator(run_id.clone())),
-            self.clock.clone(),
+        lock_or_recover(&self.interrupts)?.insert(
+            run_id.clone(),
+            ActiveTurn {
+                interrupt: interrupt_tx,
+                provider_thread_id: provider_thread_id.clone(),
+                provider_turn_id: None,
+            },
         );
 
         let replay_chunk_delay = self.replay_chunk_delay;
+        let request_for_driver = turn_request.clone();
         let driver_task = tokio::spawn(async move {
-            let driver = match turn_request.driver.as_str() {
+            let driver = match request_for_driver.driver.as_str() {
                 DEV_REPLAY_DRIVER => match replay_chunk_delay {
                     Some(delay) => ReplayDriver::new().with_chunk_delay(delay),
                     None => ReplayDriver::new(),
@@ -144,49 +194,63 @@ impl<S: RuntimeEventSink> ProviderEffectExecutor<S> {
                     )));
                 }
             };
-            driver.run_turn(turn_request, events_tx, interrupt_rx).await
+            driver
+                .run_turn(request_for_driver.clone(), events_tx, interrupt_rx)
+                .await
         });
-        // A dropped turn (worker shutdown) aborts its driver and forgets its interrupt.
-        let _guard = TurnGuard {
-            interrupts: Arc::clone(&self.interrupts),
-            run_id: run_id.clone(),
-            driver: driver_task.abort_handle(),
-        };
-        let mut outcome = Ok(());
-        while let Some(event) = events_rx.recv().await {
-            let events = projector.project(&event);
-            if events.is_empty() {
-                continue;
-            }
-            if let Err(error) = self.sink.commit(&thread_id, events).await {
-                driver_task.abort();
-                outcome = Err(error.to_string());
-                break;
-            }
-        }
-        match driver_task.await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => outcome = Err(error.to_string()),
-            Err(error) => {
-                outcome = Err(ProviderError::Transport(error.to_string()).to_string());
-            }
-        }
-        outcome
+
+        // The effect settles now: the turn outlives the effect, so a later `provider-turn.interrupt`
+        // of the same thread stays claimable.
+        let mut tasks = lock_or_recover(&self.tasks)?;
+        // Reap finished turns so a long server never grows the set.
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn(drive_turn(
+            TurnDrive {
+                sink: Arc::clone(&self.sink),
+                interrupts: Arc::clone(&self.interrupts),
+                clock: Arc::clone(&self.clock),
+                thread_id,
+                run_id,
+                request: turn_request,
+            },
+            events_rx,
+            driver_task,
+        ));
+        Ok(())
     }
 
     fn interrupt_turn(&self, effect: &OutboxEffect) -> Result<(), String> {
-        let run_id = effect
-            .request
+        let request = &effect.request;
+        let run_id = request
             .get("runId")
             .and_then(Value::as_str)
-            .ok_or_else(|| "provider-turn.interrupt effect has no runId".to_owned())?;
-        let interrupts = self
-            .interrupts
-            .lock()
-            .map_err(|_| "the interrupt registry is poisoned".to_owned())?;
-        match interrupts.get(run_id) {
-            Some(sender) => {
-                let _ = sender.send(true);
+            .map(str::to_owned);
+        let provider_turn_id = request
+            .get("providerTurnId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let provider_thread_id = request
+            .get("providerThreadId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let interrupts = lock_or_recover(&self.interrupts)?;
+        // TS plans an interrupt with the provider ids only; the run id is the explicit form.
+        let target = if let Some(run_id) = &run_id {
+            interrupts.get(run_id)
+        } else if let Some(provider_turn_id) = &provider_turn_id {
+            interrupts
+                .values()
+                .find(|turn| turn.provider_turn_id.as_deref() == Some(provider_turn_id.as_str()))
+        } else if let Some(provider_thread_id) = &provider_thread_id {
+            interrupts
+                .values()
+                .find(|turn| &turn.provider_thread_id == provider_thread_id)
+        } else {
+            None
+        };
+        match target {
+            Some(turn) => {
+                let _ = turn.interrupt.send(true);
                 Ok(())
             }
             None => Err(ProviderError::TurnNotActive.to_string()),
@@ -194,15 +258,104 @@ impl<S: RuntimeEventSink> ProviderEffectExecutor<S> {
     }
 }
 
-/// Ends a turn's bookkeeping however the turn ends, including when its future is dropped.
+/// Everything one spawned turn needs: the shared sinks, its thread, run and driver request.
+struct TurnDrive<S: RuntimeEventSink> {
+    sink: Arc<S>,
+    interrupts: Arc<StdMutex<HashMap<String, ActiveTurn>>>,
+    clock: Arc<dyn Fn() -> String + Send + Sync>,
+    thread_id: String,
+    run_id: String,
+    request: ProviderTurnRequest,
+}
+
+/// Drives one turn off the effect worker: projects, commits and then settles the thread.
+async fn drive_turn<S: RuntimeEventSink>(
+    drive: TurnDrive<S>,
+    mut events: mpsc::UnboundedReceiver<ProviderRuntimeEvent>,
+    driver_task: tokio::task::JoinHandle<Result<(), ProviderError>>,
+) {
+    let TurnDrive {
+        sink,
+        interrupts,
+        clock,
+        thread_id,
+        run_id,
+        request,
+    } = drive;
+    // Aborting the task (a server shutdown) drops this guard, which forgets the active turn.
+    let guard = TurnGuard {
+        interrupts: Arc::clone(&interrupts),
+        run_id: run_id.clone(),
+        driver: driver_task.abort_handle(),
+    };
+    let mut projector = crate::events::TurnProjector::new(
+        request.clone(),
+        Box::new(id_allocator(run_id.clone())),
+        clock,
+    );
+    let mut terminal = false;
+    let mut outcome = Ok(());
+    while let Some(event) = events.recv().await {
+        if matches!(
+            event,
+            ProviderRuntimeEvent::TurnCompleted { .. }
+                | ProviderRuntimeEvent::TurnInterrupted
+                | ProviderRuntimeEvent::TurnFailed { .. }
+        ) {
+            terminal = true;
+        }
+        if let ProviderRuntimeEvent::TurnStarted { native_turn_id } = &event {
+            let turn_id = crate::events::join_id(
+                "provider-turn",
+                &["provider", &request.driver, "native-turn", native_turn_id],
+            );
+            let mut interrupts = recover(interrupts.lock());
+            if let Some(turn) = interrupts.get_mut(&run_id) {
+                turn.provider_turn_id = Some(turn_id);
+            }
+        }
+        let events = projector.project(&event);
+        if events.is_empty() {
+            continue;
+        }
+        if let Err(error) = sink.commit(&thread_id, events).await {
+            driver_task.abort();
+            outcome = Err(error.to_string());
+            break;
+        }
+    }
+    match driver_task.await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => outcome = Err(error.to_string()),
+        Err(error) => {
+            outcome = Err(ProviderError::Transport(error.to_string()).to_string());
+        }
+    }
+    // A turn that died before its terminal event would leave the run `running` forever.
+    if let Some(message) = outcome.clone().err() {
+        if terminal {
+            tracing::warn!(target: "t3_provider::bridge", "turn {run_id} failed after its terminal event: {message}");
+        } else {
+            let failed = projector.project(&ProviderRuntimeEvent::TurnFailed { message });
+            if let Err(error) = sink.commit(&thread_id, failed).await {
+                tracing::warn!(target: "t3_provider::bridge", "the synthetic turn failure of {run_id} did not commit: {error}");
+            }
+        }
+    }
+    drop(guard);
+    sink.turn_settled(&thread_id).await;
+}
+
+/// Forgets a turn's registry entry however the turn ends, including when its task is aborted.
 struct TurnGuard {
-    interrupts: Arc<StdMutex<HashMap<String, watch::Sender<bool>>>>,
+    interrupts: Arc<StdMutex<HashMap<String, ActiveTurn>>>,
     run_id: String,
     driver: tokio::task::AbortHandle,
 }
 
 impl Drop for TurnGuard {
     fn drop(&mut self) {
+        // The driver runs on its own task, so an aborted drive must stop it explicitly.
         self.driver.abort();
         if let Ok(mut interrupts) = self.interrupts.lock() {
             interrupts.remove(&self.run_id);
@@ -210,7 +363,14 @@ impl Drop for TurnGuard {
     }
 }
 
-impl<S: RuntimeEventSink> EffectExecutor for ProviderEffectExecutor<S> {
+/// The failure text the EffectWorker treats as "the run's state row is gone" (never retried).
+fn state_missing(message: &str) -> String {
+    format!("{PROVIDER_TURN_START_STATE_MISSING}: {message}")
+}
+
+const PROVIDER_TURN_START_STATE_MISSING: &str = "ProviderTurnStartRunStateMissingError";
+
+impl<S: RuntimeEventSink + 'static> EffectExecutor for ProviderEffectExecutor<S> {
     fn execute(
         &self,
         effect: &OutboxEffect,
@@ -242,7 +402,7 @@ fn build_turn_request(
     let thread = projection
         .get("thread")
         .and_then(Value::as_object)
-        .ok_or_else(|| format!("thread {thread_id} has no projection"))?;
+        .ok_or_else(|| state_missing(&format!("thread {thread_id} has no projection")))?;
     let provider_instance_id = thread
         .get("providerInstanceId")
         .and_then(Value::as_str)
@@ -255,12 +415,14 @@ fn build_turn_request(
     let runs = projection
         .get("runs")
         .and_then(Value::as_array)
-        .ok_or_else(|| format!("run {run_id} is not in the thread projection"))?;
+        .ok_or_else(|| state_missing(&format!("run {run_id} is not in the thread projection")))?;
     if !runs
         .iter()
         .any(|run| run.get("id").and_then(Value::as_str) == Some(run_id))
     {
-        return Err(format!("run {run_id} is not in the thread projection"));
+        return Err(state_missing(&format!(
+            "run {run_id} is not in the thread projection"
+        )));
     }
     let input_text = projection
         .get("turnItems")

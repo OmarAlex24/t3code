@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::traits::{ProviderRuntimeEvent, ProviderTurnRequest};
 
 /// `IdAllocator.joinId`: the prefix, then every part `encodeURIComponent`-ed, joined by `:`.
-fn join_id(prefix: &str, parts: &[&str]) -> String {
+pub(crate) fn join_id(prefix: &str, parts: &[&str]) -> String {
     let mut id = prefix.to_owned();
     for part in parts {
         id.push(':');

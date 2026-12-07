@@ -1057,6 +1057,23 @@ fn plan_command(
     now: &str,
     workspace_cwd: Option<&str>,
 ) -> Result<Decision, OrchestratorError> {
+    let decision = plan_with_ids(state, workspace_cwd, now, |state, context| {
+        decide(state, command, context).map(Some)
+    })?
+    .ok_or_else(|| OrchestratorError::Unsupported {
+        command_type: String::new(),
+        detail: "no plan".to_owned(),
+    })?;
+    Ok(decision)
+}
+
+/// Plans with a planner that reports missing ids, allocating each one it names.
+fn plan_with_ids(
+    state: &ThreadState,
+    workspace_cwd: Option<&str>,
+    now: &str,
+    plan: impl Fn(&ThreadState, &ReducerContext) -> Result<Option<Decision>, OrchestratorError>,
+) -> Result<Option<Decision>, OrchestratorError> {
     let mut event_ids = Vec::new();
     let mut effect_ids = Vec::new();
     for _attempt in 0..MAX_PLANNED_IDS {
@@ -1067,7 +1084,7 @@ fn plan_command(
             provider_drivers: t3_provider::registry::provider_drivers(),
             workspace_cwd: workspace_cwd.map(str::to_owned),
         };
-        match decide(state, command, &context) {
+        match plan(state, &context) {
             Ok(decision) => return Ok(decision),
             // Only the two id shapes read this way; every other failure is the command's own.
             Err(OrchestratorError::MissingContext(detail)) => {
@@ -1085,6 +1102,82 @@ fn plan_command(
     Err(OrchestratorError::MissingContext(
         "an id count the command's events fit".to_owned(),
     ))
+}
+
+/// Starts the thread's next queued run as a system decision (`startNextQueuedRun`): plans it,
+/// commits it through the event sink under the dispatch lock, publishes the thread's shell items
+/// and wakes the EffectWorker loops. A failure is reported as text; the caller only logs it.
+pub(crate) async fn start_next_queued_run(
+    ctx: &ServerContext,
+    thread_id: &str,
+) -> Result<(), String> {
+    let _dispatch = ctx.shell_bus.dispatch().await;
+    let thread_id = thread_id.to_owned();
+    let state = ThreadState {
+        thread: planning_projection(ctx, &thread_id)
+            .await
+            .map_err(|failure| format!("{failure:?}"))?,
+    };
+    let now = now_iso().map_err(|error| error.to_string())?;
+    let Some(plan) = plan_with_ids(&state, None, &now, |state, context| {
+        t3_orchestrator::reducer::start_next_queued_run(state, context)
+    })
+    .map_err(|error| error.to_string())?
+    else {
+        return Ok(());
+    };
+    let Some(effect) = plan.effects.first() else {
+        return Ok(());
+    };
+    let command_id = effect
+        .get("commandId")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| "the planned queued start carries no command id".to_string())?;
+    let thread_id = effect
+        .get("threadId")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or(thread_id);
+    let committed = ctx
+        .pool
+        .write(move |conn| {
+            let committed_after = t3_sqlite::queries::shell::latest_application_sequence(conn)?;
+            let outcome = t3_orchestrator::event_sink::commit_command(
+                conn,
+                &CommitCommandInput {
+                    command_id,
+                    thread_id: thread_id.clone(),
+                    command_type: "message.dispatch".to_owned(),
+                    accepted_at: now.clone(),
+                    events: plan.events.clone(),
+                    effects: plan.effects.clone(),
+                },
+                &now,
+            )
+            .map_err(|error| sink_write_failure(&error))?;
+            let items = if outcome.committed {
+                let sequence = outcome
+                    .stored_events
+                    .last()
+                    .map_or(outcome.receipt.result_sequence, |stored| stored.sequence);
+                t3_sqlite::queries::shell::thread_shells(conn, std::slice::from_ref(&thread_id))?
+                    .into_iter()
+                    .map(|shell| thread_shell_item(&shell, sequence))
+                    .collect::<Vec<Value>>()
+            } else {
+                Vec::new()
+            };
+            Ok((committed_after, items))
+        })
+        .await
+        .map_err(|error: SqliteError| error.to_string())?;
+    let (committed_after, items) = committed;
+    ctx.shell_bus
+        .publish_after(Some(committed_after), &items)
+        .await;
+    ctx.effects_available.notify_waiters();
+    Ok(())
 }
 
 /// One planned id: an allocator failure reads like a context failure the reducer reports.

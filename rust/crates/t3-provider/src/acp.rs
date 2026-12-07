@@ -60,8 +60,17 @@ pub enum AcpIncoming {
     },
 }
 
-type PendingRequests =
-    Arc<std::sync::Mutex<HashMap<i64, oneshot::Sender<Result<Value, AcpError>>>>>;
+/// The pending table plus the connection's closed flag, guarded by one lock so a request can
+/// never be inserted after the reader drained the table.
+#[derive(Default)]
+struct PendingState {
+    /// `true` once the reader saw EOF: no new request may be inserted.
+    closed: bool,
+    /// Requests awaiting their response, by JSON-RPC id.
+    requests: HashMap<i64, oneshot::Sender<Result<Value, AcpError>>>,
+}
+
+type PendingRequests = Arc<std::sync::Mutex<PendingState>>;
 
 /// One spawned ACP agent: JSON-RPC 2.0 over newline-delimited stdio.
 pub struct AcpConnection {
@@ -71,12 +80,19 @@ pub struct AcpConnection {
     next_id: Arc<AtomicI64>,
     pending: PendingRequests,
     reader: Option<tokio::task::JoinHandle<()>>,
+    stderr: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Drop for AcpConnection {
     fn drop(&mut self) {
+        if let Some(reader) = self.reader.take() {
+            reader.abort();
+        }
+        if let Some(stderr) = self.stderr.take() {
+            stderr.abort();
+        }
         // The child leads its own process group (`process_group(0)`), so killing the group takes
-        // every grandchild with it.
+        // every grandchild with it. `shutdown` cleared the pid, so a reaped child is not signalled.
         if let Some(pid) = self.pid {
             let _ = nix::sys::signal::killpg(
                 nix::unistd::Pid::from_raw(i32::try_from(pid).unwrap_or(i32::MAX)),
@@ -127,41 +143,53 @@ impl AcpConnection {
         let stderr = child.stderr.take();
 
         let (incoming_tx, incoming_rx) = mpsc::unbounded_channel();
-        let pending: PendingRequests = Arc::new(std::sync::Mutex::new(HashMap::new()));
+        let pending: PendingRequests = Arc::new(std::sync::Mutex::new(PendingState::default()));
 
         // Drain stderr so a chatty agent never blocks on a full pipe.
-        if let Some(stderr) = stderr {
+        let stderr_task = stderr.map(|stderr| {
             tokio::spawn(async move {
                 let mut stderr = BufReader::new(stderr);
-                let mut line = String::new();
+                let mut buf = Vec::new();
                 loop {
-                    line.clear();
-                    match stderr.read_line(&mut line).await {
+                    buf.clear();
+                    // A lossy read keeps invalid bytes from ending the drainer.
+                    match stderr.read_until(b'\n', &mut buf).await {
                         Ok(0) | Err(_) => break,
                         Ok(_) => {
-                            let trimmed = line.trim_end();
+                            let trimmed = String::from_utf8_lossy(&buf);
+                            let trimmed = trimmed.trim_end();
                             if !trimmed.is_empty() {
                                 tracing::debug!(target: "t3_provider::acp", "{trimmed}");
                             }
                         }
                     }
                 }
-            });
-        }
+            })
+        });
 
         let reader_pending = pending.clone();
         let reader = tokio::spawn(async move {
-            let mut lines = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Some(message) = parse_line(&line) {
-                    route_message(&message, &incoming_tx, &reader_pending);
+            let mut stdout = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                // `read_until` keeps an invalid byte from ending the connection: the lossy
+                // conversion turns it into a replacement character on one line.
+                match stdout.read_until(b'\n', &mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if let Some(message) = parse_line(&String::from_utf8_lossy(&buf)) {
+                            route_message(&message, &incoming_tx, &reader_pending);
+                        }
+                    }
                 }
             }
-            // EOF: every pending request fails with `Closed`.
+            // EOF: no later request may be inserted, and every pending one fails with `Closed`.
             let mut pending = reader_pending
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for (_, sender) in pending.drain() {
+            pending.closed = true;
+            for (_, sender) in pending.requests.drain() {
                 let _ = sender.send(Err(AcpError::Closed));
             }
         });
@@ -174,6 +202,7 @@ impl AcpConnection {
                 next_id: Arc::new(AtomicI64::new(0)),
                 pending,
                 reader: Some(reader),
+                stderr: stderr_task,
             },
             incoming_rx,
         ))
@@ -187,10 +216,27 @@ impl AcpConnection {
     pub fn request(&self, method: &str, params: Value) -> PendingRequest {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
         let (sender, receiver) = oneshot::channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(id, sender);
+        // The reader's EOF drain and this insert share one lock, so a request can never be
+        // registered after the drain and wait forever.
+        let closed = {
+            let mut pending = self
+                .pending
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if pending.closed {
+                drop(sender.send(Err(AcpError::Closed)));
+                true
+            } else {
+                pending.requests.insert(id, sender);
+                false
+            }
+        };
+        if closed {
+            return PendingRequest {
+                stage: Stage::Reading,
+                receiver,
+            };
+        }
         let mut root = serde_json::Map::new();
         root.insert("jsonrpc".to_owned(), json!("2.0"));
         root.insert("id".to_owned(), json!(id));
@@ -222,6 +268,7 @@ impl AcpConnection {
                     pending
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .requests
                         .remove(&id);
                     Err(error)
                 }
@@ -269,9 +316,22 @@ impl AcpConnection {
         if let Some(mut child) = self.child.take() {
             let _ = child.wait().await;
         }
+        // The pid is reaped now: neither `Drop` nor a late task may signal it again.
+        self.pid = None;
         if let Some(reader) = self.reader.take() {
+            reader.abort();
             let _ = reader.await;
         }
+        if let Some(stderr) = self.stderr.take() {
+            stderr.abort();
+            let _ = stderr.await;
+        }
+    }
+
+    /// The agent's process id, `None` before it spawns or after [`Self::shutdown`] reaped it.
+    #[must_use]
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
     }
 
     fn kill_group(&mut self) {
@@ -342,7 +402,7 @@ fn route_message(
                 let mut pending = pending
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                pending.remove(&request_id)
+                pending.requests.remove(&request_id)
             };
             let Some(sender) = sender else { return };
             let result = if let Some(error) = message.get("error") {
