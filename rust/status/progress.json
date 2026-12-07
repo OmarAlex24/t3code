@@ -2,16 +2,15 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-07T08:57:56Z",
+  "updatedAt": "2026-12-07T10:32:39Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "06f2058d54"
+    "commit": "8496fa31ab"
   },
   "current": {
-    "phase": "F3",
-    "wave": "3A"
+    "phase": "F3"
   },
   "phases": [
     {
@@ -975,7 +974,7 @@
       "status": "in_progress",
       "title": "Providers/CLI",
       "weight": 20,
-      "summary": "Wave 3A: the first live agent turn in Rust, PTY terminals, VCS and workspace files; 33 live RPCs.",
+      "summary": "Wave 3A sealed: the first live agent turn in Rust, PTY terminals, VCS and workspace files (33 live RPCs); adversarial review 3A closed 6 P0 + 10 P1 + 4 P2.",
       "waves": [
         {
           "id": "3A",
@@ -984,8 +983,28 @@
           "closedAt": "2026-12-07T08:57:56Z",
           "review": {
             "id": "adversarial-3a",
-            "status": "pending",
-            "reviewer": "Gemini 4 Neon (cross-provider)"
+            "status": "done",
+            "reviewer": "Gemini 4 Neon (cross-provider)",
+            "reviewedCommit": "3302f777e3",
+            "p0Closed": 6,
+            "p1Closed": 10,
+            "p2Closed": 4,
+            "closedIn": [
+              "679c290e19",
+              "fad1524ec2",
+              "85508a08a5",
+              "7bae460086",
+              "8496fa31ab"
+            ],
+            "evidence": [
+              "6 P0 + 10 P1 + 4 P2 closed, each with a regression test, plus 12 new live E2E checks (110/110 against the live binary)",
+              "P0: projects.writeFile rejects .git reached through a workspace symlink (canonical real target plus the TS inGitFolder ancestor walk) and any cwd outside KnownWorkspaces (project roots, managed worktrees, thread worktrees); searchContents and listEntries refuse symlinks out of the root, .git, FIFOs and files over 1 MiB; searchContents(wholeWord) checks word boundaries on UTF-8 byte offsets, so \"éé needle world\" no longer panics the server task; provider-turn.start settles once the turn is launched on a supervised JoinSet, so provider-turn.interrupt with the TS {providerSessionId, providerThreadId, providerTurnId} payload is claimable mid-turn (4-worker test); AcpConnection fails requests after stdout EOF with Closed under the same lock as pending and reads stdout/stderr lossily",
+              "P1: queue_after_active runs are promoted when the active turn settles (start_next_queued_run, command:system:start-queued:<run>); thread.delete/archive terminal.cleanup closes the thread's shells and the other cleanup effects settle instead of burning 5 retries; missing run state dead-letters as ProviderTurnStartRunStateMissingError; attach/observe end right after closed, honor maxHistoryBytes/supportsSnapshotSequenceState, and terminal.open restarts on a new cwd/env/worktreePath and resizes on a new grid; reader_done resets on restart and reaped pids are cleared; the baseline closing_a_terminal_kills_its_background_jobs test passes; refreshStatus keeps rename origPath and -M numstat and drops the non-contract status key; refreshBranch answers void on non-repos; listRefs honors includeMatchingRemoteRefs; createWorktree validates first, honors baseRefName and leaks no branch; browse lists directories only; listEntries(\"\") lists the root and omits ignored:false; searchEntries kind/imageOnly filter empty queries; getMetadata/readFile hide statev2.sqlite and secrets",
+              "P2: searchContents skips NUL files and readFile(allowMissing) no longer masks dangling symlinks or EACCES, omitting exists on found files; vcs.removeWorktree(\"--force\") and non-worktree paths fail; terminal open/attach/write/resize/clear run in spawn_blocking and drop events at or below the snapshot sequence; AcpConnection clears its pid after wait and aborts reader and stderr tasks on drop",
+              "E2E: 110/110 checks against the live binary, 12 new; against 3302f777e3 the gitlink and unregistered-cwd writes succeed and the run aborts when searchContents(wholeWord) panics the server task (\"end byte index 3 is not a char boundary\")",
+              "Coordinator: 38 of 3575 lines (3 fixes listed as escalations); one hung acp_transport test binary in the provider lane was stopped so the worker could see the failure"
+            ],
+            "closedAt": "2026-12-07T10:32:39Z"
           },
           "tickets": [
             {
@@ -1047,6 +1066,121 @@
                 "total": 20
               },
               "status": "done"
+            },
+            {
+              "id": "R3A-PROVIDER",
+              "title": "Review 3A fixes: non-blocking provider-turn.start so interrupts (TS payload, no runId) are claimable, ACP closed-state and lossy UTF-8 reader, queued-run promotion, thread.delete cleanup effects, ACP pid/task hygiene",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-provider, t3-orchestrator, t3-server",
+              "commit": "7bae460086",
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 137,
+                "toolCalls": 140,
+                "inputTokens": 160363,
+                "outputTokens": 51059,
+                "reasoningTokens": 13753,
+                "cacheReadTokens": 8292896,
+                "promptCacheHitRatio": 0.981,
+                "wallSeconds": 2736,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 1254,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "review-fix",
+                "lines": 8,
+                "summary": "the driver task now aborts with its drive on shutdown (the JoinSet only held the drive), and an interrupt naming no run, turn or provider thread matches nothing"
+              }
+            },
+            {
+              "id": "R3A-PTY",
+              "title": "Review 3A fixes: attach/observe end after close, maxHistoryBytes and snapshot-floor dedupe, open restarts on a new cwd/env and resizes, PTY I/O in spawn_blocking, reader flag reset and reaped pid cleared, baseline background-jobs test fixed",
+              "status": "done",
+              "worker": "pi-2",
+              "crate": "t3-pty, t3-server",
+              "commit": "fad1524ec2",
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 93,
+                "toolCalls": 94,
+                "inputTokens": 145272,
+                "outputTokens": 60405,
+                "reasoningTokens": 25472,
+                "cacheReadTokens": 6134208,
+                "promptCacheHitRatio": 0.977,
+                "wallSeconds": 1981,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 721,
+              "escalation": null
+            },
+            {
+              "id": "R3A-VCS",
+              "title": "Review 3A fixes: porcelain v2 rename origPath and -M numstat triples, no non-contract status key, refreshBranch on non-repos, includeMatchingRemoteRefs, atomic createWorktree honoring baseRefName, removeWorktree rejects non-worktrees",
+              "status": "done",
+              "worker": "pi-3",
+              "crate": "t3-git, t3-server",
+              "commit": "679c290e19",
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 47,
+                "toolCalls": 52,
+                "inputTokens": 75185,
+                "outputTokens": 21038,
+                "reasoningTokens": 5262,
+                "cacheReadTokens": 2433696,
+                "promptCacheHitRatio": 0.97,
+                "wallSeconds": 934,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 627,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "review-fix",
+                "lines": 5,
+                "summary": "vcs.refreshBranch answers void on the wire (ws.ts Effect.asVoid); the worker had made it return the branch status"
+              }
+            },
+            {
+              "id": "R3A-FILES",
+              "title": "Review 3A fixes: .git through symlinks, KnownWorkspaces on writeFile, searchContents containment/FIFO/size/NUL, wholeWord byte offsets, browse directories only, listEntries root and ignored omission, searchEntries kind filters, server-internal paths, allowMissing parity",
+              "status": "done",
+              "worker": "pi-4",
+              "crate": "t3-server",
+              "commit": "85508a08a5",
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 60,
+                "toolCalls": 72,
+                "inputTokens": 140887,
+                "outputTokens": 60014,
+                "reasoningTokens": 30048,
+                "cacheReadTokens": 3906528,
+                "promptCacheHitRatio": 0.965,
+                "wallSeconds": 1787,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 935,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "review-fix",
+                "lines": 25,
+                "summary": "an unknown workspace answers ProjectWriteFileError with failure workspace_path_outside_root, the ws.ts mapping, not a bare UnknownWorkspaceError"
+              }
             }
           ]
         }
@@ -1097,17 +1231,17 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 472,
-      "total": 472
+      "passed": 506,
+      "total": 506
     },
     "goldenVectors": {
       "passed": 15247,
       "total": 15247
     },
-    "localShare": 0.911,
+    "localShare": 0.915,
     "e2eChecks": {
-      "passed": 98,
-      "total": 98,
+      "passed": 110,
+      "total": 110,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     }
   },
@@ -1119,15 +1253,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 472,
+    "rustTestsPassing": 506,
     "rustTestBinaries": 47,
     "goldenFixtureFiles": 21,
     "goldenFixtureFilesVerified": 21,
     "goldenCasesVerified": 15247,
-    "rustLinesInCrates": 73681,
-    "rustLinesByPiWorkers": 64415,
-    "rustLinesByCoordinator": 6255,
-    "piShareOfRustLines": 0.911,
+    "rustLinesInCrates": 76844,
+    "rustLinesByPiWorkers": 67952,
+    "rustLinesByCoordinator": 6293,
+    "piShareOfRustLines": 0.915,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -1770,6 +1904,58 @@
         "modelMs": 3188689,
         "lastExitCode": 0,
         "cacheHitRatio": 0.97
+      },
+      "R3A-PROVIDER": {
+        "attempts": 1,
+        "turns": 137,
+        "toolCalls": 140,
+        "inputTokens": 160363,
+        "outputTokens": 51059,
+        "cacheReadTokens": 8292896,
+        "reasoningTokens": 13753,
+        "wallSeconds": 2736,
+        "modelMs": 1256349,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.981
+      },
+      "R3A-PTY": {
+        "attempts": 1,
+        "turns": 93,
+        "toolCalls": 94,
+        "inputTokens": 145272,
+        "outputTokens": 60405,
+        "cacheReadTokens": 6134208,
+        "reasoningTokens": 25472,
+        "wallSeconds": 1981,
+        "modelMs": 1571313,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.977
+      },
+      "R3A-VCS": {
+        "attempts": 1,
+        "turns": 47,
+        "toolCalls": 52,
+        "inputTokens": 75185,
+        "outputTokens": 21038,
+        "cacheReadTokens": 2433696,
+        "reasoningTokens": 5262,
+        "wallSeconds": 934,
+        "modelMs": 834934,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.97
+      },
+      "R3A-FILES": {
+        "attempts": 1,
+        "turns": 60,
+        "toolCalls": 72,
+        "inputTokens": 140887,
+        "outputTokens": 60014,
+        "cacheReadTokens": 3906528,
+        "reasoningTokens": 30048,
+        "wallSeconds": 1787,
+        "modelMs": 1551505,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.965
       }
     },
     "passes": {
@@ -1915,19 +2101,32 @@
         "workerWallSecondsSum": 19599,
         "waveWallSeconds": 6737,
         "circuitBreakerTrips": 0
+      },
+      "review-3a": {
+        "tickets": 4,
+        "attempts": 4,
+        "turns": 337,
+        "toolCalls": 358,
+        "inputTokens": 521707,
+        "outputTokens": 192516,
+        "reasoningTokens": 74535,
+        "cacheReadTokens": 20767328,
+        "workerWallSecondsSum": 7438,
+        "waveWallSeconds": 2736,
+        "circuitBreakerTrips": 0
       }
     },
     "totals": {
-      "tickets": 49,
-      "attempts": 54,
-      "turns": 5176,
-      "toolCalls": 5560,
-      "inputTokens": 8775118,
-      "outputTokens": 3031936,
-      "reasoningTokens": 1414897,
-      "cacheReadTokens": 298205504,
-      "workerWallSecondsSum": 112215,
-      "waveWallSeconds": 42966,
+      "tickets": 53,
+      "attempts": 58,
+      "turns": 5513,
+      "toolCalls": 5918,
+      "inputTokens": 9296825,
+      "outputTokens": 3224452,
+      "reasoningTokens": 1489432,
+      "cacheReadTokens": 318972832,
+      "workerWallSecondsSum": 119653,
+      "waveWallSeconds": 45702,
       "circuitBreakerTrips": 2
     },
     "escalations": [
@@ -2055,6 +2254,21 @@
         "ticket": "F3-04",
         "lines": 26,
         "reason": "projects.writeFile followed a dangling symlink out of the workspace (canonicalize fell back to parent + name); readFile read whole files before its 1 MiB cap"
+      },
+      {
+        "ticket": "R3A-PROVIDER",
+        "lines": 8,
+        "reason": "the driver task now aborts with its drive on shutdown (the JoinSet only held the drive), and an interrupt naming no run, turn or provider thread matches nothing"
+      },
+      {
+        "ticket": "R3A-VCS",
+        "lines": 5,
+        "reason": "vcs.refreshBranch answers void on the wire (ws.ts Effect.asVoid); the worker had made it return the branch status"
+      },
+      {
+        "ticket": "R3A-FILES",
+        "lines": 25,
+        "reason": "an unknown workspace answers ProjectWriteFileError with failure workspace_path_outside_root, the ws.ts mapping, not a bare UnknownWorkspaceError"
       }
     ],
     "sccache": {
@@ -2097,32 +2311,29 @@
     }
   },
   "review": {
-    "id": "adversarial-2b",
+    "id": "adversarial-3a",
     "status": "done",
     "reviewer": "Gemini 4 Neon (cross-provider)",
-    "reviewedCommit": "733872c57c",
-    "p0Closed": 5,
-    "p1Closed": 7,
-    "p2Closed": 2,
-    "sectionCClosed": 3,
+    "reviewedCommit": "3302f777e3",
+    "p0Closed": 6,
+    "p1Closed": 10,
+    "p2Closed": 4,
     "closedIn": [
-      "4ca1d6e035",
-      "ec6ae60860",
-      "f75a5df063",
-      "fe29ee3f7b",
-      "275e6c08ec",
-      "27d81c4f10",
-      "2cc0a99670"
+      "679c290e19",
+      "fad1524ec2",
+      "85508a08a5",
+      "7bae460086",
+      "8496fa31ab"
     ],
     "evidence": [
-      "5 P0 + 7 P1 + 2 P2 + 3 Section C closed, each proven by a regression test and 18 new live E2E checks (76/76 against the live binary)",
-      "P0: DPoP-bound sessions (stored proof_key_thumbprint, dpop-access-token, or a jkt ticket claim) and mcp-client sessions fail closed with 401 invalid_credential on /api/auth/*, ticket mint and /ws, because this server verifies no DPoP proofs; checkpoint refs are validated to refs/t3/orchestration-v2/checkpoints/ and passed after --end-of-options (from = --output=... writes no file); dispatch allocates event and effect ids separately (thread.delete: 1 event + 4 effects); projects.mutate publishes project.updated/project.removed at the committed sequence and replays them on afterSequence resume",
-      "P1: revoke routes answer invalid_credential for a bad token, Bearer is case-insensitive, /api/auth/session reports the stored sessionMethod, revoke payloads decode AuthSessionId, revoking a DPoP session removes its trusted device and sibling sessions (revoke-others removes other devices and unspent links), /ws stamps last_connected_at; project event correlation/causation ids bind as plain SQL text or NULL, faviconPath: null clears the favicon, project.update rejects another project's workspaceRoot; getThreadProjection returns inherited parent items plus the turn-item:fork divider and equals the TS ProjectionStore on a live fork (a missing fork source fails like TS, dispatch still plans without fork history); unsupported commands such as thread.fork reject before threadId and store no receipt; EffectWorker never dead-letters a starting run at max attempts and settles an already-inactive interrupt as succeeded; diffs decode lossily; apply_run keeps delegatedCompletion and restartCancelledBackgroundWork, thread.settled queues pending_settle_scripts, events for a missing thread are ignored",
-      "P2: SecretReference needs trimmed non-empty provider and reference; the stored thread payload omits null pullRequests and opens (the reported unreadSince field does not exist in the TS schema, so the real optional-key gap was closed instead)",
-      "Section C: provider-thread reads use a rowid UNION so EXPLAIN QUERY PLAN never scans the table; shell streams drop deltas at or below the snapshot/replay high-water mark and answer a lagged receiver with snapshot-required (httpSnapshotFallback) or a fresh snapshot; the checkpoint temp index lives in an O_EXCL 0700 directory named with an atomic counter",
-      "E2E: 76/76 checks against the live binary, 18 new; against the pre-fix binary 9 of them failed and the run aborted on faviconPath: null before the rest"
+      "6 P0 + 10 P1 + 4 P2 closed, each with a regression test, plus 12 new live E2E checks (110/110 against the live binary)",
+      "P0: projects.writeFile rejects .git reached through a workspace symlink (canonical real target plus the TS inGitFolder ancestor walk) and any cwd outside KnownWorkspaces (project roots, managed worktrees, thread worktrees); searchContents and listEntries refuse symlinks out of the root, .git, FIFOs and files over 1 MiB; searchContents(wholeWord) checks word boundaries on UTF-8 byte offsets, so \"éé needle world\" no longer panics the server task; provider-turn.start settles once the turn is launched on a supervised JoinSet, so provider-turn.interrupt with the TS {providerSessionId, providerThreadId, providerTurnId} payload is claimable mid-turn (4-worker test); AcpConnection fails requests after stdout EOF with Closed under the same lock as pending and reads stdout/stderr lossily",
+      "P1: queue_after_active runs are promoted when the active turn settles (start_next_queued_run, command:system:start-queued:<run>); thread.delete/archive terminal.cleanup closes the thread's shells and the other cleanup effects settle instead of burning 5 retries; missing run state dead-letters as ProviderTurnStartRunStateMissingError; attach/observe end right after closed, honor maxHistoryBytes/supportsSnapshotSequenceState, and terminal.open restarts on a new cwd/env/worktreePath and resizes on a new grid; reader_done resets on restart and reaped pids are cleared; the baseline closing_a_terminal_kills_its_background_jobs test passes; refreshStatus keeps rename origPath and -M numstat and drops the non-contract status key; refreshBranch answers void on non-repos; listRefs honors includeMatchingRemoteRefs; createWorktree validates first, honors baseRefName and leaks no branch; browse lists directories only; listEntries(\"\") lists the root and omits ignored:false; searchEntries kind/imageOnly filter empty queries; getMetadata/readFile hide statev2.sqlite and secrets",
+      "P2: searchContents skips NUL files and readFile(allowMissing) no longer masks dangling symlinks or EACCES, omitting exists on found files; vcs.removeWorktree(\"--force\") and non-worktree paths fail; terminal open/attach/write/resize/clear run in spawn_blocking and drop events at or below the snapshot sequence; AcpConnection clears its pid after wait and aborts reader and stderr tasks on drop",
+      "E2E: 110/110 checks against the live binary, 12 new; against 3302f777e3 the gitlink and unregistered-cwd writes succeed and the run aborts when searchContents(wholeWord) panics the server task (\"end byte index 3 is not a char boundary\")",
+      "Coordinator: 38 of 3575 lines (3 fixes listed as escalations); one hung acp_transport test binary in the provider lane was stopped so the worker could see the failure"
     ],
-    "closedAt": "2026-12-07T06:39:22Z"
+    "closedAt": "2026-12-07T10:32:39Z"
   },
   "toolchain": {
     "rustc": "1.97.1",
