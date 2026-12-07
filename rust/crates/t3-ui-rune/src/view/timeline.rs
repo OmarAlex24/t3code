@@ -1,12 +1,20 @@
 //! The conversation timeline: user turns, assistant replies, reasoning, tool calls and notices.
 
 use rune::{El, col, el, row, text};
-use rune_kit::{Kit, Markdown};
-use t3_client_runtime::view_model::{TimelineEntry, Tone, ToolCard, ToolKind, ToolState};
+use rune_kit::{Kit, Markdown, TextInput};
+use t3_client_runtime::commands::ApprovalDecision;
+use t3_client_runtime::view_model::requests::{
+    ApprovalCard, InputQuestion, RequestState, UserInputCard,
+};
+use t3_client_runtime::view_model::{
+    TimelineEntry, Tone, ToolCard, ToolKind, ToolState, card_diff,
+};
 
+use crate::app::App;
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::glyph;
+use crate::view::diff::diff_block;
+use crate::view::{ButtonLook, button, glyph};
 
 fn user_turn(id: &str, body: &str, palette: &Palette) -> El {
     row()
@@ -153,6 +161,13 @@ fn tool_card(card: &ToolCard, palette: &Palette) -> El {
         .w_full()
         .gap(6.0)
         .child(head);
+    if let Some(diff) = &card.diff {
+        card_el = card_el.child(diff_block(
+            &format!("tool/{}/diff", card.id),
+            &card_diff(diff),
+            palette,
+        ));
+    }
     if !card.output.is_empty() {
         let mut output = col()
             .w_full()
@@ -196,8 +211,295 @@ fn notice(id: &str, body: &str, tone: Tone, palette: &Palette) -> El {
         )
 }
 
+fn request_shell(
+    key: String,
+    label: &str,
+    glyph_icon: &'static rune::Icon,
+    open: bool,
+    palette: &Palette,
+) -> El {
+    let accent = if open {
+        palette.warning
+    } else {
+        palette.border
+    };
+    let mut card = col()
+        .key(key)
+        .role("group")
+        .label(label.to_owned())
+        .w_full()
+        .gap(10.0)
+        .px(14.0)
+        .py(12.0)
+        .radius(metrics::RADIUS_LG)
+        .fill(palette.card)
+        .border(1.0, if open { accent.alpha(0.45) } else { accent });
+    if open && !palette.dark {
+        card = card.shadow(1.0, 2.0, rune::Color::BLACK.alpha(0.04));
+    }
+    card.child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(glyph(
+                glyph_icon,
+                15.0,
+                if open { palette.warning } else { palette.muted },
+            ))
+            .child(
+                text(label.to_owned())
+                    .font(type_::BODY_MEDIUM)
+                    .color(palette.foreground)
+                    .grow(1.0),
+            ),
+    )
+}
+
+fn state_line(state: &RequestState, responding: bool, palette: &Palette) -> El {
+    let (glyph_icon, color, words) = match state {
+        RequestState::Pending { can_respond: true } if responding => (
+            &icons::LOADER,
+            palette.info,
+            "Sending your answer…".to_owned(),
+        ),
+        RequestState::Pending { can_respond: true } => (
+            &icons::SHIELD,
+            palette.warning,
+            "Waiting for you".to_owned(),
+        ),
+        RequestState::Pending { can_respond: false } => (
+            &icons::CIRCLE_X,
+            palette.warning,
+            "Provider process is gone. Interrupt or restart the run to respond.".to_owned(),
+        ),
+        RequestState::Resolved(words) => (&icons::CIRCLE_CHECK, palette.success, words.clone()),
+        RequestState::Closed(words) => (&icons::CIRCLE_DASHED, palette.muted, words.clone()),
+    };
+    row()
+        .gap(6.0)
+        .center_y()
+        .child(glyph(glyph_icon, 13.0, color))
+        .child(
+            text(words)
+                .font(type_::SMALL_MEDIUM)
+                .color(color)
+                .wrap()
+                .shrink(),
+        )
+}
+
+fn approval_glyph(kind: &str) -> &'static rune::Icon {
+    match kind {
+        "command" => &icons::TERMINAL,
+        "file-change" => &icons::FILE_PEN,
+        "file-read" => &icons::EYE,
+        _ => &icons::WRENCH,
+    }
+}
+
+fn approval(app: &App, card: &ApprovalCard, palette: &Palette) -> El {
+    let open = card.state.is_open();
+    let responding = app.responding.contains(&card.request_id);
+    let mut shell = request_shell(
+        format!("approval/{}", card.request_id),
+        &card.title,
+        approval_glyph(&card.kind),
+        open,
+        palette,
+    );
+    if let Some(detail) = &card.detail {
+        shell = shell.child(
+            el().w_full()
+                .px(12.0)
+                .py(9.0)
+                .radius(metrics::RADIUS_MD)
+                .fill(palette.code)
+                .border(1.0, palette.border)
+                .child(
+                    text(detail.clone())
+                        .font(type_::MONO)
+                        .color(palette.foreground)
+                        .wrap()
+                        .selectable(true),
+                ),
+        );
+    }
+    if let Some(reason) = &card.reason {
+        shell = shell.child(
+            text(reason.clone())
+                .font(type_::SMALL)
+                .color(palette.muted)
+                .wrap(),
+        );
+    }
+    let mut actions = row().w_full().gap(8.0).center_y().child(
+        state_line(&card.state, responding, palette)
+            .grow(1.0)
+            .shrink(),
+    );
+    if open && !responding {
+        for choice in &card.choices {
+            let look = match choice.decision {
+                ApprovalDecision::Accept => ButtonLook::Primary,
+                ApprovalDecision::Decline | ApprovalDecision::Cancel => ButtonLook::Ghost,
+                ApprovalDecision::AcceptForSession | ApprovalDecision::AcceptAlways => {
+                    ButtonLook::Outline
+                }
+            };
+            let request_id = card.request_id.clone();
+            let decision = choice.decision;
+            actions = actions.child(
+                button(
+                    &format!("approval/{}/{}", card.request_id, decision.as_str()),
+                    &choice.label,
+                    look,
+                    palette,
+                )
+                .on_press(move |app: &mut App| app.respond(&request_id, decision)),
+            );
+        }
+    }
+    shell.child(actions)
+}
+
+fn option_chip(app: &App, card: &UserInputCard, question: &InputQuestion, palette: &Palette) -> El {
+    let chosen = app
+        .input_drafts
+        .get(&card.request_id)
+        .and_then(|drafts| drafts.get(&question.id))
+        .map(|draft| draft.selected.clone())
+        .unwrap_or_default();
+    let mut options = row().w_full().gap(6.0).flex_wrap();
+    for option in &question.options {
+        let selected = chosen.contains(&option.value);
+        let (request_id, question_owned, value) = (
+            card.request_id.clone(),
+            question.clone(),
+            option.value.clone(),
+        );
+        let mut chip = row()
+            .key(format!(
+                "input/{}/{}/{}",
+                card.request_id, question.id, option.value
+            ))
+            .role(if question.multi_select {
+                "checkbox"
+            } else {
+                "radio"
+            })
+            .checked(selected)
+            .label(option.label.clone())
+            .gap(6.0)
+            .h(30.0)
+            .px(10.0)
+            .center_y()
+            .radius(15.0)
+            .border(
+                1.0,
+                if selected {
+                    palette.primary
+                } else {
+                    palette.input
+                },
+            )
+            .hover(palette.accent)
+            .help(option.description.clone())
+            .child(
+                text(option.label.clone())
+                    .font(type_::SMALL_MEDIUM)
+                    .color(if selected {
+                        palette.primary
+                    } else {
+                        palette.foreground
+                    }),
+            );
+        if selected {
+            chip = chip.fill(palette.primary.alpha(0.1));
+        }
+        if card.state.is_open() {
+            chip = chip.on_press(move |app: &mut App| {
+                app.choose_option(&request_id, &question_owned, &value);
+            });
+        }
+        options = options.child(chip);
+    }
+    options
+}
+
+fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> El {
+    let open = card.state.is_open();
+    let responding = app.responding.contains(&card.request_id);
+    let mut shell = request_shell(
+        format!("input/{}", card.request_id),
+        "The agent has a question",
+        &icons::CIRCLE_HELP,
+        open,
+        palette,
+    );
+    for question in &card.questions {
+        let mut block = col().w_full().gap(6.0);
+        if !question.header.is_empty() {
+            block = block.child(
+                text(question.header.clone())
+                    .font(type_::LABEL)
+                    .color(palette.muted),
+            );
+        }
+        block = block.child(
+            text(question.question.clone())
+                .font(type_::BODY)
+                .color(palette.foreground)
+                .wrap(),
+        );
+        if !question.options.is_empty() {
+            block = block.child(option_chip(app, card, question, palette));
+        }
+        if question.allow_custom && open {
+            let slot = format!("{}/{}", card.request_id, question.id);
+            let edit = app.input_text.get(&slot).cloned().unwrap_or_default();
+            block = block.child(
+                TextInput::new(&edit)
+                    .placeholder(if question.options.is_empty() {
+                        "Type your answer"
+                    } else {
+                        "Or type your own answer"
+                    })
+                    .label(question.question.clone())
+                    .on_edit(move |app: &mut App| app.input_text.entry(slot.clone()).or_default())
+                    .build(kit),
+            );
+        }
+        shell = shell.child(block);
+    }
+    let ready = app
+        .input_answers(&card.request_id, &card.questions)
+        .is_some();
+    let mut actions = row().w_full().gap(8.0).center_y().child(
+        state_line(&card.state, responding, palette)
+            .grow(1.0)
+            .shrink(),
+    );
+    if open && !responding {
+        let (request_id, questions) = (card.request_id.clone(), card.questions.clone());
+        let mut submit = button(
+            &format!("input/{}/submit", card.request_id),
+            "Submit",
+            ButtonLook::Primary,
+            palette,
+        );
+        submit = if ready {
+            submit.on_press(move |app: &mut App| app.submit_input(&request_id, &questions))
+        } else {
+            submit.disabled(true).opacity(0.5)
+        };
+        actions = actions.child(submit);
+    }
+    shell.child(actions)
+}
+
 /// One timeline entry.
-pub fn entry(item: &TimelineEntry, kit: &Kit, palette: &Palette) -> El {
+pub fn entry(app: &App, item: &TimelineEntry, kit: &Kit, palette: &Palette) -> El {
     match item {
         TimelineEntry::User { id, text: body } => user_turn(id, body, palette),
         TimelineEntry::WorkedFor { id, label } => worked_for(id, label, palette),
@@ -213,5 +515,7 @@ pub fn entry(item: &TimelineEntry, kit: &Kit, palette: &Palette) -> El {
             text: body,
             tone,
         } => notice(id, body, *tone, palette),
+        TimelineEntry::Approval(card) => approval(app, card, palette),
+        TimelineEntry::UserInput(card) => user_input(app, card, kit, palette),
     }
 }

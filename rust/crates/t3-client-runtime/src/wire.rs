@@ -330,6 +330,94 @@ pub struct VcsStatusSummary {
     pub behind_count: u64,
 }
 
+/// The server settings a native client shows and edits; every other key stays on the server.
+/// Missing keys read as the server's defaults (`packages/contracts/src/settings.ts`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ServerSettings {
+    /// `defaultRuntimeMode`.
+    pub default_runtime_mode: String,
+    /// `responseStreamingMode`.
+    pub response_streaming_mode: String,
+    /// `keepAwakeWhileAgentsWork`.
+    pub keep_awake_while_agents_work: bool,
+    /// `enableProviderUpdateChecks`.
+    pub enable_provider_update_checks: bool,
+    /// `continueThreadsAfterServerUpdate`.
+    pub continue_threads_after_server_update: bool,
+    /// `worktreesDirectory`; empty means the server's default.
+    pub worktrees_directory: String,
+}
+
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self {
+            default_runtime_mode: "full-access".to_owned(),
+            response_streaming_mode: "paragraph".to_owned(),
+            keep_awake_while_agents_work: true,
+            enable_provider_update_checks: true,
+            continue_threads_after_server_update: true,
+            worktrees_directory: String::new(),
+        }
+    }
+}
+
+/// One model a provider offers (`ServerProviderModel`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModel {
+    /// The id threads select.
+    pub slug: String,
+    /// The display name.
+    pub name: String,
+}
+
+/// One provider instance of `server.getConfig` / `server.refreshProviders`, the fields a client
+/// shows.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSummary {
+    /// The instance threads select.
+    pub instance_id: String,
+    /// The driver kind.
+    #[serde(default)]
+    pub driver: String,
+    /// The display name.
+    #[serde(default)]
+    pub display_name: String,
+    /// Whether it is turned on.
+    #[serde(default)]
+    pub enabled: bool,
+    /// `ready`, `warning`, `error`, ...
+    #[serde(default)]
+    pub status: String,
+    /// The models it offers.
+    #[serde(default)]
+    pub models: Vec<ProviderModel>,
+}
+
+impl ProviderSummary {
+    /// Decodes the config's provider list, skipping entries this client cannot read.
+    #[must_use]
+    pub fn list(providers: &[Value]) -> Vec<Self> {
+        providers
+            .iter()
+            .filter_map(|provider| serde_json::from_value(provider.clone()).ok())
+            .collect()
+    }
+
+    /// The display name without its parenthesised suffix (`Replay (dev)` → `Replay`).
+    #[must_use]
+    pub fn short_name(&self) -> &str {
+        let name = if self.display_name.is_empty() {
+            self.instance_id.as_str()
+        } else {
+            self.display_name.as_str()
+        };
+        name.split(" (").next().unwrap_or(name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,6 +538,27 @@ mod tests {
             TerminalStreamEvent::decode(&json!({"type": "later"})).unwrap(),
             TerminalStreamEvent::Unknown("later".into())
         );
+    }
+
+    #[test]
+    fn settings_read_defaults_for_missing_keys_and_providers_skip_bad_entries() {
+        let settings: ServerSettings = serde_json::from_value(
+            json!({"defaultRuntimeMode": "approval-required", "theme": "x"}),
+        )
+        .unwrap();
+        assert_eq!(settings.default_runtime_mode, "approval-required");
+        assert!(
+            settings.keep_awake_while_agents_work,
+            "a missing key reads as the default"
+        );
+        let providers = ProviderSummary::list(&[
+            json!({"instanceId": "devReplay", "displayName": "Replay (dev)", "enabled": true,
+                   "status": "ready", "models": [{"slug": "showcase", "name": "Showcase", "isCustom": false}]}),
+            json!({"displayName": "no instance id"}),
+        ]);
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].short_name(), "Replay");
+        assert_eq!(providers[0].models[0].slug, "showcase");
     }
 
     #[test]

@@ -4712,6 +4712,7 @@ dependencies = [
  "rune-kit",
  "serde_json",
  "t3-client-runtime",
+ "t3-contracts",
  "t3-parity-harness",
  "tempfile",
  "thiserror 2.0.21",

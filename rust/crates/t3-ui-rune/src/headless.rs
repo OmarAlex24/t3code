@@ -7,14 +7,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use rune::App as RuneApp;
-use t3_client_runtime::commands::{self, ModelSelection};
+use rune::TextEdit;
+use serde_json::{Value, json};
+use t3_client_runtime::commands::{self, ModelSelection, RuntimeMode};
 use t3_client_runtime::local_server::{LocalServer, LocalServerOptions};
 use t3_client_runtime::store::{ClientStore, ConnectionStatus};
 use t3_client_runtime::wire::TerminalOpenInput;
 use t3_client_runtime::{ClientError, StoreHandle, T3Client, sync};
 
-use crate::app::{self, App, DRAWER_TERMINAL_ID};
+use crate::app::{self, App, DRAWER_TERMINAL_ID, Overlay};
 use crate::error::UiError;
 
 const WAIT: Duration = Duration::from_secs(60);
@@ -36,10 +37,32 @@ pub struct Variant {
     pub offline: Option<&'static str>,
     /// The user's sidebar choice (`None` follows the window width).
     pub sidebar: Option<bool>,
+    /// The open overlay.
+    pub overlay: Overlay,
+    /// The details panel open on the seeded diff, with Settled and Archived expanded; the
+    /// conversation then holds a pending approval and a recorded edit (see
+    /// [`overlay_agent_requests`]).
+    pub details: bool,
+    /// Keys the layout tree must hold besides the shell's own.
+    pub expect: &'static [&'static str],
 }
 
+/// The plain shell of Phase 4A's variants.
+const SHELL: Variant = Variant {
+    name: "",
+    width: 1440,
+    height: 900,
+    dark: true,
+    terminal_open: false,
+    offline: None,
+    sidebar: None,
+    overlay: Overlay::None,
+    details: false,
+    expect: &[],
+};
+
 /// The variants a snapshot run renders.
-pub const VARIANTS: [Variant; 6] = [
+pub const VARIANTS: [Variant; 10] = [
     Variant {
         name: "dark-1440x900",
         width: 1440,
@@ -48,6 +71,7 @@ pub const VARIANTS: [Variant; 6] = [
         terminal_open: false,
         offline: None,
         sidebar: None,
+        ..SHELL
     },
     Variant {
         name: "light-1440x900",
@@ -57,6 +81,7 @@ pub const VARIANTS: [Variant; 6] = [
         terminal_open: false,
         offline: None,
         sidebar: None,
+        ..SHELL
     },
     Variant {
         name: "dark-terminal-1280x720",
@@ -66,6 +91,7 @@ pub const VARIANTS: [Variant; 6] = [
         terminal_open: true,
         offline: None,
         sidebar: None,
+        ..SHELL
     },
     Variant {
         name: "dark-compact-1024x700",
@@ -75,6 +101,7 @@ pub const VARIANTS: [Variant; 6] = [
         terminal_open: false,
         offline: None,
         sidebar: None,
+        ..SHELL
     },
     Variant {
         name: "dark-offline-1440x900",
@@ -84,6 +111,7 @@ pub const VARIANTS: [Variant; 6] = [
         terminal_open: false,
         offline: Some("websocket failed: Connection refused (os error 111)"),
         sidebar: None,
+        ..SHELL
     },
     Variant {
         name: "light-narrow-sidebar-700x600",
@@ -93,6 +121,38 @@ pub const VARIANTS: [Variant; 6] = [
         terminal_open: false,
         offline: None,
         sidebar: Some(true),
+        ..SHELL
+    },
+    Variant {
+        name: "light-ansi-terminal-1440x900",
+        dark: false,
+        terminal_open: true,
+        overlay: Overlay::ModelPicker,
+        expect: &["terminal", "model-picker"],
+        ..SHELL
+    },
+    Variant {
+        name: "dark-inspector-diff-1440x900",
+        details: true,
+        expect: &[
+            "inspector",
+            "inspector/diff",
+            "approval/req-seeded-approval",
+            "sidebar/archived",
+        ],
+        ..SHELL
+    },
+    Variant {
+        name: "dark-command-palette-1440x900",
+        overlay: Overlay::Palette,
+        expect: &["palette", "palette/results"],
+        ..SHELL
+    },
+    Variant {
+        name: "dark-settings-1440x900",
+        overlay: Overlay::Settings,
+        expect: &["settings", "settings/runtime-mode", "settings/worktrees"],
+        ..SHELL
     },
 ];
 
@@ -104,6 +164,7 @@ struct SeedThread {
     prompts: &'static [&'static str],
     visited: bool,
     settled: bool,
+    archived: bool,
 }
 
 const PROJECTS: [(&str, &str); 3] = [
@@ -112,7 +173,16 @@ const PROJECTS: [(&str, &str); 3] = [
     ("harbor-api", "feat/search-rate-limit"),
 ];
 
-const THREADS: [SeedThread; 6] = [
+const THREADS: [SeedThread; 7] = [
+    SeedThread {
+        project: 2,
+        title: "Migrate uploads to signed URLs",
+        branch: "feat/signed-uploads",
+        prompts: &[],
+        visited: true,
+        settled: false,
+        archived: true,
+    },
     SeedThread {
         project: 0,
         title: "Disk and RAM check",
@@ -120,6 +190,7 @@ const THREADS: [SeedThread; 6] = [
         prompts: &["How much disk and memory does this box have left?"],
         visited: true,
         settled: true,
+        archived: false,
     },
     SeedThread {
         project: 2,
@@ -130,6 +201,7 @@ const THREADS: [SeedThread; 6] = [
         ],
         visited: true,
         settled: false,
+        archived: false,
     },
     SeedThread {
         project: 1,
@@ -138,6 +210,7 @@ const THREADS: [SeedThread; 6] = [
         prompts: &[],
         visited: true,
         settled: false,
+        archived: false,
     },
     SeedThread {
         project: 0,
@@ -146,6 +219,7 @@ const THREADS: [SeedThread; 6] = [
         prompts: &["Only signed-in users may upload files; anonymous uploads get a 401."],
         visited: true,
         settled: false,
+        archived: false,
     },
     SeedThread {
         project: 1,
@@ -154,6 +228,7 @@ const THREADS: [SeedThread; 6] = [
         prompts: &["Let people crop a screenshot before it is attached to the composer."],
         visited: false,
         settled: false,
+        archived: false,
     },
     SeedThread {
         project: 0,
@@ -166,6 +241,7 @@ const THREADS: [SeedThread; 6] = [
         ],
         visited: true,
         settled: false,
+        archived: false,
     },
 ];
 
@@ -256,6 +332,7 @@ async fn turn(
             thread_id,
             &id("message")?,
             prompt,
+            None,
         ))
         .await?;
     wait_for(store, "the turn to settle", |state| {
@@ -308,8 +385,14 @@ async fn seed(
     for seed in &THREADS {
         let (project_id, repo) = &projects[seed.project];
         let thread_id = id("thread")?;
-        let mut command =
-            commands::thread_create(&id("cmd")?, &thread_id, project_id, seed.title, &model);
+        let mut command = commands::thread_create(
+            &id("cmd")?,
+            &thread_id,
+            project_id,
+            seed.title,
+            &model,
+            RuntimeMode::FullAccess,
+        );
         command["branch"] = serde_json::Value::String(seed.branch.to_owned());
         client.dispatch_command(command).await?;
         wait_for(store, "the new thread", |state| {
@@ -333,10 +416,33 @@ async fn seed(
                 .dispatch_command(commands::thread_settle(&id("cmd")?, &thread_id))
                 .await?;
         }
+        if seed.archived {
+            client
+                .dispatch_command(commands::thread_archive(&id("cmd")?, &thread_id))
+                .await?;
+            continue;
+        }
         opened = Some((thread_id, repo.clone()));
     }
     opened.ok_or_else(|| UiError::Seed("no thread was seeded".into()))
 }
+
+/// What `sh ../check` prints: a test report in ANSI colours.
+const CHECK_SCRIPT: &str = r#"#!/bin/sh
+e=$(printf '\033')
+printf '%s\n' \
+  "${e}[2m RUN ${e}[22m ${e}[36mv3.2.4${e}[39m ${e}[90m/workspaces/postplan${e}[39m" \
+  '' \
+  " ${e}[32m✓${e}[39m src/links.test.ts ${e}[2m(4 tests) 12ms${e}[22m" \
+  " ${e}[32m✓${e}[39m src/share.test.ts ${e}[2m(7 tests) 31ms${e}[22m" \
+  " ${e}[31m✗${e}[39m src/upload.test.ts ${e}[2m>${e}[22m ${e}[1mrejects anonymous uploads${e}[22m" \
+  "   ${e}[31mAssertionError: expected 200 to be 401${e}[39m" \
+  " ${e}[33m⚠${e}[39m ${e}[33m1 snapshot obsolete${e}[39m ${e}[38;5;208m(run with -u)${e}[39m" \
+  '' \
+  " ${e}[1mTest Files${e}[22m  ${e}[1;32m2 passed${e}[0m ${e}[90m|${e}[39m ${e}[1;31m1 failed${e}[0m" \
+  "      ${e}[1mTests${e}[22m  ${e}[1;32m11 passed${e}[0m ${e}[90m|${e}[39m ${e}[1;31m1 failed${e}[0m" \
+  "   ${e}[1mDuration${e}[22m  ${e}[38;2;139;92;246m412ms${e}[39m ${e}[7m watch ${e}[27m ${e}[4mpress h for help${e}[24m"
+"#;
 
 /// Runs a few commands in a real PTY on the open thread; returns the task observing it.
 async fn seed_terminal(
@@ -382,13 +488,31 @@ async fn seed_terminal(
     })
     .await?;
     client
-        .terminal_write(thread_id, DRAWER_TERMINAL_ID, "git status -sb\n")
+        .terminal_write(
+            thread_id,
+            DRAWER_TERMINAL_ID,
+            "git -c color.ui=always status -sb\n",
+        )
         .await?;
     wait_for(store, "git status", has("src/links.test.ts")).await?;
     client
-        .terminal_write(thread_id, DRAWER_TERMINAL_ID, "git diff --stat\n")
+        .terminal_write(
+            thread_id,
+            DRAWER_TERMINAL_ID,
+            "git -c color.ui=always diff --stat\n",
+        )
         .await?;
     wait_for(store, "git diff", has("1 file changed")).await?;
+    // A test run's report: the 16 colours with bold and dim, a 256-colour and a truecolor run.
+    let report = Path::new(repo)
+        .parent()
+        .ok_or_else(|| UiError::Seed("the repository has no parent".into()))?
+        .join("check");
+    std::fs::write(&report, CHECK_SCRIPT).map_err(|error| UiError::Seed(error.to_string()))?;
+    client
+        .terminal_write(thread_id, DRAWER_TERMINAL_ID, "sh ../check\n")
+        .await?;
+    wait_for(store, "the test report", has("11 passed")).await?;
     Ok(observer)
 }
 
@@ -396,6 +520,7 @@ async fn seed_terminal(
 struct Live {
     store: StoreHandle,
     thread_id: String,
+    repo: String,
     client: T3Client,
     server: LocalServer,
 }
@@ -428,7 +553,7 @@ async fn live_store(server_bin: PathBuf, scratch: &Path) -> Result<Live, UiError
     let shell = tokio::spawn({
         let client = client.clone();
         let store = store.clone();
-        async move { sync::run_shell_sync(&client, &store).await }
+        async move { sync::run_shell_sync(&client, &store, None).await }
     });
     wait_for(&store, "the live shell", |state| {
         state.connection() == ConnectionStatus::Live
@@ -438,15 +563,122 @@ async fn live_store(server_bin: PathBuf, scratch: &Path) -> Result<Live, UiError
     let observer = seed_terminal(&client, &store, &thread_id, &repo).await?;
     sync::load_projection(&client, &store, &thread_id).await?;
     sync::load_vcs_status(&client, &store, &repo).await?;
+    sync::load_settings(&client, &store).await?;
+    sync::load_archived(&client, &store).await?;
     // The store is complete: freeze it so every variant renders the same state.
     shell.abort();
     observer.abort();
     Ok(Live {
         store,
         thread_id,
+        repo,
         client,
         server,
     })
+}
+
+/// The base fields every turn item carries, copied from one the server wrote.
+const ITEM_BASE_FIELDS: [&str; 14] = [
+    "id",
+    "threadId",
+    "runId",
+    "nodeId",
+    "providerThreadId",
+    "providerTurnId",
+    "nativeItemRef",
+    "parentItemId",
+    "ordinal",
+    "status",
+    "title",
+    "startedAt",
+    "completedAt",
+    "updatedAt",
+];
+
+/// The seeded approval's request id.
+pub const SEEDED_APPROVAL: &str = "req-seeded-approval";
+
+/// Replay (dev) neither asks for approvals nor edits files, so the details snapshot appends what
+/// a real agent's run leaves in its projection: a `file_change` whose `diffStr` is the seeded
+/// repository's real `git diff`, and a pending command approval with its runtime request. The
+/// projection still decodes through the contract, so a malformed item fails the run.
+fn overlay_agent_requests(store: &StoreHandle, thread_id: &str, repo: &str) -> Result<(), UiError> {
+    let output = Command::new("git")
+        .args(["-C", repo, "diff", "--", "src/links.ts"])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .map_err(|error| UiError::Seed(format!("git diff: {error}")))?;
+    let diff = String::from_utf8_lossy(&output.stdout).into_owned();
+    let projection = store
+        .read(|state| state.projection(thread_id).cloned())
+        .ok_or_else(|| UiError::Seed("no projection to extend".into()))?;
+    let mut value =
+        serde_json::to_value(&projection).map_err(|error| UiError::Seed(error.to_string()))?;
+    let items = value["turnItems"]
+        .as_array_mut()
+        .ok_or_else(|| UiError::Seed("the projection has no turn items".into()))?;
+    let template = items
+        .last()
+        .cloned()
+        .ok_or_else(|| UiError::Seed("the projection has no turn items".into()))?;
+    let next_ordinal = items
+        .iter()
+        .filter_map(|item| item["ordinal"].as_u64())
+        .max()
+        .unwrap_or(0);
+    let item = |id: &str, ordinal: u64, fields: Value| {
+        let mut item = serde_json::Map::new();
+        for key in ITEM_BASE_FIELDS {
+            item.insert(key.to_owned(), template[key].clone());
+        }
+        item.insert("id".into(), json!(id));
+        item.insert("ordinal".into(), json!(ordinal));
+        item.insert("parentItemId".into(), Value::Null);
+        item.insert("nativeItemRef".into(), Value::Null);
+        item.insert("title".into(), Value::Null);
+        if let Value::Object(fields) = fields {
+            item.extend(fields);
+        }
+        Value::Object(item)
+    };
+    let before = items.len();
+    items.push(item(
+        "item-seeded-edit",
+        next_ordinal + 1,
+        json!({"type": "file_change", "status": "completed", "fileName": "src/links.ts",
+               "diffStr": diff}),
+    ));
+    items.push(item(
+        "item-seeded-approval",
+        next_ordinal + 2,
+        json!({"type": "approval_request", "status": "running", "requestId": SEEDED_APPROVAL,
+               "requestKind": "command", "prompt": "pnpm vitest run src/links.test.ts",
+               "reason": "Run the share-link tests before opening the pull request."}),
+    ));
+    let created = template["updatedAt"].clone();
+    value["runtimeRequests"]
+        .as_array_mut()
+        .ok_or_else(|| UiError::Seed("the projection has no runtime requests".into()))?
+        .push(json!({
+            "id": SEEDED_APPROVAL, "nodeId": template["nodeId"], "providerTurnId": null,
+            "nativeRequestRef": null, "kind": "command", "status": "pending",
+            "responseCapability": {"type": "live", "providerSessionId": "replay-session"},
+            "createdAt": created, "resolvedAt": null,
+        }));
+    let extended = serde_json::from_value(value)
+        .map_err(|error| UiError::Seed(format!("the extended projection: {error}")))?;
+    store.update(|state| state.set_projection(extended));
+    let decoded = store.read(|state| {
+        state
+            .projection(thread_id)
+            .map_or(0, |projection| projection.turn_items.len())
+    });
+    if decoded != before + 2 {
+        return Err(UiError::Seed(
+            "the seeded edit and approval did not decode as turn items".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn render(
@@ -465,7 +697,21 @@ fn render(
         app.ui.selected_thread = Some(thread_id);
         app.ui.terminal_open = variant.terminal_open;
         app.sidebar_choice = variant.sidebar;
+        if variant.details {
+            app.ui.inspector_open = true;
+            app.ui.inspector_file = Some("src/links.ts".to_owned());
+            app.ui.settled_open = true;
+            app.ui.archived_open = true;
+        }
         app.refresh();
+        if variant.overlay != Overlay::None {
+            app.open_overlay(variant.overlay);
+        }
+        if variant.overlay == Overlay::Palette {
+            app.palette_query = TextEdit::new("li");
+            app.palette_edited();
+            app.palette_move(1);
+        }
         app
     };
     let argv = vec![
@@ -482,7 +728,7 @@ fn render(
         // Settled geometry: the timeline's stick-to-bottom viewport has scrolled to the end.
         "--settle".to_owned(),
     ];
-    RuneApp::new(crate::spec())
+    crate::app()
         .init(state)
         .args(argv)
         .try_run()
@@ -500,9 +746,14 @@ pub fn run(out_dir: &Path, server_bin: PathBuf) -> Result<Vec<PathBuf>, UiError>
         .build()
         .map_err(|error| UiError::Seed(error.to_string()))?;
     let live = runtime.block_on(live_store(server_bin, scratch.path()))?;
+    let mut overlaid = false;
     let rendered = VARIANTS
         .iter()
         .map(|variant| {
+            if variant.details && !overlaid {
+                overlay_agent_requests(&live.store, &live.thread_id, &live.repo)?;
+                overlaid = true;
+            }
             let live_status = live.store.read(ClientStore::connection);
             if let Some(reason) = variant.offline {
                 live.store.update(|state| {

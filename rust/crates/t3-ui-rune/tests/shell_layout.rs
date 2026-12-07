@@ -1,12 +1,15 @@
 //! The workspace shell on Rune's headless runtime (no GPU): geometry from the web client's CSS
 //! and the intents each control sends to the runtime thread.
 
-use rune::{Env, Runtime, TextEdit};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use serde_json::{Value, json};
 use t3_client_runtime::StoreHandle;
-use t3_client_runtime::store::ConnectionStatus;
-use t3_client_runtime::wire::ShellStreamItem;
-use t3_ui_rune::app::{App, Link, UiCommand, root};
+use t3_client_runtime::commands::{ApprovalDecision, ModelSelection, RuntimeMode, RuntimeResponse};
+use t3_client_runtime::store::{ConnectionStatus, SettingsSave};
+use t3_client_runtime::wire::{
+    ServerSettings, ShellStreamItem, TerminalStreamEvent, VcsStatusSummary,
+};
+use t3_ui_rune::app::{App, Link, Overlay, UiCommand};
 use tokio::sync::mpsc;
 
 const NOW: i64 = 1_796_649_600_000;
@@ -94,12 +97,9 @@ fn shell_over(
         commands,
         waker: std::sync::Arc::default(),
     };
-    let mut runtime = Runtime::new(
-        App::new(store, Some(link), NOW),
-        root,
-        size,
-        Env::new(true, 2.0),
-    );
+    let mut runtime = t3_ui_rune::app()
+        .init(move || App::new(store, Some(link), NOW))
+        .headless_runtime(size, Env::new(true, 2.0));
     runtime.frame(0.0);
     (runtime, received)
 }
@@ -305,10 +305,503 @@ fn send_dispatches_the_draft_and_clears_it() {
         UiCommand::Send {
             thread_id: "t1".into(),
             text: "Ship the share links".into(),
+            model: None,
         }
     );
     assert_eq!(runtime.state.draft.text, "");
     runtime.click("composer/send");
     runtime.frame(0.016);
     assert!(commands.try_recv().is_err(), "an empty draft sends nothing");
+}
+
+fn press(runtime: &mut Runtime<App>, key: Key, mods: Mods) {
+    runtime.key(KeyEvent { key, mods });
+    runtime.frame(0.016);
+}
+
+fn ctrl() -> Mods {
+    Mods {
+        cmd: true,
+        ctrl: true,
+        ..Mods::default()
+    }
+}
+
+fn type_text(runtime: &mut Runtime<App>, text: &str) {
+    for glyph in text.chars() {
+        press(runtime, Key::Text(glyph.to_string()), Mods::default());
+    }
+}
+
+fn drain(commands: &mut mpsc::UnboundedReceiver<UiCommand>) -> Vec<UiCommand> {
+    std::iter::from_fn(|| commands.try_recv().ok()).collect()
+}
+
+fn one(commands: &mut mpsc::UnboundedReceiver<UiCommand>) -> UiCommand {
+    let sent = drain(commands);
+    assert_eq!(sent.len(), 1, "exactly one command: {sent:?}");
+    sent.into_iter().next().expect("one command")
+}
+
+/// The golden projection of `t1`, with a pending command approval and a recorded edit.
+fn approval_projection() -> t3_contracts::orchestration_v2::OrchestrationV2ThreadProjection {
+    let mut projection = sample("OrchestrationV2ThreadProjection", "withTurnItems");
+    projection["thread"]["id"] = json!("t1");
+    let items = projection["turnItems"].as_array_mut().expect("turn items");
+    let template = items.last().cloned().expect("an item");
+    let base = |id: &str, ordinal: u64, fields: Value| {
+        let mut item = serde_json::Map::new();
+        for key in [
+            "threadId",
+            "runId",
+            "nodeId",
+            "providerThreadId",
+            "providerTurnId",
+            "startedAt",
+            "completedAt",
+            "updatedAt",
+        ] {
+            item.insert(key.into(), template[key].clone());
+        }
+        item.insert("id".into(), json!(id));
+        item.insert("ordinal".into(), json!(ordinal));
+        item.insert("parentItemId".into(), Value::Null);
+        item.insert("nativeItemRef".into(), Value::Null);
+        item.insert("title".into(), Value::Null);
+        item.extend(fields.as_object().cloned().unwrap_or_default());
+        Value::Object(item)
+    };
+    items.push(base(
+        "edit-1",
+        900,
+        json!({"type": "file_change", "status": "completed", "fileName": "src/links.ts",
+               "diffStr": "@@ -1 +1 @@\n-export const ttlDays = 30;\n+export const ttlDays = 7;\n"}),
+    ));
+    items.push(base(
+        "ask-1",
+        901,
+        json!({"type": "approval_request", "status": "running", "requestId": "req-1",
+               "requestKind": "command", "prompt": "pnpm test"}),
+    ));
+    projection["runtimeRequests"] = json!([{
+        "id": "req-1", "nodeId": template["nodeId"], "providerTurnId": null,
+        "nativeRequestRef": null, "kind": "command", "status": "pending",
+        "responseCapability": {"type": "live", "providerSessionId": "s"},
+        "createdAt": template["updatedAt"], "resolvedAt": null,
+    }]);
+    serde_json::from_value(projection).expect("the extended projection decodes")
+}
+
+#[test]
+fn approving_a_request_dispatches_the_decision_and_disables_the_card_until_answered() {
+    let store = store();
+    store.update(|state| state.set_projection(approval_projection()));
+    let (mut runtime, mut commands) = shell_over(store.clone(), (1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    drain(&mut commands);
+    assert!(
+        runtime.presented("approval/req-1").is_some(),
+        "the card is in the timeline"
+    );
+    assert!(
+        runtime.presented("tool/edit-1/diff").is_some(),
+        "the edit shows its diff"
+    );
+    runtime.click("approval/req-1/accept");
+    runtime.frame(0.016);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::RespondRuntimeRequest {
+            thread_id: "t1".into(),
+            request_id: "req-1".into(),
+            response: RuntimeResponse::Decision(ApprovalDecision::Accept),
+        }]
+    );
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("approval/req-1/accept").is_none(),
+        "no second answer while the first is in flight"
+    );
+    store.update(|state| state.fail_response("req-1"));
+    settle(&mut runtime);
+    runtime.click("approval/req-1/acceptForSession");
+    runtime.frame(0.016);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::RespondRuntimeRequest {
+            thread_id: "t1".into(),
+            request_id: "req-1".into(),
+            response: RuntimeResponse::Decision(ApprovalDecision::AcceptForSession),
+        }],
+        "a refused answer re-enables the card"
+    );
+}
+
+#[test]
+fn the_palette_opens_from_the_composer_filters_and_runs_what_it_finds() {
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    drain(&mut commands);
+    runtime.state.draft = TextEdit::new("half a thought");
+    press(&mut runtime, Key::Command('k'), ctrl());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::Palette);
+    assert!(runtime.presented("palette").is_some());
+    type_text(&mut runtime, "uploads");
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.state.palette_items[0].title, "Require login for uploads",
+        "{:?}",
+        runtime.state.palette_items
+    );
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::None);
+    assert_eq!(runtime.state.ui.selected_thread.as_deref(), Some("t2"));
+    assert!(
+        matches!(drain(&mut commands).as_slice(), [UiCommand::OpenThread { thread_id, .. }] if thread_id == "t2")
+    );
+    assert_eq!(
+        runtime.state.draft.text, "half a thought",
+        "the draft survives"
+    );
+
+    press(&mut runtime, Key::Command('k'), ctrl());
+    type_text(&mut runtime, "terminal");
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert!(
+        runtime.state.ui.terminal_open,
+        "an action runs from the palette"
+    );
+    assert!(matches!(
+        drain(&mut commands).as_slice(),
+        [
+            UiCommand::OpenTerminal { .. },
+            UiCommand::ResizeTerminal { .. }
+        ]
+    ));
+
+    press(&mut runtime, Key::Command('k'), ctrl());
+    press(&mut runtime, Key::Down, Mods::default());
+    assert_eq!(runtime.state.palette_index, 1, "arrows move the highlight");
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::None, "Escape closes it");
+    assert!(runtime.presented("palette").is_none());
+}
+
+#[test]
+fn settings_validate_before_saving_only_what_changed() {
+    let store = store();
+    store.update(|state| state.set_settings(ServerSettings::default()));
+    let (mut runtime, mut commands) = shell_over(store.clone(), (1440.0, 900.0));
+    press(&mut runtime, Key::Command(','), ctrl());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::Settings);
+    assert!(
+        runtime.state.settings_draft.is_some(),
+        "the form starts from the server's settings"
+    );
+    assert_eq!(drain(&mut commands), [UiCommand::LoadSettings]);
+    runtime.click("settings/runtime-mode/Ask");
+    runtime.click("settings/keep-awake");
+    runtime.state.settings_directory = TextEdit::new("relative/worktrees");
+    runtime.update(|app, _| app.edit_settings(|_| {}));
+    settle(&mut runtime);
+    assert!(runtime.presented("settings/worktrees-error").is_some());
+    runtime.click("settings/save");
+    runtime.frame(0.016);
+    assert!(
+        drain(&mut commands).is_empty(),
+        "an invalid form is never sent"
+    );
+    runtime.state.settings_directory = TextEdit::new("/srv/worktrees");
+    runtime.update(|app, _| app.edit_settings(|_| {}));
+    settle(&mut runtime);
+    runtime.click("settings/save");
+    runtime.frame(0.016);
+    let UiCommand::SaveSettings { patch } = one(&mut commands) else {
+        panic!("a save");
+    };
+    assert_eq!(
+        Value::Object(patch),
+        json!({"defaultRuntimeMode": "approval-required", "keepAwakeWhileAgentsWork": false,
+               "worktreesDirectory": "/srv/worktrees"})
+    );
+    store.update(|state| state.set_settings_save(SettingsSave::Saved));
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.state.vm.settings.save,
+        SettingsSave::Saved,
+        "the footer says it saved"
+    );
+    runtime.click("settings/theme/Light");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.theme, t3_ui_rune::app::ThemeChoice::Light);
+}
+
+#[test]
+fn new_thread_and_add_project_dispatch_from_the_sidebar() {
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    let model = runtime.state.vm.composer.model.clone().expect("t1's model");
+    drain(&mut commands);
+    runtime.click("sidebar/new-thread");
+    settle(&mut runtime);
+    let UiCommand::CreateThread {
+        thread_id,
+        project_id,
+        model: started,
+        runtime_mode,
+    } = one(&mut commands)
+    else {
+        panic!("thread.create");
+    };
+    assert_eq!(
+        (project_id.as_str(), started, runtime_mode),
+        ("p1", model, RuntimeMode::FullAccess)
+    );
+    assert_eq!(
+        runtime.state.ui.selected_thread.as_deref(),
+        Some(thread_id.as_str())
+    );
+    assert!(
+        runtime.presented("timeline/none").is_some(),
+        "Creating thread… until it arrives"
+    );
+
+    runtime.click("sidebar/add-project");
+    settle(&mut runtime);
+    assert!(runtime.presented("add-project").is_some());
+    runtime.state.project_path = TextEdit::new("code/harbor");
+    runtime.click("add-project/submit");
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("add-project/error").is_some(),
+        "a relative path is refused"
+    );
+    runtime.state.project_path = TextEdit::new("/srv/code/harbor-api/");
+    runtime.click("add-project/submit");
+    settle(&mut runtime);
+    let UiCommand::AddProject {
+        title,
+        workspace_root,
+        ..
+    } = one(&mut commands)
+    else {
+        panic!("project.create");
+    };
+    assert_eq!(
+        (title.as_str(), workspace_root.as_str()),
+        ("harbor-api", "/srv/code/harbor-api")
+    );
+    assert_eq!(runtime.state.overlay, Overlay::None);
+}
+
+#[test]
+fn the_details_panel_lists_changed_files_and_shows_a_recorded_diff() {
+    let store = store();
+    store.update(|state| state.set_projection(approval_projection()));
+    let (mut runtime, mut commands) = shell_over(store.clone(), (1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    drain(&mut commands);
+    runtime.click("header/details");
+    settle(&mut runtime);
+    let inspector = rect(&runtime, "inspector");
+    assert_eq!(
+        (inspector[0] + inspector[2], inspector[2]),
+        (1440.0, 380.0),
+        "a 380pt right panel"
+    );
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::RefreshVcs {
+            cwd: "/w/postplan".into()
+        }]
+    );
+    let status: VcsStatusSummary = serde_json::from_value(json!({
+        "isRepo": true, "refName": "t3/share-links", "hasWorkingTreeChanges": true,
+        "workingTree": {"files": [{"path": "src/links.ts", "insertions": 1, "deletions": 1}],
+                        "insertions": 1, "deletions": 1},
+        "aheadCount": 2, "behindCount": 0
+    }))
+    .expect("status");
+    store.update(|state| state.set_vcs_status("/w/postplan", status));
+    settle(&mut runtime);
+    runtime.click("inspector/file/src/links.ts");
+    settle(&mut runtime);
+    assert!(runtime.presented("inspector/diff").is_some());
+    let (_, diff) = runtime
+        .state
+        .vm
+        .inspector
+        .as_ref()
+        .unwrap()
+        .diff
+        .clone()
+        .unwrap();
+    assert_eq!(
+        diff.map(|diff| diff.additions),
+        Some(1),
+        "the thread's own edit of the file"
+    );
+    runtime.click("inspector/close");
+    settle(&mut runtime);
+    assert!(runtime.presented("inspector").is_none());
+}
+
+#[test]
+fn the_terminal_takes_keys_clears_resizes_and_streams_without_re_deriving() {
+    let store = store();
+    let (mut runtime, mut commands) = shell_over(store.clone(), (1280.0, 720.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    drain(&mut commands);
+    runtime.click("header/terminal");
+    settle(&mut runtime);
+    let sent = drain(&mut commands);
+    assert!(
+        matches!(sent.first(), Some(UiCommand::OpenTerminal { .. })),
+        "{sent:?}"
+    );
+    assert!(
+        sent.iter().any(|command| matches!(command, UiCommand::ResizeTerminal { thread_id, cols, rows } if thread_id == "t1" && *cols > 100 && *rows > 5)),
+        "the drawer fits the shell to itself: {sent:?}"
+    );
+    store.update(|state| {
+        state.apply_terminal_event(
+            "t1",
+            "drawer",
+            TerminalStreamEvent::Snapshot(
+                serde_json::from_value(json!({"threadId": "t1", "terminalId": "drawer",
+                    "cwd": "/w/postplan", "status": "running", "pid": 1, "history": "$ ",
+                    "exitCode": null, "label": "zsh"}))
+                .unwrap(),
+            ),
+        );
+    });
+    settle(&mut runtime);
+    let view_revision = runtime.state.seen_view_revision;
+    store.update(|state| {
+        state.apply_terminal_event(
+            "t1",
+            "drawer",
+            TerminalStreamEvent::Output("\u{1b}[1;32mok\u{1b}[0m\r\n$ ".into()),
+        );
+    });
+    runtime.frame(0.016);
+    assert_eq!(
+        runtime.state.seen_view_revision, view_revision,
+        "PTY output skips the full derive"
+    );
+    let lines = &runtime
+        .state
+        .vm
+        .terminal
+        .as_ref()
+        .expect("the drawer")
+        .lines;
+    assert_eq!(lines[0].text(), "$ ok", "output continues the prompt line");
+    assert!(lines[0].runs[1].style.bold);
+    assert_eq!(lines[1].text(), "$ ");
+    runtime.click("terminal/scroll");
+    type_text(&mut runtime, "ls");
+    press(&mut runtime, Key::Enter, Mods::default());
+    press(&mut runtime, Key::Command('c'), ctrl());
+    let typed: Vec<String> = drain(&mut commands)
+        .into_iter()
+        .filter_map(|command| match command {
+            UiCommand::WriteTerminal { data, .. } => Some(data),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(typed, ["l", "s", "\r", "\u{3}"]);
+    runtime.click("terminal/clear");
+    runtime.frame(0.016);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::ClearTerminal {
+            thread_id: "t1".into()
+        }]
+    );
+}
+
+#[test]
+fn reconnect_runs_from_the_offline_pill() {
+    for status in [
+        ConnectionStatus::Offline("connection refused".into()),
+        ConnectionStatus::Reconnecting {
+            attempt: 2,
+            reason: "closed".into(),
+        },
+    ] {
+        let (mut runtime, mut commands) = shell_over(store_with(status), (1440.0, 900.0));
+        runtime.click("connection/reconnect");
+        runtime.frame(0.016);
+        assert_eq!(drain(&mut commands), [UiCommand::Reconnect]);
+    }
+    let (runtime, _) = shell_over(store_with(ConnectionStatus::Connecting), (1440.0, 900.0));
+    assert!(
+        runtime.presented("connection/reconnect").is_none(),
+        "nothing to retry while connecting"
+    );
+}
+
+#[test]
+fn the_composer_switches_runtime_mode_and_sends_with_the_picked_model() {
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    drain(&mut commands);
+    runtime.click("composer/mode");
+    settle(&mut runtime);
+    assert!(runtime.presented("mode-menu").is_some());
+    let current = runtime.state.vm.composer.runtime_mode;
+    let other = RuntimeMode::ALL
+        .into_iter()
+        .find(|mode| *mode != current)
+        .expect("another mode");
+    runtime.click(&format!("mode/{}", other.as_str()));
+    settle(&mut runtime);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::SetRuntimeMode {
+            thread_id: "t1".into(),
+            mode: other,
+        }]
+    );
+    assert!(runtime.presented("mode-menu").is_none());
+    let picked = ModelSelection {
+        instance_id: "claude".into(),
+        model: "haiku".into(),
+    };
+    runtime.update(|app, _| app.pick_model(picked.clone()));
+    settle(&mut runtime);
+    assert_eq!(runtime.state.vm.composer.model.as_ref(), Some(&picked));
+    runtime.state.draft = TextEdit::new("Use the fast model");
+    runtime.click("composer/send");
+    runtime.frame(0.016);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::Send {
+            thread_id: "t1".into(),
+            text: "Use the fast model".into(),
+            model: Some(picked),
+        }]
+    );
+    assert!(
+        runtime
+            .state
+            .vm
+            .composer
+            .model
+            .as_ref()
+            .is_some_and(|model| model.model != "haiku"),
+        "the pick applies once"
+    );
 }

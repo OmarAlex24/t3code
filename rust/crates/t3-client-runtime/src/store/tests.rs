@@ -209,21 +209,59 @@ fn the_scrollback_is_bounded_on_a_char_boundary() {
 }
 
 #[test]
-fn ansi_and_carriage_returns_are_applied() {
-    assert_eq!(
-        strip_ansi("\u{1b}]0;title\u{7}a\u{1b}[1;31mb\u{1b}[0m"),
-        "ab"
+fn terminal_output_moves_only_the_terminal_revision() {
+    let mut store = seeded();
+    let view = store.view_revision();
+    store.apply_terminal_event(
+        "t1",
+        "term",
+        TerminalStreamEvent::Snapshot(terminal_snapshot("$ ")),
     );
-    assert_eq!(strip_ansi("x\u{1b}]8;;http://a\u{1b}\\link"), "xlink");
-    assert_eq!(
-        plain_terminal_lines("10%\r50%\r100%\ndone\n"),
-        vec!["100%", "done"]
+    store.apply_terminal_event(
+        "t1",
+        "term",
+        TerminalStreamEvent::Output("\u{1b}[31mred\u{1b}[0m\r\n".into()),
     );
     assert_eq!(
-        plain_terminal_lines("old\nlines\n\u{1b}[H\u{1b}[2J\u{1b}[3J$ ls\nREADME.md\n"),
-        vec!["$ ls", "README.md"],
-        "a full-screen clear hides what came before"
+        store.view_revision(),
+        view,
+        "PTY chunks never re-derive the shell"
     );
+    let buffer = store.terminal("t1", "term").unwrap();
+    assert_eq!(buffer.lines(), vec!["$ red"]);
+    assert_eq!(
+        buffer.styled_tail(1)[0].runs[1].style.fg,
+        Some(crate::ansi::TermColor::Indexed(1))
+    );
+    let before = store.projection_revision("t1");
+    store.set_projection(crate::test_fixtures::projection("t1"));
+    assert_eq!(store.projection_revision("t1"), before + 1);
+    assert!(
+        store.view_revision() > view,
+        "a projection is a view change"
+    );
+    store.set_projection(crate::test_fixtures::projection("t1"));
+    assert_eq!(
+        store.projection_revision("t1"),
+        before + 1,
+        "an equal projection is no change"
+    );
+}
+
+#[test]
+fn notices_dismiss_only_themselves() {
+    let mut store = ClientStore::new();
+    store.push_notice(NoticeTone::Error, "first");
+    let first = store.notice().unwrap().id;
+    store.push_notice(NoticeTone::Info, "second");
+    store.dismiss_notice(first);
+    assert_eq!(
+        store.notice().map(|notice| notice.text.as_str()),
+        Some("second")
+    );
+    let second = store.notice().unwrap().id;
+    store.dismiss_notice(second);
+    assert!(store.notice().is_none());
 }
 
 #[test]

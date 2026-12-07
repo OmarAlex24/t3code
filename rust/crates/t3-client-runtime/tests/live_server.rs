@@ -10,7 +10,9 @@ use serde_json::Value;
 use t3_client_runtime::auth::ServerEndpoint;
 use t3_client_runtime::commands::{self, ModelSelection};
 use t3_client_runtime::local_server::{LocalServer, LocalServerOptions, locate_server_binary};
-use t3_client_runtime::store::{ClientStore, ConnectionStatus};
+use t3_client_runtime::session::Session as ReconnectingSession;
+use t3_client_runtime::settings::SettingsDraft;
+use t3_client_runtime::store::{ClientStore, ConnectionStatus, SettingsSave};
 use t3_client_runtime::sync;
 use t3_client_runtime::view_model::{RowStatus, TimelineEntry};
 use t3_client_runtime::wire::TerminalOpenInput;
@@ -114,7 +116,7 @@ async fn connect(server: &LocalServer, repo: String) -> Session {
     let shell = tokio::spawn({
         let client = client.clone();
         let store = store.clone();
-        async move { sync::run_shell_sync(&client, &store).await }
+        async move { sync::run_shell_sync(&client, &store, None).await }
     });
     wait_for(&store, "the live shell", |store| {
         (store.connection() == ConnectionStatus::Live).then_some(())
@@ -174,6 +176,7 @@ async fn run_turn(session: &Session) -> (String, u64) {
             &project_id,
             "Native client turn",
             &model,
+            commands::RuntimeMode::FullAccess,
         ))
         .await
         .expect("thread.create");
@@ -189,6 +192,7 @@ async fn run_turn(session: &Session) -> (String, u64) {
             &thread_id,
             &commands::new_id("message").expect("id"),
             PROMPT,
+            None,
         ))
         .await
         .expect("message.dispatch");
@@ -221,6 +225,7 @@ async fn check_view_model(session: &Session, thread_id: &str) {
         selected_thread: Some(thread_id.to_owned()),
         terminal_open: false,
         terminal_id: TERMINAL.to_owned(),
+        ..UiState::default()
     };
     let view = store.read(|store| AppViewModel::derive(store, &ui, 0));
     let conversation = view.conversation.expect("the open thread");
@@ -304,10 +309,14 @@ async fn terminal_round_trip(session: &Session, thread_id: &str) {
         selected_thread: Some(thread_id.to_owned()),
         terminal_open: true,
         terminal_id: TERMINAL.to_owned(),
+        ..UiState::default()
     };
     let drawer = store.read(|store| AppViewModel::derive(store, &ui, 0).terminal);
     assert!(
-        drawer.is_some_and(|drawer| drawer.lines.iter().any(|line| line == "T3_NATIVE_42_OK")),
+        drawer.is_some_and(|drawer| drawer
+            .lines
+            .iter()
+            .any(|line| line.text() == "T3_NATIVE_42_OK")),
         "the drawer shows the output"
     );
     client
@@ -388,5 +397,285 @@ async fn the_native_client_drives_a_live_server_end_to_end() {
 
     session.shell.abort();
     drop(session);
+    server.stop();
+}
+
+fn spawn_server(scratch: &Path) -> LocalServer {
+    LocalServer::spawn(&LocalServerOptions {
+        binary: server_binary(),
+        t3_home: scratch.join("t3home"),
+        port: None,
+    })
+    .expect("spawned")
+}
+
+/// Settings read, validated, saved and read back; providers refreshed. Answers the provider
+/// instance a thread can use.
+async fn settings_round_trip(session: &Session) -> String {
+    let Session { client, store, .. } = session;
+
+    sync::load_settings(client, store)
+        .await
+        .expect("server.getSettings");
+    let saved = store
+        .read(|store| store.settings().cloned())
+        .expect("settings");
+    let mut draft = SettingsDraft::from_settings(&saved);
+    draft.worktrees_directory = "not/absolute".into();
+    assert_eq!(
+        draft.validate().len(),
+        1,
+        "a relative path never reaches the server"
+    );
+    draft.worktrees_directory = "/srv/t3-worktrees".into();
+    draft.default_runtime_mode = commands::RuntimeMode::ApprovalRequired;
+    draft.keep_awake = !saved.keep_awake_while_agents_work;
+    assert!(draft.validate().is_empty());
+    let patch = draft.patch(&saved);
+    assert_eq!(patch.len(), 3, "only what changed: {patch:?}");
+    sync::save_settings(client, store, patch)
+        .await
+        .expect("server.updateSettings");
+    assert_eq!(
+        store.read(|store| store.settings_save().clone()),
+        SettingsSave::Saved
+    );
+    let reread = client
+        .get_settings()
+        .await
+        .expect("server.getSettings again");
+    assert_eq!(reread.worktrees_directory, "/srv/t3-worktrees");
+    assert_eq!(reread.default_runtime_mode, "approval-required");
+    assert_eq!(
+        SettingsDraft::from_settings(&reread),
+        draft,
+        "the round trip is lossless"
+    );
+    sync::refresh_providers(client, store)
+        .await
+        .expect("server.refreshProviders");
+    let providers = store.read(|store| {
+        t3_client_runtime::wire::ProviderSummary::list(&store.config().expect("config").providers)
+    });
+    assert!(!providers.is_empty(), "refreshed providers decode");
+    providers[0].instance_id.clone()
+}
+
+/// A thread created in approval-required mode, switched to full access through
+/// `thread.runtime-mode.set`.
+async fn runtime_mode_round_trip(session: &Session, instance_id: String) {
+    let Session { client, store, .. } = session;
+
+    let project_id = commands::new_id("project").expect("id");
+    client
+        .mutate_project(commands::project_create(
+            &commands::new_id("cmd").expect("id"),
+            &project_id,
+            "modes",
+            &session.repo,
+        ))
+        .await
+        .expect("project.create");
+    let thread_id = commands::new_id("thread").expect("id");
+    client
+        .dispatch_command(commands::thread_create(
+            &commands::new_id("cmd").expect("id"),
+            &thread_id,
+            &project_id,
+            "New thread",
+            &ModelSelection {
+                instance_id,
+                model: "showcase".to_owned(),
+            },
+            commands::RuntimeMode::ApprovalRequired,
+        ))
+        .await
+        .expect("thread.create");
+    let mode_of = |thread_id: &str| {
+        let thread_id = thread_id.to_owned();
+        move |store: &ClientStore| {
+            store.thread(&thread_id).map(|thread| {
+                serde_json::to_value(thread.runtime_mode)
+                    .ok()
+                    .and_then(|mode| mode.as_str().map(str::to_owned))
+                    .unwrap_or_default()
+            })
+        }
+    };
+    assert_eq!(
+        wait_for(store, "the new thread", mode_of(&thread_id)).await,
+        "approval-required"
+    );
+    client
+        .dispatch_command(commands::thread_runtime_mode_set(
+            &commands::new_id("cmd").expect("id"),
+            &thread_id,
+            commands::RuntimeMode::FullAccess,
+        ))
+        .await
+        .expect("thread.runtime-mode.set");
+    let mode = mode_of(&thread_id);
+    wait_for(store, "the runtime mode delta", |store| {
+        mode(store).filter(|mode| mode == "full-access")
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn settings_round_trip_and_runtime_mode_follow_the_server() {
+    let scratch = tempfile::tempdir().expect("scratch dir");
+    let repo = workspace(scratch.path());
+    let mut server = spawn_server(scratch.path());
+    server.wait_ready(WAIT).await.expect("ready");
+    let session = connect(&server, repo).await;
+    let instance_id = settings_round_trip(&session).await;
+    runtime_mode_round_trip(&session, instance_id).await;
+    session.shell.abort();
+    drop(session);
+    server.stop();
+}
+
+/// A TCP relay to the server that can drop every connection and refuse new ones, the way a
+/// network flap looks to the client.
+struct Relay {
+    origin: String,
+    open: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    links: std::sync::Arc<std::sync::Mutex<Vec<tokio::task::AbortHandle>>>,
+    accept: tokio::task::JoinHandle<()>,
+}
+
+impl Relay {
+    async fn start(upstream: &str) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let origin = format!("http://{}", listener.local_addr().expect("addr"));
+        let upstream = upstream
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_owned();
+        let open = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let links = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let accept = tokio::spawn({
+            let open = std::sync::Arc::clone(&open);
+            let links = std::sync::Arc::clone(&links);
+            async move {
+                while let Ok((mut inbound, _)) = listener.accept().await {
+                    if !open.load(std::sync::atomic::Ordering::SeqCst) {
+                        continue;
+                    }
+                    let upstream = upstream.clone();
+                    let link = tokio::spawn(async move {
+                        if let Ok(mut outbound) = tokio::net::TcpStream::connect(upstream).await {
+                            let _ =
+                                tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+                        }
+                    });
+                    links.lock().expect("links").push(link.abort_handle());
+                }
+            }
+        });
+        Self {
+            origin,
+            open,
+            links,
+            accept,
+        }
+    }
+
+    /// Drops every relayed connection and refuses new ones until [`Self::restore`].
+    fn cut(&self) {
+        self.open.store(false, std::sync::atomic::Ordering::SeqCst);
+        for link in self.links.lock().expect("links").drain(..) {
+            link.abort();
+        }
+    }
+
+    fn restore(&self) {
+        self.open.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// The socket drops mid-session: the session reconnects on its own, resumes the shell after the
+/// last applied sequence (no second snapshot) and catches up on what changed while it was away.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dropped_connection_reconnects_and_resumes_after_the_last_sequence() {
+    let scratch = tempfile::tempdir().expect("scratch dir");
+    let repo = workspace(scratch.path());
+    let mut server = spawn_server(scratch.path());
+    server.wait_ready(WAIT).await.expect("ready");
+    let relay = Relay::start(server.endpoint().origin()).await;
+    let connector = std::sync::Arc::new(t3_client_runtime::session::BootstrapConnector::new(
+        ServerEndpoint::parse(&relay.origin).expect("relay endpoint"),
+        server.bootstrap_token().to_owned(),
+    ));
+
+    let store = StoreHandle::new();
+    let session = ReconnectingSession::new();
+    let handle = session.handle();
+    let connects = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let running = tokio::spawn({
+        let store = store.clone();
+        let connects = std::sync::Arc::clone(&connects);
+        async move {
+            session
+                .run(&store, || {
+                    connects.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let connector = std::sync::Arc::clone(&connector);
+                    async move { connector.connect().await }
+                })
+                .await;
+        }
+    });
+    wait_for(&store, "the live shell", |store| {
+        (store.connection() == ConnectionStatus::Live).then_some(())
+    })
+    .await;
+    assert_eq!(store.read(ClientStore::snapshot_count), 1);
+    let cursor = store.read(ClientStore::sequence);
+
+    relay.cut();
+    wait_for(&store, "the reconnecting status", |store| {
+        matches!(store.connection(), ConnectionStatus::Reconnecting { .. }).then_some(())
+    })
+    .await;
+    assert!(handle.client().is_none(), "no client while disconnected");
+
+    // A change lands while the client is away; the direct socket bypasses the relay. Its own
+    // bootstrap exchange also revokes the session's bearer, so the resume must exchange again.
+    let direct =
+        T3Client::connect_with_bootstrap(server.endpoint().clone(), server.bootstrap_token())
+            .await
+            .expect("a direct client");
+    let project_id = commands::new_id("project").expect("id");
+    direct
+        .mutate_project(commands::project_create(
+            &commands::new_id("cmd").expect("id"),
+            &project_id,
+            "made-while-away",
+            &repo,
+        ))
+        .await
+        .expect("project.create");
+
+    relay.restore();
+    handle.reconnect();
+    wait_for(&store, "the missed project after the resume", |store| {
+        (store.connection() == ConnectionStatus::Live && store.project(&project_id).is_some())
+            .then_some(())
+    })
+    .await;
+    assert!(store.read(ClientStore::sequence) > cursor);
+    assert_eq!(
+        store.read(ClientStore::snapshot_count),
+        1,
+        "the resume replayed deltas after the cursor instead of a fresh snapshot"
+    );
+    assert!(connects.load(std::sync::atomic::Ordering::SeqCst) >= 2);
+    assert!(handle.client().is_some(), "the new client is published");
+
+    running.abort();
+    relay.accept.abort();
+    drop(direct);
     server.stop();
 }

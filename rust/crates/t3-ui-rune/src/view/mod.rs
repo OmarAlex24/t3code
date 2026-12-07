@@ -1,14 +1,53 @@
 //! The workspace shell's views: pure functions of the [`crate::app::App`] state.
 
+pub mod composer;
+pub mod diff;
+pub mod inspector;
+pub mod overlays;
+pub mod settings;
 pub mod sidebar;
+pub mod terminal;
 pub mod timeline;
 pub mod workspace;
 
-use rune::{Color, El, Icon, el, icon, row, text};
+use rune::{Color, Cx, El, Icon, el, icon, row, text};
 use t3_client_runtime::view_model::{ProjectBadge, RowStatus};
 
+use crate::app::{App, Overlay};
 use crate::icons;
 use crate::theme::{Palette, type_};
+
+/// The window: sidebar, workspace and details panel, with the open overlay above them.
+pub fn root(app: &App, cx: &mut Cx<App>) -> El {
+    let palette = Palette::new(app.theme.is_dark(cx.system_dark()));
+    let (width, height) = cx.window_size();
+    let sidebar_visible = app.sidebar_visible(width);
+    let mut shell = row()
+        .key("shell")
+        .w_full()
+        .h_full()
+        .fill(palette.background);
+    if sidebar_visible {
+        shell = shell.child(sidebar::sidebar(app, &palette));
+    }
+    shell = shell.child(workspace::workspace(app, &palette, sidebar_visible));
+    if let Some(model) = &app.vm.inspector {
+        shell = shell.child(inspector::inspector(model, &palette));
+    }
+    let mut layers = vec![shell];
+    match app.overlay {
+        Overlay::None => {}
+        Overlay::Palette => layers.extend(overlays::palette(app, &palette, height)),
+        Overlay::Settings => layers.extend(settings::settings(app, &palette)),
+        Overlay::ModelPicker => layers.push(composer::model_picker(app, &palette)),
+        Overlay::RuntimeMode => layers.push(composer::mode_menu(app, &palette)),
+        Overlay::AddProject => layers.push(overlays::add_project(app, &palette)),
+    }
+    if let Some(toast) = overlays::notice(app, &palette) {
+        layers.push(toast);
+    }
+    el().key("root").w_full().h_full().children(layers)
+}
 
 /// A 16-point project monogram tile: the colour's ink at 14% behind the ink itself.
 pub fn monogram(badge: &ProjectBadge, palette: &Palette) -> El {
@@ -41,6 +80,52 @@ pub fn icon_button(key: &str, label: &str, glyph_icon: &'static Icon, palette: &
         .child(glyph(glyph_icon, 16.0, palette.muted))
 }
 
+/// How a text button looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonLook {
+    /// The primary action: filled with the accent.
+    Primary,
+    /// A secondary action: outlined.
+    Outline,
+    /// A quiet action: no chrome until hovered.
+    Ghost,
+}
+
+/// A 30-point text button (the web's `Button size="sm"`).
+pub fn button(key: &str, label: &str, look: ButtonLook, palette: &Palette) -> El {
+    let (fill, ink, border) = match look {
+        ButtonLook::Primary => (Some(palette.primary), palette.primary_foreground, None),
+        ButtonLook::Outline => (
+            None,
+            palette.foreground,
+            Some(if palette.dark {
+                palette.input
+            } else {
+                palette.border
+            }),
+        ),
+        ButtonLook::Ghost => (None, palette.muted, None),
+    };
+    let mut button = row()
+        .key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .h(30.0)
+        .px(12.0)
+        .center()
+        .radius(7.0)
+        .child(text(label.to_owned()).font(type_::SMALL_MEDIUM).color(ink));
+    if let Some(fill) = fill {
+        button = button.fill(fill).hover(fill.alpha(0.88));
+    } else {
+        button = button.hover(palette.accent);
+    }
+    if let Some(border) = border {
+        button = button.border(1.0, border);
+    }
+    button
+}
+
 /// A thread status: its glyph, colour and words, or `None` when the row shows its age.
 pub fn status_style(status: RowStatus, palette: &Palette) -> Option<(&'static Icon, Color)> {
     match status {
@@ -65,4 +150,18 @@ pub fn status_badge(status: RowStatus, meta: &str, palette: &Palette) -> El {
             .font(type_::SMALL)
             .color(palette.secondary),
     }
+}
+
+/// A small keyboard hint chip (`Ctrl K`).
+pub fn kbd(keys: &str, palette: &Palette) -> El {
+    el().px(5.0)
+        .h(18.0)
+        .center()
+        .radius(4.0)
+        .fill(palette.foreground.alpha(0.08))
+        .child(
+            text(keys.to_owned())
+                .font(type_::SMALL)
+                .color(palette.muted),
+        )
 }

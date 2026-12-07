@@ -75,6 +75,35 @@ pub struct Palette {
     pub terminal: Color,
     /// The send button at rest (no draft).
     pub send_idle: Color,
+    /// The dimmed window behind a dialog.
+    pub scrim: Color,
+    /// The 16 standard terminal colours (`ThreadTerminalDrawer.tsx`'s `TERMINAL_PALETTES`).
+    pub ansi: [(u8, u8, u8); 16],
+}
+
+/// `TERMINAL_PALETTES.light`.
+const ANSI_LIGHT: [u32; 16] = [
+    0x00_0000, 0xcd_3131, 0x10_7c10, 0x94_9800, 0x04_51a5, 0xbc_05bc, 0x05_98bc, 0x55_5555,
+    0x66_6666, 0xcd_3131, 0x14_ce14, 0xb5_ba00, 0x04_51a5, 0xbc_05bc, 0x05_98bc, 0xa5_a5a5,
+];
+
+/// `TERMINAL_PALETTES.dark`.
+const ANSI_DARK: [u32; 16] = [
+    0x00_0000, 0xcd_3131, 0x0d_bc79, 0xe5_e510, 0x24_72c8, 0xbc_3fbc, 0x11_a8cd, 0xe5_e5e5,
+    0x66_6666, 0xf1_4c4c, 0x23_d18b, 0xf5_f543, 0x3b_8eea, 0xd6_70d6, 0x29_b8db, 0xe5_e5e5,
+];
+
+fn rgb_triples(hexes: [u32; 16]) -> [(u8, u8, u8); 16] {
+    hexes.map(|hex| {
+        let channel = |shift: u32| ((hex >> shift) & 0xff) as u8;
+        (channel(16), channel(8), channel(0))
+    })
+}
+
+/// An sRGB triple as a colour.
+#[must_use]
+pub fn rgb8((red, green, blue): (u8, u8, u8)) -> Color {
+    srgb((u32::from(red) << 16) | (u32::from(green) << 8) | u32::from(blue))
 }
 
 impl Palette {
@@ -112,6 +141,8 @@ impl Palette {
             deletion: srgb(0xf8_7171),
             terminal: srgb(0x00_0000),
             send_idle: srgb(0x2a_2a2a),
+            scrim: srgba(0x00_0000, 0.6),
+            ansi: rgb_triples(ANSI_DARK),
         }
     }
 
@@ -143,6 +174,8 @@ impl Palette {
             deletion: srgb(0xdc_2626),
             terminal: srgb(0xfc_fcfc),
             send_idle: srgb(0xe4_e4e7),
+            scrim: srgba(0x18_181b, 0.32),
+            ansi: rgb_triples(ANSI_LIGHT),
         }
     }
 
@@ -154,6 +187,32 @@ impl Palette {
             fg: self.foreground,
             accent: self.primary,
         })
+    }
+
+    /// The tint behind an added diff line.
+    #[must_use]
+    pub fn addition_fill(&self) -> Color {
+        self.addition.alpha(if self.dark { 0.12 } else { 0.10 })
+    }
+
+    /// The tint behind a deleted diff line.
+    #[must_use]
+    pub fn deletion_fill(&self) -> Color {
+        self.deletion.alpha(if self.dark { 0.12 } else { 0.09 })
+    }
+
+    /// A raised popover surface: the card with an outline and a soft shadow.
+    #[must_use]
+    pub fn popover(&self, panel: rune::El) -> rune::El {
+        let panel = panel
+            .fill(self.card)
+            .border(1.0, if self.dark { self.input } else { self.border })
+            .radius(metrics::RADIUS_LG);
+        if self.dark {
+            panel.shadow(16.0, 40.0, Color::BLACK.alpha(0.55))
+        } else {
+            panel.shadow(10.0, 30.0, Color::BLACK.alpha(0.12))
+        }
     }
 
     /// A project badge's ink: Tailwind `-400` on dark, `-600` on light.
@@ -201,6 +260,12 @@ pub mod type_ {
     pub const BRAND_LIGHT: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
     /// Monospace code and tool titles.
     pub const MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0).mono();
+    /// Dense monospace for diffs and line numbers.
+    pub const MONO_SMALL: TextStyle = TextStyle::new(11.5, 400.0).lh(17.0).mono();
+    /// A dialog title.
+    pub const TITLE: TextStyle = TextStyle::new(16.0, 600.0).lh(22.0);
+    /// A section label (uppercase-free, quiet).
+    pub const LABEL: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
     /// The project monogram.
     pub const MONOGRAM: TextStyle = TextStyle::new(7.5, 700.0).lh(9.0).mono();
 }
@@ -215,6 +280,12 @@ pub mod metrics {
     pub const CHAT_MAX_WIDTH: f32 = 736.0;
     /// The terminal drawer's default height.
     pub const TERMINAL_HEIGHT: f32 = 280.0;
+    /// The thread details panel's width.
+    pub const INSPECTOR_WIDTH: f32 = 380.0;
+    /// The command palette's width (`max-w-xl`) and most height (`max-h-105`).
+    pub const PALETTE_SIZE: (f32, f32) = (576.0, 420.0);
+    /// The settings dialog's width.
+    pub const SETTINGS_WIDTH: f32 = 680.0;
     /// Below this window width the sidebar folds away (the web's `md` breakpoint).
     pub const SIDEBAR_BREAKPOINT: f32 = 768.0;
     /// `--radius` and its steps.

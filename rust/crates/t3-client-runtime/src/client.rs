@@ -8,7 +8,7 @@ use crate::auth::{AccessToken, ServerEndpoint, exchange_bootstrap_token};
 use crate::error::ClientError;
 use crate::rpc::{ConnectionState, RpcConnection, RpcStream};
 use crate::wire::{
-    ArchivedShellSnapshot, DispatchReceipt, ShellStreamItem, SubscribeShellOptions,
+    ArchivedShellSnapshot, DispatchReceipt, ServerSettings, ShellStreamItem, SubscribeShellOptions,
     TerminalOpenInput, TerminalSnapshot, TerminalStreamEvent, VcsStatusSummary,
 };
 
@@ -67,6 +67,40 @@ impl T3Client {
     pub async fn get_config(&self) -> Result<ServerConfig, ClientError> {
         let value = self.connection.call("server.getConfig", json!({})).await?;
         decode("server config", value)
+    }
+
+    /// `server.getSettings`.
+    pub async fn get_settings(&self) -> Result<ServerSettings, ClientError> {
+        let value = self
+            .connection
+            .call("server.getSettings", json!({}))
+            .await?;
+        decode("server settings", value)
+    }
+
+    /// `server.updateSettings` with `patch` (see [`crate::settings::SettingsDraft::patch`]);
+    /// answers the settings the server stored.
+    pub async fn update_settings(
+        &self,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<ServerSettings, ClientError> {
+        let value = self
+            .connection
+            .call("server.updateSettings", json!({ "patch": patch }))
+            .await?;
+        decode("server settings", value)
+    }
+
+    /// `server.refreshProviders`: the provider snapshots, checked again.
+    pub async fn refresh_providers(&self) -> Result<Vec<Value>, ClientError> {
+        let value = self
+            .connection
+            .call("server.refreshProviders", json!({}))
+            .await?;
+        match value.get("providers") {
+            Some(Value::Array(providers)) => Ok(providers.clone()),
+            _ => Err(ClientError::decode("providers", "missing providers")),
+        }
     }
 
     /// `orchestration.subscribeShell`: the snapshot (or replay), then live deltas.

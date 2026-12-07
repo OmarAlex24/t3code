@@ -38,8 +38,11 @@ fn every_variant_renders_from_a_live_server() {
             .iter()
             .filter_map(|element| element["key"].as_str())
             .collect();
-        for key in ["sidebar", "header", "timeline", "composer"] {
-            assert!(keys.contains(&key), "case {} lays out {key}", variant.name);
+        for key in ["sidebar", "header", "timeline", "composer"]
+            .iter()
+            .chain(variant.expect)
+        {
+            assert!(keys.contains(key), "case {} lays out {key}", variant.name);
         }
         assert_eq!(
             keys.contains(&"terminal"),

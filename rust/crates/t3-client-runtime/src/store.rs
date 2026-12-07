@@ -11,9 +11,10 @@ use t3_contracts::orchestration_v2::{
 use t3_contracts::server::ServerConfig;
 use tokio::sync::watch;
 
+use crate::ansi::{StyledLine, TerminalScreen};
 use crate::wire::{
-    ArchivedShellSnapshot, ShellLocation, ShellStreamItem, TerminalSnapshot, TerminalStreamEvent,
-    VcsStatusSummary,
+    ArchivedShellSnapshot, ServerSettings, ShellLocation, ShellStreamItem, TerminalSnapshot,
+    TerminalStreamEvent, VcsStatusSummary,
 };
 
 /// The most terminal scrollback a client keeps per session, in bytes.
@@ -26,8 +27,57 @@ pub enum ConnectionStatus {
     Connecting,
     /// The shell is synchronized and live.
     Live,
-    /// The connection is gone; the text says why.
+    /// The connection dropped; the client retries on its own after a backoff.
+    Reconnecting {
+        /// Which retry this is, from 1.
+        attempt: u32,
+        /// Why the last connection ended.
+        reason: String,
+    },
+    /// The connection is gone and the client stopped retrying; the text says why.
     Offline(String),
+}
+
+impl ConnectionStatus {
+    /// Whether the user can ask for a reconnect now.
+    #[must_use]
+    pub fn can_reconnect(&self) -> bool {
+        matches!(self, Self::Reconnecting { .. } | Self::Offline(_))
+    }
+}
+
+/// A notice's tone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeTone {
+    /// Something went through.
+    Info,
+    /// Something failed.
+    Error,
+}
+
+/// A transient message about a user action (a refused command, a saved form).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// Increases with every notice, so a UI can dismiss exactly the one it shows.
+    pub id: u64,
+    /// The tone.
+    pub tone: NoticeTone,
+    /// The message.
+    pub text: String,
+}
+
+/// Where saving the settings stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum SettingsSave {
+    /// Nothing in flight.
+    #[default]
+    Idle,
+    /// `server.updateSettings` is in flight.
+    Saving,
+    /// The server stored the last save.
+    Saved,
+    /// The server refused the last save.
+    Failed(String),
 }
 
 /// What applying one shell item did.
@@ -56,23 +106,43 @@ pub struct TerminalBuffer {
     pub status: String,
     /// Raw output, ANSI included, trimmed to [`TERMINAL_SCROLLBACK_BYTES`].
     pub output: String,
+    /// The output read incrementally into styled lines, so a chunk costs only its own length.
+    pub screen: TerminalScreen,
 }
 
 impl TerminalBuffer {
-    fn from_snapshot(snapshot: TerminalSnapshot) -> Self {
-        let mut buffer = Self {
-            thread_id: snapshot.thread_id,
-            terminal_id: snapshot.terminal_id,
-            cwd: snapshot.cwd,
-            label: snapshot.label,
-            status: snapshot.status,
+    fn new(
+        thread_id: String,
+        terminal_id: String,
+        cwd: String,
+        label: String,
+        status: String,
+    ) -> Self {
+        Self {
+            thread_id,
+            terminal_id,
+            cwd,
+            label,
+            status,
             output: String::new(),
-        };
+            screen: TerminalScreen::new(),
+        }
+    }
+
+    fn from_snapshot(snapshot: TerminalSnapshot) -> Self {
+        let mut buffer = Self::new(
+            snapshot.thread_id,
+            snapshot.terminal_id,
+            snapshot.cwd,
+            snapshot.label,
+            snapshot.status,
+        );
         buffer.push(&snapshot.history);
         buffer
     }
 
     fn push(&mut self, data: &str) {
+        self.screen.feed(data);
         self.output.push_str(data);
         if self.output.len() > TERMINAL_SCROLLBACK_BYTES {
             let mut cut = self.output.len() - TERMINAL_SCROLLBACK_BYTES;
@@ -86,65 +156,19 @@ impl TerminalBuffer {
     /// The scrollback as plain lines: escape sequences removed, carriage returns applied.
     #[must_use]
     pub fn lines(&self) -> Vec<String> {
-        plain_terminal_lines(&self.output)
+        self.screen.plain_lines()
     }
-}
 
-/// Strips ANSI escape sequences (CSI, OSC and two-byte escapes) from terminal output.
-#[must_use]
-pub fn strip_ansi(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(char) = chars.next() {
-        if char != '\u{1b}' {
-            out.push(char);
-            continue;
-        }
-        match chars.next() {
-            Some('[') => {
-                for next in chars.by_ref() {
-                    if ('@'..='~').contains(&next) {
-                        break;
-                    }
-                }
-            }
-            Some(']') => {
-                while let Some(next) = chars.next() {
-                    if next == '\u{7}' {
-                        break;
-                    }
-                    if next == '\u{1b}' && chars.peek() == Some(&'\\') {
-                        chars.next();
-                        break;
-                    }
-                }
-            }
-            _ => {}
-        }
+    /// The last `count` lines with their colours.
+    #[must_use]
+    pub fn styled_tail(&self, count: usize) -> Vec<StyledLine> {
+        self.screen.tail(count)
     }
-    out
-}
 
-/// Terminal output as display lines: a full-screen clear (`ESC[2J`, `ESC[3J`, `ESC c`) drops
-/// what came before it, a bare `\r` rewinds the line, other controls drop.
-#[must_use]
-pub fn plain_terminal_lines(raw: &str) -> Vec<String> {
-    let visible = ["\u{1b}[2J", "\u{1b}[3J", "\u{1b}c"]
-        .iter()
-        .filter_map(|clear| raw.rfind(clear).map(|at| at + clear.len()))
-        .max()
-        .map_or(raw, |start| &raw[start..]);
-    let text = strip_ansi(visible);
-    let mut lines = Vec::new();
-    for line in text.split('\n') {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        let visible = line.rsplit('\r').next().unwrap_or(line);
-        lines.push(visible.chars().filter(|char| !char.is_control()).collect());
+    fn clear(&mut self) {
+        self.output.clear();
+        self.screen.clear();
     }
-    if lines.last().is_some_and(String::is_empty) {
-        lines.pop();
-    }
-    lines
 }
 
 /// The client's copy of one server's state.
@@ -155,7 +179,15 @@ pub struct ClientStore {
     projects: Vec<OrchestrationProjectShell>,
     threads: Vec<OrchestrationV2ThreadShell>,
     archived: HashSet<String>,
+    archived_threads: Option<Vec<OrchestrationV2ThreadShell>>,
     archive_stale: bool,
+    settings: Option<ServerSettings>,
+    settings_save: SettingsSave,
+    notice: Option<Notice>,
+    next_notice: u64,
+    failed_responses: Vec<String>,
+    projection_revisions: HashMap<String, u64>,
+    snapshots: u64,
     thread_sequences: HashMap<String, u64>,
     sequence: u64,
     synchronized: bool,
@@ -163,6 +195,7 @@ pub struct ClientStore {
     terminals: HashMap<(String, String), TerminalBuffer>,
     vcs: HashMap<String, VcsStatusSummary>,
     revision: u64,
+    view_revision: u64,
 }
 
 impl ClientStore {
@@ -174,12 +207,46 @@ impl ClientStore {
 
     fn changed(&mut self) {
         self.revision += 1;
+        self.view_revision += 1;
+    }
+
+    /// A change only the terminal drawer shows: it leaves [`Self::view_revision`] alone, so high
+    /// frequency PTY output never re-derives the sidebar or the timeline.
+    fn terminal_changed(&mut self) {
+        self.revision += 1;
     }
 
     /// Bumps on every visible change.
     #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Bumps on every visible change except terminal output.
+    #[must_use]
+    pub fn view_revision(&self) -> u64 {
+        self.view_revision
+    }
+
+    /// Bumps whenever one thread's projection changes; `0` before it arrives.
+    #[must_use]
+    pub fn projection_revision(&self, thread_id: &str) -> u64 {
+        self.projection_revisions
+            .get(thread_id)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// How many full shell snapshots were applied, so a resume can prove it needed none.
+    #[must_use]
+    pub fn snapshot_count(&self) -> u64 {
+        self.snapshots
+    }
+
+    /// The cursor a reconnect resumes from: the applied sequence once a snapshot arrived.
+    #[must_use]
+    pub fn resume_cursor(&self) -> Option<u64> {
+        (self.snapshots > 0).then_some(self.sequence)
     }
 
     /// The last applied shell sequence: the resume cursor.
@@ -255,6 +322,12 @@ impl ClientStore {
         self.thread_sequences.get(thread_id).copied()
     }
 
+    /// The archived thread shells, once `orchestration.getArchivedShellSnapshot` answered.
+    #[must_use]
+    pub fn archived_threads(&self) -> Option<&[OrchestrationV2ThreadShell]> {
+        self.archived_threads.as_deref()
+    }
+
     /// Records the archive the server reported.
     pub fn set_archived(&mut self, archive: &ArchivedShellSnapshot) {
         let archived: HashSet<String> = archive
@@ -263,17 +336,114 @@ impl ClientStore {
             .map(|thread| thread.id.to_string())
             .collect();
         self.archive_stale = false;
-        if archived != self.archived {
+        if archived != self.archived || self.archived_threads.as_ref() != Some(&archive.threads) {
             self.archived = archived;
+            self.archived_threads = Some(archive.threads.clone());
             self.changed();
         }
+    }
+
+    /// The server settings, once fetched.
+    #[must_use]
+    pub fn settings(&self) -> Option<&ServerSettings> {
+        self.settings.as_ref()
+    }
+
+    /// Records the server settings.
+    pub fn set_settings(&mut self, settings: ServerSettings) {
+        if self.settings.as_ref() != Some(&settings) {
+            self.settings = Some(settings);
+            self.changed();
+        }
+    }
+
+    /// Where saving the settings stands.
+    #[must_use]
+    pub fn settings_save(&self) -> &SettingsSave {
+        &self.settings_save
+    }
+
+    /// Records where saving the settings stands.
+    pub fn set_settings_save(&mut self, save: SettingsSave) {
+        if self.settings_save != save {
+            self.settings_save = save;
+            self.changed();
+        }
+    }
+
+    /// Replaces the provider list of the config (`server.refreshProviders`).
+    pub fn set_providers(&mut self, providers: Vec<serde_json::Value>) {
+        if let Some(config) = &mut self.config
+            && config.providers != providers
+        {
+            config.providers = providers;
+            self.changed();
+        }
+    }
+
+    /// The notice a UI shows, if any.
+    #[must_use]
+    pub fn notice(&self) -> Option<&Notice> {
+        self.notice.as_ref()
+    }
+
+    /// Shows a notice, replacing the one before it.
+    pub fn push_notice(&mut self, tone: NoticeTone, text: impl Into<String>) {
+        self.next_notice += 1;
+        self.notice = Some(Notice {
+            id: self.next_notice,
+            tone,
+            text: text.into(),
+        });
+        self.changed();
+    }
+
+    /// Dismisses notice `id`; a newer notice stays.
+    pub fn dismiss_notice(&mut self, id: u64) {
+        if self.notice.as_ref().is_some_and(|notice| notice.id == id) {
+            self.notice = None;
+            self.changed();
+        }
+    }
+
+    /// Records that the server refused an answer to `request_id`, so the card takes one again.
+    pub fn fail_response(&mut self, request_id: &str) {
+        self.failed_responses.push(request_id.to_owned());
+        self.changed();
+    }
+
+    /// The refused answers since the last call; the UI re-enables their cards.
+    pub fn take_failed_responses(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.failed_responses)
+    }
+
+    fn archive_thread(&mut self, thread: OrchestrationV2ThreadShell) {
+        self.archived.insert(thread.id.to_string());
+        if let Some(threads) = &mut self.archived_threads {
+            match threads.iter_mut().find(|known| known.id == thread.id) {
+                Some(known) => *known = thread,
+                None => threads.push(thread),
+            }
+        }
+    }
+
+    fn unarchive(&mut self, thread_id: &str) -> bool {
+        if let Some(threads) = &mut self.archived_threads {
+            threads.retain(|thread| thread.id.to_string() != thread_id);
+        }
+        self.archived.remove(thread_id)
     }
 
     fn remove_active(&mut self, thread_id: &str) {
         self.threads
             .retain(|thread| thread.id.to_string() != thread_id);
         self.thread_sequences.remove(thread_id);
-        self.projections.remove(thread_id);
+        if self.projections.remove(thread_id).is_some() {
+            *self
+                .projection_revisions
+                .entry(thread_id.to_owned())
+                .or_default() += 1;
+        }
     }
 
     /// A thread's projection, once fetched.
@@ -326,13 +496,23 @@ impl ClientStore {
                 .map(|thread| (thread.id.to_string(), sequence))
                 .collect();
             let active: HashSet<String> = self.thread_sequences.keys().cloned().collect();
-            self.projections
-                .retain(|thread_id, _| active.contains(thread_id));
+            let revisions = &mut self.projection_revisions;
+            self.projections.retain(|thread_id, _| {
+                let keep = active.contains(thread_id);
+                if !keep {
+                    *revisions.entry(thread_id.clone()).or_default() += 1;
+                }
+                keep
+            });
             self.archived = snapshot
                 .archived_threads
                 .iter()
                 .map(|thread| thread.id.to_string())
                 .collect();
+            if !snapshot.archived_threads.is_empty() || self.archived_threads.is_some() {
+                self.archived_threads = Some(snapshot.archived_threads);
+            }
+            self.snapshots += 1;
             self.synchronized = true;
             self.changed();
             return ShellApply::Applied;
@@ -359,7 +539,7 @@ impl ClientStore {
                 let thread_id = thread.id.to_string();
                 // `shellReducer.ts`: only an active, unarchived thread stays in the active shell.
                 if location == ShellLocation::Active && thread.archived_at.is_none() {
-                    self.archived.remove(&thread_id);
+                    self.unarchive(&thread_id);
                     self.thread_sequences.insert(thread_id, sequence);
                     match self.threads.iter_mut().find(|known| known.id == thread.id) {
                         Some(known) => *known = thread,
@@ -368,7 +548,7 @@ impl ClientStore {
                 } else {
                     self.remove_active(&thread_id);
                     if thread.archived_at.is_some() {
-                        self.archived.insert(thread_id);
+                        self.archive_thread(thread);
                     }
                 }
             }
@@ -376,7 +556,7 @@ impl ClientStore {
                 let was_active = self.thread_sequences.contains_key(&thread_id);
                 self.remove_active(&thread_id);
                 // A removal does not say whether the thread was archived or deleted.
-                if !self.archived.remove(&thread_id) && was_active {
+                if !self.unarchive(&thread_id) && was_active {
                     self.archive_stale = true;
                 }
             }
@@ -407,6 +587,10 @@ impl ClientStore {
     pub fn set_projection(&mut self, projection: OrchestrationV2ThreadProjection) {
         let thread_id = projection.thread.id.to_string();
         if self.projections.get(&thread_id) != Some(&projection) {
+            *self
+                .projection_revisions
+                .entry(thread_id.clone())
+                .or_default() += 1;
             self.projections.insert(thread_id, projection);
             self.changed();
         }
@@ -438,29 +622,28 @@ impl ClientStore {
                         "error".clone_into(&mut buffer.status);
                         buffer.push(&format!("\n{message}\n"));
                     }
-                    TerminalStreamEvent::Cleared => buffer.output.clear(),
+                    TerminalStreamEvent::Cleared => buffer.clear(),
                     TerminalStreamEvent::Activity { label, .. } => buffer.label = label,
                     TerminalStreamEvent::Snapshot(_) | TerminalStreamEvent::Unknown(_) => {}
                 }
             }
         }
-        self.changed();
+        self.terminal_changed();
     }
 
     /// Records that a terminal session could not start, so the drawer says so instead of waiting.
     pub fn fail_terminal(&mut self, thread_id: &str, terminal_id: &str, cwd: &str, message: &str) {
-        let mut buffer = TerminalBuffer {
-            thread_id: thread_id.to_owned(),
-            terminal_id: terminal_id.to_owned(),
-            cwd: cwd.to_owned(),
-            label: String::new(),
-            status: "error".to_owned(),
-            output: String::new(),
-        };
+        let mut buffer = TerminalBuffer::new(
+            thread_id.to_owned(),
+            terminal_id.to_owned(),
+            cwd.to_owned(),
+            String::new(),
+            "error".to_owned(),
+        );
         buffer.push(message);
         self.terminals
             .insert((thread_id.to_owned(), terminal_id.to_owned()), buffer);
-        self.changed();
+        self.terminal_changed();
     }
 
     /// Records the VCS status of a checkout.

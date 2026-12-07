@@ -4,7 +4,7 @@ use rune::{El, ScrollSpec, col, el, row, text};
 use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::view_model::SidebarRow;
 
-use crate::app::App;
+use crate::app::{App, Overlay};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::{glyph, icon_button, monogram, status_badge};
@@ -40,6 +40,9 @@ fn wordmark(palette: &Palette) -> El {
 fn search(palette: &Palette) -> El {
     row()
         .key("sidebar/search")
+        .role("button")
+        .label("Search threads and commands")
+        .on_press(|app: &mut App| app.open_overlay(Overlay::Palette))
         .h(36.0)
         .mx(8.0)
         .pl(8.0)
@@ -55,24 +58,25 @@ fn search(palette: &Palette) -> El {
                 .color(palette.muted)
                 .grow(1.0),
         )
-        .child(icon_button(
-            "sidebar/filter",
-            "Filter threads",
-            &icons::LIST_FILTER,
-            palette,
-        ))
-        .child(icon_button(
-            "sidebar/add-project",
-            "Add project",
-            &icons::FOLDER_PLUS,
-            palette,
-        ))
-        .child(icon_button(
-            "sidebar/new-thread",
-            "New thread",
-            &icons::SQUARE_PEN,
-            palette,
-        ))
+        .child(crate::view::kbd("Ctrl K", palette).mr(4.0))
+        .child(
+            icon_button(
+                "sidebar/add-project",
+                "Add project",
+                &icons::FOLDER_PLUS,
+                palette,
+            )
+            .on_press(|app: &mut App| app.toggle_overlay(Overlay::AddProject)),
+        )
+        .child(
+            icon_button(
+                "sidebar/new-thread",
+                "New thread",
+                &icons::SQUARE_PEN,
+                palette,
+            )
+            .on_press(App::new_thread),
+        )
 }
 
 fn thread_row(item: &SidebarRow, palette: &Palette) -> El {
@@ -134,9 +138,13 @@ fn thread_row(item: &SidebarRow, palette: &Palette) -> El {
     item_el
 }
 
-fn settled(count: usize, palette: &Palette) -> El {
+/// A collapsible section heading: its name, count and a chevron that turns when open.
+fn section(key: &str, name: &str, count: usize, open: bool, palette: &Palette) -> El {
     row()
-        .key("sidebar/settled")
+        .key(key.to_owned())
+        .role("button")
+        .label(format!("{name} ({count})"))
+        .expanded(open)
         .h(32.0)
         .mx(8.0)
         .px(10.0)
@@ -144,7 +152,7 @@ fn settled(count: usize, palette: &Palette) -> El {
         .radius(metrics::RADIUS_MD)
         .hover(palette.row_hover)
         .child(
-            text("Settled")
+            text(name.to_owned())
                 .font(type_::BODY)
                 .color(palette.muted)
                 .grow(1.0),
@@ -155,7 +163,23 @@ fn settled(count: usize, palette: &Palette) -> El {
                 .color(palette.muted)
                 .mr(6.0),
         )
-        .child(glyph(&icons::CHEVRON_RIGHT, 14.0, palette.muted))
+        .child(glyph(
+            if open {
+                &icons::CHEVRON_DOWN
+            } else {
+                &icons::CHEVRON_RIGHT
+            },
+            14.0,
+            palette.muted,
+        ))
+}
+
+fn quiet_line(key: &str, words: &str, palette: &Palette) -> El {
+    row().key(key.to_owned()).mx(8.0).px(10.0).py(6.0).child(
+        text(words.to_owned())
+            .font(type_::SMALL)
+            .color(palette.secondary),
+    )
 }
 
 fn footer(palette: &Palette) -> El {
@@ -165,12 +189,10 @@ fn footer(palette: &Palette) -> El {
         .px(10.0)
         .gap(6.0)
         .center_y()
-        .child(icon_button(
-            "sidebar/settings",
-            "Settings",
-            &icons::SETTINGS,
-            palette,
-        ))
+        .child(
+            icon_button("sidebar/settings", "Settings", &icons::SETTINGS, palette)
+                .on_press(|app: &mut App| app.open_overlay(Overlay::Settings)),
+        )
         .child(icon_button(
             "sidebar/review",
             "Review changes",
@@ -221,7 +243,49 @@ pub fn sidebar(app: &App, palette: &Palette) -> El {
     for item in &model.rows {
         list = list.child(thread_row(item, palette));
     }
-    let mut column = col()
+    if model.settled_count > 0 {
+        list = list.child(
+            section(
+                "sidebar/settled",
+                "Settled",
+                model.settled_count,
+                app.ui.settled_open,
+                palette,
+            )
+            .mt(6.0)
+            .on_press(App::toggle_settled),
+        );
+        for item in &model.settled {
+            list = list.child(thread_row(item, palette));
+        }
+    }
+    list = list.child(
+        section(
+            "sidebar/archived",
+            "Archived",
+            model.archived_count,
+            app.ui.archived_open,
+            palette,
+        )
+        .on_press(App::toggle_archived),
+    );
+    if model.archived_loading {
+        list = list.child(quiet_line(
+            "sidebar/archived-loading",
+            "Loading archived threads…",
+            palette,
+        ));
+    } else if app.ui.archived_open && model.archived.is_empty() {
+        list = list.child(quiet_line(
+            "sidebar/archived-empty",
+            "No archived threads.",
+            palette,
+        ));
+    }
+    for item in &model.archived {
+        list = list.child(thread_row(item, palette).opacity(0.72));
+    }
+    col()
         .key("sidebar")
         .role("navigation")
         .label("Threads")
@@ -231,9 +295,6 @@ pub fn sidebar(app: &App, palette: &Palette) -> El {
         .border_sides([0.0, 1.0, 0.0, 0.0], palette.border)
         .child(wordmark(palette))
         .child(search(palette).mb(8.0))
-        .child(list.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0));
-    if model.settled_count > 0 {
-        column = column.child(settled(model.settled_count, palette));
-    }
-    column.child(footer(palette))
+        .child(list.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0))
+        .child(footer(palette))
 }

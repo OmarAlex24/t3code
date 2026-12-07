@@ -182,6 +182,7 @@ fn the_conversation_follows_the_selection_and_its_projection() {
         selected_thread: Some("busy".into()),
         terminal_open: true,
         terminal_id: "default".into(),
+        ..UiState::default()
     };
     let model = AppViewModel::derive(&store, &ui, NOW);
     let conversation = model.conversation.expect("the open thread");
@@ -225,7 +226,7 @@ fn the_timeline_maps_items_and_announces_completed_runs() {
         json!({"id": "e1", "type": "error", "runId": "r2", "message": "Rate limited"}),
         json!({"id": "a2", "type": "assistant_message", "runId": "r2", "text": "", "streaming": true}),
     ];
-    let entries = timeline_from_items(&items, &[("r1".into(), 20_400)]);
+    let entries = timeline_from_items(&items, &[("r1".into(), 20_400)], &[]);
     let kinds: Vec<String> = entries
         .iter()
         .map(|entry| match entry {
@@ -235,6 +236,8 @@ fn the_timeline_maps_items_and_announces_completed_runs() {
             | TimelineEntry::WorkedFor { id, .. }
             | TimelineEntry::Notice { id, .. } => id.clone(),
             TimelineEntry::Tool(card) => card.id.clone(),
+            TimelineEntry::Approval(card) => card.id.clone(),
+            TimelineEntry::UserInput(card) => card.id.clone(),
         })
         .collect();
     assert_eq!(kinds, vec!["u1", "r1", "c1", "f1", "x1", "a1", "e1", "a2"]);
@@ -273,4 +276,106 @@ fn the_timeline_maps_items_and_announces_completed_runs() {
             ..
         }
     ));
+}
+
+#[test]
+fn request_items_become_cards_and_file_changes_carry_their_diff() {
+    let items = vec![
+        json!({"id": "f1", "type": "file_change", "runId": "r1", "status": "completed",
+               "fileName": "/w/postplan/src/links.ts",
+               "diffStr": "--- a/src/links.ts\n+++ b/src/links.ts\n@@ -1 +1,2 @@\n-a\n+b\n+c\n"}),
+        json!({"id": "ap1", "type": "approval_request", "runId": "r1", "status": "running",
+               "requestId": "req-1", "requestKind": "command", "prompt": "pnpm test"}),
+        json!({"id": "q1", "type": "user_input_request", "runId": "r1", "status": "running",
+               "requestId": "req-2", "questions": [{"id": "scope", "header": "Scope",
+               "question": "Which package?", "options": [{"label": "web", "description": "The web app"}]}]}),
+    ];
+    let requests = [
+        json!({"id": "req-1", "kind": "command", "status": "pending",
+               "responseCapability": {"type": "live", "providerSessionId": "s"}}),
+        json!({"id": "req-2", "kind": "user_input", "status": "pending",
+               "responseCapability": {"type": "live", "providerSessionId": "s"}}),
+        json!({"id": "req-3", "kind": "file-change", "status": "pending",
+               "responseCapability": {"type": "live", "providerSessionId": "s"}}),
+    ];
+    let entries = timeline_from_items(&items, &[], &requests);
+    let TimelineEntry::Tool(file) = &entries[0] else {
+        panic!("a file card");
+    };
+    let diff = file.diff.as_ref().expect("the diffStr diff");
+    assert_eq!(
+        (file.additions, file.deletions),
+        (Some(2), Some(1)),
+        "counted from the diff"
+    );
+    assert_eq!(card_diff(diff).lines.len(), diff.lines.len().min(14));
+    let TimelineEntry::Approval(approval) = &entries[1] else {
+        panic!("an approval card");
+    };
+    assert_eq!(approval.detail.as_deref(), Some("pnpm test"));
+    assert!(approval.state.is_open());
+    let TimelineEntry::UserInput(question) = &entries[2] else {
+        panic!("a question card");
+    };
+    assert_eq!(question.questions[0].options[0].value, "web");
+    let TimelineEntry::Approval(orphan) = &entries[3] else {
+        panic!("a pending request with no item still gets a card");
+    };
+    assert_eq!(orphan.request_id, "req-3");
+    assert_eq!(orphan.title, "File change approval");
+}
+
+#[test]
+fn derivation_reuses_an_unchanged_timeline_and_refreshes_the_terminal_alone() {
+    let mut store = store();
+    store.set_connection(ConnectionStatus::Live);
+    store.set_projection(projection("busy"));
+    let ui = UiState {
+        selected_thread: Some("busy".into()),
+        terminal_open: true,
+        terminal_id: "term".into(),
+        inspector_open: true,
+        inspector_file: Some("src/missing.ts".into()),
+        settled_open: true,
+        archived_open: true,
+        ..UiState::default()
+    };
+    let mut cache = ViewModelCache::default();
+    let first = AppViewModel::derive_cached(&store, &ui, NOW, &mut cache);
+    store.set_connection(ConnectionStatus::Connecting);
+    let second = AppViewModel::derive_cached(&store, &ui, NOW, &mut cache);
+    let entries = |model: &AppViewModel| Arc::clone(&model.conversation.as_ref().unwrap().entries);
+    assert!(
+        Arc::ptr_eq(&entries(&first), &entries(&second)),
+        "an unchanged projection is not rebuilt"
+    );
+    let inspector = second.inspector.as_ref().expect("the details panel");
+    assert!(!inspector.loaded, "no vcs status yet");
+    assert_eq!(
+        inspector.diff,
+        Some(("src/missing.ts".to_owned(), None)),
+        "a file this thread never edited has no recorded diff"
+    );
+    assert!(
+        second.sidebar.archived_loading,
+        "the archive is fetched on expand"
+    );
+
+    let mut model = second;
+    assert!(model.terminal.is_none());
+    store.apply_terminal_event(
+        "busy",
+        "term",
+        crate::wire::TerminalStreamEvent::Snapshot(
+            serde_json::from_value(json!({
+                "threadId": "busy", "terminalId": "term", "cwd": "/w", "status": "running",
+                "pid": 1, "history": "\u{1b}[32mok\u{1b}[0m\r\n", "exitCode": null, "label": "zsh"
+            }))
+            .unwrap(),
+        ),
+    );
+    model.refresh_terminal(&store, &ui);
+    let drawer = model.terminal.expect("the drawer");
+    assert_eq!(drawer.title, "zsh");
+    assert_eq!(drawer.lines[0].text(), "ok");
 }

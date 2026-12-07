@@ -2,12 +2,15 @@
 //! reactive [`store::ClientStore`] it feeds, and the [`view_model::AppViewModel`] native UIs
 //! render.
 
+pub mod ansi;
 pub mod auth;
 pub mod client;
 pub mod commands;
 pub mod error;
 pub mod local_server;
 pub mod rpc;
+pub mod session;
+pub mod settings;
 pub mod store;
 pub mod sync;
 #[cfg(test)]

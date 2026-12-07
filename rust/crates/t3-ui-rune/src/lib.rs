@@ -1,5 +1,6 @@
 //! T3 Code's native desktop shell on Rune: the workspace (thread sidebar, conversation timeline,
-//! composer, terminal drawer) rendered from `t3-client-runtime`'s view model.
+//! composer, terminal drawer, details panel, command palette and settings) rendered from
+//! `t3-client-runtime`'s view model.
 
 pub mod app;
 pub mod bridge;
@@ -33,4 +34,11 @@ pub fn spec() -> AppSpec<App> {
         poll: Some(app::poll),
         ..AppSpec::new("T3 Code", (1440.0, 900.0), App::default, app::root)
     }
+}
+
+/// The app: [`spec`] with the window-wide shortcuts (`Ctrl/Cmd+K`, `Ctrl/Cmd+,`, ...) heard
+/// before whatever has focus, so they work from inside the composer too.
+#[must_use]
+pub fn app() -> rune::App<App> {
+    rune::App::new(spec()).on_key_capture(app::on_key_capture)
 }

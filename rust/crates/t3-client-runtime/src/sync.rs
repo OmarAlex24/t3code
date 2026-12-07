@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::client::T3Client;
 use crate::error::ClientError;
-use crate::store::{ConnectionStatus, ShellApply, StoreHandle};
+use crate::store::{ConnectionStatus, SettingsSave, ShellApply, StoreHandle};
 use crate::wire::{ShellStreamItem, SubscribeShellOptions};
 
 /// How a shell stream ended.
@@ -26,13 +26,19 @@ const MAX_RESUBSCRIBE_DELAY: Duration = Duration::from_secs(5);
 
 /// Subscribes to the shell and applies every item to `store` until the stream ends.
 ///
-/// The first subscription asks for a full snapshot; after `snapshot-required` it shows
-/// `Connecting`, backs off and resubscribes without a cursor, so the store converges on the
-/// server's shell. A server that keeps asking ends the sync offline.
-pub async fn run_shell_sync(client: &T3Client, store: &StoreHandle) -> ShellSyncEnd {
+/// `resume` is the sequence the store already holds (see [`crate::ClientStore::resume_cursor`]):
+/// the server replays only the deltas after it. With no cursor, or after `snapshot-required`, it
+/// subscribes for a full snapshot, backing off between attempts, so the store converges on the
+/// server's shell. The caller owns the connection status once the stream ends (see
+/// [`crate::session::Session`]).
+pub async fn run_shell_sync(
+    client: &T3Client,
+    store: &StoreHandle,
+    resume: Option<u64>,
+) -> ShellSyncEnd {
     store.update(|store| store.set_connection(ConnectionStatus::Connecting));
     let mut options = SubscribeShellOptions {
-        after_sequence: None,
+        after_sequence: resume,
         request_completion_marker: Some(true),
         omit_idle_subagents: Some(true),
     };
@@ -40,13 +46,13 @@ pub async fn run_shell_sync(client: &T3Client, store: &StoreHandle) -> ShellSync
     loop {
         let mut subscription = match client.subscribe_shell(&options) {
             Ok(subscription) => subscription,
-            Err(error) => return offline(store, &error),
+            Err(error) => return ShellSyncEnd::Failed(error.to_string()),
         };
         let mut resubscribe = false;
         while let Some(item) = subscription.next().await {
             let item = match item {
                 Ok(item) => item,
-                Err(error) => return offline(store, &error),
+                Err(error) => return ShellSyncEnd::Failed(error.to_string()),
             };
             let synchronized = matches!(item, ShellStreamItem::Synchronized);
             match store.update(|store| store.apply_shell_item(item)) {
@@ -62,14 +68,11 @@ pub async fn run_shell_sync(client: &T3Client, store: &StoreHandle) -> ShellSync
             }
         }
         if !resubscribe {
-            store.update(|store| store.set_connection(ConnectionStatus::Offline("ended".into())));
             return ShellSyncEnd::Ended;
         }
         snapshot_required += 1;
         if snapshot_required > MAX_SNAPSHOT_REQUIRED {
-            let reason = "the server kept asking for a fresh snapshot".to_owned();
-            store.update(|store| store.set_connection(ConnectionStatus::Offline(reason.clone())));
-            return ShellSyncEnd::Failed(reason);
+            return ShellSyncEnd::Failed("the server kept asking for a fresh snapshot".to_owned());
         }
         store.update(|store| store.set_connection(ConnectionStatus::Connecting));
         tokio::time::sleep(resubscribe_delay(snapshot_required)).await;
@@ -84,12 +87,6 @@ fn resubscribe_delay(attempt: u32) -> Duration {
         .min(MAX_RESUBSCRIBE_DELAY)
 }
 
-fn offline(store: &StoreHandle, error: &ClientError) -> ShellSyncEnd {
-    let reason = error.to_string();
-    store.update(|store| store.set_connection(ConnectionStatus::Offline(reason.clone())));
-    ShellSyncEnd::Failed(reason)
-}
-
 /// Fetches the server config into the store.
 pub async fn load_config(client: &T3Client, store: &StoreHandle) -> Result<(), ClientError> {
     let config = client.get_config().await?;
@@ -97,7 +94,45 @@ pub async fn load_config(client: &T3Client, store: &StoreHandle) -> Result<(), C
     Ok(())
 }
 
-/// Fetches the archive into the store, for its count.
+/// Fetches the server settings into the store.
+pub async fn load_settings(client: &T3Client, store: &StoreHandle) -> Result<(), ClientError> {
+    let settings = client.get_settings().await?;
+    store.update(|store| store.set_settings(settings));
+    Ok(())
+}
+
+/// Saves a settings patch: the store shows `Saving`, then the stored settings and `Saved`, or
+/// `Failed` with the server's reason (the draft stays with the UI to fix and retry).
+pub async fn save_settings(
+    client: &T3Client,
+    store: &StoreHandle,
+    patch: serde_json::Map<String, serde_json::Value>,
+) -> Result<(), ClientError> {
+    store.update(|store| store.set_settings_save(SettingsSave::Saving));
+    match client.update_settings(patch).await {
+        Ok(settings) => {
+            store.update(|store| {
+                store.set_settings(settings);
+                store.set_settings_save(SettingsSave::Saved);
+            });
+            Ok(())
+        }
+        Err(error) => {
+            let reason = error.to_string();
+            store.update(|store| store.set_settings_save(SettingsSave::Failed(reason)));
+            Err(error)
+        }
+    }
+}
+
+/// Asks the server to check its providers again and records the answer.
+pub async fn refresh_providers(client: &T3Client, store: &StoreHandle) -> Result<(), ClientError> {
+    let providers = client.refresh_providers().await?;
+    store.update(|store| store.set_providers(providers));
+    Ok(())
+}
+
+/// Fetches the archive into the store, for its count and the Archived section.
 pub async fn load_archived(client: &T3Client, store: &StoreHandle) -> Result<(), ClientError> {
     let archive = client.get_archived_shell_snapshot().await?;
     store.update(|store| store.set_archived(&archive));

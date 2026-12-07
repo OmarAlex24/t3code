@@ -3,6 +3,7 @@
 //! mobile shell, headless snapshots) shows the same thing for the same state.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use serde_json::Value;
 use t3_contracts::base::WireString as _;
@@ -10,7 +11,17 @@ use t3_contracts::orchestration_v2::{
     OrchestrationV2ShellThreadStatus, OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell,
 };
 
-use crate::store::{ClientStore, ConnectionStatus, plain_terminal_lines};
+use crate::ansi::{StyledLine, plain_terminal_lines};
+use crate::commands::{ModelSelection, RuntimeMode};
+use crate::store::{ClientStore, ConnectionStatus, Notice, SettingsSave};
+use crate::wire::ProviderSummary;
+
+pub mod diff;
+pub mod palette;
+pub mod requests;
+
+use diff::{DiffModel, parse_unified_diff, replacement_diff};
+use requests::{ApprovalCard, UserInputCard};
 
 /// The composer's placeholder, the web client's `DEFAULT_COMPOSER_PLACEHOLDER`.
 pub const COMPOSER_PLACEHOLDER: &str = "Ask anything. @ files, $ skills, / commands";
@@ -21,7 +32,15 @@ const TOOL_OUTPUT_LINES: usize = 6;
 /// How many scrollback lines the terminal drawer shows.
 const TERMINAL_LINES: usize = 400;
 
+/// How many diff lines a file-change card shows inline.
+const CARD_DIFF_LINES: usize = 14;
+
+/// How many diff lines the details panel shows for one file.
+const PANEL_DIFF_LINES: usize = 600;
+
 /// The UI's own state the view model reads.
+// reason: the flags are independent panels and sections the user opens in any combination.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UiState {
     /// The open thread.
@@ -30,6 +49,16 @@ pub struct UiState {
     pub terminal_open: bool,
     /// The terminal the drawer shows.
     pub terminal_id: String,
+    /// Whether the sidebar's Settled section is expanded.
+    pub settled_open: bool,
+    /// Whether the sidebar's Archived section is expanded.
+    pub archived_open: bool,
+    /// Whether the thread details panel is open.
+    pub inspector_open: bool,
+    /// The changed file the details panel shows a diff of.
+    pub inspector_file: Option<String>,
+    /// The model the user picked for the open thread's next message, if any.
+    pub model_choice: Option<ModelSelection>,
 }
 
 /// The 18 project icon colours of the web client, in its order.
@@ -258,10 +287,16 @@ pub struct SidebarRow {
 pub struct SidebarModel {
     /// Active, unsettled root threads, most recently updated first.
     pub rows: Vec<SidebarRow>,
-    /// Settled threads, collapsed into a count.
+    /// Settled threads.
     pub settled_count: usize,
+    /// The settled rows, while the section is expanded.
+    pub settled: Vec<SidebarRow>,
     /// Archived threads.
     pub archived_count: usize,
+    /// The archived rows, while the section is expanded and the archive arrived.
+    pub archived: Vec<SidebarRow>,
+    /// Whether the Archived section is expanded but its threads are still loading.
+    pub archived_loading: bool,
     /// Whether the server has any project, for the empty state.
     pub has_projects: bool,
 }
@@ -309,6 +344,8 @@ pub struct ToolCard {
     pub deletions: Option<u64>,
     /// A command's exit code.
     pub exit_code: Option<i64>,
+    /// A file change's diff, when the item carries one.
+    pub diff: Option<DiffModel>,
 }
 
 /// A notice's tone.
@@ -364,6 +401,10 @@ pub enum TimelineEntry {
         /// The tone.
         tone: Tone,
     },
+    /// The agent asks to run a command, edit a file or use a permission.
+    Approval(ApprovalCard),
+    /// The agent asks the user questions.
+    UserInput(UserInputCard),
 }
 
 /// The VCS line of the conversation header.
@@ -381,6 +422,7 @@ pub struct VcsLine {
 
 /// The open conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_field_names)]
 pub struct ConversationModel {
     /// The thread id.
     pub thread_id: String,
@@ -394,12 +436,37 @@ pub struct ConversationModel {
     pub cwd: Option<String>,
     /// The status.
     pub status: RowStatus,
-    /// The timeline; empty until the projection arrives.
-    pub entries: Vec<TimelineEntry>,
+    /// The timeline; empty until the projection arrives. Shared with the derivation cache, so an
+    /// unchanged projection is never rebuilt.
+    pub entries: Arc<Vec<TimelineEntry>>,
     /// Whether the projection arrived.
     pub loaded: bool,
     /// The VCS line, once fetched.
     pub vcs: Option<VcsLine>,
+    /// Whether the thread runs in its own worktree.
+    pub worktree: bool,
+}
+
+/// One model the picker offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelOption {
+    /// The selection it makes.
+    pub selection: ModelSelection,
+    /// The display name.
+    pub name: String,
+    /// Whether it is the effective model.
+    pub selected: bool,
+}
+
+/// One provider of the model picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelGroup {
+    /// The provider's display name.
+    pub label: String,
+    /// `ready`, `warning`, ...
+    pub status: String,
+    /// Its models.
+    pub models: Vec<ModelOption>,
 }
 
 /// The composer dock.
@@ -409,6 +476,12 @@ pub struct ComposerModel {
     pub placeholder: String,
     /// The model chip.
     pub model_label: String,
+    /// The model the next message runs on.
+    pub model: Option<ModelSelection>,
+    /// The picker's providers and models.
+    pub model_groups: Vec<ModelGroup>,
+    /// The open thread's runtime mode.
+    pub runtime_mode: RuntimeMode,
     /// Whether sending is possible (live and a thread is open).
     pub enabled: bool,
     /// Whether a run is going (the send button becomes stop).
@@ -424,8 +497,59 @@ pub struct TerminalModel {
     pub cwd: String,
     /// `running`, `exited`, ...
     pub status: String,
-    /// The last scrollback lines.
-    pub lines: Vec<String>,
+    /// The last scrollback lines, with their colours.
+    pub lines: Vec<StyledLine>,
+}
+
+/// One changed file of the details panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectorFile {
+    /// Repository-relative path.
+    pub path: String,
+    /// Added lines.
+    pub insertions: u64,
+    /// Deleted lines.
+    pub deletions: u64,
+    /// Whether it is the file the panel shows.
+    pub selected: bool,
+}
+
+/// The thread details panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectorModel {
+    /// The checkout.
+    pub cwd: Option<String>,
+    /// Whether the thread runs in its own worktree.
+    pub worktree: bool,
+    /// Whether `vcs.refreshStatus` answered.
+    pub loaded: bool,
+    /// Whether the checkout is a repository.
+    pub is_repo: bool,
+    /// The branch.
+    pub branch: Option<String>,
+    /// Commits ahead of the upstream.
+    pub ahead: u64,
+    /// Commits behind the upstream.
+    pub behind: u64,
+    /// Total added lines.
+    pub insertions: u64,
+    /// Total deleted lines.
+    pub deletions: u64,
+    /// The changed files.
+    pub files: Vec<InspectorFile>,
+    /// The selected file and the diff this thread's edits recorded for it, when any.
+    pub diff: Option<(String, Option<DiffModel>)>,
+}
+
+/// What the settings view reads besides its own draft.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SettingsModel {
+    /// Whether `server.getSettings` answered.
+    pub loaded: bool,
+    /// The configured providers.
+    pub providers: Vec<ProviderSummary>,
+    /// Where the last save stands.
+    pub save: SettingsSave,
 }
 
 /// Everything the workspace shell shows.
@@ -443,6 +567,12 @@ pub struct AppViewModel {
     pub composer: ComposerModel,
     /// The terminal drawer, when open.
     pub terminal: Option<TerminalModel>,
+    /// The thread details panel, when open.
+    pub inspector: Option<InspectorModel>,
+    /// The settings view's server data.
+    pub settings: SettingsModel,
+    /// The notice to show.
+    pub notice: Option<Notice>,
 }
 
 /// `orchestrationTimingCopy.ts`'s `formatDuration`: `450ms`, `2.3s`, `20s`, `2m 14s`,
@@ -549,44 +679,87 @@ fn project_title(store: &ClientStore, project_id: &str) -> String {
     )
 }
 
-fn sidebar(store: &ClientStore, ui: &UiState, now_ms: i64) -> SidebarModel {
-    let mut threads: Vec<&OrchestrationV2ThreadShell> = store
-        .threads()
-        .iter()
-        .filter(|thread| !is_subagent(thread) && thread.deleted_at.is_none())
-        .collect();
-    let settled_count = threads
-        .iter()
-        .filter(|thread| thread.settled_at.is_some())
-        .count();
-    threads.retain(|thread| thread.settled_at.is_none());
+fn sidebar_row(
+    store: &ClientStore,
+    ui: &UiState,
+    thread: &OrchestrationV2ThreadShell,
+    now_ms: i64,
+) -> SidebarRow {
+    let thread_id = thread.id.to_string();
+    let project = project_title(store, thread.project_id.as_str());
+    let status = row_status(thread);
+    SidebarRow {
+        selected: ui.selected_thread.as_deref() == Some(thread_id.as_str()),
+        badge: ProjectBadge::for_name(&project),
+        project_title: project,
+        title: if thread.title.trim().is_empty() {
+            "New thread".to_owned()
+        } else {
+            thread.title.clone()
+        },
+        branch: thread.branch.as_ref().map(ToString::to_string),
+        meta: status_meta(status, thread.updated_at.epoch_millis(), now_ms),
+        status,
+        thread_id,
+    }
+}
+
+fn recent_rows<'a>(
+    store: &ClientStore,
+    ui: &UiState,
+    threads: impl Iterator<Item = &'a OrchestrationV2ThreadShell>,
+    now_ms: i64,
+) -> Vec<SidebarRow> {
+    let mut threads: Vec<&OrchestrationV2ThreadShell> = threads.collect();
     threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at.epoch_millis()));
-    let rows = threads
+    threads
         .into_iter()
-        .map(|thread| {
-            let thread_id = thread.id.to_string();
-            let project = project_title(store, thread.project_id.as_str());
-            let status = row_status(thread);
-            SidebarRow {
-                selected: ui.selected_thread.as_deref() == Some(thread_id.as_str()),
-                badge: ProjectBadge::for_name(&project),
-                project_title: project,
-                title: if thread.title.trim().is_empty() {
-                    "New thread".to_owned()
-                } else {
-                    thread.title.clone()
-                },
-                branch: thread.branch.as_ref().map(ToString::to_string),
-                meta: status_meta(status, thread.updated_at.epoch_millis(), now_ms),
-                status,
-                thread_id,
-            }
-        })
-        .collect();
+        .map(|thread| sidebar_row(store, ui, thread, now_ms))
+        .collect()
+}
+
+fn sidebar(store: &ClientStore, ui: &UiState, now_ms: i64) -> SidebarModel {
+    let roots = || {
+        store
+            .threads()
+            .iter()
+            .filter(|thread| !is_subagent(thread) && thread.deleted_at.is_none())
+    };
+    let settled_count = roots().filter(|thread| thread.settled_at.is_some()).count();
+    let rows = recent_rows(
+        store,
+        ui,
+        roots().filter(|thread| thread.settled_at.is_none()),
+        now_ms,
+    );
+    let settled = if ui.settled_open {
+        recent_rows(
+            store,
+            ui,
+            roots().filter(|thread| thread.settled_at.is_some()),
+            now_ms,
+        )
+    } else {
+        Vec::new()
+    };
+    let archived_threads = store.archived_threads().filter(|_| ui.archived_open);
+    let archived = archived_threads.map_or_else(Vec::new, |threads| {
+        recent_rows(
+            store,
+            ui,
+            threads
+                .iter()
+                .filter(|thread| !is_subagent(thread) && thread.deleted_at.is_none()),
+            now_ms,
+        )
+    });
     SidebarModel {
         rows,
         settled_count,
+        settled,
         archived_count: store.archived_count(),
+        archived_loading: ui.archived_open && store.archived_threads().is_none(),
+        archived,
         has_projects: !store.projects().is_empty(),
     }
 }
@@ -623,6 +796,7 @@ fn tool(id: String, kind: ToolKind, title: String, item: &Value) -> TimelineEntr
         additions: None,
         deletions: None,
         exit_code: None,
+        diff: None,
     })
 }
 
@@ -647,12 +821,25 @@ fn command_card(id: String, item: &Value) -> TimelineEntry {
         additions: None,
         deletions: None,
         exit_code,
+        diff: None,
     })
 }
 
+fn file_diff(item: &Value) -> Option<DiffModel> {
+    let text = |key: &str| item.get(key).and_then(Value::as_str);
+    let diff = match (text("diffStr"), text("oldStr"), text("newStr")) {
+        (Some(diff), _, _) if !diff.trim().is_empty() => parse_unified_diff(diff, PANEL_DIFF_LINES),
+        (_, old, Some(new)) => replacement_diff(old.unwrap_or_default(), new, PANEL_DIFF_LINES),
+        _ => return None,
+    };
+    (!diff.is_empty()).then_some(diff)
+}
+
 /// One turn item as a timeline entry, or `None` for items the timeline does not show.
-#[must_use]
-pub fn timeline_entry(item: &Value) -> Option<TimelineEntry> {
+fn timeline_entry(
+    item: &Value,
+    requests: &std::collections::HashMap<String, requests::RequestInfo>,
+) -> Option<TimelineEntry> {
     let id = item.get("id").and_then(Value::as_str)?.to_owned();
     let kind = item.get("type").and_then(Value::as_str)?;
     let entry = match kind {
@@ -674,10 +861,30 @@ pub fn timeline_entry(item: &Value) -> Option<TimelineEntry> {
             let title = text_of(item, &["fileName", "title"]).unwrap_or_else(|| "File".to_owned());
             let mut entry = tool(id, ToolKind::FileChange, title, item);
             if let TimelineEntry::Tool(card) = &mut entry {
-                card.additions = item.get("additions").and_then(Value::as_u64);
-                card.deletions = item.get("deletions").and_then(Value::as_u64);
+                card.diff = file_diff(item);
+                let counted = card.diff.as_ref();
+                card.additions = item
+                    .get("additions")
+                    .and_then(Value::as_u64)
+                    .or_else(|| counted.map(|diff| diff.additions));
+                card.deletions = item
+                    .get("deletions")
+                    .and_then(Value::as_u64)
+                    .or_else(|| counted.map(|diff| diff.deletions));
             }
             entry
+        }
+        "approval_request" => {
+            let request_id = item.get("requestId").and_then(Value::as_str)?.to_owned();
+            TimelineEntry::Approval(requests::approval_card(
+                id,
+                &request_id,
+                Some(item),
+                requests,
+            ))
+        }
+        "user_input_request" => {
+            TimelineEntry::UserInput(requests::user_input_card(id, item, requests)?)
         }
         "file_search" | "web_search" => {
             let title = text_of(item, &["query", "title"]).unwrap_or_else(|| "Search".to_owned());
@@ -711,8 +918,9 @@ pub fn timeline_entry(item: &Value) -> Option<TimelineEntry> {
 }
 
 /// The timeline of a projection: its turn items in server order, with a "Worked for" line
-/// before the first non-prompt item of every completed run. A run without `startedAt` is timed
-/// from its request, as the web client times a turn from its first entry.
+/// before the first non-prompt item of every completed run, and approval and question cards for
+/// its runtime requests. A run without `startedAt` is timed from its request, as the web client
+/// times a turn from its first entry.
 #[must_use]
 pub fn timeline(projection: &OrchestrationV2ThreadProjection) -> Vec<TimelineEntry> {
     let items: Vec<Value> = projection
@@ -729,18 +937,29 @@ pub fn timeline(projection: &OrchestrationV2ThreadProjection) -> Vec<TimelineEnt
             Some((run.id.to_string(), completed - started))
         })
         .collect();
-    timeline_from_items(&items, &runs)
+    timeline_from_items(&items, &runs, &projection.runtime_requests)
 }
 
-/// [`timeline`] over raw turn items and `(run id, worked millis)` pairs.
+/// [`timeline`] over raw turn items, `(run id, worked millis)` pairs and runtime requests.
 #[must_use]
-pub fn timeline_from_items(items: &[Value], runs: &[(String, i64)]) -> Vec<TimelineEntry> {
+pub fn timeline_from_items(
+    items: &[Value],
+    runs: &[(String, i64)],
+    runtime_requests: &[Value],
+) -> Vec<TimelineEntry> {
+    let requests = requests::request_index(runtime_requests);
     let mut announced: HashSet<&str> = HashSet::new();
+    let mut described: HashSet<String> = HashSet::new();
     let mut entries = Vec::new();
     for item in items {
-        let Some(entry) = timeline_entry(item) else {
+        let Some(entry) = timeline_entry(item, &requests) else {
             continue;
         };
+        if let TimelineEntry::Approval(ApprovalCard { request_id, .. })
+        | TimelineEntry::UserInput(UserInputCard { request_id, .. }) = &entry
+        {
+            described.insert(request_id.clone());
+        }
         if !matches!(entry, TimelineEntry::User { .. })
             && let Some(run_id) = item.get("runId").and_then(Value::as_str)
             && let Some((run_id, worked)) = runs.iter().find(|(id, _)| id == run_id)
@@ -753,6 +972,11 @@ pub fn timeline_from_items(items: &[Value], runs: &[(String, i64)]) -> Vec<Timel
         }
         entries.push(entry);
     }
+    entries.extend(
+        requests::orphan_approvals(&requests, &described)
+            .into_iter()
+            .map(TimelineEntry::Approval),
+    );
     entries
 }
 
@@ -763,46 +987,138 @@ fn title_case(text: &str) -> String {
     })
 }
 
-fn model_label(store: &ClientStore, thread: Option<&OrchestrationV2ThreadShell>) -> String {
-    let selection = thread.map(|thread| &thread.model_selection);
-    let instance = selection
-        .and_then(|selection| selection.get("instanceId"))
-        .and_then(Value::as_str);
-    let model = selection
-        .and_then(|selection| selection.get("model"))
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let provider = store.config().and_then(|config| {
-        config.providers.iter().find(|provider| {
-            instance.is_none() || provider.get("instanceId").and_then(Value::as_str) == instance
+/// The model a thread's next message runs on: the user's pick, else the thread's own.
+fn effective_model(
+    thread: Option<&OrchestrationV2ThreadShell>,
+    ui: &UiState,
+) -> Option<ModelSelection> {
+    ui.model_choice.clone().or_else(|| {
+        let selection = &thread?.model_selection;
+        Some(ModelSelection {
+            instance_id: selection.get("instanceId")?.as_str()?.to_owned(),
+            model: selection.get("model")?.as_str()?.to_owned(),
         })
-    });
-    let provider_name = provider
-        .and_then(|provider| provider.get("displayName"))
-        .and_then(Value::as_str)
-        .map(|name| name.split(" (").next().unwrap_or(name).to_owned());
-    match (provider_name, model.is_empty()) {
-        (Some(provider), false) => format!("{provider} {}", title_case(model)),
-        (Some(provider), true) => provider,
-        (None, false) => title_case(model),
+    })
+}
+
+fn model_name(providers: &[ProviderSummary], selection: &ModelSelection) -> String {
+    providers
+        .iter()
+        .find(|provider| provider.instance_id == selection.instance_id)
+        .and_then(|provider| {
+            provider
+                .models
+                .iter()
+                .find(|model| model.slug == selection.model)
+        })
+        .map_or_else(|| title_case(&selection.model), |model| model.name.clone())
+}
+
+fn model_label(providers: &[ProviderSummary], model: Option<&ModelSelection>) -> String {
+    let Some(model) = model else {
+        return providers.first().map_or_else(
+            || "Model".to_owned(),
+            |provider| provider.short_name().to_owned(),
+        );
+    };
+    let provider = providers
+        .iter()
+        .find(|provider| provider.instance_id == model.instance_id);
+    match (provider, model.model.is_empty()) {
+        (Some(provider), false) => {
+            format!("{} {}", provider.short_name(), model_name(providers, model))
+        }
+        (Some(provider), true) => provider.short_name().to_owned(),
+        (None, false) => model_name(providers, model),
         (None, true) => "Model".to_owned(),
     }
 }
 
-fn conversation(store: &ClientStore, thread: &OrchestrationV2ThreadShell) -> ConversationModel {
+/// The picker: every enabled provider with its models; one that lists none offers the model in
+/// use, so the current choice is always visible.
+fn model_groups(
+    providers: &[ProviderSummary],
+    current: Option<&ModelSelection>,
+) -> Vec<ModelGroup> {
+    providers
+        .iter()
+        .filter(|provider| provider.enabled)
+        .map(|provider| {
+            let mut models: Vec<ModelOption> = provider
+                .models
+                .iter()
+                .map(|model| ModelSelection {
+                    instance_id: provider.instance_id.clone(),
+                    model: model.slug.clone(),
+                })
+                .map(|selection| ModelOption {
+                    name: model_name(providers, &selection),
+                    selected: current == Some(&selection),
+                    selection,
+                })
+                .collect();
+            if let Some(current) = current
+                && current.instance_id == provider.instance_id
+                && !models.iter().any(|option| option.selected)
+            {
+                models.push(ModelOption {
+                    selection: current.clone(),
+                    name: model_name(providers, current),
+                    selected: true,
+                });
+            }
+            ModelGroup {
+                label: provider.short_name().to_owned(),
+                status: provider.status.clone(),
+                models,
+            }
+        })
+        .collect()
+}
+
+fn providers_of(store: &ClientStore) -> Vec<ProviderSummary> {
+    store
+        .config()
+        .map(|config| ProviderSummary::list(&config.providers))
+        .unwrap_or_default()
+}
+
+/// Caches what is expensive to derive, keyed by what it was derived from.
+#[derive(Debug, Clone, Default)]
+pub struct ViewModelCache {
+    timeline: Option<(String, u64, Arc<Vec<TimelineEntry>>)>,
+}
+
+impl ViewModelCache {
+    /// The open thread's timeline, rebuilt only when its projection changed.
+    fn timeline(&mut self, store: &ClientStore, thread_id: &str) -> Arc<Vec<TimelineEntry>> {
+        let revision = store.projection_revision(thread_id);
+        if let Some((cached_id, cached_revision, entries)) = &self.timeline
+            && cached_id == thread_id
+            && *cached_revision == revision
+        {
+            return Arc::clone(entries);
+        }
+        let entries = Arc::new(
+            store
+                .projection(thread_id)
+                .map(timeline)
+                .unwrap_or_default(),
+        );
+        self.timeline = Some((thread_id.to_owned(), revision, Arc::clone(&entries)));
+        entries
+    }
+}
+
+fn conversation(
+    store: &ClientStore,
+    thread: &OrchestrationV2ThreadShell,
+    cache: &mut ViewModelCache,
+) -> ConversationModel {
     let thread_id = thread.id.to_string();
     let project_id = thread.project_id.to_string();
     let project = project_title(store, &project_id);
-    let cwd = thread
-        .worktree_path
-        .as_ref()
-        .map(|path| path.as_str().to_owned())
-        .or_else(|| {
-            store
-                .project(&project_id)
-                .map(|project| project.workspace_root.as_str().to_owned())
-        });
-    let projection = store.projection(&thread_id);
+    let cwd = thread_cwd(store, thread);
     let vcs = cwd
         .as_deref()
         .and_then(|cwd| store.vcs_status(cwd))
@@ -822,18 +1138,30 @@ fn conversation(store: &ClientStore, thread: &OrchestrationV2ThreadShell) -> Con
         project_title: project,
         cwd,
         status: row_status(thread),
-        entries: projection.map(timeline).unwrap_or_default(),
-        loaded: projection.is_some(),
+        entries: cache.timeline(store, &thread_id),
+        loaded: store.projection(&thread_id).is_some(),
         vcs,
+        worktree: thread.worktree_path.is_some(),
         thread_id,
     }
+}
+
+/// A thread's checkout: its worktree, else its project's root.
+fn thread_cwd(store: &ClientStore, thread: &OrchestrationV2ThreadShell) -> Option<String> {
+    thread
+        .worktree_path
+        .as_ref()
+        .map(|path| path.as_str().to_owned())
+        .or_else(|| {
+            store
+                .project(thread.project_id.as_str())
+                .map(|project| project.workspace_root.as_str().to_owned())
+        })
 }
 
 fn terminal(store: &ClientStore, ui: &UiState) -> Option<TerminalModel> {
     let thread_id = ui.selected_thread.as_deref().filter(|_| ui.terminal_open)?;
     let buffer = store.terminal(thread_id, &ui.terminal_id)?;
-    let lines = buffer.lines();
-    let skip = lines.len().saturating_sub(TERMINAL_LINES);
     Some(TerminalModel {
         title: if buffer.label.is_empty() || buffer.label == buffer.terminal_id {
             "Terminal".to_owned()
@@ -842,18 +1170,107 @@ fn terminal(store: &ClientStore, ui: &UiState) -> Option<TerminalModel> {
         },
         cwd: buffer.cwd.clone(),
         status: buffer.status.clone(),
-        lines: lines.into_iter().skip(skip).collect(),
+        lines: buffer.styled_tail(TERMINAL_LINES),
     })
+}
+
+/// Whether a file-change card's file is `path` (cards may name it absolutely or relatively).
+fn names_file(title: &str, path: &str) -> bool {
+    title == path || title.ends_with(&format!("/{path}"))
+}
+
+fn inspector(
+    store: &ClientStore,
+    ui: &UiState,
+    conversation: &ConversationModel,
+) -> InspectorModel {
+    let status = conversation
+        .cwd
+        .as_deref()
+        .and_then(|cwd| store.vcs_status(cwd));
+    let files: Vec<InspectorFile> = status
+        .map(|status| {
+            status
+                .working_tree
+                .files
+                .iter()
+                .map(|file| InspectorFile {
+                    selected: ui.inspector_file.as_deref() == Some(file.path.as_str()),
+                    path: file.path.clone(),
+                    insertions: file.insertions,
+                    deletions: file.deletions,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let diff = ui.inspector_file.as_ref().map(|path| {
+        let recorded = conversation
+            .entries
+            .iter()
+            .rev()
+            .find_map(|entry| match entry {
+                TimelineEntry::Tool(card)
+                    if card.kind == ToolKind::FileChange && names_file(&card.title, path) =>
+                {
+                    card.diff.clone()
+                }
+                _ => None,
+            });
+        (path.clone(), recorded)
+    });
+    InspectorModel {
+        cwd: conversation.cwd.clone(),
+        worktree: conversation.worktree,
+        loaded: status.is_some(),
+        is_repo: status.is_some_and(|status| status.is_repo),
+        branch: status.and_then(|status| status.ref_name.clone()),
+        ahead: status.map_or(0, |status| status.ahead_count),
+        behind: status.map_or(0, |status| status.behind_count),
+        insertions: status.map_or(0, |status| status.working_tree.insertions),
+        deletions: status.map_or(0, |status| status.working_tree.deletions),
+        files,
+        diff,
+    }
+}
+
+/// A file-change card's inline diff: the first lines of its full diff.
+#[must_use]
+pub fn card_diff(diff: &DiffModel) -> DiffModel {
+    let shown = diff.lines.len().min(CARD_DIFF_LINES);
+    DiffModel {
+        lines: diff.lines[..shown].to_vec(),
+        additions: diff.additions,
+        deletions: diff.deletions,
+        hidden: diff.hidden + diff.lines.len() - shown,
+    }
 }
 
 impl AppViewModel {
     /// Derives the view model; `now_ms` dates the age labels.
     #[must_use]
     pub fn derive(store: &ClientStore, ui: &UiState, now_ms: i64) -> Self {
+        Self::derive_cached(store, ui, now_ms, &mut ViewModelCache::default())
+    }
+
+    /// [`Self::derive`], reusing what `cache` holds of an unchanged projection.
+    #[must_use]
+    pub fn derive_cached(
+        store: &ClientStore,
+        ui: &UiState,
+        now_ms: i64,
+        cache: &mut ViewModelCache,
+    ) -> Self {
         let selected = ui
             .selected_thread
             .as_deref()
             .and_then(|thread_id| store.thread(thread_id));
+        let providers = providers_of(store);
+        let model = effective_model(selected, ui);
+        let conversation = selected.map(|thread| conversation(store, thread, cache));
+        let inspector = conversation
+            .as_ref()
+            .filter(|_| ui.inspector_open)
+            .map(|conversation| inspector(store, ui, conversation));
         Self {
             environment_label: store.config().map_or_else(
                 || "T3 Code".to_owned(),
@@ -861,15 +1278,36 @@ impl AppViewModel {
             ),
             connection: store.connection(),
             sidebar: sidebar(store, ui, now_ms),
-            conversation: selected.map(|thread| conversation(store, thread)),
             composer: ComposerModel {
                 placeholder: COMPOSER_PLACEHOLDER.to_owned(),
-                model_label: model_label(store, selected),
+                model_label: model_label(&providers, model.as_ref()),
+                model_groups: model_groups(&providers, model.as_ref()),
+                model,
+                runtime_mode: selected
+                    .and_then(|thread| {
+                        serde_json::to_value(thread.runtime_mode)
+                            .ok()
+                            .and_then(|mode| RuntimeMode::parse(mode.as_str()?))
+                    })
+                    .unwrap_or(RuntimeMode::FullAccess),
                 enabled: store.connection() == ConnectionStatus::Live && selected.is_some(),
                 running: selected.is_some_and(|thread| row_status(thread) == RowStatus::Working),
             },
+            conversation,
+            inspector,
             terminal: terminal(store, ui),
+            settings: SettingsModel {
+                loaded: store.settings().is_some(),
+                providers,
+                save: store.settings_save().clone(),
+            },
+            notice: store.notice().cloned(),
         }
+    }
+
+    /// Re-reads only the terminal drawer: what a PTY chunk changes.
+    pub fn refresh_terminal(&mut self, store: &ClientStore, ui: &UiState) {
+        self.terminal = terminal(store, ui);
     }
 }
 
