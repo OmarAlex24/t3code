@@ -32,6 +32,16 @@ const DESKTOP_BOOTSTRAP_SUBJECT: &str = "desktop-bootstrap";
 pub const MCP_CLIENT_SUBJECT: &str = "mcp-client";
 /// The signing key length the TS `PayloadSigner` uses.
 const SIGNING_KEY_BYTES: usize = 32;
+/// The pairing code alphabet: 32 characters without `I`, `O`, `0` or `1`.
+pub const PAIRING_CODE_ALPHABET: &str = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+/// The pairing code length in characters, TS `PAIRING_CODE_LENGTH`.
+pub const PAIRING_CODE_LENGTH: usize = 12;
+/// The default pairing credential TTL: 5 minutes in milliseconds.
+pub const PAIRING_CREDENTIAL_TTL_MS: i64 = 5 * 60 * 1000;
+/// The subject the CLI and the pairing routes mint one-time credentials for.
+pub const ONE_TIME_TOKEN_SUBJECT: &str = "one-time-token";
+/// The session cookie name the browser routes set and read.
+pub const SESSION_COOKIE_NAME: &str = "t3_session";
 
 /// Failures of the credential and ticket flows.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -447,10 +457,15 @@ impl SessionRepository for MemorySessionRepository {
         let mut links = self.links.lock().map_err(|_| {
             SessionRepositoryError::Storage("the pairing link map is poisoned".to_owned())
         })?;
-        let Some(link) = links
-            .values_mut()
-            .find(|link| link.credential == credential && link.revoked_at_ms.is_none())
-        else {
+        // The credential comparison stays constant-time so a wrong guess leaks no prefix.
+        let matched = links
+            .values()
+            .filter(|link| link.revoked_at_ms.is_none())
+            .find(|link| bool::from(link.credential.as_bytes().ct_eq(credential.as_bytes())));
+        let Some(matched_id) = matched.map(|link| link.id.clone()) else {
+            return Ok(None);
+        };
+        let Some(link) = links.get_mut(&matched_id) else {
             return Ok(None);
         };
         if link.consumed_at_ms.is_some() || link.expires_at_ms <= now_ms {
@@ -576,6 +591,29 @@ fn uuid_v4() -> Result<String, AuthError> {
         &hex[16..20],
         &hex[20..32]
     ))
+}
+
+/// A `PAIRING_CODE_LENGTH`-character code over `PAIRING_CODE_ALPHABET`, drawn with rejection
+/// sampling so every character stays equally likely.
+fn pairing_code() -> Result<String, AuthError> {
+    let alphabet = PAIRING_CODE_ALPHABET.as_bytes();
+    // Bytes at or above this bound would bias the remainder, so they are redrawn.
+    let limit = 256usize - (256usize % alphabet.len());
+    let mut code = String::with_capacity(PAIRING_CODE_LENGTH);
+    let mut buffer = [0u8; 16];
+    while code.len() < PAIRING_CODE_LENGTH {
+        getrandom::fill(&mut buffer).map_err(|error| AuthError::Random(error.to_string()))?;
+        for byte in buffer {
+            if usize::from(byte) >= limit {
+                continue;
+            }
+            code.push(char::from(alphabet[usize::from(byte) % alphabet.len()]));
+            if code.len() == PAIRING_CODE_LENGTH {
+                break;
+            }
+        }
+    }
+    Ok(code)
 }
 
 /// The current Unix time in milliseconds; `0` before the epoch.
@@ -771,6 +809,17 @@ impl AuthStore {
         Ok(self.repository.list_active_sessions(now_ms)?)
     }
 
+    /// Every unspent, unrevoked and unexpired pairing link at `now_ms`.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the read.
+    pub fn list_active_pairing_links(
+        &self,
+        now_ms: i64,
+    ) -> Result<Vec<AuthPairingLinkRecord>, AuthError> {
+        Ok(self.repository.list_active_pairing_links(now_ms)?)
+    }
+
     /// Mints a pairing link row.
     ///
     /// # Errors
@@ -884,6 +933,143 @@ impl AuthStore {
             access_token,
             expires_in_seconds: SESSION_TTL_MS / 1000,
             scopes,
+            session: Arc::new(session_of(&record)),
+        })
+    }
+
+    /// Mints a one-time pairing credential, following TS `PairingGrantStore.issueOneTimeToken`.
+    ///
+    /// # Errors
+    /// [`AuthError::Random`] when the random source fails and [`AuthError::Storage`] when the
+    /// repository refuses the write.
+    pub fn issue_pairing_credential(
+        &self,
+        scopes: &[AuthEnvironmentScope],
+        ttl_ms: i64,
+        label: Option<String>,
+        subject: &str,
+        now_ms: i64,
+    ) -> Result<AuthPairingLinkRecord, AuthError> {
+        let link = AuthPairingLinkRecord {
+            id: uuid_v4()?,
+            credential: pairing_code()?,
+            method: "one-time-token".to_owned(),
+            scopes: scopes.to_vec(),
+            subject: subject.to_owned(),
+            label,
+            proof_key_thumbprint: None,
+            created_at_ms: now_ms,
+            expires_at_ms: now_ms + ttl_ms,
+            consumed_at_ms: None,
+            revoked_at_ms: None,
+        };
+        self.create_pairing_link(&link)?;
+        Ok(link)
+    }
+
+    /// Spends the pairing credential `credential` names and mints the browser-session cookie
+    /// token for its grant, following TS `EnvironmentAuth.createBrowserSession`. MCP client
+    /// subjects never become browser sessions.
+    ///
+    /// # Errors
+    /// [`AuthError::InvalidCredential`] when the link is unknown, spent, revoked, expired or
+    /// carries the `mcp-client` subject, and [`AuthError::Storage`] when the repository fails.
+    pub fn create_browser_session(
+        &self,
+        credential: &str,
+        now_ms: i64,
+    ) -> Result<IssuedAccessToken, AuthError> {
+        let grant = self
+            .consume_pairing_link(credential, now_ms)?
+            .ok_or(AuthError::InvalidCredential)?;
+        if grant.subject == MCP_CLIENT_SUBJECT {
+            return Err(AuthError::InvalidCredential);
+        }
+        self.issue_session_record(
+            &grant.subject,
+            &grant.scopes,
+            ServerAuthSessionMethod::BrowserSessionCookie,
+            SESSION_TTL_MS,
+            now_ms,
+        )
+    }
+
+    /// Issues a bearer session for `subject` and `scopes`, following TS `EnvironmentAuth.issueSession`.
+    /// The label names the client in listings this server does not persist, so it is not stored.
+    ///
+    /// # Errors
+    /// [`AuthError::Random`] when the random source fails and [`AuthError::Storage`] when the
+    /// repository fails.
+    pub fn issue_session(
+        &self,
+        subject: &str,
+        scopes: &[AuthEnvironmentScope],
+        ttl_ms: i64,
+        _label: Option<String>,
+        now_ms: i64,
+    ) -> Result<IssuedAccessToken, AuthError> {
+        self.issue_session_record(
+            subject,
+            scopes,
+            ServerAuthSessionMethod::BearerAccessToken,
+            ttl_ms,
+            now_ms,
+        )
+    }
+
+    /// Verifies a browser-session cookie token and returns its session plus the method its row
+    /// records; the exact complement of the MCP rule, so `mcp-client` sessions fail closed here.
+    ///
+    /// # Errors
+    /// [`AuthError::InvalidCredential`] when the token is unknown or its session expired, and
+    /// [`AuthError::Storage`] when the repository fails.
+    pub fn authenticate_cookie(
+        &self,
+        token: &str,
+        now_ms: i64,
+    ) -> Result<AuthenticatedSession, AuthError> {
+        self.authenticate_bearer_details(token, now_ms)
+    }
+
+    /// Writes a session row for `subject` and `scopes` and signs its token.
+    ///
+    /// # Errors
+    /// [`AuthError::Random`] when the random source fails, [`AuthError::Encoding`] when the
+    /// claims cannot be signed and [`AuthError::Storage`] when the repository fails.
+    fn issue_session_record(
+        &self,
+        subject: &str,
+        scopes: &[AuthEnvironmentScope],
+        method: ServerAuthSessionMethod,
+        ttl_ms: i64,
+        now_ms: i64,
+    ) -> Result<IssuedAccessToken, AuthError> {
+        let record = AuthSessionRecord {
+            session_id: uuid_v4()?,
+            subject: subject.to_owned(),
+            scopes: scopes.to_vec(),
+            method,
+            issued_at_ms: now_ms,
+            expires_at_ms: now_ms + ttl_ms,
+            last_connected_at_ms: None,
+            revoked_at_ms: None,
+            proof_key_thumbprint: None,
+        };
+        self.repository.create_session(&record)?;
+        let claims = session_claims(
+            &record.session_id,
+            &record.subject,
+            &record.scopes,
+            record.method,
+            record.issued_at_ms,
+            record.expires_at_ms,
+            record.proof_key_thumbprint.as_deref(),
+        );
+        let access_token = self.sign_claims(&claims)?;
+        Ok(IssuedAccessToken {
+            access_token,
+            expires_in_seconds: ttl_ms / 1000,
+            scopes: record.scopes.clone(),
             session: Arc::new(session_of(&record)),
         })
     }
@@ -1470,6 +1656,7 @@ pub fn authorization_error(required: AuthEnvironmentScope) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use t3_contracts::auth::AUTH_STANDARD_CLIENT_SCOPES;
 
     fn store() -> AuthStore {
         AuthStore::new(AuthConfig {
@@ -2031,6 +2218,170 @@ mod tests {
             required_scopes_for_call("projects.mutate", &valid).expect("scopes"),
             [OrchestrationOperate, SettingsWrite, ProvidersManage],
             "case a valid secret reference"
+        );
+    }
+
+    #[test]
+    fn pairing_credentials_are_12_characters_from_the_alphabet_and_single_use() {
+        let store = store();
+        let link = store
+            .issue_pairing_credential(
+                AUTH_ADMINISTRATIVE_CLIENT_SCOPES,
+                PAIRING_CREDENTIAL_TTL_MS,
+                Some("lab".to_owned()),
+                ONE_TIME_TOKEN_SUBJECT,
+                1_000,
+            )
+            .expect("the credential");
+        assert_eq!(
+            link.credential.len(),
+            PAIRING_CODE_LENGTH,
+            "case the code length for {}",
+            link.credential
+        );
+        assert!(
+            link.credential
+                .chars()
+                .all(|char| PAIRING_CODE_ALPHABET.contains(char)),
+            "case the code alphabet for {}",
+            link.credential
+        );
+        assert_eq!(link.method, "one-time-token", "case the stored method");
+        assert_eq!(link.subject, ONE_TIME_TOKEN_SUBJECT, "case the subject");
+        assert_eq!(link.label.as_deref(), Some("lab"), "case the label");
+        assert_eq!(
+            link.expires_at_ms,
+            1_000 + PAIRING_CREDENTIAL_TTL_MS,
+            "case the expiry for {}",
+            link.id
+        );
+        let issued = store
+            .create_browser_session(&link.credential, 1_001)
+            .expect("the first consume");
+        assert_eq!(
+            issued.session.subject, ONE_TIME_TOKEN_SUBJECT,
+            "case the session subject"
+        );
+        assert_eq!(
+            issued.expires_in_seconds,
+            SESSION_TTL_MS / 1000,
+            "case the browser session TTL"
+        );
+        assert_eq!(
+            store.create_browser_session(&link.credential, 1_002),
+            Err(AuthError::InvalidCredential),
+            "case the replay of {}",
+            link.credential
+        );
+        assert_eq!(
+            store.create_browser_session("unknown", 1_002),
+            Err(AuthError::InvalidCredential),
+            "case an unknown credential"
+        );
+    }
+
+    #[test]
+    fn an_expired_pairing_credential_is_refused() {
+        let store = store();
+        let link = store
+            .issue_pairing_credential(
+                AUTH_STANDARD_CLIENT_SCOPES,
+                1_000,
+                None,
+                ONE_TIME_TOKEN_SUBJECT,
+                0,
+            )
+            .expect("the credential");
+        assert_eq!(
+            store.create_browser_session(&link.credential, 1_000),
+            Err(AuthError::InvalidCredential),
+            "case the expired consume of {}",
+            link.credential
+        );
+    }
+
+    #[test]
+    fn mcp_client_subjects_never_become_browser_sessions() {
+        let store = store();
+        let link = store
+            .issue_pairing_credential(
+                AUTH_STANDARD_CLIENT_SCOPES,
+                PAIRING_CREDENTIAL_TTL_MS,
+                None,
+                MCP_CLIENT_SUBJECT,
+                0,
+            )
+            .expect("the credential");
+        assert_eq!(
+            store.create_browser_session(&link.credential, 0),
+            Err(AuthError::InvalidCredential),
+            "case the mcp-client browser session"
+        );
+        // The refused consume spent the link anyway: a pairing credential is single-use.
+        assert_eq!(
+            store.create_browser_session(&link.credential, 1),
+            Err(AuthError::InvalidCredential),
+            "case the replay after the refusal"
+        );
+    }
+
+    #[test]
+    fn issued_sessions_authenticate_by_token_and_by_cookie() {
+        let store = store();
+        let issued = store
+            .issue_session(
+                "cli-issued-session",
+                AUTH_STANDARD_CLIENT_SCOPES,
+                60_000,
+                Some("label".to_owned()),
+                10_000,
+            )
+            .expect("the session");
+        assert_eq!(
+            issued.session.expires_at_ms,
+            10_000 + 60_000,
+            "case the expiry"
+        );
+        let authenticated = store
+            .authenticate_cookie(&issued.access_token, 10_001)
+            .expect("the cookie auth");
+        assert_eq!(
+            authenticated.method,
+            ServerAuthSessionMethod::BearerAccessToken,
+            "case the recorded method"
+        );
+        assert_eq!(
+            authenticated.session.session_id, issued.session.session_id,
+            "case the session id"
+        );
+        assert_eq!(
+            store.authenticate_cookie(&issued.access_token, 70_000),
+            Err(AuthError::InvalidCredential),
+            "case the expired cookie"
+        );
+    }
+
+    #[test]
+    fn revoked_pairing_links_are_not_consumable() {
+        let store = store();
+        let link = store
+            .issue_pairing_credential(
+                AUTH_STANDARD_CLIENT_SCOPES,
+                PAIRING_CREDENTIAL_TTL_MS,
+                None,
+                ONE_TIME_TOKEN_SUBJECT,
+                0,
+            )
+            .expect("the credential");
+        assert!(
+            store.revoke_pairing_link(&link.id, 0).expect("the revoke"),
+            "case the revoke succeeded"
+        );
+        assert_eq!(
+            store.create_browser_session(&link.credential, 0),
+            Err(AuthError::InvalidCredential),
+            "case the revoked consume of {}",
+            link.credential
         );
     }
 }
