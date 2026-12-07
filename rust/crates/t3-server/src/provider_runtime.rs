@@ -7,6 +7,9 @@ use std::time::Duration;
 use serde_json::Value;
 use t3_orchestrator::effect_worker::{EffectExecutor, EffectWorker, OutboxEffect};
 use t3_provider::bridge::ProviderEffectExecutor;
+use t3_provider::drivers::ApprovalBroker;
+use t3_provider::drivers::acp_driver::{AcpAgentKind, AcpDriver, AcpDriverConfig};
+use t3_provider::registry::DriverHandle;
 use t3_provider::traits::{ProviderError, RuntimeEventSink};
 use t3_pty::protocol::TerminalCloseInput;
 use t3_sqlite::error::SqliteError;
@@ -160,11 +163,51 @@ pub fn start(ctx: &Arc<ServerContext>) -> EffectWorkers {
 
 /// The provider executor whose events commit through [`ServerEventSink`].
 fn executor(ctx: &Arc<ServerContext>) -> ProviderEffectExecutor<ServerEventSink> {
+    let settings_path = ctx.paths.state_dir.join("settings.json");
     ProviderEffectExecutor::new(
         Arc::clone(&ctx.pool),
         Arc::new(ServerEventSink::new(Arc::clone(ctx))),
         Arc::new(|| now_iso().unwrap_or_default()),
     )
+    .with_instance_resolver(Arc::new(move |instance_id, approvals| {
+        configured_acp_instance(&settings_path, instance_id, approvals)
+    }))
+}
+
+/// An `acpRegistry` instance `settings.json` configures with a local command, like the TS
+/// `Replay (dev)` seed (`config.commandPath` + `config.commandArgs`); read per turn, so a
+/// settings change applies to the next turn.
+fn configured_acp_instance(
+    settings_path: &std::path::Path,
+    instance_id: &str,
+    approvals: &ApprovalBroker,
+) -> Option<DriverHandle> {
+    let settings: Value = serde_json::from_slice(&std::fs::read(settings_path).ok()?).ok()?;
+    let instance = settings.get("providerInstances")?.get(instance_id)?;
+    if instance.get("driver").and_then(Value::as_str) != Some("acpRegistry") {
+        return None;
+    }
+    let config = instance.get("config")?;
+    let program = config.get("commandPath")?.as_str()?.to_owned();
+    let args = config
+        .get("commandArgs")
+        .and_then(Value::as_array)
+        .map(|args| {
+            args.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(DriverHandle::Acp(AcpDriver::new(
+        AcpDriverConfig {
+            agent: AcpAgentKind::AcpRegistry,
+            program,
+            args,
+            ..AcpDriverConfig::default()
+        },
+        approvals.clone(),
+    )))
 }
 
 /// Running EffectWorker loops; [`EffectWorkers::shutdown`] stops and joins every one.

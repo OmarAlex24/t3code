@@ -17,8 +17,8 @@ use t3_sqlite::queries::projects::list_project_rows;
 use t3_sqlite::queries::thread_detail::{MissingForkSource, load_thread_projection};
 use tokio::sync::{mpsc, watch};
 
-use crate::registry::{self, DEV_REPLAY_DRIVER};
-use crate::replay::ReplayDriver;
+use crate::drivers::ApprovalBroker;
+use crate::registry::{self, DriverHandle};
 use crate::traits::{
     ProviderDriver, ProviderError, ProviderRuntimeEvent, ProviderTurnRequest, RuntimeEventSink,
 };
@@ -68,7 +68,13 @@ pub struct ProviderEffectExecutor<S: RuntimeEventSink> {
     interrupts: Arc<StdMutex<HashMap<String, ActiveTurn>>>,
     tasks: Arc<StdMutex<JoinSet<()>>>,
     replay_chunk_delay: Option<Duration>,
+    approvals: ApprovalBroker,
+    resolver: Option<InstanceResolver>,
 }
+
+/// Resolves a configured provider instance to its driver before the built-in defaults apply.
+pub type InstanceResolver =
+    Arc<dyn Fn(&str, &ApprovalBroker) -> Option<DriverHandle> + Send + Sync>;
 
 impl<S: RuntimeEventSink> Clone for ProviderEffectExecutor<S> {
     fn clone(&self) -> Self {
@@ -79,6 +85,8 @@ impl<S: RuntimeEventSink> Clone for ProviderEffectExecutor<S> {
             interrupts: self.interrupts.clone(),
             tasks: self.tasks.clone(),
             replay_chunk_delay: self.replay_chunk_delay,
+            approvals: self.approvals.clone(),
+            resolver: self.resolver.clone(),
         }
     }
 }
@@ -97,7 +105,23 @@ impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
             interrupts: Arc::new(StdMutex::new(HashMap::new())),
             tasks: Arc::new(StdMutex::new(JoinSet::new())),
             replay_chunk_delay: None,
+            approvals: ApprovalBroker::new(),
+            resolver: None,
         }
+    }
+
+    /// Resolves configured instances (for example `devReplay` over ACP) through `resolver`
+    /// first; instances it returns `None` for keep their built-in driver.
+    #[must_use]
+    pub fn with_instance_resolver(mut self, resolver: InstanceResolver) -> Self {
+        self.resolver = Some(resolver);
+        self
+    }
+
+    /// The broker every driver of this executor registers approval requests with.
+    #[must_use]
+    pub fn approvals(&self) -> &ApprovalBroker {
+        &self.approvals
     }
 
     /// Aborts every spawned turn task, so a server shutdown leaves no turn behind.
@@ -181,18 +205,20 @@ impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
         );
 
         let replay_chunk_delay = self.replay_chunk_delay;
+        let approvals = self.approvals.clone();
+        let resolver = self.resolver.clone();
         let request_for_driver = turn_request.clone();
         let driver_task = tokio::spawn(async move {
-            let driver = match request_for_driver.driver.as_str() {
-                DEV_REPLAY_DRIVER => match replay_chunk_delay {
-                    Some(delay) => ReplayDriver::new().with_chunk_delay(delay),
-                    None => ReplayDriver::new(),
-                },
-                other => {
-                    return Err(ProviderError::UnknownInstance(format!(
-                        "no driver serves kind {other}"
-                    )));
-                }
+            let instance_id = request_for_driver.provider_instance_id.as_str();
+            let configured = resolver
+                .as_ref()
+                .and_then(|resolve| resolve(instance_id, &approvals));
+            let Some(driver) = configured.or_else(|| {
+                DriverHandle::for_instance(instance_id, &approvals, replay_chunk_delay)
+            }) else {
+                return Err(ProviderError::UnknownInstance(
+                    request_for_driver.provider_instance_id.clone(),
+                ));
             };
             driver
                 .run_turn(request_for_driver.clone(), events_tx, interrupt_rx)
