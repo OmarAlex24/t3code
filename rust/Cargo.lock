@@ -1637,10 +1637,13 @@ name = "t3-server"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "bytes",
  "command-fds",
  "futures-util",
  "getrandom 0.3.4",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "ignore",
  "nix 0.29.0",
  "regex",
