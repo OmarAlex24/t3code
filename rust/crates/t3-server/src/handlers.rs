@@ -1793,6 +1793,13 @@ mod tests {
                 "server.getConfig",
                 "server.probe",
                 "subscribeServerConfig",
+                "terminal.attach",
+                "terminal.clear",
+                "terminal.close",
+                "terminal.observe",
+                "terminal.open",
+                "terminal.resize",
+                "terminal.write",
             ],
             "case the registered tags"
         );
