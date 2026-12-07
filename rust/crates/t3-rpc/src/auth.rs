@@ -1,8 +1,10 @@
-//! Environment auth for the RPC transport: desktop bootstrap exchange, bearer sessions and
-//! WebSocket tickets, plus per-call scope checks (lane F1-09A).
+//! Environment auth for the RPC transport: desktop bootstrap exchange, persisted signed session
+//! tokens, WebSocket tickets and per-call scope checks (lanes F1-09A and F2-05).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use hmac::{Hmac, Mac};
 use serde_json::{Map, Value, json};
@@ -11,11 +13,11 @@ use subtle::ConstantTimeEq;
 use t3_contracts::DateTimeUtc;
 use t3_contracts::auth::{
     AUTH_ADMINISTRATIVE_CLIENT_SCOPES, AuthEnvironmentScope, AuthWebSocketTicketUse,
-    auth_scope_required_response,
+    ServerAuthSessionMethod, auth_scope_required_response,
 };
 use t3_contracts::permissions::client_rpc_required_scopes;
 use t3_contracts::rpc_scopes::{PAYLOAD_DEPENDENT_RPC_METHODS, RPC_REQUIRED_SCOPES};
-use t3_shared::crypto::base64url::{decode_canonical, encode};
+use t3_shared::crypto::base64url::{decode_lenient, encode};
 use t3_shared::crypto::desktop_bootstrap_token::is_valid_desktop_bootstrap_token;
 
 /// The desktop bootstrap session TTL: 30 days in milliseconds.
@@ -26,6 +28,8 @@ const INVALIDATION_CHANNEL_CAPACITY: usize = 64;
 const WS_TICKET_TTL_MS: i64 = 5 * 60 * 1000;
 /// The subject every desktop bootstrap exchange produces.
 const DESKTOP_BOOTSTRAP_SUBJECT: &str = "desktop-bootstrap";
+/// The signing key length the TS `PayloadSigner` uses.
+const SIGNING_KEY_BYTES: usize = 32;
 
 /// Failures of the credential and ticket flows.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -42,6 +46,17 @@ pub enum AuthError {
     /// The operating system random source failed, so no credential could be minted.
     #[error("cannot read the system random source: {0}")]
     Random(String),
+    /// The session repository refused the read or write.
+    #[error(transparent)]
+    Storage(#[from] SessionRepositoryError),
+}
+
+/// Failures of the session and pairing-link repository.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum SessionRepositoryError {
+    /// The repository could not serve the request.
+    #[error("session storage failed: {0}")]
+    Storage(String),
 }
 
 /// Failures of the per-call scope check, mirroring TS `requiredScopesForRpcCall`.
@@ -71,6 +86,56 @@ pub struct AuthSession {
     pub expires_at_ms: i64,
 }
 
+/// One persisted `auth_sessions` row the store reads and writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthSessionRecord {
+    /// The `session_id`.
+    pub session_id: String,
+    /// The `subject`.
+    pub subject: String,
+    /// The granted scopes.
+    pub scopes: Vec<AuthEnvironmentScope>,
+    /// How the session authenticates.
+    pub method: ServerAuthSessionMethod,
+    /// When the row was issued, in Unix milliseconds.
+    pub issued_at_ms: i64,
+    /// When the session expires, in Unix milliseconds.
+    pub expires_at_ms: i64,
+    /// The last connection, in Unix milliseconds.
+    pub last_connected_at_ms: Option<i64>,
+    /// When the row was revoked, in Unix milliseconds.
+    pub revoked_at_ms: Option<i64>,
+    /// The DPoP proof key thumbprint bound to the session.
+    pub proof_key_thumbprint: Option<String>,
+}
+
+/// One persisted `auth_pairing_links` row the store reads and writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthPairingLinkRecord {
+    /// The `id`.
+    pub id: String,
+    /// The one-time credential.
+    pub credential: String,
+    /// The `method`.
+    pub method: String,
+    /// The granted scopes.
+    pub scopes: Vec<AuthEnvironmentScope>,
+    /// The `subject`.
+    pub subject: String,
+    /// The `label`.
+    pub label: Option<String>,
+    /// The `proof_key_thumbprint`.
+    pub proof_key_thumbprint: Option<String>,
+    /// When the row was created, in Unix milliseconds.
+    pub created_at_ms: i64,
+    /// When the link expires, in Unix milliseconds.
+    pub expires_at_ms: i64,
+    /// When the link was consumed, in Unix milliseconds.
+    pub consumed_at_ms: Option<i64>,
+    /// When the link was revoked, in Unix milliseconds.
+    pub revoked_at_ms: Option<i64>,
+}
+
 /// The desktop bootstrap credentials this server accepts at `/oauth/token`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuthConfig {
@@ -93,6 +158,15 @@ pub struct IssuedAccessToken {
     pub session: Arc<AuthSession>,
 }
 
+/// A verified bearer token: its session and how it authenticated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthenticatedSession {
+    /// The session the token authenticates.
+    pub session: Arc<AuthSession>,
+    /// How the session authenticates, as its row records it.
+    pub method: ServerAuthSessionMethod,
+}
+
 /// The result of a successful WebSocket ticket issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssuedWsTicket {
@@ -102,9 +176,307 @@ pub struct IssuedWsTicket {
     pub expires_at: String,
 }
 
+/// The session and pairing-link persistence an [`AuthStore`] runs its SQL through.
+pub trait SessionRepository: Send + Sync + std::fmt::Debug {
+    /// Inserts a session row.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the write fails.
+    fn create_session(&self, record: &AuthSessionRecord) -> Result<(), SessionRepositoryError>;
+
+    /// Reads the row `session_id` names.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the read fails.
+    fn get_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<AuthSessionRecord>, SessionRepositoryError>;
+
+    /// Reads every live and unexpired row at `now_ms`.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the read fails.
+    fn list_active_sessions(
+        &self,
+        now_ms: i64,
+    ) -> Result<Vec<AuthSessionRecord>, SessionRepositoryError>;
+
+    /// Revokes one live row; false when nothing was revoked.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the write fails.
+    fn revoke_session(
+        &self,
+        session_id: &str,
+        revoked_at_ms: i64,
+    ) -> Result<bool, SessionRepositoryError>;
+
+    /// Revokes every live row but `current_session_id` and returns the revoked ids.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the write fails.
+    fn revoke_all_except_session(
+        &self,
+        current_session_id: &str,
+        revoked_at_ms: i64,
+    ) -> Result<Vec<String>, SessionRepositoryError>;
+
+    /// Revokes the live rows of `subject` and `method` and returns the revoked ids.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the write fails.
+    fn revoke_active_sessions_for_subject(
+        &self,
+        subject: &str,
+        method: ServerAuthSessionMethod,
+        revoked_at_ms: i64,
+    ) -> Result<Vec<String>, SessionRepositoryError>;
+
+    /// Inserts a pairing link row.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the write fails.
+    fn create_pairing_link(
+        &self,
+        link: &AuthPairingLinkRecord,
+    ) -> Result<(), SessionRepositoryError>;
+
+    /// Spends the link `credential` names when it is live and unspent.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the write fails.
+    fn consume_pairing_link(
+        &self,
+        credential: &str,
+        now_ms: i64,
+    ) -> Result<Option<AuthPairingLinkRecord>, SessionRepositoryError>;
+
+    /// Reads every unspent, unrevoked and unexpired link at `now_ms`.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the read fails.
+    fn list_active_pairing_links(
+        &self,
+        now_ms: i64,
+    ) -> Result<Vec<AuthPairingLinkRecord>, SessionRepositoryError>;
+
+    /// Revokes one unspent link; false when nothing was revoked.
+    ///
+    /// # Errors
+    /// [`SessionRepositoryError::Storage`] when the write fails.
+    fn revoke_pairing_link(
+        &self,
+        id: &str,
+        revoked_at_ms: i64,
+    ) -> Result<bool, SessionRepositoryError>;
+}
+
+/// The in-memory repository [`AuthStore::new`] uses, so tests need no SQLite.
+#[derive(Debug, Default)]
+pub struct MemorySessionRepository {
+    sessions: Mutex<HashMap<String, AuthSessionRecord>>,
+    links: Mutex<HashMap<String, AuthPairingLinkRecord>>,
+}
+
+impl MemorySessionRepository {
+    /// An empty repository.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl SessionRepository for MemorySessionRepository {
+    fn create_session(&self, record: &AuthSessionRecord) -> Result<(), SessionRepositoryError> {
+        let mut sessions = self.sessions.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the session map is poisoned".to_owned())
+        })?;
+        if sessions.contains_key(&record.session_id) {
+            return Err(SessionRepositoryError::Storage(format!(
+                "session {} already exists",
+                record.session_id
+            )));
+        }
+        sessions.insert(record.session_id.clone(), record.clone());
+        Ok(())
+    }
+
+    fn get_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<AuthSessionRecord>, SessionRepositoryError> {
+        let sessions = self.sessions.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the session map is poisoned".to_owned())
+        })?;
+        Ok(sessions.get(session_id).cloned())
+    }
+
+    fn list_active_sessions(
+        &self,
+        now_ms: i64,
+    ) -> Result<Vec<AuthSessionRecord>, SessionRepositoryError> {
+        let sessions = self.sessions.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the session map is poisoned".to_owned())
+        })?;
+        let mut rows: Vec<AuthSessionRecord> = sessions
+            .values()
+            .filter(|record| record.revoked_at_ms.is_none() && record.expires_at_ms > now_ms)
+            .cloned()
+            .collect();
+        rows.sort_by(|left, right| {
+            right
+                .issued_at_ms
+                .cmp(&left.issued_at_ms)
+                .then_with(|| right.session_id.cmp(&left.session_id))
+        });
+        Ok(rows)
+    }
+
+    fn revoke_session(
+        &self,
+        session_id: &str,
+        revoked_at_ms: i64,
+    ) -> Result<bool, SessionRepositoryError> {
+        let mut sessions = self.sessions.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the session map is poisoned".to_owned())
+        })?;
+        let Some(record) = sessions.get_mut(session_id) else {
+            return Ok(false);
+        };
+        if record.revoked_at_ms.is_some() {
+            return Ok(false);
+        }
+        record.revoked_at_ms = Some(revoked_at_ms);
+        Ok(true)
+    }
+
+    fn revoke_all_except_session(
+        &self,
+        current_session_id: &str,
+        revoked_at_ms: i64,
+    ) -> Result<Vec<String>, SessionRepositoryError> {
+        let mut sessions = self.sessions.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the session map is poisoned".to_owned())
+        })?;
+        let mut revoked = Vec::new();
+        for (session_id, record) in sessions.iter_mut() {
+            if *session_id != current_session_id && record.revoked_at_ms.is_none() {
+                record.revoked_at_ms = Some(revoked_at_ms);
+                revoked.push(session_id.clone());
+            }
+        }
+        Ok(revoked)
+    }
+
+    fn revoke_active_sessions_for_subject(
+        &self,
+        subject: &str,
+        method: ServerAuthSessionMethod,
+        revoked_at_ms: i64,
+    ) -> Result<Vec<String>, SessionRepositoryError> {
+        let mut sessions = self.sessions.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the session map is poisoned".to_owned())
+        })?;
+        let mut revoked = Vec::new();
+        for (session_id, record) in sessions.iter_mut() {
+            if record.subject == subject
+                && record.method == method
+                && record.revoked_at_ms.is_none()
+                && record.expires_at_ms > revoked_at_ms
+            {
+                record.revoked_at_ms = Some(revoked_at_ms);
+                revoked.push(session_id.clone());
+            }
+        }
+        Ok(revoked)
+    }
+
+    fn create_pairing_link(
+        &self,
+        link: &AuthPairingLinkRecord,
+    ) -> Result<(), SessionRepositoryError> {
+        let mut links = self.links.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the pairing link map is poisoned".to_owned())
+        })?;
+        if links.contains_key(&link.id) {
+            return Err(SessionRepositoryError::Storage(format!(
+                "pairing link {} already exists",
+                link.id
+            )));
+        }
+        links.insert(link.id.clone(), link.clone());
+        Ok(())
+    }
+
+    fn consume_pairing_link(
+        &self,
+        credential: &str,
+        now_ms: i64,
+    ) -> Result<Option<AuthPairingLinkRecord>, SessionRepositoryError> {
+        let mut links = self.links.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the pairing link map is poisoned".to_owned())
+        })?;
+        let Some(link) = links
+            .values_mut()
+            .find(|link| link.credential == credential && link.revoked_at_ms.is_none())
+        else {
+            return Ok(None);
+        };
+        if link.consumed_at_ms.is_some() || link.expires_at_ms <= now_ms {
+            return Ok(None);
+        }
+        link.consumed_at_ms = Some(now_ms);
+        Ok(Some(link.clone()))
+    }
+
+    fn list_active_pairing_links(
+        &self,
+        now_ms: i64,
+    ) -> Result<Vec<AuthPairingLinkRecord>, SessionRepositoryError> {
+        let links = self.links.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the pairing link map is poisoned".to_owned())
+        })?;
+        let mut rows: Vec<AuthPairingLinkRecord> = links
+            .values()
+            .filter(|link| {
+                link.revoked_at_ms.is_none()
+                    && link.consumed_at_ms.is_none()
+                    && link.expires_at_ms > now_ms
+            })
+            .cloned()
+            .collect();
+        rows.sort_by(|left, right| {
+            right
+                .created_at_ms
+                .cmp(&left.created_at_ms)
+                .then_with(|| right.id.cmp(&left.id))
+        });
+        Ok(rows)
+    }
+
+    fn revoke_pairing_link(
+        &self,
+        id: &str,
+        revoked_at_ms: i64,
+    ) -> Result<bool, SessionRepositoryError> {
+        let mut links = self.links.lock().map_err(|_| {
+            SessionRepositoryError::Storage("the pairing link map is poisoned".to_owned())
+        })?;
+        let Some(link) = links.get_mut(id) else {
+            return Ok(false);
+        };
+        if link.revoked_at_ms.is_some() || link.consumed_at_ms.is_some() {
+            return Ok(false);
+        }
+        link.revoked_at_ms = Some(revoked_at_ms);
+        Ok(true)
+    }
+}
+
 /// Fills 32 bytes from the OS random source; auth never falls back to a weak source.
 fn random_bytes() -> Result<[u8; 32], AuthError> {
-    let mut bytes = [0u8; 32];
+    let mut bytes = [0u8; SIGNING_KEY_BYTES];
     getrandom::fill(&mut bytes).map_err(|error| AuthError::Random(error.to_string()))?;
     Ok(bytes)
 }
@@ -116,14 +488,40 @@ fn hmac_sha256(key: &[u8; 32], message: &[u8]) -> Result<[u8; 32], AuthError> {
     Ok(mac.finalize().into_bytes().into())
 }
 
+/// A lowercase, hyphenated UUID v4, the form TS `crypto.randomUUID` prints.
+fn uuid_v4() -> Result<String, AuthError> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| AuthError::Random(error.to_string()))?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(hex, "{byte:02x}").map_err(|error| AuthError::Encoding(error.to_string()))?;
+    }
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    ))
+}
+
+/// The current Unix time in milliseconds; `0` before the epoch.
+fn wall_clock_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
+}
+
 /// In-memory session and WebSocket ticket store.
 #[derive(Debug)]
 pub struct AuthStore {
     config: AuthConfig,
-    /// Sessions keyed by their access token, like the TS `authSessions` table.
-    sessions: Mutex<HashMap<String, Arc<AuthSession>>>,
-    /// The HMAC key signing WebSocket tickets.
-    ticket_key: [u8; 32],
+    /// The HMAC key signing session tokens and WebSocket tickets, TS `server-signing-key`.
+    signing_key: [u8; 32],
+    repository: Arc<dyn SessionRepository>,
     /// Announces every removed session id, like the TS `SessionStore` change stream.
     invalidations: tokio::sync::broadcast::Sender<String>,
 }
@@ -135,20 +533,49 @@ fn scope_value(scope: AuthEnvironmentScope) -> String {
         .unwrap_or_default()
 }
 
+fn session_method_text(method: ServerAuthSessionMethod) -> &'static str {
+    match method {
+        ServerAuthSessionMethod::BrowserSessionCookie => "browser-session-cookie",
+        ServerAuthSessionMethod::BearerAccessToken => "bearer-access-token",
+        ServerAuthSessionMethod::DpopAccessToken => "dpop-access-token",
+    }
+}
+
 impl AuthStore {
-    /// A store that accepts the given desktop bootstrap credentials.
+    /// A store that accepts the given desktop bootstrap credentials, keeps its sessions in memory
+    /// and signs them with a fresh random key.
     ///
     /// # Errors
     /// [`AuthError::Random`] when the operating system random source fails.
     pub fn new(config: AuthConfig) -> Result<Self, AuthError> {
-        let ticket_key = random_bytes()?;
-        let (invalidations, _) = tokio::sync::broadcast::channel(INVALIDATION_CHANNEL_CAPACITY);
-        Ok(Self {
+        Ok(Self::with_repository(
             config,
-            sessions: Mutex::new(HashMap::new()),
-            ticket_key,
+            random_bytes()?,
+            Arc::new(MemorySessionRepository::new()),
+        ))
+    }
+
+    /// A store that accepts the given credentials, signs with `signing_key` and persists through
+    /// `repository`, like the TS `SessionStore` over `statev2.sqlite`.
+    #[must_use]
+    pub fn with_key(mut self, signing_key: [u8; 32]) -> Self {
+        self.signing_key = signing_key;
+        self
+    }
+
+    #[must_use]
+    pub fn with_repository(
+        config: AuthConfig,
+        signing_key: [u8; 32],
+        repository: Arc<dyn SessionRepository>,
+    ) -> Self {
+        let (invalidations, _) = tokio::sync::broadcast::channel(INVALIDATION_CHANNEL_CAPACITY);
+        Self {
+            config,
+            signing_key,
+            repository,
             invalidations,
-        })
+        }
     }
 
     /// Subscribes to session removals, like the TS `SessionStore.awaitInvalidation` stream.
@@ -157,31 +584,93 @@ impl AuthStore {
         self.invalidations.subscribe()
     }
 
-    /// True while `session_id` is present in the store and has not expired at `now_ms`.
+    /// True while `session_id` names a live, unexpired row.
     #[must_use]
     pub fn is_session_active(&self, session_id: &str, now_ms: i64) -> bool {
-        let sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-        sessions
-            .values()
-            .any(|session| session.session_id == session_id && session.expires_at_ms > now_ms)
+        self.repository.get_session(session_id).is_ok_and(|record| {
+            record.is_some_and(|record| {
+                record.revoked_at_ms.is_none() && record.expires_at_ms > now_ms
+            })
+        })
     }
 
-    /// Drops every session with `session_id` and announces it afterwards; true when one was
-    /// removed.
+    /// Drops the `session_id` row and announces it afterwards; true when one was revoked.
+    #[must_use]
     pub fn revoke_session(&self, session_id: &str) -> bool {
-        let removed = {
-            let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-            let before = sessions.len();
-            sessions.retain(|_, session| session.session_id != session_id);
-            sessions.len() != before
-        };
-        if removed {
+        self.revoke_session_at(session_id, wall_clock_ms())
+            .unwrap_or(false)
+    }
+
+    /// Stamps `revoked_at` on the `session_id` row at `now_ms` and announces it; true when the row
+    /// was live.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the revoke.
+    pub fn revoke_session_at(&self, session_id: &str, now_ms: i64) -> Result<bool, AuthError> {
+        let revoked = self.repository.revoke_session(session_id, now_ms)?;
+        if revoked {
             let _ = self.invalidations.send(session_id.to_owned());
         }
-        removed
+        Ok(revoked)
+    }
+
+    /// Revokes every live session but `current_session_id` and announces each one; returns how
+    /// many rows were revoked.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the revokes.
+    pub fn revoke_other_sessions(
+        &self,
+        current_session_id: &str,
+        now_ms: i64,
+    ) -> Result<usize, AuthError> {
+        let revoked = self
+            .repository
+            .revoke_all_except_session(current_session_id, now_ms)?;
+        for session_id in &revoked {
+            let _ = self.invalidations.send(session_id.clone());
+        }
+        Ok(revoked.len())
+    }
+
+    /// Every live, unexpired session row at `now_ms`, newest first.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the read.
+    pub fn list_active_sessions(&self, now_ms: i64) -> Result<Vec<AuthSessionRecord>, AuthError> {
+        Ok(self.repository.list_active_sessions(now_ms)?)
+    }
+
+    /// Mints a pairing link row.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the write.
+    pub fn create_pairing_link(&self, link: &AuthPairingLinkRecord) -> Result<(), AuthError> {
+        Ok(self.repository.create_pairing_link(link)?)
+    }
+
+    /// Spends the link `credential` names at `now_ms`.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the write.
+    pub fn consume_pairing_link(
+        &self,
+        credential: &str,
+        now_ms: i64,
+    ) -> Result<Option<AuthPairingLinkRecord>, AuthError> {
+        Ok(self.repository.consume_pairing_link(credential, now_ms)?)
+    }
+
+    /// Revokes the unspent pairing link `id` names.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the revoke.
+    pub fn revoke_pairing_link(&self, id: &str, now_ms: i64) -> Result<bool, AuthError> {
+        Ok(self.repository.revoke_pairing_link(id, now_ms)?)
     }
 
     /// The credentials this store accepts.
+    #[must_use]
     pub fn config(&self) -> &AuthConfig {
         &self.config
     }
@@ -190,8 +679,8 @@ impl AuthStore {
     /// `exchangeBootstrapCredentialForAccessToken`.
     ///
     /// # Errors
-    /// [`AuthError::InvalidCredential`] for an unknown credential and [`AuthError::ScopeNotGranted`]
-    /// when no requested scope is granted.
+    /// [`AuthError::InvalidCredential`] for an unknown credential, [`AuthError::ScopeNotGranted`]
+    /// when no requested scope is granted and [`AuthError::Storage`] when the repository fails.
     pub fn exchange_bootstrap_token(
         &self,
         subject_token: &str,
@@ -228,52 +717,79 @@ impl AuthStore {
                 granted
             }
         };
-        let access_token = encode(&random_bytes()?);
-        let session = Arc::new(AuthSession {
-            session_id: encode(&random_bytes()?),
+        let expires_at_ms = now_ms + SESSION_TTL_MS;
+        let record = AuthSessionRecord {
+            session_id: uuid_v4()?,
             subject: DESKTOP_BOOTSTRAP_SUBJECT.to_owned(),
             scopes: scopes.clone(),
-            expires_at_ms: now_ms + SESSION_TTL_MS,
-        });
-        let removed = {
-            let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-            // Like TS `replaceActiveForSubjectAndMethod`, a new exchange replaces the old tokens.
-            let removed: Vec<String> = sessions
-                .iter()
-                .filter(|(_, existing)| existing.subject == DESKTOP_BOOTSTRAP_SUBJECT)
-                .map(|(_, existing)| existing.session_id.clone())
-                .collect();
-            sessions.retain(|_, existing| existing.subject != DESKTOP_BOOTSTRAP_SUBJECT);
-            sessions.insert(access_token.clone(), Arc::clone(&session));
-            removed
+            method: ServerAuthSessionMethod::BearerAccessToken,
+            issued_at_ms: now_ms,
+            expires_at_ms,
+            last_connected_at_ms: None,
+            revoked_at_ms: None,
+            proof_key_thumbprint: None,
         };
-        // Announce only once the map is updated, so a listener re-reading sees the new state.
-        for session_id in removed {
+        // Like TS `replaceActiveForSubjectAndMethod`, a new exchange replaces the old tokens.
+        let replaced = self.repository.revoke_active_sessions_for_subject(
+            DESKTOP_BOOTSTRAP_SUBJECT,
+            ServerAuthSessionMethod::BearerAccessToken,
+            now_ms,
+        )?;
+        self.repository.create_session(&record)?;
+        // Announce only once the row is written, so a listener re-reading sees the new state.
+        for session_id in replaced {
             let _ = self.invalidations.send(session_id);
         }
+        let claims = session_claims(
+            &record.session_id,
+            &record.subject,
+            &record.scopes,
+            record.method,
+            record.issued_at_ms,
+            record.expires_at_ms,
+            record.proof_key_thumbprint.as_deref(),
+        );
+        let access_token = self.sign_claims(&claims)?;
         Ok(IssuedAccessToken {
             access_token,
             expires_in_seconds: SESSION_TTL_MS / 1000,
             scopes,
-            session,
+            session: Arc::new(session_of(&record)),
         })
     }
 
     /// Verifies a bearer access token and returns its session.
     ///
     /// # Errors
-    /// [`AuthError::InvalidCredential`] when the token is unknown or its session expired.
+    /// [`AuthError::InvalidCredential`] when the token is unknown or its session expired, and
+    /// [`AuthError::Storage`] when the repository fails.
     pub fn authenticate_bearer(
         &self,
         token: &str,
         now_ms: i64,
     ) -> Result<Arc<AuthSession>, AuthError> {
-        let sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-        let session = sessions.get(token).ok_or(AuthError::InvalidCredential)?;
-        if session.expires_at_ms <= now_ms {
-            return Err(AuthError::InvalidCredential);
-        }
-        Ok(Arc::clone(session))
+        Ok(self.authenticate_bearer_details(token, now_ms)?.session)
+    }
+
+    /// Verifies a bearer access token and returns its session plus the method its row records.
+    ///
+    /// # Errors
+    /// [`AuthError::InvalidCredential`] when the token is unknown or its session expired, and
+    /// [`AuthError::Storage`] when the repository fails.
+    pub fn authenticate_bearer_details(
+        &self,
+        token: &str,
+        now_ms: i64,
+    ) -> Result<AuthenticatedSession, AuthError> {
+        let claims = self.verify_claims(token, "session", now_ms)?;
+        let session_id = claim_str(&claims, "sid").ok_or(AuthError::InvalidCredential)?;
+        let record = self
+            .active_record(&session_id, now_ms)?
+            .ok_or(AuthError::InvalidCredential)?;
+        Ok(AuthenticatedSession {
+            session: Arc::new(session_of(&record)),
+            method: record.method,
+        })
     }
 
     /// Issues a signed, reusable WebSocket ticket for a session.
@@ -287,23 +803,15 @@ impl AuthStore {
         now_ms: i64,
     ) -> Result<IssuedWsTicket, AuthError> {
         let expires_at_ms = now_ms + WS_TICKET_TTL_MS;
-        let mut claims = Map::new();
-        claims.insert("v".to_owned(), json!(1));
-        claims.insert("kind".to_owned(), json!("websocket"));
-        claims.insert("sid".to_owned(), json!(session.session_id));
-        if let Some(ticket_use) = ticket_use {
-            claims.insert("aud".to_owned(), json!(ticket_use_audience(ticket_use)));
-        }
-        claims.insert("iat".to_owned(), json!(now_ms));
-        claims.insert("exp".to_owned(), json!(expires_at_ms));
-        let claims_json = Value::Object(claims);
-        let encoded_claims = encode(
-            &serde_json::to_vec(&claims_json)
-                .map_err(|error| AuthError::Encoding(error.to_string()))?,
+        let claims = ws_claims(
+            &session.session_id,
+            ticket_use.map(ticket_use_audience),
+            None,
+            now_ms,
+            expires_at_ms,
         );
-        let signature = encode(&hmac_sha256(&self.ticket_key, encoded_claims.as_bytes())?);
         Ok(IssuedWsTicket {
-            ticket: format!("{encoded_claims}.{signature}"),
+            ticket: self.sign_claims(&claims)?,
             expires_at: DateTimeUtc::from_epoch_millis(expires_at_ms)
                 .map_err(|error| AuthError::Encoding(error.to_string()))?
                 .to_iso_string(),
@@ -322,44 +830,97 @@ impl AuthStore {
         ticket_use: AuthWebSocketTicketUse,
         now_ms: i64,
     ) -> Result<Arc<AuthSession>, AuthError> {
-        let (encoded_claims, signature) = ticket
-            .split_once('.')
-            .filter(|(_, signature)| !signature.is_empty())
+        let claims = self.verify_claims(ticket, "websocket", now_ms)?;
+        if claim_str(&claims, "aud").is_some_and(|aud| aud != ticket_use_audience(ticket_use)) {
+            return Err(AuthError::InvalidCredential);
+        }
+        let session_id = claim_str(&claims, "sid").ok_or(AuthError::InvalidCredential)?;
+        let record = self
+            .active_record(&session_id, now_ms)?
             .ok_or(AuthError::InvalidCredential)?;
-        let claims_bytes = decode_canonical(encoded_claims).ok_or(AuthError::InvalidCredential)?;
-        let signature_bytes = decode_canonical(signature).ok_or(AuthError::InvalidCredential)?;
-        let expected = hmac_sha256(&self.ticket_key, encoded_claims.as_bytes())?;
-        if !bool::from(expected.as_slice().ct_eq(&signature_bytes)) {
+        Ok(Arc::new(session_of(&record)))
+    }
+
+    /// The live, unexpired, unrevoked row `session_id` names.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository fails.
+    fn active_record(
+        &self,
+        session_id: &str,
+        now_ms: i64,
+    ) -> Result<Option<AuthSessionRecord>, AuthError> {
+        Ok(self
+            .repository
+            .get_session(session_id)?
+            .filter(|record| record.revoked_at_ms.is_none() && record.expires_at_ms > now_ms))
+    }
+
+    /// Verifies a signed token of `kind` and returns its claims.
+    ///
+    /// # Errors
+    /// [`AuthError::InvalidCredential`] when the token is malformed, badly signed, of another kind
+    /// or expired.
+    fn verify_claims(
+        &self,
+        token: &str,
+        kind: &str,
+        now_ms: i64,
+    ) -> Result<Map<String, Value>, AuthError> {
+        let (encoded_claims, signature) = token
+            .split_once('.')
+            .filter(|(payload, signature)| !payload.is_empty() && !signature.is_empty())
+            .ok_or(AuthError::InvalidCredential)?;
+        if !self.verify_signature(encoded_claims, signature) {
             return Err(AuthError::InvalidCredential);
         }
+        let Some(bytes) = decode_lenient(encoded_claims) else {
+            return Err(AuthError::InvalidCredential);
+        };
         let claims: Value =
-            serde_json::from_slice(&claims_bytes).map_err(|_| AuthError::InvalidCredential)?;
-        let Some(object) = claims.as_object() else {
+            serde_json::from_slice(&bytes).map_err(|_| AuthError::InvalidCredential)?;
+        let Some(claims) = claims.as_object() else {
             return Err(AuthError::InvalidCredential);
         };
-        if object.get("v") != Some(&json!(1)) || object.get("kind") != Some(&json!("websocket")) {
-            return Err(AuthError::InvalidCredential);
-        }
-        let Some(session_id) = object.get("sid").and_then(Value::as_str) else {
-            return Err(AuthError::InvalidCredential);
-        };
-        let Some(expires_at_ms) = object.get("exp").and_then(Value::as_i64) else {
-            return Err(AuthError::InvalidCredential);
-        };
-        if expires_at_ms <= now_ms {
-            return Err(AuthError::InvalidCredential);
-        }
-        if let Some(aud) = object.get("aud")
-            && aud.as_str() != Some(ticket_use_audience(ticket_use))
+        if !claim_int(claims, "v").is_some_and(|version| version == 1 || version == 2)
+            || claims.get("kind") != Some(&json!(kind))
         {
             return Err(AuthError::InvalidCredential);
         }
-        let sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-        sessions
-            .values()
-            .find(|session| session.session_id == session_id && session.expires_at_ms > now_ms)
-            .map(Arc::clone)
-            .ok_or(AuthError::InvalidCredential)
+        if claim_str(claims, "sid").is_none() {
+            return Err(AuthError::InvalidCredential);
+        }
+        if claim_int(claims, "exp").is_none_or(|exp| exp <= now_ms) {
+            return Err(AuthError::InvalidCredential);
+        }
+        Ok(claims.clone())
+    }
+
+    /// Signs `payload` like TS `PayloadSigner.sign`, unpadded base64url.
+    #[must_use]
+    pub fn sign_payload(&self, payload: &str) -> String {
+        match hmac_sha256(&self.signing_key, payload.as_bytes()) {
+            Ok(signature) => encode(&signature),
+            Err(_) => String::new(),
+        }
+    }
+
+    /// TS `PayloadSigner.verify`: false for a signature that does not base64url-decode.
+    fn verify_signature(&self, payload: &str, signature: &str) -> bool {
+        let Some(expected) = decode_lenient(signature) else {
+            return false;
+        };
+        hmac_sha256(&self.signing_key, payload.as_bytes())
+            .is_ok_and(|actual| bool::from(actual.as_slice().ct_eq(expected.as_slice())))
+    }
+
+    /// `base64url(JSON claims).HMAC(payload)`, the form `SessionStore.signClaims` produces.
+    fn sign_claims(&self, claims: &Value) -> Result<String, AuthError> {
+        let payload = serde_json::to_string(claims)
+            .map_err(|error| AuthError::Encoding(error.to_string()))?;
+        let encoded = encode(payload.as_bytes());
+        let signature = encode(&hmac_sha256(&self.signing_key, encoded.as_bytes())?);
+        Ok(format!("{encoded}.{signature}"))
     }
 }
 
@@ -370,6 +931,226 @@ fn ticket_use_audience(ticket_use: AuthWebSocketTicketUse) -> &'static str {
     }
 }
 
+/// The TS `SessionClaims` object, in the field order its schema declares.
+fn session_claims(
+    session_id: &str,
+    subject: &str,
+    scopes: &[AuthEnvironmentScope],
+    method: ServerAuthSessionMethod,
+    issued_at_ms: i64,
+    expires_at_ms: i64,
+    proof_key_thumbprint: Option<&str>,
+) -> Value {
+    let mut claims = Map::new();
+    claims.insert("v".to_owned(), json!(1));
+    claims.insert("kind".to_owned(), json!("session"));
+    claims.insert("sid".to_owned(), json!(session_id));
+    claims.insert("sub".to_owned(), json!(subject));
+    claims.insert(
+        "scopes".to_owned(),
+        Value::Array(
+            scopes
+                .iter()
+                .map(|scope| Value::String(scope_value(*scope)))
+                .collect(),
+        ),
+    );
+    claims.insert("method".to_owned(), json!(session_method_text(method)));
+    if let Some(thumbprint) = proof_key_thumbprint {
+        claims.insert("jkt".to_owned(), json!(thumbprint));
+    }
+    claims.insert("iat".to_owned(), json!(issued_at_ms));
+    claims.insert("exp".to_owned(), json!(expires_at_ms));
+    Value::Object(claims)
+}
+
+/// The TS `WebSocketClaims` object, in the field order its schema declares.
+fn ws_claims(
+    session_id: &str,
+    audience: Option<&str>,
+    proof_key_thumbprint: Option<&str>,
+    issued_at_ms: i64,
+    expires_at_ms: i64,
+) -> Value {
+    let mut claims = Map::new();
+    claims.insert("v".to_owned(), json!(1));
+    claims.insert("kind".to_owned(), json!("websocket"));
+    claims.insert("sid".to_owned(), json!(session_id));
+    if let Some(audience) = audience {
+        claims.insert("aud".to_owned(), json!(audience));
+    }
+    if let Some(thumbprint) = proof_key_thumbprint {
+        claims.insert("jkt".to_owned(), json!(thumbprint));
+    }
+    claims.insert("iat".to_owned(), json!(issued_at_ms));
+    claims.insert("exp".to_owned(), json!(expires_at_ms));
+    Value::Object(claims)
+}
+
+fn session_of(record: &AuthSessionRecord) -> AuthSession {
+    AuthSession {
+        session_id: record.session_id.clone(),
+        subject: record.subject.clone(),
+        scopes: record.scopes.clone(),
+        expires_at_ms: record.expires_at_ms,
+    }
+}
+
+fn claim_str(claims: &Map<String, Value>, key: &str) -> Option<String> {
+    claims.get(key)?.as_str().map(str::to_owned)
+}
+
+fn claim_int(claims: &Map<String, Value>, key: &str) -> Option<i64> {
+    claims.get(key)?.as_i64()
+}
+
+#[cfg(test)]
+mod golden_tests {
+    use super::*;
+
+    fn fixture() -> Value {
+        t3_parity_harness::load_golden_json("auth/session_tokens.json")
+    }
+
+    fn fixture_key() -> [u8; 32] {
+        let value = fixture();
+        let hex = value["secretHex"].as_str().expect("the secret hex");
+        let bytes: Vec<u8> = (0..hex.len() / 2)
+            .map(|index| {
+                u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).expect("a hex byte")
+            })
+            .collect();
+        <[u8; 32]>::try_from(bytes).expect("a 32-byte key")
+    }
+
+    /// A store whose tokens the fixture's key signs, so the golden tokens can be reproduced.
+    fn golden_store() -> AuthStore {
+        AuthStore::new(AuthConfig::default())
+            .expect("auth store")
+            .with_key(fixture_key())
+    }
+
+    #[test]
+    fn every_signing_signature_matches_the_fixture() {
+        let store = golden_store();
+        let value = fixture();
+        let signatures = value["signatures"].as_array().expect("the signatures");
+        assert!(!signatures.is_empty(), "case the fixture has signatures");
+        for entry in signatures {
+            let payload = entry["payload"].as_str().expect("the payload");
+            let expected = entry["signature"].as_str().expect("the signature");
+            assert_eq!(
+                store.sign_payload(payload),
+                expected,
+                "case signature of {payload:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_verify_case_matches_the_fixture() {
+        let store = golden_store();
+        let value = fixture();
+        let cases = value["verify"].as_array().expect("the verify cases");
+        assert!(!cases.is_empty(), "case the fixture has verify cases");
+        for entry in cases {
+            let payload = entry["payload"].as_str().expect("the payload");
+            let signature = entry["signature"].as_str().expect("the signature");
+            let valid = entry["valid"].as_bool().expect("the verdict");
+            assert_eq!(
+                store.verify_signature(payload, signature),
+                valid,
+                "case verify of {payload:?} with {signature:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_session_token_is_reproduced_and_verified() {
+        let store = golden_store();
+        let value = fixture();
+        let cases = value["sessionTokens"]
+            .as_array()
+            .expect("the session tokens");
+        assert!(!cases.is_empty(), "case the fixture has session tokens");
+        for entry in cases {
+            let name = entry["name"].as_str().expect("the name");
+            let claims = &entry["claims"];
+            let expected = entry["token"].as_str().expect("the token");
+            assert_eq!(
+                store.sign_claims(claims),
+                Ok(expected.to_owned()),
+                "case {name}"
+            );
+            let verified = store
+                .verify_claims(expected, "session", 1_767_225_600_000)
+                .expect("the token verifies");
+            assert_eq!(
+                Value::Object(verified),
+                *claims,
+                "case {name} decodes back to its claims"
+            );
+        }
+    }
+
+    #[test]
+    fn every_websocket_token_is_reproduced_and_verified() {
+        let store = golden_store();
+        let value = fixture();
+        let cases = value["webSocketTokens"]
+            .as_array()
+            .expect("the websocket tokens");
+        assert!(!cases.is_empty(), "case the fixture has websocket tokens");
+        for entry in cases {
+            let name = entry["name"].as_str().expect("the name");
+            let claims = &entry["claims"];
+            let expected = entry["token"].as_str().expect("the token");
+            assert_eq!(
+                store.sign_claims(claims),
+                Ok(expected.to_owned()),
+                "case {name}"
+            );
+            let verified = store
+                .verify_claims(expected, "websocket", 1_767_225_600_000)
+                .expect("the token verifies");
+            assert_eq!(
+                Value::Object(verified),
+                *claims,
+                "case {name} decodes back to its claims"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tampered_token_is_rejected() {
+        let store = golden_store();
+        let value = fixture();
+        for entry in value["sessionTokens"]
+            .as_array()
+            .expect("the session tokens")
+        {
+            let name = entry["name"].as_str().expect("the name");
+            let token = entry["token"].as_str().expect("the token");
+            let (claims, signature) = token.split_once('.').expect("a token");
+            assert_eq!(
+                store.verify_claims(&format!("{claims}.{signature}x"), "session", 0),
+                Err(AuthError::InvalidCredential),
+                "case {name} with a tampered signature"
+            );
+            let mut tampered_claims = entry["claims"].clone();
+            tampered_claims["exp"] = json!(0);
+            assert_eq!(
+                store.verify_claims(
+                    &store.sign_claims(&tampered_claims).expect("sign"),
+                    "session",
+                    0
+                ),
+                Err(AuthError::InvalidCredential),
+                "case {name} with an expired token"
+            );
+        }
+    }
+}
 /// The scopes `method` requires for `payload`, following TS `requiredScopesForRpcCall`.
 ///
 /// # Errors

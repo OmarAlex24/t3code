@@ -9,7 +9,7 @@ use futures_util::{SinkExt, Stream, StreamExt};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
-use t3_contracts::auth::AuthEnvironmentScope;
+use t3_contracts::auth::{AuthEnvironmentScope, AuthWebSocketTicketUse};
 use t3_rpc::auth::{AuthConfig, SESSION_TTL_MS};
 use t3_rpc::http_types::{
     EnvironmentAuthInvalidError, EnvironmentAuthInvalidReason, EnvironmentRequestInvalidError,
@@ -292,6 +292,13 @@ async fn ticket_for(app: &Router, scope: Option<&str>, path: &str) -> String {
     let (status, body) = post(app, path, "", Some(token)).await;
     assert_eq!(status, 200, "ticket failed: {body}");
     body["ticket"].as_str().expect("ticket").to_owned()
+}
+
+/// Exchanges a bootstrap credential and returns the issued access token body.
+async fn exchange(app: &Router) -> Value {
+    let (status, body) = post(app, "/oauth/token", &exchange_body(FIXED_TOKEN, None), None).await;
+    assert_eq!(status, 200, "the exchange failed: {body}");
+    body
 }
 
 async fn connect(addr: std::net::SocketAddr, ticket: &str) -> WsStream {
@@ -1388,4 +1395,66 @@ async fn the_connection_caps_concurrent_requests() {
         json!({"_tag": "Pong"}),
         "still alive"
     );
+}
+
+#[tokio::test]
+async fn a_revoked_session_ends_its_ticket() {
+    let (router, _dropped) = test_router();
+    let state = build_state(router);
+    let auth = Arc::clone(&state.auth);
+    let app = rpc_routes(state);
+    let addr = spawn(app.clone()).await;
+
+    let issued = exchange(&app).await;
+    let token = issued["access_token"].as_str().expect("access_token");
+    let session_id = auth
+        .authenticate_bearer(token, now_ms())
+        .expect("the bearer")
+        .session_id
+        .clone();
+    let (status, body) = post(&app, "/api/auth/websocket-ticket", "", Some(token)).await;
+    assert_eq!(status, 200, "the ticket failed: {body}");
+    let ticket = body["ticket"].as_str().expect("ticket").to_owned();
+    assert!(
+        body["expiresAt"].as_str().is_some(),
+        "case the expiry, got {body}"
+    );
+
+    // While the session lives, the ticket opens a socket.
+    let mut ws = connect(addr, &ticket).await;
+    send_text(&mut ws, "{\"_tag\":\"Ping\"}").await;
+    assert_eq!(
+        recv_json(&mut ws).await["_tag"],
+        json!("Pong"),
+        "case the live session answers"
+    );
+
+    // Revoking the session kills the ticket, like TS `verifyWebSocketToken`.
+    assert!(
+        auth.revoke_session_at(&session_id, now_ms())
+            .expect("the revoke"),
+        "case the revoked row"
+    );
+    assert!(
+        auth.verify_ws_ticket(&ticket, AuthWebSocketTicketUse::Rpc, now_ms())
+            .is_err(),
+        "case the dead ticket is refused"
+    );
+    let (status, body) = post(&app, "/api/auth/websocket-ticket", "", Some(token)).await;
+    assert_eq!(
+        status, 401,
+        "case the revoked session cannot mint, got {body}"
+    );
+    assert_eq!(
+        body["_tag"],
+        json!("EnvironmentAuthInvalidError"),
+        "case the error tag, got {body}"
+    );
+    // The WebSocket handshake itself refuses the dead ticket.
+    let url = format!("ws://{addr}/ws?orchestrationProtocol=2&wsTicket={ticket}");
+    let outcome = tokio::time::timeout(Duration::from_secs(5), connect_async(url)).await;
+    match outcome {
+        Ok(Err(_)) | Err(_) => {}
+        Ok(Ok(_)) => panic!("the revoked session's ticket opened a socket"),
+    }
 }

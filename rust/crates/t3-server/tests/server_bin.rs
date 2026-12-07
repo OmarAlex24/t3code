@@ -94,6 +94,52 @@ impl Running {
         (status, body.trim().to_owned())
     }
 
+    /// One HTTP GET with a bearer credential.
+    fn get_with(&self, path: &str, token: &str) -> (u16, String) {
+        self.exchange("GET", path, Some(token), None)
+    }
+
+    /// One HTTP POST with a bearer credential and a JSON body.
+    fn post_with(&self, path: &str, token: &str, body: &str) -> (u16, String) {
+        self.exchange("POST", path, Some(token), Some(body))
+    }
+
+    /// One HTTP request; `token` and `body` may be absent.
+    fn exchange(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&str>,
+    ) -> (u16, String) {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port))
+            .unwrap_or_else(|error| panic!("connect to {}: {error}", self.port));
+        stream
+            .set_read_timeout(Some(READY_TIMEOUT))
+            .expect("the read timeout");
+        let body = body.unwrap_or("");
+        let credential = token
+            .map(|token| format!("\r\nAuthorization: Bearer {token}"))
+            .unwrap_or_default();
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\
+             \r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: \
+             {}{credential}\r\n\r\n{body}",
+            body.len()
+        )
+        .expect("the request");
+        let mut raw = String::new();
+        stream.read_to_string(&mut raw).expect("the response");
+        let (head, body) = raw.split_once("\r\n\r\n").expect("the response head");
+        let status = head
+            .split_whitespace()
+            .nth(1)
+            .and_then(|code| code.parse().ok())
+            .expect("the status line");
+        (status, body.trim().to_owned())
+    }
+
     /// The `environment-id` file the server published in its state directory.
     fn persisted_environment_id(&self) -> String {
         let path = self.home.join("userdata").join("environment-id");
@@ -597,4 +643,206 @@ fn a_silent_descriptor_times_out_and_the_server_starts_without_an_envelope() {
         Some(404),
         "case no readiness secret"
     );
+}
+
+#[test]
+fn the_auth_session_route_reports_and_revokes_client_sessions() {
+    let (_home, server) = start("readiness-secret");
+
+    // Without a credential the route answers the unauthenticated session state.
+    let (status, body) = server.get("/api/auth/session");
+    assert_eq!(status, 200, "case the anonymous status, body {body}");
+    let anonymous: serde_json::Value = serde_json::from_str(&body).expect("the session state");
+    assert_eq!(
+        anonymous["authenticated"], false,
+        "case the anonymous flag, got {anonymous}"
+    );
+    assert_eq!(
+        anonymous["auth"]["sessionCookieName"], "t3_session",
+        "case the advertised session cookie, got {anonymous}"
+    );
+    assert!(
+        anonymous.get("sessionId").is_none(),
+        "case an anonymous session carries no id, got {anonymous}"
+    );
+
+    // The desktop bootstrap credential buys a bearer session, persisted in the state database.
+    let (_, token) = exchanged_token(&server);
+    assert!(
+        token.matches('.').count() == 1 && !token.is_empty(),
+        "case a `payload.signature` token, got {token}"
+    );
+
+    let (status, body) = server.get_with("/api/auth/session", &token);
+    assert_eq!(status, 200, "case the session status, body {body}");
+    let session: serde_json::Value = serde_json::from_str(&body).expect("the session state");
+    assert_eq!(
+        session["authenticated"], true,
+        "case the flag, got {session}"
+    );
+    assert_eq!(
+        session["sessionMethod"], "bearer-access-token",
+        "case the session method, got {session}"
+    );
+    let session_id = session["sessionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("the session id, got {session}"))
+        .to_owned();
+    assert!(
+        session["scopes"]
+            .as_array()
+            .is_some_and(|scopes| scopes.iter().any(|scope| scope == "access:write")),
+        "case the granted scopes, got {session}"
+    );
+    assert!(
+        session["expiresAt"].as_str().is_some(),
+        "case the expiry, got {session}"
+    );
+
+    // The bearer credential revokes other clients, never its own session.
+    let (status, body) = server.post_with(
+        "/api/auth/clients/revoke",
+        &token,
+        &format!("{{\"sessionId\":\"{session_id}\"}}"),
+    );
+    assert_eq!(status, 403, "case revoking the own session, body {body}");
+    let forbidden: serde_json::Value = serde_json::from_str(&body).expect("the denial");
+    assert_eq!(
+        forbidden["reason"], "current_session_revoke_not_allowed",
+        "case the denial reason, got {forbidden}"
+    );
+
+    let (status, body) = server.post_with(
+        "/api/auth/clients/revoke",
+        &token,
+        r#"{"sessionId":"other"}"#,
+    );
+    assert_eq!(status, 200, "case the revoke status, body {body}");
+    let revoked: serde_json::Value = serde_json::from_str(&body).expect("the revoke result");
+    assert_eq!(
+        revoked["revoked"], false,
+        "case an unknown session, got {revoked}"
+    );
+
+    let (status, body) = server.post_with("/api/auth/clients/revoke-others", &token, "");
+    assert_eq!(status, 200, "case the revoke-others status, body {body}");
+    let others: serde_json::Value = serde_json::from_str(&body).expect("the revoke result");
+    assert_eq!(
+        others["revokedCount"], 0,
+        "case only the caller's session existed, got {others}"
+    );
+
+    // Without the credential the routes stay closed.
+    let (status, body) = server.post_with("/api/auth/clients/revoke", "nope", "{}");
+    assert_eq!(status, 401, "case an unknown credential, body {body}");
+    let denied: serde_json::Value = serde_json::from_str(&body).expect("the denial");
+    assert_eq!(
+        denied["reason"], "missing_credential",
+        "case the denial reason, got {denied}"
+    );
+
+    // The revoked session row is gone from the persisted auth table.
+    assert!(
+        persisted_session_ids(&server.home).contains(&session_id),
+        "case the persisted session, got {:?}",
+        persisted_session_ids(&server.home)
+    );
+}
+
+#[test]
+fn a_bearer_session_survives_restarts_until_it_is_replaced() {
+    let home = tempfile::tempdir().expect("the t3 home");
+    let session_of = |server: &Running, token: &str| {
+        let (status, body) = server.get_with("/api/auth/session", token);
+        assert_eq!(status, 200, "case the session status, body {body}");
+        serde_json::from_str::<serde_json::Value>(&body).expect("the session state")
+    };
+
+    let first = start_in(home.path(), free_port(), "first-secret");
+    let (_, token) = exchanged_token(&first);
+    let issued = session_of(&first, &token);
+    assert_eq!(issued["authenticated"], true, "case issued, got {issued}");
+    // The ownership lock is held for as long as the first server runs.
+    drop(first);
+
+    let second = start_in(home.path(), free_port(), "second-secret");
+    let restored = session_of(&second, &token);
+    assert_eq!(
+        restored["authenticated"], true,
+        "case the bearer survives a restart, got {restored}"
+    );
+    assert_eq!(
+        restored["sessionId"], issued["sessionId"],
+        "case the same session after the restart"
+    );
+    let (status, body) = second.post_with("/api/auth/websocket-ticket", &token, "");
+    assert_eq!(status, 200, "case a ticket after the restart, body {body}");
+
+    // A new desktop bootstrap exchange replaces the session (TS replaceActiveForSubjectAndMethod).
+    let (_, replacement) = exchanged_token(&second);
+    let replaced = session_of(&second, &token);
+    assert_eq!(
+        replaced["authenticated"], false,
+        "case the replaced bearer, got {replaced}"
+    );
+    let (status, body) = second.post_with("/api/auth/websocket-ticket", &token, "");
+    assert_eq!(
+        status, 401,
+        "case no ticket for the replaced bearer, body {body}"
+    );
+    drop(second);
+
+    let third = start_in(home.path(), free_port(), "third-secret");
+    assert_eq!(
+        session_of(&third, &token)["authenticated"],
+        false,
+        "case the revocation survives a restart"
+    );
+    assert_eq!(
+        session_of(&third, &replacement)["authenticated"],
+        true,
+        "case the replacement survives a restart"
+    );
+}
+
+/// Exchanges the envelope's bootstrap credential and returns the whole result plus its token.
+fn exchanged_token(server: &Running) -> (serde_json::Value, String) {
+    let exchange = format!(
+        "grant_type={}&subject_token=bootstrap-token&subject_token_type={}&requested_token_type={}",
+        urlencoded("urn:ietf:params:oauth:grant-type:token-exchange"),
+        urlencoded("urn:t3:params:oauth:token-type:environment-bootstrap"),
+        urlencoded("urn:ietf:params:oauth:token-type:access_token"),
+    );
+    let (status, body) = server.exchange("POST", "/oauth/token", None, Some(&exchange));
+    assert_eq!(status, 200, "case the exchange status, body {body}");
+    let issued: serde_json::Value = serde_json::from_str(&body).expect("the access token");
+    assert_eq!(
+        issued["token_type"], "Bearer",
+        "case the token type, got {issued}"
+    );
+    let token = issued["access_token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("the access token, got {issued}"))
+        .to_owned();
+    (issued, token)
+}
+
+/// Percent-encodes the reserved characters an OAuth form field carries.
+fn urlencoded(value: &str) -> String {
+    value.replace(':', "%3A")
+}
+
+/// Every `session_id` the state database holds, whether revoked or not.
+fn persisted_session_ids(home: &Path) -> Vec<String> {
+    let path = home.join("userdata").join("statev2.sqlite");
+    let connection = rusqlite::Connection::open(&path)
+        .unwrap_or_else(|error| panic!("open {}: {error}", path.display()));
+    let mut statement = connection
+        .prepare("SELECT session_id FROM auth_sessions")
+        .expect("the query");
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .expect("the rows");
+    rows.collect::<Result<Vec<_>, _>>()
+        .expect("the session ids")
 }

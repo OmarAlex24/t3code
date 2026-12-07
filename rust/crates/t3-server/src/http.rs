@@ -1,13 +1,31 @@
-//! The core HTTP routes of the `t3-server` binary: the desktop readiness proof and the
-//! environment descriptor (lane F1-09B).
+//! The core HTTP routes of the `t3-server` binary: the desktop readiness proof, the environment
+//! descriptor, the auth session routes and the RPC transport routes (lanes F1-09B and F2-05).
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use axum::Json;
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use t3_contracts::DateTimeUtc;
+use t3_contracts::auth::{
+    AuthEnvironmentScope, AuthSessionState, ServerAuthSessionMethod, auth_scope_required_response,
+    auth_scope_response,
+};
+use t3_contracts::{AuthSessionId, TrimmedNonEmptyString, WireString as _};
+use t3_rpc::auth::AuthSession;
+use t3_rpc::http_types::{
+    AuthInvalidCode, AuthInvalidTag, EnvironmentAuthInvalidError, EnvironmentAuthInvalidReason,
+    EnvironmentHttpBadRequestError, EnvironmentOperationForbiddenError,
+    EnvironmentOperationForbiddenReason, EnvironmentScopeRequiredError, HttpBadRequestTag,
+    OperationForbiddenCode, OperationForbiddenTag, ScopeRequiredCode, ScopeRequiredTag,
+};
 use t3_shared::crypto::desktop_readiness_proof::{
     DESKTOP_READINESS_CHALLENGE_PARAM, DESKTOP_READINESS_PROOF_PATH, desktop_readiness_proof,
 };
@@ -19,20 +37,249 @@ use crate::handlers::ServerContext;
 pub const ENVIRONMENT_DESCRIPTOR_PATH: &str = "/.well-known/t3/environment";
 /// The largest request body every route accepts.
 pub const MAX_REQUEST_BODY_BYTES: usize = 1024 * 1024;
+/// The `GET /api/auth/session` route.
+pub const AUTH_SESSION_PATH: &str = "/api/auth/session";
+/// The `POST /api/auth/clients/revoke` route.
+pub const AUTH_REVOKE_CLIENT_PATH: &str = "/api/auth/clients/revoke";
+/// The `POST /api/auth/clients/revoke-others` route.
+pub const AUTH_REVOKE_OTHER_CLIENTS_PATH: &str = "/api/auth/clients/revoke-others";
 
 /// What the HTTP routes share.
 #[derive(Clone)]
 struct AppState {
     ctx: Arc<ServerContext>,
+    /// The auth store and the served RPC methods.
+    rpc: t3_rpc::ws::RpcState,
+}
+
+/// The `POST /api/auth/clients/revoke` payload: `AuthRevokeClientSessionInput`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RevokeClientSessionPayload {
+    /// The session to revoke.
+    session_id: String,
+}
+
+/// A scope as the wire text, for the `requiredPermission` name an error carries.
+fn scope_text(scope: AuthEnvironmentScope) -> Option<String> {
+    serde_json::to_value(scope)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
+}
+
+/// A fresh 32-hex-character correlation id, like the TS span trace id.
+fn trace_id() -> Result<TrimmedNonEmptyString, StatusCode> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(hex, "{byte:02x}").map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+    hex.parse::<TrimmedNonEmptyString>()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// The session the `Authorization: Bearer` credential names, if it verifies.
+fn bearer_session(state: &AppState, headers: &HeaderMap) -> Option<Arc<AuthSession>> {
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())?
+        .strip_prefix("Bearer ")?
+        .trim();
+    state.rpc.auth.authenticate_bearer(token, now_ms()).ok()
+}
+
+fn internal_error() -> Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, "").into_response()
+}
+
+fn auth_invalid(reason: EnvironmentAuthInvalidReason) -> Response {
+    let Ok(trace_id) = trace_id() else {
+        return internal_error();
+    };
+    let mut response = (
+        StatusCode::UNAUTHORIZED,
+        Json(EnvironmentAuthInvalidError {
+            tag: AuthInvalidTag::Tag,
+            code: AuthInvalidCode::AuthInvalid,
+            reason,
+            dpop_failure_reason: None,
+            trace_id,
+        }),
+    )
+        .into_response();
+    credential_headers(&mut response);
+    response
+}
+
+fn bad_request(message: &str) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(EnvironmentHttpBadRequestError {
+            tag: HttpBadRequestTag::Tag,
+            message: message.to_owned(),
+        }),
+    )
+        .into_response()
+}
+
+/// TS `failEnvironmentScopeRequired`: the scope a revoke operation needs.
+fn scope_required(scope: AuthEnvironmentScope) -> Response {
+    let Ok(trace_id) = trace_id() else {
+        return internal_error();
+    };
+    let required = auth_scope_required_response(scope);
+    (
+        StatusCode::FORBIDDEN,
+        Json(EnvironmentScopeRequiredError {
+            tag: ScopeRequiredTag::Tag,
+            code: ScopeRequiredCode::InsufficientScope,
+            required_scope: required.required_scope,
+            required_permission: scope_text(required.required_permission),
+            trace_id,
+        }),
+    )
+        .into_response()
+}
+
+/// TS `failEnvironmentOperationForbidden("current_session_revoke_not_allowed")`.
+fn operation_forbidden() -> Response {
+    let Ok(trace_id) = trace_id() else {
+        return internal_error();
+    };
+    (
+        StatusCode::FORBIDDEN,
+        Json(EnvironmentOperationForbiddenError {
+            tag: OperationForbiddenTag::Tag,
+            code: OperationForbiddenCode::OperationForbidden,
+            reason: EnvironmentOperationForbiddenReason::CurrentSessionRevokeNotAllowed,
+            trace_id,
+        }),
+    )
+        .into_response()
+}
+
+/// The response carries no cacheable credential material, like the TS auth routes.
+fn credential_headers(response: &mut Response) {
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
+        .headers_mut()
+        .insert(header::PRAGMA, header::HeaderValue::from_static("no-cache"));
+}
+
+/// `GET /api/auth/session`: the session state of the presented credential.
+async fn auth_session(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let auth = state.ctx.config.auth.clone();
+    let Some(session) = bearer_session(&state, &headers) else {
+        let mut response = (
+            StatusCode::OK,
+            Json(json!({ "authenticated": false, "auth": auth })),
+        )
+            .into_response();
+        credential_headers(&mut response);
+        return response;
+    };
+    serde_json::to_value(AuthSessionState {
+        authenticated: true,
+        auth,
+        scopes: Some(auth_scope_response(&session.scopes).scopes),
+        permissions: Some(auth_scope_response(&session.scopes).permissions),
+        session_method: Some(ServerAuthSessionMethod::BearerAccessToken),
+        session_id: AuthSessionId::decode(&session.session_id).ok(),
+        expires_at: DateTimeUtc::from_epoch_millis(session.expires_at_ms).ok(),
+    })
+    .map(Json)
+    .map_or_else(
+        |_| internal_error(),
+        |body| {
+            let mut response = (StatusCode::OK, body).into_response();
+            credential_headers(&mut response);
+            response
+        },
+    )
+}
+
+/// `POST /api/auth/clients/revoke`: revokes one client session but the caller's own.
+async fn revoke_client_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let Some(session) = bearer_session(&state, &headers) else {
+        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential);
+    };
+    if !session.scopes.contains(&AuthEnvironmentScope::AccessWrite) {
+        return scope_required(AuthEnvironmentScope::AccessWrite);
+    }
+    let Ok(payload) = serde_json::from_str::<RevokeClientSessionPayload>(&body) else {
+        return bad_request("the revoke payload");
+    };
+    if payload.session_id == session.session_id {
+        return operation_forbidden();
+    }
+    let Ok(revoked) = state
+        .rpc
+        .auth
+        .revoke_session_at(&payload.session_id, now_ms())
+    else {
+        return internal_error();
+    };
+    json_response(json!({ "revoked": revoked }))
+}
+
+/// `POST /api/auth/clients/revoke-others`: revokes every other client session.
+async fn revoke_other_client_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(session) = bearer_session(&state, &headers) else {
+        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential);
+    };
+    if !session.scopes.contains(&AuthEnvironmentScope::AccessWrite) {
+        return scope_required(AuthEnvironmentScope::AccessWrite);
+    }
+    let Ok(revoked_count) = state
+        .rpc
+        .auth
+        .revoke_other_sessions(&session.session_id, now_ms())
+    else {
+        return internal_error();
+    };
+    json_response(json!({ "revokedCount": revoked_count }))
+}
+
+/// A JSON success body that carries no cacheable credential material.
+fn json_response(body: Value) -> Response {
+    let mut response = (StatusCode::OK, Json(body)).into_response();
+    credential_headers(&mut response);
+    response
 }
 
 /// The app: the readiness proof, the environment descriptor, the RPC transport routes, then the
 /// body limit and the browser API CORS layer over the whole router.
 pub fn app(ctx: Arc<ServerContext>, rpc: t3_rpc::ws::RpcState) -> axum::Router {
-    let state = AppState { ctx };
+    let state = AppState {
+        ctx,
+        rpc: rpc.clone(),
+    };
     let router = axum::Router::new()
         .route(DESKTOP_READINESS_PROOF_PATH, get(readiness_proof))
         .route(ENVIRONMENT_DESCRIPTOR_PATH, get(environment_descriptor))
+        .route(AUTH_SESSION_PATH, get(auth_session))
+        .route(AUTH_REVOKE_CLIENT_PATH, post(revoke_client_session))
+        .route(
+            AUTH_REVOKE_OTHER_CLIENTS_PATH,
+            post(revoke_other_client_sessions),
+        )
         .with_state(state)
         .merge(t3_rpc::ws::rpc_routes(rpc));
     let router = router.layer(axum::extract::DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES));
@@ -95,7 +342,6 @@ mod tests {
     use axum::body::Body;
     use http_body_util::BodyExt;
     use t3_contracts::EnvironmentId;
-    use t3_contracts::base::WireString as _;
     use t3_shared::crypto::desktop_readiness_proof::DESKTOP_READINESS_CHALLENGE_MAX_LENGTH;
     use t3_shared::crypto::desktop_readiness_proof::is_valid_desktop_readiness_proof;
 
@@ -132,7 +378,6 @@ mod tests {
             router: Arc::new(t3_rpc::server::RpcRouter::new()),
         }
     }
-
     async fn get(secret: Option<&str>, path: &str) -> (StatusCode, String) {
         let router = app(test_context(secret), rpc_state());
         let response = tower::ServiceExt::oneshot(
@@ -288,6 +533,373 @@ mod tests {
             oversized.status(),
             StatusCode::PAYLOAD_TOO_LARGE,
             "case a 2 MiB body"
+        );
+    }
+
+    /// An app whose auth store accepts one bootstrap credential, plus its session token.
+    fn authorized_app() -> (axum::Router, String, String) {
+        let auth = Arc::new(
+            t3_rpc::auth::AuthStore::new(t3_rpc::auth::AuthConfig {
+                desktop_bootstrap_token: Some("bootstrap".to_owned()),
+                ..t3_rpc::auth::AuthConfig::default()
+            })
+            .expect("auth store"),
+        );
+        let issued = auth
+            .exchange_bootstrap_token("bootstrap", None, now_ms())
+            .expect("the exchange");
+        let rpc = t3_rpc::ws::RpcState {
+            auth,
+            router: Arc::new(t3_rpc::server::RpcRouter::new()),
+        };
+        (
+            app(test_context(Some("secret")), rpc),
+            issued.access_token,
+            issued.session.session_id.clone(),
+        )
+    }
+
+    /// Sends a request to a fresh app over the authorized store and returns status plus body.
+    async fn send_auth(
+        method: axum::http::Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let (router, _, _) = authorized_app();
+        send_to(router, method, path, token, body).await
+    }
+
+    async fn send_to(
+        router: axum::Router,
+        method: axum::http::Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let mut builder = axum::http::Request::builder().method(method).uri(path);
+        if let Some(token) = token {
+            builder = builder.header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let request = builder
+            .body(Body::from(body.unwrap_or("").to_owned()))
+            .expect("request");
+        let response = tower::ServiceExt::oneshot(router, request)
+            .await
+            .expect("response");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let value: Value = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).expect("a JSON body")
+        };
+        (status, value)
+    }
+
+    #[tokio::test]
+    async fn the_session_route_reports_the_bearer_session_state() {
+        let (router, token, session_id) = authorized_app();
+        let (status, body) = send_to(
+            router.clone(),
+            axum::http::Method::GET,
+            AUTH_SESSION_PATH,
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case the session status");
+        assert_eq!(
+            body["authenticated"],
+            json!(true),
+            "case the authenticated flag"
+        );
+        assert_eq!(
+            body["sessionMethod"],
+            json!("bearer-access-token"),
+            "case the session method"
+        );
+        assert_eq!(
+            body["sessionId"],
+            json!(session_id),
+            "case the session id, got {body}"
+        );
+        assert_eq!(
+            body["auth"]["policy"],
+            json!("loopback-browser"),
+            "case the advertised auth policy"
+        );
+        let scopes = body["scopes"].as_array().expect("the scopes");
+        assert!(
+            scopes.iter().any(|scope| scope == "access:write"),
+            "case the granted scopes, got {body}"
+        );
+        assert!(
+            body["expiresAt"].as_str().is_some(),
+            "case the expiry, got {body}"
+        );
+
+        let (status, body) = send_to(
+            router.clone(),
+            axum::http::Method::GET,
+            AUTH_SESSION_PATH,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case an anonymous session");
+        assert_eq!(
+            body["authenticated"],
+            json!(false),
+            "case the anonymous flag"
+        );
+        assert!(
+            body.get("scopes").is_none(),
+            "case an anonymous session carries no scopes, got {body}"
+        );
+
+        let (status, body) = send_to(
+            router,
+            axum::http::Method::GET,
+            AUTH_SESSION_PATH,
+            Some("nope"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case an unknown credential");
+        assert_eq!(
+            body["authenticated"],
+            json!(false),
+            "case an unknown credential"
+        );
+    }
+
+    #[tokio::test]
+    async fn revoking_a_client_session_needs_a_credential_and_a_scope() {
+        let (status, body) = send_auth(
+            axum::http::Method::POST,
+            AUTH_REVOKE_CLIENT_PATH,
+            None,
+            Some(r#"{"sessionId":"other"}"#),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "case a missing credential"
+        );
+        assert_eq!(
+            body["_tag"],
+            json!("EnvironmentAuthInvalidError"),
+            "case the error tag, got {body}"
+        );
+        assert_eq!(
+            body["reason"],
+            json!("missing_credential"),
+            "case the reason, got {body}"
+        );
+
+        // A session that holds no `access:write` scope is refused with the scope it lacks.
+        let auth = Arc::new(
+            t3_rpc::auth::AuthStore::new(t3_rpc::auth::AuthConfig {
+                desktop_bootstrap_token: Some("bootstrap".to_owned()),
+                ..t3_rpc::auth::AuthConfig::default()
+            })
+            .expect("auth store"),
+        );
+        let limited = auth
+            .exchange_bootstrap_token(
+                "bootstrap",
+                Some(&[AuthEnvironmentScope::OrchestrationRead]),
+                now_ms(),
+            )
+            .expect("the exchange")
+            .access_token;
+        let router = app(
+            test_context(None),
+            t3_rpc::ws::RpcState {
+                auth,
+                router: Arc::new(t3_rpc::server::RpcRouter::new()),
+            },
+        );
+        let (status, body) = send_to(
+            router,
+            axum::http::Method::POST,
+            AUTH_REVOKE_CLIENT_PATH,
+            Some(&limited),
+            Some(r#"{"sessionId":"other"}"#),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "case a session without the scope"
+        );
+        assert_eq!(
+            body["_tag"],
+            json!("EnvironmentScopeRequiredError"),
+            "case the scope error tag, got {body}"
+        );
+        assert_eq!(
+            body["requiredScope"],
+            json!("access:write"),
+            "case the legacy scope, got {body}"
+        );
+        assert_eq!(
+            body["requiredPermission"],
+            json!("access:write"),
+            "case the required permission, got {body}"
+        );
+
+        let (status, body) = send_auth(
+            axum::http::Method::POST,
+            AUTH_REVOKE_CLIENT_PATH,
+            Some("nope"),
+            Some(r#"{"sessionId":"other"}"#),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "case an unknown credential, got {body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn revoking_the_own_session_is_forbidden_and_other_sessions_are_revoked() {
+        let (router, token, session_id) = authorized_app();
+        let (status, body) = send_to(
+            router.clone(),
+            axum::http::Method::POST,
+            AUTH_REVOKE_CLIENT_PATH,
+            Some(&token),
+            Some(&json!({ "sessionId": session_id }).to_string()),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "case revoking the own session"
+        );
+        assert_eq!(
+            body["_tag"],
+            json!("EnvironmentOperationForbiddenError"),
+            "case the forbidden tag, got {body}"
+        );
+        assert_eq!(
+            body["reason"],
+            json!("current_session_revoke_not_allowed"),
+            "case the reason, got {body}"
+        );
+
+        let (status, body) = send_to(
+            router.clone(),
+            axum::http::Method::POST,
+            AUTH_REVOKE_CLIENT_PATH,
+            Some(&token),
+            Some(r#"{"sessionId":5}"#),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "case a malformed payload");
+        assert_eq!(
+            body["_tag"],
+            json!("EnvironmentHttpBadRequestError"),
+            "case the bad request tag, got {body}"
+        );
+
+        let (status, body) = send_to(
+            router,
+            axum::http::Method::POST,
+            AUTH_REVOKE_OTHER_CLIENTS_PATH,
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case the revoke-others status");
+        assert_eq!(
+            body["revokedCount"],
+            json!(0),
+            "case only the caller's own session existed, got {body}"
+        );
+    }
+    #[tokio::test]
+    async fn revoking_a_client_session_ends_that_credential() {
+        let now = now_ms();
+        let repository = Arc::new(t3_rpc::auth::MemorySessionRepository::new());
+        // A second client session, written straight into the repository, that the route revokes.
+        t3_rpc::auth::SessionRepository::create_session(
+            repository.as_ref(),
+            &t3_rpc::auth::AuthSessionRecord {
+                session_id: "other-session".to_owned(),
+                subject: "client-2".to_owned(),
+                scopes: vec![AuthEnvironmentScope::AccessRead],
+                method: ServerAuthSessionMethod::BrowserSessionCookie,
+                issued_at_ms: now,
+                expires_at_ms: now + 60_000,
+                last_connected_at_ms: None,
+                revoked_at_ms: None,
+                proof_key_thumbprint: None,
+            },
+        )
+        .expect("the other session");
+        let store = t3_rpc::auth::AuthStore::with_repository(
+            t3_rpc::auth::AuthConfig {
+                desktop_bootstrap_token: Some("bootstrap".to_owned()),
+                ..t3_rpc::auth::AuthConfig::default()
+            },
+            [7u8; 32],
+            repository.clone() as Arc<dyn t3_rpc::auth::SessionRepository>,
+        );
+        let first = store
+            .exchange_bootstrap_token("bootstrap", None, now)
+            .expect("the exchange");
+        let router = app(
+            test_context(None),
+            t3_rpc::ws::RpcState {
+                auth: Arc::new(store),
+                router: Arc::new(t3_rpc::server::RpcRouter::new()),
+            },
+        );
+        let (status, body) = send_to(
+            router.clone(),
+            axum::http::Method::POST,
+            AUTH_REVOKE_CLIENT_PATH,
+            Some(&first.access_token),
+            Some(r#"{"sessionId":"other-session"}"#),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case the revoke status");
+        assert_eq!(
+            body["revoked"],
+            json!(true),
+            "case the revoke flag, got {body}"
+        );
+        assert!(
+            t3_rpc::auth::SessionRepository::list_active_sessions(repository.as_ref(), now + 1)
+                .expect("the sessions")
+                .iter()
+                .all(|session| session.session_id != "other-session"),
+            "case the revoked session is gone"
+        );
+
+        let (status, body) = send_to(
+            router,
+            axum::http::Method::POST,
+            AUTH_REVOKE_OTHER_CLIENTS_PATH,
+            Some(&first.access_token),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case the revoke-others status");
+        assert_eq!(
+            body["revokedCount"],
+            json!(0),
+            "case the other session is already revoked, got {body}"
         );
     }
 }
