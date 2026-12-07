@@ -133,7 +133,7 @@ pub fn build_server_config(inputs: &ConfigInputs) -> Result<ServerConfig, Server
         )?,
         keybindings: Vec::new(),
         issues: Vec::new(),
-        providers: Vec::new(),
+        providers: dev_replay_providers(),
         available_editors: Vec::new(),
         remote_open_targets: None,
         direct_endpoints: None,
@@ -162,6 +162,26 @@ pub fn build_server_config(inputs: &ConfigInputs) -> Result<ServerConfig, Server
         usage_limit_sources: None,
         host_pressure: None,
     })
+}
+
+/// The providers `server.getConfig` advertises: the `Replay (dev)` instance
+/// (`ProviderInstanceRegistryHydration.ts`), ready and installed without a live registry.
+pub(crate) fn dev_replay_providers() -> Vec<Value> {
+    let checked_at = now_iso().unwrap_or_else(|_| "1970-01-01T00:00:00.000Z".to_owned());
+    vec![json!({
+        "instanceId": t3_provider::registry::DEV_REPLAY_INSTANCE_ID,
+        "driver": t3_provider::registry::DEV_REPLAY_DRIVER,
+        "displayName": "Replay (dev)",
+        "enabled": true,
+        "installed": true,
+        "version": Value::Null,
+        "status": "ready",
+        "auth": { "status": "unknown" },
+        "checkedAt": checked_at,
+        "models": [],
+        "slashCommands": [],
+        "skills": [],
+    })]
 }
 
 /// The capabilities this server advertises: only `repositoryIdentity`, which the schema requires.
@@ -1927,7 +1947,15 @@ mod tests {
                 "projects.searchEntries",
                 "projects.writeFile",
                 "server.getConfig",
+                "server.getHostResources",
+                "server.getSettings",
+                "server.listTextGeneratorModels",
                 "server.probe",
+                "server.refreshProviders",
+                "server.removeKeybinding",
+                "server.updateProvider",
+                "server.updateSettings",
+                "server.upsertKeybinding",
                 "subscribeServerConfig",
                 "terminal.attach",
                 "terminal.clear",
@@ -1980,6 +2008,23 @@ mod tests {
             ("server.getConfig", json!({})),
             ("server.getConfig", json!({ "a": 1 })),
             ("server.getConfig", json!([])),
+            ("server.getSettings", json!({})),
+            ("server.updateSettings", json!({ "patch": {} })),
+            ("server.refreshProviders", json!({})),
+            ("server.updateProvider", json!({ "provider": "codex" })),
+            (
+                "server.upsertKeybinding",
+                json!({ "key": "ctrl+k", "command": "thread.new" }),
+            ),
+            (
+                "server.removeKeybinding",
+                json!({ "key": "ctrl+k", "command": "thread.new" }),
+            ),
+            ("server.getHostResources", json!({})),
+            (
+                "server.listTextGeneratorModels",
+                json!({ "id": "devReplay" }),
+            ),
             ("server.probe", json!({})),
             ("server.probe", json!({ "a": 1 })),
             ("server.probe", json!([])),
