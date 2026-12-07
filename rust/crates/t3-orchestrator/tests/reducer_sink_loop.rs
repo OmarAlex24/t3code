@@ -401,10 +401,11 @@ fn a_thread_lifecycle_round_trips_through_reducer_sink_and_shell() {
         .iter()
         .find(|thread| thread["id"] == json!(T))
         .unwrap_or_else(|| panic!("the shell lists {T}: {shell:?}"));
-    // The newest run presents even though it never started: it was cancelled after run 1's
-    // interrupt was requested, and run 1 is not a silent run that outlived it.
-    assert_eq!(thread["latestRunId"], json!(run(2)), "shell {thread}");
-    assert_eq!(thread["status"], json!("cancelled"), "shell {thread}");
+    // Run 2 never started and was cancelled before interrupted run 1 completed; run 1 is not
+    // silent, so TS presentedShellRunId skips run 2 (as in the queued_cancelled_while_active
+    // transcript) and the thread presents run 1.
+    assert_eq!(thread["latestRunId"], json!(run(1)), "shell {thread}");
+    assert_eq!(thread["status"], json!("interrupted"), "shell {thread}");
     assert_eq!(thread["activeRunId"], Value::Null, "shell {thread}");
     // The user message plus the interrupt request and result items of run 1.
     assert_eq!(thread["itemCount"], json!(3), "shell {thread}");
