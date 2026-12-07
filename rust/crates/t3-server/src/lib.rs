@@ -5,11 +5,14 @@ pub mod bootstrap;
 pub mod fs_ops;
 pub mod handlers;
 pub mod handlers_projects_fs;
+pub mod handlers_settings;
 pub mod handlers_terminal;
 pub mod handlers_vcs;
 pub mod http;
+pub mod http_pairing;
 pub mod provider_runtime;
 pub mod shell_bus;
+pub mod static_web;
 #[cfg(test)]
 pub(crate) mod test_support;
 
@@ -137,6 +140,7 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
         shell_bus: Arc::new(shell_bus::ShellBus::new()),
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         effects_available: Arc::new(tokio::sync::Notify::new()),
+        web_dist: cli.web_dist.clone(),
     });
     let rpc = RpcState {
         auth: Arc::new(

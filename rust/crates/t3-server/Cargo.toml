@@ -19,6 +19,7 @@ t3-orchestrator.workspace = true
 t3-git.workspace = true
 t3-provider.workspace = true
 t3-pty.workspace = true
+t3-mcp.workspace = true
 ignore.workspace = true
 regex.workspace = true
 serde.workspace = true

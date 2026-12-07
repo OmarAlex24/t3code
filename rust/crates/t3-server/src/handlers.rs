@@ -52,6 +52,8 @@ pub struct ServerContext {
     pub terminals: Arc<t3_pty::manager::TerminalManager>,
     /// Wakes the EffectWorker loops when a commit enqueued outbox effects.
     pub effects_available: Arc<tokio::sync::Notify>,
+    /// The built web app `--web-dist` names; `None` serves no static files.
+    pub web_dist: Option<std::path::PathBuf>,
 }
 
 /// The pieces of a [`ServerConfig`] that are not derived from the state database.
@@ -384,6 +386,7 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
         );
     let router = crate::handlers_terminal::register(router, ctx);
     let router = crate::handlers_vcs::register(router, ctx);
+    let router = crate::handlers_settings::register(router, ctx);
     crate::handlers_projects_fs::register(router, ctx)
 }
 
@@ -1783,6 +1786,7 @@ mod tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            web_dist: None,
         });
         (dir, ctx)
     }
@@ -2195,6 +2199,7 @@ mod shell_tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            web_dist: None,
         });
         (dir, ctx)
     }
@@ -2491,6 +2496,7 @@ mod dispatch_tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            web_dist: None,
         });
         (dir, ctx)
     }

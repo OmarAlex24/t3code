@@ -925,6 +925,35 @@ impl AuthStore {
         })
     }
 
+    /// Verifies a bearer token for the MCP endpoint: the exact complement of
+    /// [`Self::authenticate_bearer_details`], it accepts only `mcp-client` sessions (and still
+    /// fails closed on DPoP-bound credentials).
+    ///
+    /// # Errors
+    /// [`AuthError::InvalidCredential`] when the token is unknown, expired, DPoP-bound or not an
+    /// `mcp-client` session, and [`AuthError::Storage`] when the repository fails.
+    pub fn authenticate_mcp_bearer(
+        &self,
+        token: &str,
+        now_ms: i64,
+    ) -> Result<AuthenticatedSession, AuthError> {
+        let claims = self.verify_claims(token, "session", now_ms)?;
+        let session_id = claim_str(&claims, "sid").ok_or(AuthError::InvalidCredential)?;
+        let record = self
+            .active_record(&session_id, now_ms)?
+            .ok_or(AuthError::InvalidCredential)?;
+        if record.subject != MCP_CLIENT_SUBJECT
+            || record.proof_key_thumbprint.is_some()
+            || record.method == ServerAuthSessionMethod::DpopAccessToken
+        {
+            return Err(AuthError::InvalidCredential);
+        }
+        Ok(AuthenticatedSession {
+            session: Arc::new(session_of(&record)),
+            method: record.method,
+        })
+    }
+
     /// Issues a signed, reusable WebSocket ticket for a session.
     ///
     /// # Errors

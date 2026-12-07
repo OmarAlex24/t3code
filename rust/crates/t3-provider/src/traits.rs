@@ -46,6 +46,8 @@ pub struct ProviderTurnRequest {
     pub model: Option<String>,
     /// The thread projection the turn was planned from (`load_thread_projection`).
     pub projection: Map<String, Value>,
+    /// The provider-native session or thread id to resume, when the thread already has one.
+    pub resume: Option<String>,
 }
 
 /// What a running turn reports, before it becomes OrchestrationV2 domain events.
@@ -90,6 +92,42 @@ pub enum ProviderRuntimeEvent {
         output: Value,
         /// False when the tool failed.
         success: bool,
+    },
+    /// A chunk of reasoning ("thinking") text for the item `item_key`.
+    ReasoningDelta {
+        /// Stable per-turn key of the reasoning item.
+        item_key: String,
+        /// The text chunk.
+        text: String,
+    },
+    /// The provider's plan for the turn changed; `entries` is the provider's plan list.
+    PlanUpdated {
+        /// The plan entries as the provider reported them.
+        entries: Value,
+    },
+    /// Token usage the provider reported for the turn so far.
+    TokenUsage {
+        /// The usage object as the provider reported it (input, output, cached, total, ...).
+        usage: Value,
+    },
+    /// The provider asks the user to approve an action; resolve it through the turn's
+    /// [`crate::drivers::ApprovalBroker`] with the same `request_id`.
+    ApprovalRequested {
+        /// The broker key the reply must name.
+        request_id: String,
+        /// What is being approved, for example `command`, `file-change` or `permission`.
+        kind: String,
+        /// A short title for the approval prompt.
+        title: String,
+        /// The provider's request details.
+        detail: Value,
+    },
+    /// An approval was answered (or cancelled by an interrupt).
+    ApprovalResolved {
+        /// The broker key of the request.
+        request_id: String,
+        /// The decision that was sent to the provider.
+        decision: crate::drivers::ApprovalDecision,
     },
     /// The turn ended normally.
     TurnCompleted {

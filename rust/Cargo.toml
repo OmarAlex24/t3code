@@ -11,6 +11,8 @@ members = [
   "crates/t3-git",
   "crates/t3-provider",
   "crates/t3-pty",
+  "crates/t3-mcp",
+  "crates/t3-cli",
 ]
 
 [workspace.package]
@@ -30,6 +32,8 @@ t3-orchestrator = { path = "crates/t3-orchestrator" }
 t3-git = { path = "crates/t3-git" }
 t3-provider = { path = "crates/t3-provider" }
 t3-pty = { path = "crates/t3-pty" }
+t3-mcp = { path = "crates/t3-mcp" }
+t3-server = { path = "crates/t3-server" }
 
 serde = { version = "1", features = ["derive"] }
 # Wire JSON keeps insertion order so re-encoded objects match the TS output key-for-key.
@@ -51,6 +55,10 @@ tempfile = "3"
 axum = { version = "0.8", features = ["ws"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+# OpenCode driver: a plain HTTP/1.1 client for its REST + SSE server.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+bytes = "1"
 futures-util = { version = "0.3", features = ["sink"] }
 tokio-tungstenite = "0.27"
 tracing = "0.1"

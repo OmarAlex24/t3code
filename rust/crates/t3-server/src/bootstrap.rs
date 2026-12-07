@@ -152,6 +152,8 @@ pub struct Cli {
     pub t3_home: Option<PathBuf>,
     /// Where the envelope comes from.
     pub delivery: Delivery,
+    /// A built `apps/web/dist` directory to serve, when `--web-dist` names one.
+    pub web_dist: Option<PathBuf>,
 }
 
 /// The files a T3 home holds.
@@ -192,6 +194,7 @@ impl Default for Cli {
             port: 3773,
             t3_home: None,
             delivery: Delivery::None,
+            web_dist: None,
         }
     }
 }
@@ -215,6 +218,7 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Cli, Bootst
                 })?;
             }
             "--t3-home" => cli.t3_home = Some(PathBuf::from(value("--t3-home")?)),
+            "--web-dist" => cli.web_dist = Some(PathBuf::from(value("--web-dist")?)),
             "--bootstrap-fd" => {
                 let raw = value("--bootstrap-fd")?;
                 cli.delivery = Delivery::Fd(parse_descriptor(&raw)?);
@@ -245,7 +249,7 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Cli, Bootst
 #[must_use]
 pub fn usage() -> String {
     "usage: t3-server [--host <host>] [--port <port>] [--t3-home <dir>] \
-     [--bootstrap-delivery fd3|stdin|none] [--bootstrap-fd <n>]"
+     [--bootstrap-delivery fd3|stdin|none] [--bootstrap-fd <n>] [--web-dist <dir>]"
         .to_string()
 }
 

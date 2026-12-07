@@ -451,6 +451,7 @@ fn build_turn_request(
         input_text,
         model,
         projection: projection.clone(),
+        resume: None,
     })
 }
 

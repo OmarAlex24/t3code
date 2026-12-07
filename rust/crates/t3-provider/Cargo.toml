@@ -16,12 +16,18 @@ thiserror.workspace = true
 tracing.workspace = true
 # Process groups: the ACP child runs in its own group so interrupt and drop kill the whole tree.
 nix = { workspace = true, features = ["signal", "process"] }
-tokio = { workspace = true, features = ["sync", "rt", "time", "macros", "process", "io-util"] }
+tokio = { workspace = true, features = ["sync", "rt", "time", "macros", "process", "io-util", "net"] }
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "time", "macros", "process", "io-util", "test-util"] }
 t3-parity-harness.workspace = true
 tempfile.workspace = true
+# Local SSE/REST mock servers for the OpenCode driver tests.
+axum.workspace = true
 
 [lints]
 workspace = true

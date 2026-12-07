@@ -313,6 +313,7 @@ fn empty_request(run_id: &str, input_text: &str) -> ProviderTurnRequest {
         input_text: input_text.to_owned(),
         model: Some("replay-1".to_owned()),
         projection: serde_json::Map::new(),
+        resume: None,
     }
 }
 

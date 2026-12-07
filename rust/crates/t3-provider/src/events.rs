@@ -225,6 +225,12 @@ impl TurnProjector {
                 self.turn_completed()
             }
             ProviderRuntimeEvent::TurnInterrupted => self.turn_ended("interrupted"),
+            // Reasoning, plan, usage and approval events have no domain projection yet.
+            ProviderRuntimeEvent::ReasoningDelta { .. }
+            | ProviderRuntimeEvent::PlanUpdated { .. }
+            | ProviderRuntimeEvent::TokenUsage { .. }
+            | ProviderRuntimeEvent::ApprovalRequested { .. }
+            | ProviderRuntimeEvent::ApprovalResolved { .. } => Vec::new(),
             ProviderRuntimeEvent::TurnFailed { message } => {
                 let _ = message;
                 self.turn_ended("failed")

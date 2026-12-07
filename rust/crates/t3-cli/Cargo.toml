@@ -1,0 +1,34 @@
+[package]
+name = "t3-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "t3-cli"
+path = "src/main.rs"
+
+[dependencies]
+t3-contracts.workspace = true
+t3-shared.workspace = true
+t3-sqlite.workspace = true
+t3-rpc.workspace = true
+t3-server.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "macros", "time", "net", "signal", "io-util", "fs", "process"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+
+[lints]
+workspace = true

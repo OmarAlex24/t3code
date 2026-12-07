@@ -351,10 +351,48 @@ pub fn app(ctx: Arc<ServerContext>, rpc: t3_rpc::ws::RpcState) -> axum::Router {
             AUTH_REVOKE_OTHER_CLIENTS_PATH,
             post(revoke_other_client_sessions),
         )
-        .with_state(state)
-        .merge(t3_rpc::ws::rpc_routes(rpc));
+        .with_state(state.clone())
+        .merge(crate::http_pairing::routes(
+            Arc::clone(&state.ctx),
+            rpc.clone(),
+        ))
+        .merge(t3_mcp::router(mcp_state(&state)))
+        .merge(t3_rpc::ws::rpc_routes(rpc))
+        .fallback_service(
+            axum::routing::any(crate::static_web::fallback).with_state(Arc::clone(&state.ctx)),
+        );
     let router = router.layer(axum::extract::DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES));
     t3_rpc::cors::with_browser_api_cors(router)
+}
+
+/// `/mcp` bearer verification: only `mcp-client` sessions, through the shared auth store.
+struct ServerMcpAuth(Arc<t3_rpc::auth::AuthStore>);
+
+impl t3_mcp::McpAuthenticator for ServerMcpAuth {
+    fn authenticate(&self, bearer_token: &str) -> Option<t3_mcp::McpPrincipal> {
+        let authenticated = self
+            .0
+            .authenticate_mcp_bearer(bearer_token, now_ms())
+            .ok()?;
+        Some(t3_mcp::McpPrincipal {
+            session_id: authenticated.session.session_id.clone(),
+            subject: authenticated.session.subject.clone(),
+            scopes: authenticated
+                .session
+                .scopes
+                .iter()
+                .filter_map(|scope| scope_text(*scope))
+                .collect(),
+        })
+    }
+}
+
+fn mcp_state(state: &AppState) -> t3_mcp::McpState {
+    t3_mcp::McpState::new(
+        Arc::clone(&state.ctx.pool),
+        Arc::new(ServerMcpAuth(Arc::clone(&state.rpc.auth))),
+        env!("T3_SERVER_VERSION"),
+    )
 }
 
 /// `layerDesktopReadinessProofRoute`: the proof only for a launch that was handed a secret.
@@ -439,6 +477,7 @@ mod tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            web_dist: None,
         })
     }
 

@@ -3,6 +3,7 @@
 
 pub mod acp;
 pub mod bridge;
+pub mod drivers;
 pub mod events;
 pub mod registry;
 pub mod replay;
