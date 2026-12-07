@@ -204,6 +204,8 @@ impl ProviderDriver for CodexDriver {
         "codex"
     }
 
+    // reason: the handshake state machine is one cohesive protocol walk through a single select loop.
+    #[allow(clippy::too_many_lines)]
     async fn run_turn(
         &self,
         request: ProviderTurnRequest,
@@ -311,7 +313,7 @@ impl ProviderDriver for CodexDriver {
                                     // Notification.
                                     let method = value.get("method").and_then(Value::as_str).unwrap_or_default();
                                     let params = value.get("params").cloned().unwrap_or(Value::Null);
-                                    if self.handle_notification(method, &params, &events, &mut turn_id, phase, &mut interrupted)? {
+                                    if Self::handle_notification(method, &params, &events, &mut turn_id, phase, &mut interrupted)? {
                                         break;
                                     }
                                 }
@@ -565,8 +567,9 @@ impl ProviderDriver for CodexDriver {
 impl CodexDriver {
     /// Maps one notification onto runtime events; returns `true` when the notification settled
     /// the turn.
+    // reason: the notification match arms are a cohesive one-to-one mapping of server notifications.
+    #[allow(clippy::too_many_lines)]
     fn handle_notification(
-        &self,
         method: &str,
         params: &Value,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,

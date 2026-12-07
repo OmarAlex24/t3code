@@ -91,10 +91,7 @@ impl SseStreamParser {
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
         self.buffer.extend_from_slice(chunk);
         let mut events = Vec::new();
-        loop {
-            let Some(newline) = self.buffer.iter().position(|byte| *byte == b'\n') else {
-                break;
-            };
+        while let Some(newline) = self.buffer.iter().position(|byte| *byte == b'\n') {
             let mut line: Vec<u8> = self.buffer.drain(..=newline).collect();
             line.pop();
             if line.last() == Some(&b'\r') {
@@ -137,7 +134,7 @@ impl SseStreamParser {
         match field {
             "data" => self.data.push(value.to_owned()),
             "event" => self.event = Some(value.to_owned()),
-            "id" => self.last_event_id = value.to_owned(),
+            "id" => value.clone_into(&mut self.last_event_id),
             _ => {}
         }
         None
@@ -179,7 +176,7 @@ impl OpenCodeDriver {
         &self.approvals
     }
 
-    fn client(&self) -> HttpClient {
+    fn client() -> HttpClient {
         Client::builder(TokioExecutor::new()).build(HttpConnector::new())
     }
 
@@ -242,8 +239,7 @@ impl OpenCodeDriver {
             .header("content-type", "application/json")
             .body(Full::new(Bytes::from(body.to_string())))
             .map_err(|error| ProviderError::Transport(error.to_string()))?;
-        let response = self
-            .client()
+        let response = Self::client()
             .request(request)
             .await
             .map_err(|error| ProviderError::Transport(error.to_string()))?;
@@ -261,7 +257,6 @@ impl OpenCodeDriver {
 
     /// Opens the SSE event stream; returns the task join handle and the message receiver.
     fn spawn_stream(
-        &self,
         base_url: &str,
     ) -> (
         tokio::task::JoinHandle<()>,
@@ -269,39 +264,30 @@ impl OpenCodeDriver {
     ) {
         let (tx, rx) = mpsc::unbounded_channel::<StreamMessage>();
         let url = format!("{base_url}/event");
-        let client = self.client();
+        let client = Self::client();
         let handle = tokio::spawn(async move {
-            let request = if let Ok(request) = hyper::Request::builder()
+            let Ok(request) = hyper::Request::builder()
                 .method(Method::GET)
                 .uri(url)
                 .header("accept", "text/event-stream")
                 .body(Full::new(Bytes::new()))
-            {
-                request
-            } else {
+            else {
                 let _ = tx.send(StreamMessage::Ended);
                 return;
             };
-            let response = if let Ok(response) = client.request(request).await {
-                response
-            } else {
+            let Ok(response) = client.request(request).await else {
                 let _ = tx.send(StreamMessage::Ended);
                 return;
             };
             let mut body = response.into_body();
             let mut parser = SseStreamParser::new();
-            loop {
-                match body.frame().await {
-                    Some(Ok(frame)) => {
-                        if let Ok(chunk) = frame.into_data() {
-                            for event in parser.feed(&chunk) {
-                                if tx.send(StreamMessage::Event(event)).is_err() {
-                                    return;
-                                }
-                            }
+            while let Some(Ok(frame)) = body.frame().await {
+                if let Ok(chunk) = frame.into_data() {
+                    for event in parser.feed(&chunk) {
+                        if tx.send(StreamMessage::Event(event)).is_err() {
+                            return;
                         }
                     }
-                    Some(Err(_)) | None => break,
                 }
             }
             let _ = tx.send(StreamMessage::Ended);
@@ -311,6 +297,8 @@ impl OpenCodeDriver {
 
     /// Maps one SSE event frame: non-terminal runtime events are emitted inline, terminal ones
     /// (`session.idle`, `session.error`) come back as `Some`.
+    // reason: the SSE event-kind match arms are a cohesive protocol-to-runtime-event mapping.
+    #[allow(clippy::too_many_lines)]
     fn handle_event(
         &self,
         event: &SseEvent,
@@ -511,6 +499,8 @@ impl OpenCodeDriver {
         prompt
     }
 
+    // reason: the turn's connect-subscribe-prompt-then-dispatch flow is one cohesive loop.
+    #[allow(clippy::too_many_lines)]
     async fn run_turn_inner(
         &self,
         base_url: &str,
@@ -554,7 +544,7 @@ impl OpenCodeDriver {
         )?;
 
         // Subscribe before prompting so no event is missed.
-        let (mut stream, mut stream_rx) = self.spawn_stream(base_url);
+        let (mut stream, mut stream_rx) = Self::spawn_stream(base_url);
         let mut reconnected = false;
 
         if let Err(error) = self
@@ -620,7 +610,7 @@ impl OpenCodeDriver {
                                 break;
                             }
                             reconnected = true;
-                            let (next, next_rx) = self.spawn_stream(base_url);
+                            let (next, next_rx) = Self::spawn_stream(base_url);
                             stream.abort();
                             stream = next;
                             stream_rx = next_rx;

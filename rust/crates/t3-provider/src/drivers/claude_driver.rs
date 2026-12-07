@@ -125,7 +125,9 @@ impl ClaudeDriver {
     }
 
     /// Handles one stdout frame; returns `true` when the frame settled the turn.
-    async fn handle_frame(
+    // reason: the frame-kind match arms are cohesive protocol handling; splitting them would scatter the mapping.
+    #[allow(clippy::too_many_lines)]
+    fn handle_frame(
         &self,
         value: &Value,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
@@ -165,8 +167,8 @@ impl ClaudeDriver {
                             .pointer("/message/id")
                             .and_then(Value::as_str)
                             .map(str::to_owned);
-                        state.stream_message_id = message_id.clone();
-                        self.start_turn(events, state, message_id.as_deref())?;
+                        state.stream_message_id.clone_from(&message_id);
+                        Self::start_turn(events, state, message_id.as_deref())?;
                         Ok(false)
                     }
                     Some("content_block_delta") => {
@@ -212,7 +214,7 @@ impl ClaudeDriver {
                 }
             }
             "assistant" => {
-                self.start_turn(events, state, None)?;
+                Self::start_turn(events, state, None)?;
                 let Some(content) = value.pointer("/message/content").and_then(Value::as_array)
                 else {
                     return Ok(false);
@@ -367,7 +369,6 @@ impl ClaudeDriver {
 
     /// Emits `TurnStarted` on the first assistant activity of the turn.
     fn start_turn(
-        &self,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
         state: &mut TurnState,
         message_id: Option<&str>,
@@ -464,8 +465,7 @@ impl ProviderDriver for ClaudeDriver {
                         }
                         Some(NdjsonLine::Json(value)) => {
                             if self
-                                .handle_frame(&value, &events, &mut state, interrupted, &reply_tx)
-                                .await?
+                                .handle_frame(&value, &events, &mut state, interrupted, &reply_tx)?
                             {
                                 break;
                             }

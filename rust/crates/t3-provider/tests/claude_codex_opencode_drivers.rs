@@ -40,7 +40,6 @@ fn mock_wrapper(dir: &Path) -> PathBuf {
         ),
     )
     .expect("wrapper writes");
-    #[allow(clippy::permissions_set_readonly_failed)]
     let _ = std::fs::set_permissions(
         &wrapper,
         std::os::unix::fs::PermissionsExt::from_mode(0o755),
@@ -823,6 +822,8 @@ async fn codex_scripted_crash_fails_the_turn() {
 // Codex: real transcript replay
 // ---------------------------------------------------------------------------
 
+// reason: one long mock-server fixture; splitting it would fragment the scenario.
+#[allow(clippy::too_many_lines)]
 #[tokio::test]
 async fn codex_replays_provider_thread_resume() {
     require_node!();
@@ -960,6 +961,8 @@ impl OcMockState {
     }
 }
 
+// reason: one long mock-server fixture; splitting it would fragment the scenario.
+#[allow(clippy::too_many_lines)]
 async fn start_opencode_mock(state: OcMockState) -> String {
     use axum::extract::{Path, State};
     use axum::http::StatusCode;
