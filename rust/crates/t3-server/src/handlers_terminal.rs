@@ -98,7 +98,10 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             move |_context, payload: TerminalCloseInput| {
                 let ctx = Arc::clone(&close_context);
                 async move {
-                    ctx.terminals.close(&payload);
+                    // Closing waits out the shell's SIGHUP grace, so it runs off the async workers.
+                    tokio::task::spawn_blocking(move || ctx.terminals.close(&payload))
+                        .await
+                        .map_err(|error| RpcFailure::Die(Value::String(error.to_string())))?;
                     Ok::<Value, RpcFailure>(Value::Null)
                 }
             },

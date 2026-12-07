@@ -409,3 +409,70 @@ fn alive(pid: i64) -> bool {
 fn unused(clear: TerminalClearInput) -> TerminalClearInput {
     clear
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_a_terminal_kills_its_background_jobs() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let cwd = workspace.path().display().to_string();
+    let manager = TerminalManager::new();
+    let snapshot = open(&manager, "thread-jobs", &cwd);
+    let shell = snapshot.pid.expect("a shell pid");
+    // An interactive shell gives a background job its own process group.
+    manager
+        .write(&write_input(
+            "thread-jobs",
+            "sleep 300 & echo JOB_PID=$!; setsid sh -c 'echo DAEMON_PID=$$; exec sleep 301' &\n",
+        ))
+        .expect("the write lands");
+    // The PTY echoes the typed line first, so read the last label, once it carries a number.
+    let job_pid = |history: &str, label: &str| -> Option<i64> {
+        history
+            .rsplit(label)
+            .next()?
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .ok()
+    };
+    let deadline = tokio::time::Instant::now() + BUDGET;
+    let jobs = loop {
+        let history = wait_for_history(&manager, "thread-jobs", "DAEMON_PID=").await;
+        if let (Some(job), Some(daemon)) = (
+            job_pid(&history, "JOB_PID="),
+            job_pid(&history, "DAEMON_PID="),
+        ) {
+            break [job, daemon];
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no job pids in {history}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(
+        jobs.iter().all(|pid| alive(*pid)),
+        "the jobs run before the close"
+    );
+    let started = tokio::time::Instant::now();
+    manager.close(&close("thread-jobs", Some(TERMINAL_ID)));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "a daemon holding the PTY must not stall the close"
+    );
+    let deadline = tokio::time::Instant::now() + BUDGET;
+    while alive(shell) || alive(jobs[0]) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "a background job survived its terminal: shell {} job {}",
+            alive(shell),
+            alive(jobs[0])
+        );
+    }
+    // The daemon left the shell's session on purpose; only its captured pid is cleaned up.
+    let _ = nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(i32::try_from(jobs[1]).expect("pid")),
+        nix::sys::signal::Signal::SIGKILL,
+    );
+}

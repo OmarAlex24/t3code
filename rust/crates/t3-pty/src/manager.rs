@@ -460,9 +460,9 @@ impl Session {
             state.writer = None;
             state.master = None;
         }
-        if let Some(handle) = handles.0 {
-            let _ = handle.join();
-        }
+        // The reader is not joined: it ends at the PTY's EOF, which a daemon that left the shell's
+        // session can postpone indefinitely.
+        drop(handles.0);
         if let Some(handle) = handles.1 {
             let _ = handle.join();
         }
@@ -665,13 +665,17 @@ fn decode_utf8(pending: &mut Vec<u8>, text: &mut String) {
     pending.drain(..offset);
 }
 
-/// Blocks until the reader of a closed PTY is done, so output precedes the exit.
+/// How long an exit waits for the PTY reader to drain, so output precedes the exit. A process
+/// that left the shell's session can hold the PTY open indefinitely, so the wait is bounded.
+const READER_DRAIN: Duration = Duration::from_millis(250);
+
+/// Waits up to [`READER_DRAIN`] for the reader of an exited shell to finish.
 fn wait_for_reader(done: &Arc<(Mutex<bool>, Condvar)>) {
     let (flag, wakeup) = &**done;
-    let mut flag = flag.lock().unwrap_or_else(PoisonError::into_inner);
-    while !*flag {
-        flag = wakeup.wait(flag).unwrap_or_else(PoisonError::into_inner);
-    }
+    let flag = flag.lock().unwrap_or_else(PoisonError::into_inner);
+    let _drained = wakeup
+        .wait_timeout_while(flag, READER_DRAIN, |finished| !*finished)
+        .unwrap_or_else(PoisonError::into_inner);
 }
 
 /// Sends `signal` to the process group of `pid`, the escalation `Manager.ts` uses.
