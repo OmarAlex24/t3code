@@ -9,6 +9,8 @@ members = [
   "crates/t3-parity-harness",
   "crates/t3-orchestrator",
   "crates/t3-git",
+  "crates/t3-provider",
+  "crates/t3-pty",
 ]
 
 [workspace.package]
@@ -26,6 +28,8 @@ t3-parity-harness = { path = "crates/t3-parity-harness" }
 t3-rpc = { path = "crates/t3-rpc" }
 t3-orchestrator = { path = "crates/t3-orchestrator" }
 t3-git = { path = "crates/t3-git" }
+t3-provider = { path = "crates/t3-provider" }
+t3-pty = { path = "crates/t3-pty" }
 
 serde = { version = "1", features = ["derive"] }
 # Wire JSON keeps insertion order so re-encoded objects match the TS output key-for-key.
@@ -55,6 +59,9 @@ getrandom = "0.3"
 # 0.29 keeps the RawFd-taking fcntl/read/close: an inherited fd 3 has no safe BorrowedFd.
 nix = { version = "0.29", default-features = false, features = ["fs"] }
 command-fds = "0.3"
+portable-pty = "0.9"
+# Gitignore semantics for workspace listing when the folder is not a git repository.
+ignore = "0.4"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -2,9 +2,15 @@
 
 pub mod auth;
 pub mod bootstrap;
+pub mod fs_ops;
 pub mod handlers;
+pub mod handlers_projects_fs;
+pub mod handlers_terminal;
+pub mod handlers_vcs;
 pub mod http;
 pub mod shell_bus;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -128,6 +134,7 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
             .as_ref()
             .and_then(|envelope| envelope.desktop_readiness_secret.clone()),
         shell_bus: Arc::new(shell_bus::ShellBus::new()),
+        terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
     });
     let rpc = RpcState {
         auth: Arc::new(

@@ -48,6 +48,8 @@ pub struct ServerContext {
     pub desktop_readiness_secret: Option<String>,
     /// Live shell deltas for open `orchestration.subscribeShell` streams.
     pub shell_bus: Arc<crate::shell_bus::ShellBus>,
+    /// Open PTY sessions behind the `terminal.*` RPCs.
+    pub terminals: Arc<t3_pty::manager::TerminalManager>,
 }
 
 /// The pieces of a [`ServerConfig`] that are not derived from the state database.
@@ -299,7 +301,7 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let projection_context = Arc::clone(ctx);
     let titles_context = Arc::clone(ctx);
     let project_context = Arc::clone(ctx);
-    RpcRouter::new()
+    let router = RpcRouter::new()
         .typed_unary(
             "server.getConfig",
             move |_context, _payload: EmptyPayload| {
@@ -377,7 +379,10 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
                 let ctx = Arc::clone(&project_context);
                 async move { mutate_project(&ctx, &mutation).await }
             },
-        )
+        );
+    let router = crate::handlers_terminal::register(router, ctx);
+    let router = crate::handlers_vcs::register(router, ctx);
+    crate::handlers_projects_fs::register(router, ctx)
 }
 
 /// `orchestration.getArchivedShellSnapshot`.
@@ -1653,6 +1658,7 @@ mod tests {
             paths: crate::bootstrap::derive_server_paths(dir.path()),
             desktop_readiness_secret: Some("secret".to_owned()),
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
+            terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         });
         (dir, ctx)
     }
@@ -2039,6 +2045,7 @@ mod shell_tests {
             paths: crate::bootstrap::derive_server_paths(dir.path()),
             desktop_readiness_secret: Some("secret".to_owned()),
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
+            terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         });
         (dir, ctx)
     }
@@ -2333,6 +2340,7 @@ mod dispatch_tests {
             paths: crate::bootstrap::derive_server_paths(dir.path()),
             desktop_readiness_secret: Some("secret".to_owned()),
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
+            terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         });
         (dir, ctx)
     }

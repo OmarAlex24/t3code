@@ -437,6 +437,7 @@ mod tests {
             paths: crate::bootstrap::derive_server_paths(dir.path()),
             desktop_readiness_secret: secret.map(str::to_owned),
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
+            terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         })
     }
 
