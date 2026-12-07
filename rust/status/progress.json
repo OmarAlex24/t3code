@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-07T10:32:39Z",
+  "updatedAt": "2026-12-07T14:21:00Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "8496fa31ab"
+    "commit": "7f78b696b9"
   },
   "current": {
     "phase": "F3"
@@ -974,7 +974,7 @@
       "status": "in_progress",
       "title": "Providers/CLI",
       "weight": 20,
-      "summary": "Wave 3A sealed: the first live agent turn in Rust, PTY terminals, VCS and workspace files (33 live RPCs); adversarial review 3A closed 6 P0 + 10 P1 + 4 P2.",
+      "summary": "Wave 3B done, review pending: real provider drivers, /mcp, settings, live run.interrupt and t3-cli pairing (37 live RPCs).",
       "waves": [
         {
           "id": "3A",
@@ -1183,6 +1183,165 @@
               }
             }
           ]
+        },
+        {
+          "id": "3B",
+          "title": "Drivers, MCP, CLI",
+          "status": "done",
+          "closedAt": "2026-12-07T14:21:00Z",
+          "review": {
+            "id": "adversarial-3b",
+            "status": "pending",
+            "reviewer": "Gemini 4 Neon (cross-provider)"
+          },
+          "tickets": [
+            {
+              "id": "F3-05",
+              "title": "t3-provider ACP driver family (antigravity, fx, kiro, acpRegistry over AcpConnection: initialize, session/new|load, prompt, session/update streaming, request_permission bridge, session/cancel) and the Pi RPC driver, against a node mock agent, a real Pi transcript and the real TS dev-replay ACP agent",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-provider",
+              "commit": "2cd59b21c9",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 17,
+                "total": 17
+              },
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 2,
+                "turns": 149,
+                "toolCalls": 156,
+                "inputTokens": 275258,
+                "outputTokens": 147975,
+                "reasoningTokens": 79939,
+                "cacheReadTokens": 8262208,
+                "promptCacheHitRatio": 0.968,
+                "wallSeconds": 6708,
+                "circuitBreakerTripped": true
+              },
+              "rustLinesAdded": 2429,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "circuit-breaker",
+                "lines": 5,
+                "summary": "attempt 2 left acp_interrupt_while_permission_is_pending_replies_cancelled failing: session/cancel now goes before the cancelled permission answer (AcpSessionRuntime order) and the mock ends that prompt cancelled; the 9-line AcpConnection::shutdown drain copied into the lane is the coordinator's"
+              }
+            },
+            {
+              "id": "F3-06",
+              "title": "t3-provider Claude Code stream-json, Codex app-server JSON-RPC and OpenCode HTTP+SSE drivers, against node mocks, a local axum SSE server and replays of real Claude and Codex transcripts",
+              "status": "done",
+              "worker": "pi-2",
+              "crate": "t3-provider",
+              "commit": "bc529c375a",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 23,
+                "total": 23
+              },
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 2,
+                "turns": 190,
+                "toolCalls": 207,
+                "inputTokens": 360875,
+                "outputTokens": 180550,
+                "reasoningTokens": 89006,
+                "cacheReadTokens": 10985632,
+                "promptCacheHitRatio": 0.968,
+                "wallSeconds": 7344,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 3349,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "tooling",
+                "lines": 90,
+                "summary": "attempt 1 was stopped at the 2h harness limit with 43 pedantic clippy errors; cargo clippy --fix applied the machine-applicable ones (90 lines), pi attempt 2 fixed the remaining 15"
+              }
+            },
+            {
+              "id": "F3-07",
+              "title": "t3-mcp /mcp (mcp-client-only bearer, Origin 403, Mcp-Session-Id, DELETE) with t3_thread_list, t3_thread_read, t3_project_list and orchestrator_capabilities; server.getSettings, updateSettings (atomic settings.json), refreshProviders, getHostResources; getConfig advertises devReplay",
+              "status": "done",
+              "worker": "pi-3",
+              "crate": "t3-mcp, t3-server",
+              "commit": "95b74664ba",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 24,
+                "total": 24
+              },
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 2,
+                "turns": 352,
+                "toolCalls": 378,
+                "inputTokens": 592300,
+                "outputTokens": 169043,
+                "reasoningTokens": 70193,
+                "cacheReadTokens": 21226656,
+                "promptCacheHitRatio": 0.973,
+                "wallSeconds": 8096,
+                "circuitBreakerTripped": true
+              },
+              "rustLinesAdded": 3166,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "circuit-breaker",
+                "lines": 0,
+                "summary": "attempt 1 stopped at the 2h limit, attempt 2 ended on Qwen endpoint 524 timeouts before Part 3: run.interrupt on started runs was written by the coordinator (counted under integration); server.updateProvider, upsert/removeKeybinding and listTextGeneratorModels were unregistered because they answered misleading successes"
+              }
+            },
+            {
+              "id": "F3-08",
+              "title": "t3-cli (serve flags, --version, pair, auth session issue, auth pairing create|list|revoke), static apps/web/dist serving with canonical containment, POST /api/auth/browser-session, /api/auth/pairing-token, /api/auth/pairing-links/revoke and session-cookie auth for /api/auth/session, websocket tickets and /ws",
+              "status": "done",
+              "worker": "pi-4",
+              "crate": "t3-cli, t3-server, t3-rpc",
+              "commit": "86f16a75b1",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 34,
+                "total": 34
+              },
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 270,
+                "toolCalls": 291,
+                "inputTokens": 477986,
+                "outputTokens": 156415,
+                "reasoningTokens": 82913,
+                "cacheReadTokens": 18699360,
+                "promptCacheHitRatio": 0.975,
+                "wallSeconds": 7179,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 3514
+            }
+          ]
         }
       ]
     },
@@ -1231,17 +1390,17 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 506,
-      "total": 506
+      "passed": 610,
+      "total": 610
     },
     "goldenVectors": {
       "passed": 15247,
       "total": 15247
     },
-    "localShare": 0.915,
+    "localShare": 0.908,
     "e2eChecks": {
-      "passed": 110,
-      "total": 110,
+      "passed": 127,
+      "total": 127,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     }
   },
@@ -1253,15 +1412,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 506,
-    "rustTestBinaries": 47,
+    "rustTestsPassing": 610,
+    "rustTestBinaries": 53,
     "goldenFixtureFiles": 21,
     "goldenFixtureFilesVerified": 21,
     "goldenCasesVerified": 15247,
-    "rustLinesInCrates": 76844,
-    "rustLinesByPiWorkers": 67952,
-    "rustLinesByCoordinator": 6293,
-    "piShareOfRustLines": 0.915,
+    "rustLinesInCrates": 90480,
+    "rustLinesByPiWorkers": 80410,
+    "rustLinesByCoordinator": 8194,
+    "piShareOfRustLines": 0.908,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -1956,6 +2115,58 @@
         "modelMs": 1551505,
         "lastExitCode": 0,
         "cacheHitRatio": 0.965
+      },
+      "F3-05": {
+        "attempts": 2,
+        "turns": 149,
+        "toolCalls": 156,
+        "inputTokens": 275258,
+        "outputTokens": 147975,
+        "cacheReadTokens": 8262208,
+        "reasoningTokens": 79939,
+        "wallSeconds": 6708,
+        "modelMs": 5591529,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.968
+      },
+      "F3-06": {
+        "attempts": 2,
+        "turns": 190,
+        "toolCalls": 207,
+        "inputTokens": 360875,
+        "outputTokens": 180550,
+        "cacheReadTokens": 10985632,
+        "reasoningTokens": 89006,
+        "wallSeconds": 7344,
+        "modelMs": 6313328,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.968
+      },
+      "F3-07": {
+        "attempts": 2,
+        "turns": 352,
+        "toolCalls": 378,
+        "inputTokens": 592300,
+        "outputTokens": 169043,
+        "cacheReadTokens": 21226656,
+        "reasoningTokens": 70193,
+        "wallSeconds": 8096,
+        "modelMs": 6798142,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.973
+      },
+      "F3-08": {
+        "attempts": 1,
+        "turns": 270,
+        "toolCalls": 291,
+        "inputTokens": 477986,
+        "outputTokens": 156415,
+        "cacheReadTokens": 18699360,
+        "reasoningTokens": 82913,
+        "wallSeconds": 7179,
+        "modelMs": 5896094,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.975
       }
     },
     "passes": {
@@ -2114,20 +2325,33 @@
         "workerWallSecondsSum": 7438,
         "waveWallSeconds": 2736,
         "circuitBreakerTrips": 0
+      },
+      "wave-3b": {
+        "tickets": 4,
+        "attempts": 7,
+        "turns": 961,
+        "toolCalls": 1032,
+        "inputTokens": 1706419,
+        "outputTokens": 653983,
+        "reasoningTokens": 322051,
+        "cacheReadTokens": 59173856,
+        "workerWallSecondsSum": 29327,
+        "waveWallSeconds": 8712,
+        "circuitBreakerTrips": 2
       }
     },
     "totals": {
-      "tickets": 53,
-      "attempts": 58,
-      "turns": 5513,
-      "toolCalls": 5918,
-      "inputTokens": 9296825,
-      "outputTokens": 3224452,
-      "reasoningTokens": 1489432,
-      "cacheReadTokens": 318972832,
-      "workerWallSecondsSum": 119653,
-      "waveWallSeconds": 45702,
-      "circuitBreakerTrips": 2
+      "tickets": 57,
+      "attempts": 65,
+      "turns": 6474,
+      "toolCalls": 6950,
+      "inputTokens": 11003244,
+      "outputTokens": 3878435,
+      "reasoningTokens": 1811483,
+      "cacheReadTokens": 378146688,
+      "workerWallSecondsSum": 148980,
+      "waveWallSeconds": 54414,
+      "circuitBreakerTrips": 4
     },
     "escalations": [
       {
@@ -2269,6 +2493,41 @@
         "ticket": "R3A-FILES",
         "lines": 25,
         "reason": "an unknown workspace answers ProjectWriteFileError with failure workspace_path_outside_root, the ws.ts mapping, not a bare UnknownWorkspaceError"
+      },
+      {
+        "ticket": "F3-base",
+        "lines": 1045,
+        "reason": "wave 3B scaffold frozen before the lanes: driver module stubs, ApprovalBroker, NdjsonProcess, ProviderRuntimeEvent reasoning/plan/usage/approval variants, t3-mcp and t3-cli crates, settings/pairing/static-web hooks, AuthStore::authenticate_mcp_bearer"
+      },
+      {
+        "ticket": "F3-integration",
+        "lines": 217,
+        "reason": "DriverHandle multi-driver registry (devReplay + 7 default instances) and the settings.json acpRegistry resolver (devReplay over ACP)"
+      },
+      {
+        "ticket": "F3-05",
+        "lines": 14,
+        "reason": "attempt 2 left acp_interrupt_while_permission_is_pending_replies_cancelled failing: session/cancel now goes before the cancelled permission answer (AcpSessionRuntime order) and the mock ends that prompt cancelled; the 9-line AcpConnection::shutdown drain copied into the lane is the coordinator's"
+      },
+      {
+        "ticket": "F3-06",
+        "lines": 90,
+        "reason": "attempt 1 was stopped at the 2h harness limit with 43 pedantic clippy errors; cargo clippy --fix applied the machine-applicable ones (90 lines), pi attempt 2 fixed the remaining 15"
+      },
+      {
+        "ticket": "F3-integration",
+        "lines": 99,
+        "reason": "full-access ACP turns answer session/request_permission with allow_once like clientPolicy.ts (the TS dev-replay showcase edit waited forever on the broker) plus a regression test against the real agent"
+      },
+      {
+        "ticket": "F3-07",
+        "lines": 423,
+        "reason": "circuit breaker (2 attempts, the second ended on endpoint 524s): run.interrupt on started runs with the TS effect id and payload, server.updateSettings payload scopes (requiredScopesForServerSettingsPatch), tool calls project as tool_call nodes and dynamic_tool items, t3-cli --version; 402 lines of misleading settings handlers removed"
+      },
+      {
+        "ticket": "F3-integration",
+        "lines": 13,
+        "reason": "load races in the workspace suite: shutdown clears the interrupt registry synchronously, committed Claude/Codex mock launcher (ETXTBSY), PTY pids after a redrawn prompt"
       }
     ],
     "sccache": {
@@ -2347,8 +2606,8 @@
     }
   },
   "parity": {
-    "measuredAt": "2026-12-07T08:57:56Z",
-    "commit": "06f2058d54",
+    "measuredAt": "2026-12-07T14:21:00Z",
+    "commit": "7f78b696b9",
     "baselineContentHash": "622a4d01b97f1fcfeb4deaf9bdaae42a",
     "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
     "surfaces": [
@@ -2368,25 +2627,31 @@
       },
       {
         "id": "rpc",
-        "ported": 33,
-        "note": "Phase 2's 9 (server.getConfig, server.probe, subscribeServerConfig, orchestration.getArchivedShellSnapshot, orchestration.subscribeShell, orchestration.dispatchCommand, orchestration.getThreadProjection, orchestration.getThreadTitles, projects.mutate) plus wave 3A's 24: terminal.open, attach, observe, write, resize, clear and close; vcs.init, refreshStatus, refreshBranch, listRefs, createRef, switchRef, pull, createWorktree and removeWorktree; projects.listEntries, searchEntries, searchContents, listIgnoredFiles, readFile and writeFile; filesystem.browse and getMetadata. Each is decoded by the real TS client against the live binary, and message.dispatch now runs a live Replay (dev) turn through the EffectWorker. projects.ensureScratch, createNew and createFromThread and the other 241 methods are scope-checked and fail closed.",
+        "ported": 37,
+        "note": "Phase 2's 9 (server.getConfig, server.probe, subscribeServerConfig, orchestration.getArchivedShellSnapshot, orchestration.subscribeShell, orchestration.dispatchCommand, orchestration.getThreadProjection, orchestration.getThreadTitles, projects.mutate) plus wave 3A's 24: terminal.open, attach, observe, write, resize, clear and close; vcs.init, refreshStatus, refreshBranch, listRefs, createRef, switchRef, pull, createWorktree and removeWorktree; projects.listEntries, searchEntries, searchContents, listIgnoredFiles, readFile and writeFile; filesystem.browse and getMetadata; wave 3B's 4: server.getSettings, server.updateSettings, server.refreshProviders and server.getHostResources. Each is decoded by the real TS client against the live binary; orchestration.dispatchCommand now runs devReplay turns through the Rust ACP driver against the real TS dev-replay agent and interrupts them live (run.interrupt). server.updateProvider, upsertKeybinding, removeKeybinding, listTextGeneratorModels and the other 258 methods are scope-checked and fail closed.",
         "criterion": "RPC methods the Rust t3-server serves and the real TS RpcClient (WsRpcGroup, RpcSerialization.layerJson) verifies end to end in smoke-ts-client-vs-rust.ts.",
         "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
       {
         "id": "http",
-        "ported": 9,
-        "note": "GET /.well-known/t3/desktop-readiness, GET /.well-known/t3/environment, GET /ws, POST /oauth/token, POST /api/auth/websocket-ticket and /api/auth/websocket-ticket/:use, GET /api/auth/session, POST /api/auth/clients/revoke and POST /api/auth/clients/revoke-others, with CORS, no-store and typed auth errors; sessions persist across restarts.",
+        "ported": 13,
+        "note": "GET /.well-known/t3/desktop-readiness, GET /.well-known/t3/environment, GET /ws, POST /oauth/token, POST /api/auth/websocket-ticket and /api/auth/websocket-ticket/:use, GET /api/auth/session, POST /api/auth/clients/revoke and POST /api/auth/clients/revoke-others, with CORS, no-store and typed auth errors; sessions persist across restarts. Wave 3B adds POST /api/auth/browser-session (HttpOnly SameSite=Lax session cookie, single-use credential), POST /api/auth/pairing-token, POST /api/auth/pairing-links/revoke and GET * (static apps/web/dist with SPA fallback and canonical containment); the session cookie authenticates /api/auth/session, the websocket-ticket routes and /ws.",
         "criterion": "HTTP routes the Rust t3-server serves and the E2E drives with real TS clients and schemas.",
         "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
       {
         "id": "mcp",
-        "ported": 0
+        "ported": 4,
+        "note": "t3_thread_list, t3_thread_read, t3_project_list and orchestrator_capabilities over /mcp (Streamable HTTP JSON-RPC, Mcp-Session-Id, DELETE), called live with a `t3-cli auth session issue --subject mcp-client` token; ordinary user bearers get 401 and browser Origins 403.",
+        "criterion": "MCP tools the Rust /mcp endpoint serves and the E2E calls with an mcp-client credential.",
+        "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
       {
         "id": "cli",
-        "ported": 0
+        "ported": 5,
+        "note": "t3 (serve: --host, --port, --t3-home/--home/--base-dir, --bootstrap-fd, --bootstrap-delivery, --web-dist, --version), t3 auth session issue, t3 auth pairing create, list and revoke. t3 pair mints and prints a working credential but needs --t3-home/--base-url instead of discovering the running server, so it is not counted.",
+        "criterion": "t3 commands the t3-cli binary runs with TS semantics and the E2E drives against the live server.",
+        "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
       {
         "id": "flows",
@@ -2429,7 +2694,7 @@
           "label": "transcripts whose TS events Rust projects identically",
           "passed": 151,
           "total": 161,
-          "source": "175 OrchestratorV2 testkit runs (12,095 stored events) replay through Rust EventSink + projections to the TS shell snapshot byte for byte; 151 of the 161 recorded .ndjson files map to a captured run. Rust does not decode raw provider frames yet."
+          "source": "175 OrchestratorV2 testkit runs (12,095 stored events) replay through Rust EventSink + projections to the TS shell snapshot byte for byte; 151 of the 161 recorded .ndjson files map to a captured run. Wave 3B drivers decode raw Claude, Codex and Pi transcript frames in tests; this gate still counts EventSink replays."
         }
       },
       {
@@ -2437,7 +2702,7 @@
         "title": "Pure providers",
         "phase": "F3",
         "status": "in_progress",
-        "body": "Provider adapters as pure Rust over the same CLIs and agents, plus the t3 binary as a drop-in for the Node server. Wave 3A landed the driver-neutral turn interface, the EffectWorker bridge, the shared ACP JSON-RPC engine and the in-process Replay (dev) driver; none of the 10 shipped adapters is ported yet.",
+        "body": "Provider adapters as pure Rust over the same CLIs and agents, plus the t3 binary as a drop-in for the Node server. Wave 3B added turn-protocol drivers for 7 of the 10 (Codex, Claude Code, OpenCode, Antigravity, Kiro, Pi, fx) and the t3-cli binary; they pass mock and recorded-transcript tests, and the ACP driver runs the real TS dev-replay agent live, but none has run against its real provider CLI and approvals, reasoning and usage are not projected yet, so none counts as ported.",
         "gate": {
           "label": "provider adapters ported",
           "passed": 0,
