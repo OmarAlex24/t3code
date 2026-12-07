@@ -64,6 +64,8 @@ struct ItemState {
     opened: bool,
     /// Whether the item finished.
     finished: bool,
+    /// A tool item's title and input, kept for the completion update.
+    tool: Option<(String, Value)>,
 }
 
 /// The payload inputs of one `turn-item.updated` event.
@@ -588,6 +590,7 @@ impl TurnProjector {
             text: String::new(),
             opened: false,
             finished: false,
+            tool: None,
         };
         self.items.insert(item_key.to_owned(), state.clone());
         Some(state)
@@ -702,19 +705,25 @@ impl TurnProjector {
         }
         if let Some(item) = self.items.get_mut(item_key) {
             item.opened = true;
+            // The completion carries no title or input: keep the ones the start reported.
+            if item.tool.is_none() {
+                item.tool = Some((title.to_owned(), input.cloned().unwrap_or(Value::Null)));
+            }
         }
         let Some(state) = self.items.get(item_key).cloned() else {
             return Vec::new();
         };
+        let (tool_title, tool_input) = state.tool.clone().unwrap_or_default();
         let now = self.now();
         let mut events = vec![self.envelope(
             Envelope::Turn,
             "node.updated",
-            self.item_node_payload(&state.native_item_ref, "tool", status, &now, finished),
+            self.item_node_payload(&state.native_item_ref, "tool_call", status, &now, finished),
         )];
+        // A provider tool without a dedicated TS item maps to `dynamic_tool`.
         let mut item = self.turn_item_payload(&TurnItemSpec {
             native_id: &state.native_item_ref,
-            item_type: "tool",
+            item_type: "dynamic_tool",
             status,
             finished,
             message_id: None,
@@ -722,10 +731,26 @@ impl TurnProjector {
             text: &state.text,
         });
         if let Some(map) = item.as_object_mut() {
-            map.insert("title".into(), Value::from(title.to_owned()));
-            if let Some(input) = input {
-                map.insert("input".into(), input.clone());
-            }
+            map.remove("text");
+            map.remove("streaming");
+            let tool_name = t3_contracts::js::js_trim(&tool_title);
+            map.insert(
+                "title".into(),
+                if tool_title.is_empty() {
+                    Value::Null
+                } else {
+                    Value::from(tool_title.clone())
+                },
+            );
+            map.insert(
+                "toolName".into(),
+                if tool_name.is_empty() {
+                    Value::Null
+                } else {
+                    Value::from(tool_name.to_owned())
+                },
+            );
+            map.insert("input".into(), tool_input);
             if let Some(output) = output {
                 map.insert("output".into(), output.clone());
             }

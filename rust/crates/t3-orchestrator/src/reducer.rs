@@ -306,6 +306,29 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
+    /// Appends an outbox effect available now under the TS-derived `id`.
+    pub(crate) fn enqueue_with_id(
+        &mut self,
+        id: String,
+        command_id: &str,
+        thread_id: &str,
+        request: Map<String, Value>,
+    ) -> Result<(), OrchestratorError> {
+        let kind = request
+            .get("type")
+            .cloned()
+            .ok_or_else(|| OrchestratorError::InvalidInput("an effect without a type".into()))?;
+        let mut effect = Map::new();
+        effect.insert("id".into(), id.into());
+        effect.insert("commandId".into(), command_id.into());
+        effect.insert("threadId".into(), thread_id.into());
+        effect.insert("type".into(), kind);
+        effect.insert("request".into(), Value::Object(request));
+        effect.insert("availableAt".into(), self.ctx.now.clone().into());
+        self.effects.push(Value::Object(effect));
+        Ok(())
+    }
+
     /// Appends an outbox effect available now.
     pub(crate) fn enqueue(
         &mut self,
@@ -593,6 +616,93 @@ mod tests {
             decision.effects[0]["request"],
             json!({ "type": "provider-turn.start", "runId": "r3" })
         );
+    }
+
+    fn interrupt_state(run_status: &str, session: &serde_json::Value) -> ThreadState {
+        let mut running = run("r1", 1, run_status, None);
+        running["startedAt"] = json!("2026-01-01T00:00:30.000Z");
+        let projection = json!({
+            "thread": { "id": "t1", "archivedAt": null, "deletedAt": null },
+            "runs": [running],
+            "attempts": [{ "id": "run-attempt:r1", "runId": "r1", "status": "running" }],
+            "nodes": [{ "id": "node:run:r1:root", "runId": "r1", "status": "running" }],
+            "providerThreads": [{ "id": "provider-thread:r1", "providerSessionId": session }],
+            "providerTurns": [{
+                "id": "provider-turn:1",
+                "providerThreadId": "provider-thread:r1",
+                "runAttemptId": "run-attempt:r1",
+                "status": if run_status == "running" { "running" } else { "completed" },
+            }],
+            "turnItems": [{ "id": "item-1", "runId": "r1", "ordinal": 1_000_003 }],
+        });
+        ThreadState {
+            thread: projection.as_object().cloned(),
+        }
+    }
+
+    fn interrupt_context() -> ReducerContext {
+        ReducerContext {
+            event_ids: vec!["event:1".to_owned()],
+            ..queue_context()
+        }
+    }
+
+    fn dispatch_cause(error: &super::OrchestratorError) -> String {
+        match error {
+            super::OrchestratorError::Dispatch { cause, .. } => cause.clone(),
+            other => format!("not a dispatch error: {other:?}"),
+        }
+    }
+
+    fn interrupt_command() -> serde_json::Value {
+        json!({ "type": "run.interrupt", "commandId": "cmd-stop", "threadId": "t1", "runId": "r1" })
+    }
+
+    #[test]
+    fn interrupting_a_running_turn_asks_the_provider() {
+        let decision = super::decide(
+            &interrupt_state("running", &json!("provider-session:1")),
+            &interrupt_command(),
+            &interrupt_context(),
+        )
+        .expect("a running turn is interruptible");
+        assert_eq!(decision.events.len(), 1, "case {decision:?}");
+        let item = &decision.events[0]["payload"];
+        assert_eq!(decision.events[0]["type"], json!("turn-item.updated"));
+        assert_eq!(item["type"], json!("run_interrupt_request"));
+        assert_eq!(item["providerTurnId"], json!("provider-turn:1"));
+        assert_eq!(item["ordinal"], json!(1_000_004));
+        assert_eq!(item["message"], json!("Stopped by user"));
+        assert_eq!(decision.effects.len(), 1, "case {decision:?}");
+        assert_eq!(
+            decision.effects[0]["id"],
+            json!("effect:cmd-stop:provider-turn.interrupt:provider-turn:1")
+        );
+        assert_eq!(
+            serde_json::to_string(&decision.effects[0]["request"]).expect("json"),
+            r#"{"type":"provider-turn.interrupt","providerSessionId":"provider-session:1","providerThreadId":"provider-thread:r1","providerTurnId":"provider-turn:1"}"#
+        );
+    }
+
+    #[test]
+    fn a_started_run_without_a_session_or_turn_is_refused() {
+        let no_session = super::decide(
+            &interrupt_state("running", &json!(null)),
+            &interrupt_command(),
+            &interrupt_context(),
+        )
+        .expect_err("no provider session");
+        assert_eq!(
+            dispatch_cause(&no_session),
+            "Provider thread provider-thread:r1 has no active provider session."
+        );
+        let settled = super::decide(
+            &interrupt_state("completed", &json!("provider-session:1")),
+            &interrupt_command(),
+            &interrupt_context(),
+        )
+        .expect_err("a settled run");
+        assert_eq!(dispatch_cause(&settled), "Run r1 is not interruptible.");
     }
 
     #[test]

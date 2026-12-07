@@ -1545,6 +1545,79 @@ pub fn required_scopes_for_call(
         .ok_or_else(|| AuthorizationError::UnknownMethod(method.to_owned()))
 }
 
+/// TS `requiredScopesForServerSettingsPatch` (settings.ts): which authority a settings patch
+/// exercises, in the TS order settings, providers, access, operate.
+fn settings_patch_scopes(patch: &Map<String, Value>) -> Vec<AuthEnvironmentScope> {
+    const ACCESS_KEYS: [&str; 2] = ["requireConnectDeviceApproval", "enablePreviewTunnel"];
+    const PROVIDER_KEYS: [&str; 6] = [
+        "providers",
+        "providerInstances",
+        "usageLimitSources",
+        "textGenerators",
+        "secretProviders",
+        "mcpServers",
+    ];
+    let mut changes_settings = false;
+    let mut changes_providers = false;
+    let mut changes_access = false;
+    for key in patch.keys() {
+        if ACCESS_KEYS.contains(&key.as_str()) {
+            changes_access = true;
+        } else if PROVIDER_KEYS.contains(&key.as_str()) {
+            changes_providers = true;
+        } else {
+            changes_settings = true;
+        }
+    }
+    let entries = |key: &str| -> Vec<&Value> {
+        patch
+            .get(key)
+            .and_then(Value::as_object)
+            .map(|entries| entries.values().collect())
+            .unwrap_or_default()
+    };
+    if patch.values().any(contains_secret_reference) {
+        changes_providers = true;
+    }
+    if entries("secretProviders").into_iter().any(Value::is_null) {
+        changes_settings = true;
+    }
+    let project_overrides = entries("projectSettingsOverrides");
+    if project_overrides.iter().any(|entry| {
+        entry
+            .get("mcpServers")
+            .and_then(Value::as_object)
+            .is_some_and(|servers| {
+                servers
+                    .values()
+                    .any(|server| server.get("transport").is_some())
+            })
+    }) {
+        changes_providers = true;
+    }
+    let carries_project_scripts = patch.contains_key("defaultProjectScripts")
+        || entries("projectScriptOverrides")
+            .into_iter()
+            .any(|scripts| !scripts.is_null())
+        || project_overrides
+            .iter()
+            .any(|entry| entry.get("defaultProjectScripts").is_some());
+    let mut scopes = Vec::new();
+    if changes_settings || (!changes_providers && !changes_access) {
+        scopes.push(AuthEnvironmentScope::SettingsWrite);
+    }
+    if changes_providers {
+        scopes.push(AuthEnvironmentScope::ProvidersManage);
+    }
+    if changes_access {
+        scopes.push(AuthEnvironmentScope::AccessWrite);
+    }
+    if carries_project_scripts {
+        scopes.push(AuthEnvironmentScope::OrchestrationOperate);
+    }
+    scopes
+}
+
 /// The payload-dependent rules of TS `requiredScopesForRpcCall` this server serves; `None` for
 /// every other method.
 fn payload_dependent_scopes(
@@ -1553,6 +1626,23 @@ fn payload_dependent_scopes(
 ) -> Result<Option<Vec<AuthEnvironmentScope>>, AuthorizationError> {
     let invalid = || AuthorizationError::InvalidPayload(format!("invalid input for {method}"));
     match method {
+        "server.updateSettings" => {
+            let input = payload.as_object().ok_or_else(invalid)?;
+            let patch = input
+                .get("patch")
+                .and_then(Value::as_object)
+                .ok_or_else(invalid)?;
+            let mut scopes = settings_patch_scopes(patch);
+            if input.contains_key("providerInstanceMutation") {
+                if patch.is_empty() {
+                    return Ok(Some(vec![AuthEnvironmentScope::ProvidersManage]));
+                }
+                if !scopes.contains(&AuthEnvironmentScope::ProvidersManage) {
+                    scopes.push(AuthEnvironmentScope::ProvidersManage);
+                }
+            }
+            Ok(Some(scopes))
+        }
         "orchestration.dispatchCommand" => {
             let command = payload.as_object().ok_or_else(invalid)?;
             let kind = command
@@ -2383,5 +2473,54 @@ mod tests {
             "case the revoked consume of {}",
             link.credential
         );
+    }
+    #[test]
+    fn settings_updates_require_the_scopes_their_patch_exercises() {
+        use AuthEnvironmentScope::{
+            AccessWrite, OrchestrationOperate, ProvidersManage, SettingsWrite,
+        };
+        let scopes = |payload: Value| {
+            required_scopes_for_call("server.updateSettings", &payload).expect("served")
+        };
+        assert_eq!(
+            scopes(json!({ "patch": { "timestampFormat": "24-hour" } })),
+            vec![SettingsWrite]
+        );
+        assert_eq!(scopes(json!({ "patch": {} })), vec![SettingsWrite]);
+        assert_eq!(
+            scopes(json!({ "patch": { "providerInstances": {} } })),
+            vec![ProvidersManage]
+        );
+        assert_eq!(
+            scopes(json!({ "patch": { "enablePreviewTunnel": true } })),
+            vec![AccessWrite]
+        );
+        assert_eq!(
+            scopes(
+                json!({ "patch": { "timestampFormat": "locale", "textGenerators": {}, "requireConnectDeviceApproval": true } })
+            ),
+            vec![SettingsWrite, ProvidersManage, AccessWrite]
+        );
+        assert_eq!(
+            scopes(
+                json!({ "patch": { "observability": { "otlpHeaders": { "provider": "onepassword", "reference": "op://v/i/f" } } } })
+            ),
+            vec![SettingsWrite, ProvidersManage]
+        );
+        assert_eq!(
+            scopes(json!({ "patch": { "defaultProjectScripts": [] } })),
+            vec![SettingsWrite, OrchestrationOperate]
+        );
+        assert_eq!(
+            scopes(json!({ "patch": {}, "providerInstanceMutation": { "operation": "remove" } })),
+            vec![ProvidersManage]
+        );
+        assert_eq!(
+            scopes(
+                json!({ "patch": { "timestampFormat": "locale" }, "providerInstanceMutation": {} })
+            ),
+            vec![SettingsWrite, ProvidersManage]
+        );
+        assert!(required_scopes_for_call("server.updateSettings", &json!({ "patch": 1 })).is_err());
     }
 }

@@ -9,7 +9,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args::parse(args) {
         Ok(Invocation::Serve(server_args)) => serve(server_args),
-        Ok(Invocation::Version) => println!("{}", env!("CARGO_PKG_VERSION")),
+        Ok(Invocation::Version) => println!("{}", t3_server::SERVER_VERSION),
         Ok(Invocation::Pair(pair_args)) => run_auth(auth_cli::pair(&pair_args)),
         Ok(Invocation::AuthSessionIssue(session_args)) => {
             run_auth(auth_cli::session_issue(&session_args));

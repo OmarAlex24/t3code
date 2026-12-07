@@ -537,13 +537,16 @@ pub(crate) fn run_interrupt(
     let run_id = str_field(run, "id")?.to_owned();
     let status = str_field(run, "status")?;
     // After the provider turn starts, interrupting is the provider's job (an outbox effect).
+    if let Some(provider_turn) = active_provider_turn(projection, run, status) {
+        return run_interrupt_started(plan, projection, command, run, provider_turn);
+    }
     if !matches!(status, "starting" | "preparing")
         || !run.get("startedAt").is_none_or(Value::is_null)
     {
-        return Err(OrchestratorError::Unsupported {
-            command_type: "run.interrupt".into(),
-            detail: format!("a {status} run"),
-        });
+        return Err(dispatch_error(
+            command,
+            format!("Run {run_id} is not interruptible."),
+        ));
     }
     let now = plan.now().to_owned();
     let records = RunRecords::of(projection, run)?;
@@ -635,6 +638,115 @@ pub(crate) fn run_interrupt(
     interrupted.insert("queuePosition".into(), Value::Null);
     interrupted.insert("completedAt".into(), now.into());
     plan.emit(&envelope, "run.updated", Value::Object(interrupted))
+}
+
+/// `dispatchRunInterrupt`'s provider turn: the last one of the run's active attempt, when the
+/// run is running or that turn still runs.
+fn active_provider_turn<'a>(
+    projection: &'a Map<String, Value>,
+    run: &Map<String, Value>,
+    status: &str,
+) -> Option<&'a Map<String, Value>> {
+    let attempt_id = run.get("activeAttemptId").and_then(Value::as_str)?;
+    projection
+        .get("providerTurns")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_object)
+        .rfind(|turn| {
+            turn.get("runAttemptId").and_then(Value::as_str) == Some(attempt_id)
+                && (status == "running"
+                    || turn.get("status").and_then(Value::as_str) == Some("running"))
+        })
+}
+
+/// `run.interrupt` once the provider turn started: the interrupt-request item, and a
+/// `provider-turn.interrupt` effect the EffectWorker hands the running driver. The run settles
+/// `interrupted` when the provider ends the turn.
+fn run_interrupt_started(
+    plan: &mut Plan<'_>,
+    projection: &Map<String, Value>,
+    command: &Map<String, Value>,
+    run: &Map<String, Value>,
+    provider_turn: &Map<String, Value>,
+) -> Result<(), OrchestratorError> {
+    let thread_id = str_field(command, "threadId")?;
+    let command_id = str_field(command, "commandId")?;
+    let run_id = str_field(run, "id")?;
+    let not_interruptible =
+        || dispatch_error(command, format!("Run {run_id} is not interruptible."));
+    let provider_thread_id = run
+        .get("providerThreadId")
+        .and_then(Value::as_str)
+        .ok_or_else(not_interruptible)?;
+    let provider_thread = array_field(projection, "providerThreads")?
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|thread| thread.get("id").and_then(Value::as_str) == Some(provider_thread_id))
+        .ok_or_else(not_interruptible)?;
+    let records = RunRecords::of(projection, run).map_err(|_| not_interruptible())?;
+    let Some(provider_session_id) = provider_thread
+        .get("providerSessionId")
+        .and_then(Value::as_str)
+    else {
+        return Err(dispatch_error(
+            command,
+            format!("Provider thread {provider_thread_id} has no active provider session."),
+        ));
+    };
+    let provider_turn_id = str_field(provider_turn, "id")?;
+    let now = plan.now().to_owned();
+    let ordinal = array_field(projection, "turnItems")?
+        .iter()
+        .filter(|item| item.get("runId").and_then(Value::as_str) == Some(run_id))
+        .filter_map(|item| item.get("ordinal").and_then(Value::as_i64))
+        .max()
+        .unwrap_or(
+            run.get("ordinal").and_then(Value::as_i64).unwrap_or(0) * RUN_ITEM_ORDINAL_STRIDE,
+        )
+        + 1;
+    let mut item = Map::new();
+    item.insert(
+        "id".into(),
+        join_id("turn-item", &["run", run_id, "signal", "interrupt-request"]).into(),
+    );
+    item.insert("threadId".into(), thread_id.into());
+    item.insert("runId".into(), run_id.into());
+    item.insert("nodeId".into(), records.node_id.clone().into());
+    item.insert("providerThreadId".into(), provider_thread_id.into());
+    item.insert("providerTurnId".into(), provider_turn_id.into());
+    item.insert("nativeItemRef".into(), Value::Null);
+    item.insert("parentItemId".into(), Value::Null);
+    item.insert("ordinal".into(), ordinal.into());
+    item.insert("status".into(), "completed".into());
+    item.insert("title".into(), "Interrupt requested".into());
+    for key in ["startedAt", "completedAt", "updatedAt"] {
+        item.insert(key.into(), now.clone().into());
+    }
+    item.insert("type".into(), "run_interrupt_request".into());
+    item.insert(
+        "message".into(),
+        command
+            .get("reason")
+            .cloned()
+            .unwrap_or_else(|| "Stopped by user".into()),
+    );
+    plan.emit(
+        &records.envelope(thread_id),
+        "turn-item.updated",
+        Value::Object(item),
+    )?;
+    let mut request = Map::new();
+    request.insert("type".into(), "provider-turn.interrupt".into());
+    request.insert("providerSessionId".into(), provider_session_id.into());
+    request.insert("providerThreadId".into(), provider_thread_id.into());
+    request.insert("providerTurnId".into(), provider_turn_id.into());
+    plan.enqueue_with_id(
+        format!("effect:{command_id}:provider-turn.interrupt:{provider_turn_id}"),
+        command_id,
+        thread_id,
+        request,
+    )
 }
 
 /// A run's active attempt and root node, as the projection holds them.

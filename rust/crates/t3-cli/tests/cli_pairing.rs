@@ -532,7 +532,7 @@ fn the_version_flag_and_usage_errors_work() {
     let (success, stdout, _) = run(&["--version"]);
     assert!(success, "case the version flag");
     assert!(
-        stdout.trim() == env!("CARGO_PKG_VERSION"),
+        stdout.trim() == t3_server::SERVER_VERSION,
         "case the version flag, got {stdout}"
     );
 

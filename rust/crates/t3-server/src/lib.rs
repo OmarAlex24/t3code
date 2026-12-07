@@ -28,6 +28,9 @@ use t3_sqlite::pool::SqlitePool;
 use crate::bootstrap::BootstrapError;
 use crate::handlers::{ConfigInputs, ServerContext, build_server_config, rpc_router};
 
+/// The `serverVersion` the TS server reports (`apps/server/package.json`).
+pub const SERVER_VERSION: &str = env!("T3_SERVER_VERSION");
+
 /// How long upgraded WebSockets may keep the server from stopping after a signal.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 

@@ -156,6 +156,17 @@ const httpRequest = (
     request.end();
   });
 
+// A GET whose path is sent byte for byte: `new URL` would normalize `..` segments away.
+const rawHttpStatus = (port: number, path: string): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const request = NodeHTTP.request({ method: "GET", hostname: "127.0.0.1", port, path }, (response) => {
+      response.resume();
+      response.on("end", () => resolve(response.statusCode ?? 0));
+    });
+    request.on("error", reject);
+    request.end();
+  });
+
 const rawWsStatus = (port: number, path: string): Promise<number> =>
   new Promise((resolve) => {
     const request = NodeHTTP.request({
@@ -3094,6 +3105,382 @@ try {
   );
   process.kill(thirdServer.pid, "SIGTERM");
   await waitExit(thirdServer, 15_000);
+
+  // ---------------------------------------------------------------------------
+  // Wave 3B: devReplay over the Rust ACP driver (the real TS dev-replay agent), live run.interrupt,
+  // settings/provider RPCs, /mcp, and t3-cli pairing + cookie auth + static web serving.
+  // ---------------------------------------------------------------------------
+  {
+  const cliBin = NodePath.join(NodePath.dirname(serverBin), "t3-cli");
+  const devReplayAgent = NodePath.join(ROOT, "apps/server/scripts/dev-replay-agent.ts");
+  const settingsPath = NodePath.join(userDataDir, "settings.json");
+  NodeFS.writeFileSync(
+    settingsPath,
+    `${JSON.stringify({
+      providerInstances: {
+        devReplay: {
+          displayName: "Replay (dev)",
+          driver: "acpRegistry",
+          config: { source: "local", commandPath: process.execPath, commandArgs: [devReplayAgent] },
+        },
+      },
+    })}\n`,
+  );
+  const fourthPort = await freePort();
+  const fourthServer = await spawnServer(fourthPort);
+  await waitListening(fourthServer, fourthPort);
+  const full3b = await exchangeToken(fourthPort);
+  const full3bTicket = await mintTicket(fourthPort, full3b.access_token);
+  await withClient(fourthPort, Redacted.value(full3bTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      // The agent runs in the thread's project folder, so it must exist on disk.
+      const ACP_PROJECT = "project-acp-e2e";
+      const acpWorkspace = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-acp-"));
+      yield* client["projects.mutate"]({
+        type: "project.create",
+        commandId: "cmd:acp:project",
+        projectId: ACP_PROJECT,
+        title: "ACP project",
+        workspaceRoot: acpWorkspace,
+      });
+      const createThread = (threadId: string, commandId: string) =>
+        client["orchestration.dispatchCommand"](
+          liveCommand({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId,
+            threadId,
+            projectId: ACP_PROJECT,
+            title: threadId,
+            modelSelection: { instanceId: "devReplay", model: "showcase" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          }),
+        );
+      const dispatchMessage = (threadId: string, commandId: string, text: string) =>
+        client["orchestration.dispatchCommand"](
+          liveCommand({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId,
+            threadId,
+            messageId: `${commandId}:message`,
+            text,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          }),
+        );
+      const pollRun = (threadId: string, done: (run: any, projection: any) => boolean, tries = 400) =>
+        Effect.gen(function* () {
+          let projection: any;
+          for (let attempt = 0; attempt < tries; attempt++) {
+            projection = yield* client["orchestration.getThreadProjection"]({ threadId });
+            const run = (projection.runs ?? [])[0];
+            if (run !== undefined && done(run, projection)) return { run, projection };
+            yield* Effect.sleep("50 millis");
+          }
+          return { run: (projection?.runs ?? [])[0], projection };
+        });
+
+      // --- devReplay over ACP: the TS dev-replay agent streams a recorded turn to completion.
+      const ACP_THREAD = "thread-acp-replay-e2e";
+      yield* createThread(ACP_THREAD, "cmd:acp:create");
+      yield* dispatchMessage(ACP_THREAD, "cmd:acp:message", "Show me what you can do");
+      const acp = yield* pollRun(ACP_THREAD, (run) => run.status !== "running" && run.status !== "starting" && run.status !== "preparing");
+      const acpAssistant = (acp.projection?.turnItems ?? []).filter((item: any) => item.type === "assistant_message");
+      record(
+        "devReplay over ACP: a live turn completes",
+        "settings.json points devReplay at the TS dev-replay ACP agent; the Rust AcpDriver runs initialize -> session/new -> session/prompt, streams session/update chunks, and the run settles completed with assistant text",
+        acp.run?.status === "completed" &&
+          acpAssistant.length > 0 &&
+          acpAssistant.every((item: any) => typeof item.text === "string" && item.text.length > 0),
+        `run=${acp.run?.status} assistantItems=${acpAssistant.length} first=${JSON.stringify(acpAssistant[0]?.text ?? null)?.slice(0, 120)} items=${JSON.stringify((acp.projection?.turnItems ?? []).map((item: any) => [item.type, item.status, item.title, item.text ?? item.output ?? item.message]).slice(-4)).slice(0, 600)}`,
+      );
+
+      // --- Live run.interrupt mid-turn.
+      const STOP_THREAD = "thread-acp-interrupt-e2e";
+      yield* createThread(STOP_THREAD, "cmd:stop:create");
+      yield* dispatchMessage(STOP_THREAD, "cmd:stop:message", "Show me what you can do");
+      const running = yield* pollRun(
+        STOP_THREAD,
+        (run, projection) =>
+          run.status === "running" &&
+          (projection.providerTurns ?? []).some((turn: any) => turn.status === "running"),
+      );
+      // The agent is mid-stream (its recorded turn takes seconds); stop it partway through.
+      yield* Effect.sleep("400 millis");
+      const interruptSequence = yield* client["orchestration.dispatchCommand"](
+        liveCommand({
+          type: "run.interrupt",
+          commandId: "cmd:stop:interrupt",
+          threadId: STOP_THREAD,
+          runId: running.run.id,
+        }),
+      );
+      const stopped = yield* pollRun(STOP_THREAD, (run) => run.status === "interrupted", 200);
+      const interruptEffects = queryDb(
+        "SELECT effect_id, effect_type, status, payload_json FROM orchestration_v2_effect_outbox WHERE command_id = ?",
+        "cmd:stop:interrupt",
+      );
+      const interruptRequest = interruptEffects[0] === undefined ? undefined : JSON.parse(interruptEffects[0].payload_json);
+      record(
+        "live run.interrupt stops a running ACP turn",
+        "orchestration.dispatchCommand(run.interrupt) on a running run enqueues provider-turn.interrupt {providerSessionId, providerThreadId, providerTurnId}; the EffectWorker flips the driver, which sends session/cancel; the run settles interrupted",
+        running.run?.status === "running" &&
+          interruptEffects.length === 1 &&
+          interruptEffects[0].effect_type === "provider-turn.interrupt" &&
+          interruptEffects[0].status === "succeeded" &&
+          typeof interruptRequest?.providerSessionId === "string" &&
+          typeof interruptRequest?.providerThreadId === "string" &&
+          typeof interruptRequest?.providerTurnId === "string" &&
+          stopped.run?.status === "interrupted",
+        `before=${running.run?.status} dispatch=${interruptSequence.sequence} effects=${JSON.stringify(interruptEffects)} after=${stopped.run?.status}`,
+      );
+
+      // --- Settings and provider RPCs, decoded by the real TS client schemas.
+      const settings = yield* client["server.getSettings"]({});
+      const updated = yield* client["server.updateSettings"]({ patch: { keepAwakeWhileAgentsWork: false } });
+      const reread = yield* client["server.getSettings"]({});
+      const onDisk = JSON.parse(NodeFS.readFileSync(settingsPath, "utf8"));
+      record(
+        "server.getSettings / server.updateSettings",
+        "ServerSettings decodes; the patch applies, a re-read sees it, and settings.json is rewritten keeping providerInstances",
+        settings.keepAwakeWhileAgentsWork === true &&
+          updated.keepAwakeWhileAgentsWork === false &&
+          reread.keepAwakeWhileAgentsWork === false &&
+          onDisk.keepAwakeWhileAgentsWork === false &&
+          onDisk.providerInstances?.devReplay?.driver === "acpRegistry",
+        `before=${settings.keepAwakeWhileAgentsWork} updated=${updated.keepAwakeWhileAgentsWork} reread=${reread.keepAwakeWhileAgentsWork} disk=${JSON.stringify(onDisk).slice(0, 200)}`,
+      );
+      const providers = yield* client["server.refreshProviders"]({});
+      const config = yield* client["server.getConfig"]({});
+      const providerIds = (value: any) =>
+        (Array.isArray(value) ? value : (value?.providers ?? [])).map((provider: any) => provider.instanceId);
+      record(
+        "server.refreshProviders and server.getConfig advertise devReplay",
+        "both decode with the TS schemas and list the devReplay instance",
+        providerIds(providers).includes("devReplay") && providerIds(config.providers).includes("devReplay"),
+        `refresh=${JSON.stringify(providerIds(providers))} config=${JSON.stringify(providerIds(config.providers))}`,
+      );
+      const resources = yield* client["server.getHostResources"]({});
+      record(
+        "server.getHostResources",
+        "the HostResourcesSnapshot (from /proc and the OS) decodes with the TS schema",
+        resources !== undefined && resources !== null && typeof resources === "object",
+        `resources=${JSON.stringify(resources).slice(0, 200)}`,
+      );
+      // Unported settings-group methods fail closed instead of answering a misleading success.
+      const unserved: Array<[string, Json]> = [
+        ["server.upsertKeybinding", { key: "mod+shift+y", command: "terminal.toggle" }],
+        ["server.removeKeybinding", { key: "mod+shift+y", command: "terminal.toggle" }],
+        ["server.updateProvider", { provider: "acpRegistry" }],
+        ["server.listTextGeneratorModels", { id: "devReplay" }],
+      ];
+      const refusals: string[] = [];
+      for (const [method, payload] of unserved) {
+        const exit = yield* Effect.exit(client[method](payload));
+        refusals.push(Exit.isFailure(exit) ? String(Cause.pretty(exit.cause)).includes("is not served by this server yet") ? "closed" : "other-failure" : "succeeded");
+      }
+      record(
+        "unported settings RPCs fail closed",
+        "upsertKeybinding, removeKeybinding, updateProvider and listTextGeneratorModels die with \"not served\" until the keybinding resolver, provider maintenance and text-generator clients are ported",
+        refusals.every((refusal) => refusal === "closed"),
+        JSON.stringify(refusals),
+      );
+    }),
+  );
+  const narrow3b = await exchangeToken(fourthPort, authContracts.AuthOrchestrationReadScope);
+  const narrow3bTicket = await mintTicket(fourthPort, narrow3b.access_token);
+  await withClient(fourthPort, Redacted.value(narrow3bTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const denied = yield* Effect.result(client["server.updateSettings"]({ patch: { keepAwakeWhileAgentsWork: true } }));
+      record(
+        "narrow token server.updateSettings refused",
+        "EnvironmentAuthorizationError for the settings write scope",
+        Result.isFailure(denied) && (denied.failure as any)._tag === "EnvironmentAuthorizationError",
+        `error=${Result.isFailure(denied) ? JSON.stringify(denied.failure) : "succeeded"}`,
+      );
+    }),
+  );
+
+  // --- /mcp: only mcp-client sessions (minted by `t3-cli auth session issue --subject mcp-client`).
+  const mcpToken = NodeChildProcess.execFileSync(
+    cliBin,
+    ["auth", "session", "issue", "--t3-home", t3Home, "--subject", "mcp-client", "--token-only"],
+    { encoding: "utf8" },
+  ).trim();
+  const mcpPost = (token: string | undefined, body: Json, extra: Record<string, string> = {}) => {
+    const text = JSON.stringify(body);
+    return httpRequest("POST", `${baseUrl(fourthPort)}/mcp`, {
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "content-length": String(Buffer.byteLength(text)),
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+        ...extra,
+      },
+      body: text,
+    });
+  };
+  const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } } };
+  const userBearer = await mcpPost(full3b.access_token, initialize);
+  const noBearer = await mcpPost(undefined, initialize);
+  const withOrigin = await mcpPost(mcpToken, initialize, { origin: "http://evil.example" });
+  record(
+    "/mcp refuses non-MCP credentials",
+    "an ordinary user Bearer and a missing token get 401 invalid_mcp_credential with no-store; a browser Origin gets 403",
+    userBearer.status === 401 &&
+      userBearer.headers["cache-control"] === "no-store" &&
+      JSON.parse(userBearer.body).error === "invalid_mcp_credential" &&
+      noBearer.status === 401 &&
+      withOrigin.status === 403,
+    `user=${userBearer.status} ${userBearer.body.slice(0, 120)} none=${noBearer.status} origin=${withOrigin.status}`,
+  );
+  const mcpInit = await mcpPost(mcpToken, initialize);
+  const mcpSession = mcpInit.headers["mcp-session-id"] as string | undefined;
+  const sessionHeaders = mcpSession === undefined ? {} : { "mcp-session-id": mcpSession };
+  const initialized = await mcpPost(mcpToken, { jsonrpc: "2.0", method: "notifications/initialized" }, sessionHeaders);
+  const toolsList = await mcpPost(mcpToken, { jsonrpc: "2.0", id: 2, method: "tools/list" }, sessionHeaders);
+  const toolNames = toolsList.status === 200 ? (JSON.parse(toolsList.body).result?.tools ?? []).map((tool: any) => tool.name) : [];
+  const threadList = await mcpPost(
+    mcpToken,
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "t3_thread_list", arguments: { allProjects: true } } },
+    sessionHeaders,
+  );
+  const threadListResult = threadList.status === 200 ? JSON.parse(threadList.body).result : undefined;
+  const scopedOut = await mcpPost(
+    mcpToken,
+    { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "t3_thread_list", arguments: {} } },
+    sessionHeaders,
+  );
+  const scopedOutResult = scopedOut.status === 200 ? JSON.parse(scopedOut.body).result : undefined;
+  record(
+    "/mcp initialize -> tools/list -> tools/call t3_thread_list",
+    "an mcp-client token initializes (Mcp-Session-Id), lists the read-only tools, t3_thread_list(allProjects) returns the live threads, and without a project it answers the TS tool failure",
+    mcpInit.status === 200 &&
+      typeof mcpSession === "string" &&
+      initialized.status === 202 &&
+      ["t3_thread_list", "t3_thread_read", "t3_project_list", "orchestrator_capabilities"].every((name) => toolNames.includes(name)) &&
+      threadListResult?.isError !== true &&
+      JSON.stringify(threadListResult ?? {}).includes("thread-acp-replay-e2e") &&
+      scopedOutResult?.isError === true,
+    `init=${mcpInit.status} session=${mcpSession} initialized=${initialized.status} tools=${JSON.stringify(toolNames)} call=${threadList.status} ${threadList.body.slice(0, 200)}`,
+  );
+  const mcpDelete = await httpRequest("DELETE", `${baseUrl(fourthPort)}/mcp`, {
+    headers: { authorization: `Bearer ${mcpToken}`, ...sessionHeaders },
+  });
+  const afterDelete = await mcpPost(mcpToken, { jsonrpc: "2.0", id: 4, method: "tools/list" }, sessionHeaders);
+  record(
+    "/mcp DELETE ends the session",
+    "DELETE /mcp with the session id succeeds; the id is unknown afterwards (404)",
+    mcpDelete.status >= 200 && mcpDelete.status < 300 && afterDelete.status === 404,
+    `delete=${mcpDelete.status} after=${afterDelete.status}`,
+  );
+  process.kill(fourthServer.pid!, "SIGTERM");
+  await waitExit(fourthServer, 15_000);
+
+  // --- t3-cli: pair, browser session cookie, cookie WS ticket, static web.
+  const webDist = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-web-dist-"));
+  NodeFS.mkdirSync(NodePath.join(webDist, "assets"));
+  NodeFS.writeFileSync(NodePath.join(webDist, "index.html"), "<!doctype html><title>t3 smoke</title>");
+  NodeFS.writeFileSync(NodePath.join(webDist, "assets", "app-abc123.js"), "console.log('t3');");
+  NodeFS.writeFileSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-secret.txt"), "secret");
+  const pairOutput = NodeChildProcess.execFileSync(cliBin, ["pair", "--t3-home", t3Home], { encoding: "utf8" });
+  const credential = /Token: (\S+)/.exec(pairOutput)?.[1] ?? "";
+  const cliPort = await freePort();
+  const cliServer = NodeChildProcess.spawn(
+    cliBin,
+    ["--t3-home", t3Home, "--port", String(cliPort), "--web-dist", webDist],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  spawnedChildren.push(cliServer);
+  cliServer.stdout?.pipe(process.stdout);
+  cliServer.stderr?.pipe(process.stderr);
+  await waitListening(cliServer, cliPort);
+  const exchangeBody = JSON.stringify({ credential });
+  const browserSession = await httpRequest("POST", `${baseUrl(cliPort)}/api/auth/browser-session`, {
+    headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(exchangeBody)) },
+    body: exchangeBody,
+  });
+  const setCookie = ([] as string[]).concat(browserSession.headers["set-cookie"] ?? []);
+  const cookie = setCookie[0]?.split(";")[0] ?? "";
+  const replayed = await httpRequest("POST", `${baseUrl(cliPort)}/api/auth/browser-session`, {
+    headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(exchangeBody)) },
+    body: exchangeBody,
+  });
+  const browserResult = browserSession.status === 200
+    ? Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthBrowserSessionResult))(JSON.parse(browserSession.body))
+    : undefined;
+  record(
+    "t3-cli pair -> POST /api/auth/browser-session sets an HttpOnly cookie",
+    "the minted one-time credential exchanges for an AuthBrowserSessionResult and a HttpOnly; SameSite=Lax; Path=/ session cookie with no-store; replaying it fails 401",
+    credential.length > 0 &&
+      browserResult?.sessionMethod === "browser-session-cookie" &&
+      /HttpOnly/i.test(setCookie[0] ?? "") &&
+      /SameSite=Lax/i.test(setCookie[0] ?? "") &&
+      /Path=\//.test(setCookie[0] ?? "") &&
+      browserSession.headers["cache-control"] === "no-store" &&
+      replayed.status === 401,
+    `pair=${JSON.stringify(pairOutput).slice(0, 120)} status=${browserSession.status} cookie=${setCookie[0]?.replace(/=[^;]+/, "=<token>")} replay=${replayed.status}`,
+  );
+  const cookieSession = await httpRequest("GET", `${baseUrl(cliPort)}/api/auth/session`, { headers: { cookie } });
+  const cookieState = Schema.decodeUnknownSync(sessionStateCodec)(JSON.parse(cookieSession.body));
+  const cookieTicketResponse = await httpRequest("POST", `${baseUrl(cliPort)}/api/auth/websocket-ticket/rpc`, {
+    headers: { cookie, "content-length": "0" },
+  });
+  record(
+    "cookie session: GET /api/auth/session and a cookie-minted WS ticket",
+    "the browser cookie authenticates the session route as browser-session-cookie and mints an rpc WebSocket ticket",
+    cookieState.authenticated === true &&
+      cookieState.sessionMethod === "browser-session-cookie" &&
+      cookieTicketResponse.status === 200,
+    `state=${JSON.stringify(cookieState).slice(0, 200)} ticket=${cookieTicketResponse.status}`,
+  );
+  const cookieTicket = Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthWebSocketTicketResult))(
+    JSON.parse(cookieTicketResponse.body),
+  );
+  await withClient(cliPort, Redacted.value(cookieTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const persisted = yield* client["server.getSettings"]({});
+      record(
+        "cookie WS: the TS client connects over /ws and settings persisted across restart",
+        "the t3-cli server (a restart of the same home) answers getSettings over the cookie-minted ticket with the earlier updateSettings patch",
+        persisted.keepAwakeWhileAgentsWork === false,
+        `keepAwakeWhileAgentsWork=${persisted.keepAwakeWhileAgentsWork}`,
+      );
+    }),
+  );
+  const indexPage = await httpRequest("GET", `${baseUrl(cliPort)}/`);
+  const asset = await httpRequest("GET", `${baseUrl(cliPort)}/assets/app-abc123.js`);
+  const spaRoute = await httpRequest("GET", `${baseUrl(cliPort)}/settings/providers`);
+  const traversal = await rawHttpStatus(cliPort, "/..%2f..%2ft3-smoke-secret.txt");
+  const dotdot = await rawHttpStatus(cliPort, "/assets/../../t3-smoke-secret.txt");
+  const apiMiss = await httpRequest("GET", `${baseUrl(cliPort)}/api/nope`);
+  record(
+    "t3-cli --web-dist serves the web app",
+    "index.html with no-cache, hashed assets immutable with a JS MIME type, SPA routes fall back to index.html; ../ traversal and unknown /api paths are 404",
+    indexPage.status === 200 &&
+      indexPage.body.includes("t3 smoke") &&
+      String(indexPage.headers["cache-control"]).includes("no-cache") &&
+      asset.status === 200 &&
+      /javascript/.test(String(asset.headers["content-type"])) &&
+      String(asset.headers["cache-control"]).includes("immutable") &&
+      spaRoute.status === 200 &&
+      spaRoute.body.includes("t3 smoke") &&
+      traversal === 404 &&
+      dotdot === 404 &&
+      apiMiss.status === 404,
+    `index=${indexPage.status} ${indexPage.headers["cache-control"]} asset=${asset.status} ${asset.headers["content-type"]} ${asset.headers["cache-control"]} spa=${spaRoute.status} traversal=${traversal} dotdot=${dotdot} api=${apiMiss.status}`,
+  );
+  process.kill(cliServer.pid!, "SIGTERM");
+  await waitExit(cliServer, 15_000);
+  NodeFS.rmSync(webDist, { recursive: true, force: true });
+  NodeFS.rmSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-secret.txt"), { force: true });
+  }
 } catch (cause) {
   fail("e2e", cause instanceof Error ? (cause.stack ?? cause.message) : String(cause));
 } finally {
