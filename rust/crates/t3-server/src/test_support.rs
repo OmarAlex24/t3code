@@ -2,8 +2,11 @@
 
 use std::sync::Arc;
 
+use serde_json::Value;
 use t3_contracts::EnvironmentId;
 use t3_contracts::base::WireString;
+use t3_rpc::auth::AuthSession;
+use t3_rpc::server::{RpcFailure, RpcHandler, RpcRequestContext, RpcRouter, ValueStream};
 use t3_sqlite::pool::SqlitePool;
 
 use crate::handlers::{ConfigInputs, ServerContext, build_server_config};
@@ -35,6 +38,43 @@ pub(crate) fn test_context(home: &std::path::Path) -> Arc<ServerContext> {
     })
 }
 
+/// A request context for an authenticated session with no scopes (handlers never read them).
+pub(crate) fn request_context(payload: Value) -> RpcRequestContext {
+    RpcRequestContext {
+        session: Arc::new(AuthSession {
+            session_id: "session-1".to_owned(),
+            subject: "desktop-bootstrap".to_owned(),
+            scopes: Vec::new(),
+            expires_at_ms: 0,
+        }),
+        payload,
+        headers: Vec::new(),
+    }
+}
+
+/// Calls the unary `method` with `payload`; the router validates the payload like the transport.
+pub(crate) async fn call(
+    router: &RpcRouter,
+    method: &str,
+    payload: Value,
+) -> Result<Value, RpcFailure> {
+    router
+        .validate(method, &payload)
+        .map_err(|reason| RpcFailure::Die(Value::String(reason)))?;
+    match router.get(method).expect("handler") {
+        RpcHandler::Unary(handler) => handler(request_context(payload)).await,
+        RpcHandler::Stream(_) => panic!("{method} is not unary"),
+    }
+}
+
+/// Opens the streaming `method` with `payload`.
+pub(crate) fn open_stream(router: &RpcRouter, method: &str, payload: Value) -> ValueStream {
+    match router.get(method).expect("handler") {
+        RpcHandler::Stream(handler) => handler(request_context(payload)),
+        RpcHandler::Unary(_) => panic!("{method} is not a stream"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -43,5 +83,31 @@ mod tests {
         let ctx = super::test_context(dir.path());
         let router = crate::handlers::rpc_router(&ctx);
         assert!(router.methods().contains(&"server.getConfig"));
+    }
+
+    #[tokio::test]
+    async fn call_validates_then_runs_the_handler() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let router = crate::handlers::rpc_router(&super::test_context(dir.path()));
+        let probe = super::call(&router, "server.probe", serde_json::json!({}))
+            .await
+            .expect("probe answers");
+        assert!(probe.get("serverTime").is_some(), "case probe {probe}");
+        assert!(
+            super::call(&router, "server.probe", serde_json::json!("nope"))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn open_stream_answers_the_config_snapshot_first() {
+        use futures_util::StreamExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let router = crate::handlers::rpc_router(&super::test_context(dir.path()));
+        let mut stream =
+            super::open_stream(&router, "subscribeServerConfig", serde_json::json!({}));
+        let first = stream.next().await.expect("an item").expect("a snapshot");
+        assert_eq!(first["type"], "snapshot", "case {first}");
     }
 }
