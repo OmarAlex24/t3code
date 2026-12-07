@@ -87,8 +87,15 @@ pub struct UpdateSettingsInput {
     /// The provider-instance edit TS routes through `updateProviderInstance`.
     ///
     /// `Some(None)` is the explicit JSON `null` the TS schema refuses; `None` is an absent field.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "present_or_null")]
     pub provider_instance_mutation: Option<Option<Value>>,
+}
+
+/// Keeps a present JSON `null` apart from an absent key: serde alone folds both into `None`.
+fn present_or_null<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<Value>>, D::Error> {
+    Ok(Some(serde::Deserialize::deserialize(deserializer)?))
 }
 
 /// The `server.refreshProviders` payload; every field is optional in the contract.
@@ -215,8 +222,12 @@ enum PatchKind {
     List,
     /// `Schema.DurationFromMillis` or a number of days.
     Number,
-    /// A string literal union such as `idleCompaction` or `defaultTheme`.
+    /// A string literal union such as `idleCompaction`.
     Mode,
+    /// `Schema.NullOr(<literal union>)`, such as `environmentIcon`.
+    NullableMode,
+    /// `Schema.NullOr(<number>)`, such as `sidebarAutoSettleAfterDays`.
+    NullableNumber,
     /// `compactIdleThreads`: the pre-`idleCompaction` switch, a mode string or a boolean.
     LegacySwitch,
     /// An object or `null`.
@@ -268,6 +279,10 @@ const PATCH_KINDS: &[(&str, PatchKind)] = &[
     ("defaultProjectScripts", PatchKind::List),
     ("projectScriptOverrides", PatchKind::LegacyListRecord),
     ("projectAutoPullOverrides", PatchKind::LegacyFlagRecord),
+    (
+        "projectAgentBrowserAccessOverrides",
+        PatchKind::LegacyFlagRecord,
+    ),
     ("defaultModelSelection", PatchKind::Object),
     ("defaultRuntimeMode", PatchKind::Mode),
     ("fallbackModelSelection", PatchKind::Object),
@@ -280,7 +295,7 @@ const PATCH_KINDS: &[(&str, PatchKind)] = &[
     ("easDeviceHosts", PatchKind::Record),
     ("simlockDeviceHosts", PatchKind::Record),
     ("simlockDeviceHostsEnabled", PatchKind::Flag),
-    ("sidebarAutoSettleAfterDays", PatchKind::Number),
+    ("sidebarAutoSettleAfterDays", PatchKind::NullableNumber),
     // The pre-`idleCompaction` switch: a mode string or the old boolean.
     ("compactIdleThreads", PatchKind::LegacySwitch),
     ("idleCompaction", PatchKind::Mode),
@@ -301,12 +316,10 @@ const PATCH_KINDS: &[(&str, PatchKind)] = &[
     ("automaticGitFetchInterval", PatchKind::Number),
     ("providerHealthRefreshInterval", PatchKind::Number),
     ("backgroundActivityProfile", PatchKind::Mode),
-    ("defaultThemeSetAt", PatchKind::Text),
-    ("defaultAppearanceSetAt", PatchKind::Text),
-    ("environmentIcon", PatchKind::Object),
-    ("defaultThreadEnvMode", PatchKind::Object),
+    ("environmentIcon", PatchKind::NullableMode),
+    ("defaultThreadEnvMode", PatchKind::NullableMode),
     ("newWorktreesStartFromOrigin", PatchKind::Flag),
-    ("worktreeSubmodules", PatchKind::Object),
+    ("worktreeSubmodules", PatchKind::NullableMode),
     ("addProjectBaseDirectory", PatchKind::Text),
     ("ghqCloneLayout", PatchKind::Flag),
     ("textGenerationModelSelection", PatchKind::Object),
@@ -320,7 +333,7 @@ const PATCH_KINDS: &[(&str, PatchKind)] = &[
     ("reviewGuidesEnabled", PatchKind::Flag),
     ("reviewGuideModelSelection", PatchKind::Object),
     ("reviewGuideInstructions", PatchKind::Text),
-    ("pullRequestMergeMethod", PatchKind::Object),
+    ("pullRequestMergeMethod", PatchKind::NullableMode),
     ("observability", PatchKind::Object),
     ("sourceControlHosts", PatchKind::Record),
     ("offeredSourceControlProviders", PatchKind::Record),
@@ -370,6 +383,8 @@ fn matches_kind(value: &Value, kind: PatchKind) -> bool {
         PatchKind::Text | PatchKind::Mode => value.is_string(),
         PatchKind::List => value.is_array(),
         PatchKind::Number => value.is_number(),
+        PatchKind::NullableMode => value.is_null() || value.is_string(),
+        PatchKind::NullableNumber => value.is_null() || value.is_number(),
         PatchKind::Object | PatchKind::Record => value.is_null() || is_object(value),
         PatchKind::LegacyFlagRecord => {
             is_object(value)
@@ -417,6 +432,8 @@ fn kind_description(kind: PatchKind) -> &'static str {
         PatchKind::List => "an array",
         PatchKind::Number => "a number",
         PatchKind::Mode => "one of the declared mode strings",
+        PatchKind::NullableMode => "one of the declared mode strings or null",
+        PatchKind::NullableNumber => "a number or null",
         PatchKind::Object => "an object or null",
         PatchKind::Record => "an object of entries or null",
         PatchKind::LegacyFlagRecord => "an object of booleans or nulls",
@@ -1311,7 +1328,6 @@ async fn update_settings(
         }
         None => None,
     };
-    let _write = SETTINGS_WRITE.lock().await;
     // The lock covers the whole read-modify-write, so a concurrent update cannot be lost.
     let _write = SETTINGS_WRITE.lock().await;
     let read_ctx = Arc::clone(&ctx);
@@ -1502,7 +1518,7 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
         .typed_unary(
             "server.getHostResources",
             |_context, _payload: Value| async move {
-                Ok::<Value, SettingsError>(host_resources_snapshot())
+                blocking_settings(|| Ok(host_resources_snapshot())).await
             },
         )
 }
@@ -1571,29 +1587,170 @@ mod tests {
         let value = call(
             &router,
             "server.updateSettings",
-            json!({ "patch": { "theme": "dark", "environmentIcon": "server" } }),
+            json!({ "patch": { "branchNamePrefix": "dark", "environmentIcon": "server" } }),
         )
         .await
         .expect("update settings");
         assert_eq!(
-            value["theme"], "dark",
+            value["branchNamePrefix"], "dark",
             "case the patch key lands in the reply"
+        );
+        assert_eq!(
+            value["environmentIcon"], "server",
+            "case a nullable literal"
         );
         let path = ctx.paths.state_dir.join("settings.json");
         let saved: Value =
             serde_json::from_str(&std::fs::read_to_string(&path).expect("read settings.json"))
                 .expect("parse settings.json");
         assert_eq!(
-            saved["theme"], "dark",
+            saved["branchNamePrefix"], "dark",
             "case the patch persists to settings.json"
         );
         let again = call(&router, "server.getSettings", json!({}))
             .await
             .expect("get settings");
         assert_eq!(
-            again["theme"], "dark",
+            again["branchNamePrefix"], "dark",
             "case the saved patch survives a re-read"
         );
+    }
+
+    #[tokio::test]
+    async fn update_settings_deep_merges_nested_patches() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ctx = test_context(dir.path());
+        let path = ctx.paths.state_dir.join("settings.json");
+        std::fs::create_dir_all(&ctx.paths.state_dir).expect("state dir");
+        std::fs::write(
+            &path,
+            json!({
+                "providers": {
+                    "codex": { "enabled": true, "binaryPath": "/opt/codex" },
+                    "claudeAgent": { "enabled": true, "binaryPath": "/opt/claude" },
+                },
+                "storageCleanup": { "worktreeAfterDays": 9, "logsAfterDays": 11 },
+                "providerInstances": { "devReplay": { "driver": "acpRegistry" } },
+            })
+            .to_string(),
+        )
+        .expect("seed settings.json");
+        let router = rpc_router(&ctx);
+        for patch in [
+            json!({ "providers": { "codex": { "enabled": false } } }),
+            json!({ "storageCleanup": { "logsAfterDays": 14 } }),
+        ] {
+            call(&router, "server.updateSettings", json!({ "patch": patch }))
+                .await
+                .expect("update settings");
+        }
+        let saved: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("parse");
+        assert_eq!(saved["providers"]["codex"]["enabled"], json!(false));
+        assert_eq!(
+            saved["providers"]["codex"]["binaryPath"],
+            json!("/opt/codex")
+        );
+        assert_eq!(
+            saved["providers"]["claudeAgent"]["binaryPath"],
+            json!("/opt/claude")
+        );
+        assert_eq!(saved["storageCleanup"]["worktreeAfterDays"], json!(9));
+        assert_eq!(saved["storageCleanup"]["logsAfterDays"], json!(14));
+        assert_eq!(
+            saved["providerInstances"]["devReplay"]["driver"],
+            json!("acpRegistry")
+        );
+    }
+
+    #[tokio::test]
+    async fn malformed_patches_and_null_mutations_never_write() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ctx = test_context(dir.path());
+        let path = ctx.paths.state_dir.join("settings.json");
+        std::fs::create_dir_all(&ctx.paths.state_dir).expect("state dir");
+        std::fs::write(&path, "{\"keepAwakeWhileAgentsWork\":true}\n").expect("seed");
+        let router = rpc_router(&ctx);
+        for (case, payload) in [
+            (
+                "providers not an object",
+                json!({ "patch": { "providers": "not-an-object" } }),
+            ),
+            (
+                "a boolean as a string",
+                json!({ "patch": { "keepAwakeWhileAgentsWork": "yes" } }),
+            ),
+            ("an undeclared key", json!({ "patch": { "theme": 99_999 } })),
+            (
+                "a client-omitted theme key",
+                json!({ "patch": { "defaultThemeSetAt": "x" } }),
+            ),
+            (
+                "a null mutation",
+                json!({ "patch": {}, "providerInstanceMutation": null }),
+            ),
+        ] {
+            assert!(
+                call(&router, "server.updateSettings", payload)
+                    .await
+                    .is_err(),
+                "case {case}"
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            "{\"keepAwakeWhileAgentsWork\":true}\n",
+            "case settings.json is untouched"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_updates_never_lose_a_key() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ctx = test_context(dir.path());
+        let router = Arc::new(rpc_router(&ctx));
+        let keys = [
+            "fastWorktreeCheckout",
+            "enableProviderUpdateChecks",
+            "ghqCloneLayout",
+            "removeAgentCreditsOnMerge",
+            "promptSuggestionsEnabled",
+            "githubStarPromptDismissed",
+            "hideTaggedThreads",
+            "defaultAutoPull",
+        ];
+        let mut tasks = tokio::task::JoinSet::new();
+        for key in keys {
+            let router = Arc::clone(&router);
+            tasks.spawn(async move {
+                call(
+                    &router,
+                    "server.updateSettings",
+                    json!({ "patch": { key: "unset" } }),
+                )
+                .await
+                .err()
+                .map(|_| ())
+                .expect("case a string is refused for a flag");
+                call(
+                    &router,
+                    "server.updateSettings",
+                    json!({ "patch": { key: true } }),
+                )
+                .await
+                .expect("update settings");
+            });
+        }
+        while let Some(joined) = tasks.join_next().await {
+            joined.expect("the update task");
+        }
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(ctx.paths.state_dir.join("settings.json")).expect("read"),
+        )
+        .expect("parse");
+        for key in keys {
+            assert_eq!(saved[key], json!(true), "case {key} survived");
+        }
     }
 
     #[tokio::test]

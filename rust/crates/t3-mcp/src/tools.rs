@@ -1151,7 +1151,12 @@ fn thread_read_window<'a>(rows: &'a [Value], filters: &ThreadReadFilters) -> Vec
             let before = filters
                 .before_position
                 .is_none_or(|before| position < before);
-            after && before
+            // TS `getTimelinePage({ itemId })` narrows the timeline to that one turn item.
+            let item = filters
+                .item_id
+                .as_deref()
+                .is_none_or(|id| row.get("sourceItemId").and_then(Value::as_str) == Some(id));
+            after && before && item
         })
         .collect()
 }
@@ -1579,6 +1584,16 @@ mod tests {
                 .unwrap_or(false),
             "case a stamped archivedAt is true"
         );
+    }
+
+    #[test]
+    fn an_item_id_reads_only_that_item() {
+        let rows = message_rows(7);
+        let mut filters = read_filters(5);
+        filters.item_id = Some("item:2".to_owned());
+        let page = thread_read_page(&rows, &filters);
+        assert_eq!(positions(&page), vec![2], "case the single item");
+        assert!(!page.has_more, "case nothing else to page");
     }
 
     #[test]

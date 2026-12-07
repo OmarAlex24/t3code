@@ -847,7 +847,7 @@ mod tests {
     }
 
     /// A projection whose run `status` has no provider turn of its active attempt.
-    fn projection(status: &str, started_at: Value) -> Value {
+    fn projection(status: &str, started_at: &Value) -> Value {
         json!({
             "thread": { "id": "t1", "archivedAt": null, "deletedAt": null },
             "runs": [{
@@ -898,7 +898,7 @@ mod tests {
 
     #[test]
     fn a_starting_run_with_started_at_interrupts_before_the_provider_turn() {
-        let events = interrupt(&projection("starting", json!("2026-01-01T00:00:30.000Z")))
+        let events = interrupt(&projection("starting", &json!("2026-01-01T00:00:30.000Z")))
             .expect("case a starting run with startedAt interrupts");
         assert_eq!(events.len(), 5, "case {events:?}");
         assert_eq!(events[0]["payload"]["type"], json!("run_interrupt_request"));
@@ -914,7 +914,7 @@ mod tests {
 
     #[test]
     fn a_running_run_without_a_provider_turn_interrupts() {
-        let events = interrupt(&projection("running", json!(null)))
+        let events = interrupt(&projection("running", &json!(null)))
             .expect("case a running run without a provider turn interrupts");
         assert_eq!(events.len(), 5, "case {events:?}");
         assert_eq!(events[1]["payload"]["type"], json!("run_interrupt_result"));
@@ -922,7 +922,7 @@ mod tests {
 
     #[test]
     fn a_settled_run_is_not_interruptible() {
-        let error = interrupt(&projection("completed", json!(null)))
+        let error = interrupt(&projection("completed", &json!(null)))
             .expect_err("case a settled run is refused");
         assert_eq!(cause(&error), "Run r1 is not interruptible.");
     }
