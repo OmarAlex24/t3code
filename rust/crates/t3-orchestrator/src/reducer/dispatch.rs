@@ -97,6 +97,8 @@ pub(crate) fn message_dispatch(
     let root_node_id = join_id("node", &["run", &run_id, "root"]);
     let attempt_id = join_id("run-attempt", &["run", &run_id, "attempt", "1"]);
     let scope_id = join_id("checkpoint-scope", &["thread", thread_id, "name", "root"]);
+    // A deferred start has no live run: TS skips the root scope until the deferred start runs.
+    let deferred = mode == "defer_start" && !queues;
     let model_selection = thread.get("modelSelection").cloned().unwrap_or(Value::Null);
 
     // The newest run's provider thread carries the conversation; the first run opens one.
@@ -178,14 +180,6 @@ pub(crate) fn message_dispatch(
     } else {
         Value::Null
     };
-    let cwd = match thread.get("worktreePath").and_then(Value::as_str) {
-        Some(path) => path.to_owned(),
-        None => plan
-            .ctx
-            .workspace_cwd
-            .clone()
-            .ok_or_else(|| OrchestratorError::MissingContext("the workspace cwd".into()))?,
-    };
     let envelope = Envelope {
         thread_id,
         run_id: Some(&run_id),
@@ -206,7 +200,14 @@ pub(crate) fn message_dispatch(
     run.insert("activeAttemptId".into(), attempt_id.clone().into());
     run.insert(
         "status".into(),
-        (if queues { "queued" } else { "starting" }).into(),
+        (if queues {
+            "queued"
+        } else if mode == "defer_start" {
+            "preparing"
+        } else {
+            "starting"
+        })
+        .into(),
     );
     run.insert("queuePosition".into(), queue_position);
     run.insert("requestedAt".into(), now.clone().into());
@@ -217,6 +218,9 @@ pub(crate) fn message_dispatch(
         "contextHandoffId",
     ] {
         run.insert(key.into(), Value::Null);
+    }
+    if let Some(strategy) = dispatch_mode.get("workspaceStrategy").filter(|_| deferred) {
+        run.insert("workspacePreparation".into(), strategy.clone());
     }
     plan.emit(&envelope, "run.created", Value::Object(run))?;
 
@@ -247,24 +251,41 @@ pub(crate) fn message_dispatch(
     for key in ["providerTurnId", "nativeItemRef", "runtimeRequestId"] {
         node.insert(key.into(), Value::Null);
     }
-    node.insert("checkpointScopeId".into(), scope_id.clone().into());
+    node.insert(
+        "checkpointScopeId".into(),
+        if deferred {
+            Value::Null
+        } else {
+            scope_id.clone().into()
+        },
+    );
     node.insert("startedAt".into(), Value::Null);
     node.insert("completedAt".into(), Value::Null);
     plan.emit(&envelope, "node.updated", Value::Object(node))?;
 
-    let mut scope = Map::new();
-    scope.insert("id".into(), scope_id.into());
-    scope.insert("threadId".into(), thread_id.into());
-    scope.insert("runId".into(), run_id.clone().into());
-    scope.insert("nodeId".into(), root_node_id.clone().into());
-    scope.insert("parentScopeId".into(), Value::Null);
-    scope.insert("providerThreadId".into(), provider_thread_id.clone().into());
-    scope.insert("kind".into(), "root_run".into());
-    scope.insert("ordinalWithinParent".into(), 0.into());
-    scope.insert("advancesAppRunCount".into(), Value::Bool(true));
-    scope.insert("cwd".into(), cwd.into());
-    scope.insert("createdAt".into(), now.clone().into());
-    plan.emit(&envelope, "checkpoint-scope.created", Value::Object(scope))?;
+    if !deferred {
+        let cwd = match thread.get("worktreePath").and_then(Value::as_str) {
+            Some(path) => path.to_owned(),
+            None => plan
+                .ctx
+                .workspace_cwd
+                .clone()
+                .ok_or_else(|| OrchestratorError::MissingContext("the workspace cwd".into()))?,
+        };
+        let mut scope = Map::new();
+        scope.insert("id".into(), scope_id.into());
+        scope.insert("threadId".into(), thread_id.into());
+        scope.insert("runId".into(), run_id.clone().into());
+        scope.insert("nodeId".into(), root_node_id.clone().into());
+        scope.insert("parentScopeId".into(), Value::Null);
+        scope.insert("providerThreadId".into(), provider_thread_id.clone().into());
+        scope.insert("kind".into(), "root_run".into());
+        scope.insert("ordinalWithinParent".into(), 0.into());
+        scope.insert("advancesAppRunCount".into(), Value::Bool(true));
+        scope.insert("cwd".into(), cwd.into());
+        scope.insert("createdAt".into(), now.clone().into());
+        plan.emit(&envelope, "checkpoint-scope.created", Value::Object(scope))?;
+    }
 
     let text = command.get("text").cloned().unwrap_or(Value::Null);
     let attachments = command.get("attachments").cloned().unwrap_or(Value::Null);
@@ -299,7 +320,7 @@ pub(crate) fn message_dispatch(
     item.insert("threadId".into(), thread_id.into());
     item.insert("runId".into(), run_id.clone().into());
     item.insert("nodeId".into(), root_node_id.clone().into());
-    item.insert("providerThreadId".into(), provider_thread_id.into());
+    item.insert("providerThreadId".into(), provider_thread_id.clone().into());
     for key in ["providerTurnId", "nativeItemRef", "parentItemId"] {
         item.insert(key.into(), Value::Null);
     }
@@ -321,6 +342,51 @@ pub(crate) fn message_dispatch(
     item.insert("text".into(), text);
     item.insert("attachments".into(), attachments);
     plan.emit(&envelope, "turn-item.updated", Value::Object(item))?;
+
+    if mode == "defer_start" {
+        let driver = plan
+            .ctx
+            .provider_drivers
+            .get(&instance_id)
+            .cloned()
+            .ok_or_else(|| {
+                OrchestratorError::MissingContext(format!("the driver of instance {instance_id}"))
+            })?;
+        let mut preparation = Map::new();
+        preparation.insert(
+            "id".into(),
+            join_id(
+                "turn-item",
+                &[
+                    "provider",
+                    &driver,
+                    "native-item",
+                    &format!("workspace-preparation:{run_id}"),
+                ],
+            )
+            .into(),
+        );
+        preparation.insert("threadId".into(), thread_id.into());
+        preparation.insert("runId".into(), run_id.clone().into());
+        preparation.insert("nodeId".into(), root_node_id.clone().into());
+        preparation.insert("providerThreadId".into(), provider_thread_id.clone().into());
+        for key in ["providerTurnId", "nativeItemRef", "parentItemId"] {
+            preparation.insert(key.into(), Value::Null);
+        }
+        preparation.insert(
+            "ordinal".into(),
+            (ordinal * RUN_ITEM_ORDINAL_STRIDE + 2).into(),
+        );
+        preparation.insert("status".into(), "running".into());
+        preparation.insert("title".into(), "Preparing workspace".into());
+        preparation.insert("startedAt".into(), now.clone().into());
+        preparation.insert("completedAt".into(), Value::Null);
+        preparation.insert("updatedAt".into(), now.clone().into());
+        preparation.insert("type".into(), "command_execution".into());
+        preparation.insert("input".into(), "Preparing workspace".into());
+        plan.emit(&envelope, "turn-item.updated", Value::Object(preparation))?;
+        return Ok(());
+    }
 
     let mut start = Map::new();
     start.insert("type".into(), "provider-turn.start".into());

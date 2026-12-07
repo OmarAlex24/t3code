@@ -1,10 +1,11 @@
 //! `thread.create` and the thread metadata commands (`Orchestrator.ts` `updatedThread`).
 
 use serde_json::{Map, Value};
+use t3_contracts::js::js_trim;
 
 use super::{
-    Envelope, OrchestratorError, Plan, ThreadState, array_field, dispatch_error, epoch_millis,
-    iso_minus_millis, ordered, str_field,
+    Envelope, OrchestratorError, Plan, ThreadState, dispatch_error, epoch_millis, iso_minus_millis,
+    ordered, str_field,
 };
 use crate::reducer::object_field;
 
@@ -283,17 +284,16 @@ pub(crate) fn metadata(
             "thread.unsettled"
         }
         "thread.snooze" => {
-            let queued = array_field(projection, "runs")?
-                .iter()
-                .any(|run| run.get("status").and_then(Value::as_str) == Some("queued"));
-            if queued {
+            let until = str_field(command, "snoozedUntil")?;
+            let now_ms = epoch_millis(&now)?;
+            let wake_in_future = epoch_millis(until).is_ok_and(|until_ms| until_ms > now_ms);
+            if !wake_in_future {
                 return Err(dispatch_error(
                     command,
-                    format!("Thread {thread_id} has a queued run and cannot be snoozed."),
+                    format!("Thread {thread_id} snooze wake time {until} is not in the future."),
                 ));
             }
-            let until = str_field(command, "snoozedUntil")?;
-            epoch_millis(until)?;
+            snooze_queue_is_clear(projection, command)?;
             set(&mut next, "snoozedUntil", until.into());
             let recovery = if is_null("limitRecovery") {
                 Value::Null
@@ -393,7 +393,7 @@ pub(crate) fn metadata(
             "thread.tags-updated"
         }
         "thread.mark-unread" => {
-            let completed_at = latest_run_completed_at(projection)?;
+            let completed_at = presented_run_completed_at(projection)?;
             let Some(completed_at) = completed_at else {
                 return Err(dispatch_error(
                     command,
@@ -586,16 +586,598 @@ fn pull_requests_without_watch(thread: &Map<String, Value>) -> Value {
     )
 }
 
-/// The shell's `latestRunCompletedAt`: the newest run's `completedAt`.
-fn latest_run_completed_at(
+/// The shell's `latestRunCompletedAt`: the presented run's `completedAt`.
+fn presented_run_completed_at(
     projection: &Map<String, Value>,
 ) -> Result<Option<String>, OrchestratorError> {
-    let latest = array_field(projection, "runs")?
+    let runs: Vec<&Map<String, Value>> = records(projection, "runs");
+    let messages = records(projection, "messages");
+    let turn_items = records(projection, "turnItems");
+    let ordinal_of = |run: &&Map<String, Value>| run.get("ordinal").and_then(Value::as_i64);
+    let id_of = |run: &&Map<String, Value>| {
+        run.get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let mut candidates: Vec<&&Map<String, Value>> = runs
         .iter()
-        .filter_map(Value::as_object)
-        .max_by_key(|run| run.get("ordinal").and_then(Value::as_i64).unwrap_or(0));
-    Ok(latest
-        .and_then(|run| run.get("completedAt"))
-        .and_then(Value::as_str)
-        .map(str::to_owned))
+        .filter(|run| {
+            !(run.get("status").and_then(Value::as_str) == Some("queued")
+                && run.get("queueHeld").and_then(Value::as_bool) == Some(true))
+        })
+        .collect();
+    // `ORDER BY ordinal DESC, run_id DESC`.
+    candidates.sort_by(|a, b| {
+        ordinal_of(b)
+            .cmp(&ordinal_of(a))
+            .then_with(|| id_of(b).cmp(&id_of(a)))
+    });
+    for candidate in candidates {
+        if is_silent_run(candidate, &messages, &turn_items) {
+            continue;
+        }
+        let completed_at = candidate.get("completedAt").and_then(Value::as_str);
+        let cancelled_never_started = candidate.get("status").and_then(Value::as_str)
+            == Some("cancelled")
+            && candidate.get("startedAt").is_none_or(Value::is_null);
+        if cancelled_never_started && let Some(completed_str) = completed_at {
+            let completed_ms = epoch_millis(completed_str)?;
+            let replaced = runs.iter().any(|earlier| {
+                ordinal_of(earlier)
+                    .is_some_and(|ordinal| ordinal < ordinal_of(candidate).unwrap_or(i64::MIN))
+                    && earlier.get("status").and_then(Value::as_str) != Some("queued")
+                    && is_silent_run(earlier, &messages, &turn_items)
+                    && earlier
+                        .get("completedAt")
+                        .and_then(Value::as_str)
+                        .is_none_or(|at| epoch_millis(at).is_ok_and(|at| at >= completed_ms))
+            });
+            if replaced {
+                continue;
+            }
+        }
+        return Ok(completed_at.map(str::to_owned));
+    }
+    Ok(None)
+}
+
+/// `is_silent_shell_run`: a non-failed run whose user message is an idle `/compact` prompt and
+/// that has no failed compaction turn item.
+fn is_silent_run(
+    run: &Map<String, Value>,
+    messages: &[&Map<String, Value>],
+    turn_items: &[&Map<String, Value>],
+) -> bool {
+    if run.get("status").and_then(Value::as_str) == Some("failed") {
+        return false;
+    }
+    let user_message_id = run.get("userMessageId").and_then(Value::as_str);
+    let idle_prompt = messages.iter().any(|message| {
+        user_message_id.is_some_and(|id| message.get("id").and_then(Value::as_str) == Some(id))
+            && is_idle_compaction_message(message)
+    });
+    let failed_compaction = turn_items.iter().any(|item| {
+        run.get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| item.get("runId").and_then(Value::as_str) == Some(id))
+            && item.get("type").and_then(Value::as_str) == Some("compaction")
+            && item.get("status").and_then(Value::as_str) == Some("failed")
+    });
+    idle_prompt && !failed_compaction
+}
+
+/// The SQL's `is_idle_compaction_message` predicate over one message record.
+fn is_idle_compaction_message(message: &Map<String, Value>) -> bool {
+    if message.get("role").and_then(Value::as_str) != Some("user") {
+        return false;
+    }
+    let idle_prompt = matches!(
+        message.get("text").and_then(Value::as_str),
+        Some(text) if js_trim(text).to_lowercase() == "/compact"
+    );
+    if !idle_prompt {
+        return false;
+    }
+    let attachments = message
+        .get("attachments")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    if attachments != 0 {
+        return false;
+    }
+    let idle_compaction = message
+        .get("idleCompaction")
+        .is_some_and(|value| !value.is_null());
+    let agent_server = message.get("createdBy").and_then(Value::as_str) == Some("agent")
+        && message.get("creationSource").and_then(Value::as_str) == Some("server");
+    idle_compaction || agent_server
+}
+
+/// The snooze guards: a future wake, no pending approval, and no user run waiting in the queue.
+fn snooze_queue_is_clear(
+    projection: &Map<String, Value>,
+    command: &Map<String, Value>,
+) -> Result<(), OrchestratorError> {
+    let thread_id = str_field(command, "threadId")?;
+    let pending_approval = records(projection, "runtimeRequests")
+        .iter()
+        .any(|request| {
+            request.get("status").and_then(Value::as_str) == Some("pending")
+                && request.get("kind").and_then(Value::as_str) != Some("user_input")
+        });
+    if pending_approval {
+        return Err(dispatch_error(
+            command,
+            format!("Thread {thread_id} has a pending approval and cannot be snoozed."),
+        ));
+    }
+    let runs = records(projection, "runs");
+    let queued: Vec<&&Map<String, Value>> = runs
+        .iter()
+        .filter(|run| run.get("status").and_then(Value::as_str) == Some("queued"))
+        .collect();
+    let messages = records(projection, "messages");
+    let automatic = |run: &&Map<String, Value>| {
+        let message_id = run.get("userMessageId").and_then(Value::as_str);
+        messages.iter().any(|message| {
+            message_id.is_some_and(|id| message.get("id").and_then(Value::as_str) == Some(id))
+                && ["notification", "delegatedCompletion", "scheduledTaskId"]
+                    .iter()
+                    .any(|key| message.contains_key(*key))
+        })
+    };
+    let user_runs: Vec<&&Map<String, Value>> = queued
+        .iter()
+        .copied()
+        .filter(|run| !automatic(run))
+        .collect();
+    if user_runs.is_empty() {
+        return Ok(());
+    }
+    // User work waiting behind a usage limit cannot start until the reset or the user acts.
+    let latest = latest_executed_run(&runs)?;
+    let mut held_behind_limit =
+        latest.is_some_and(|run| run.get("status").and_then(Value::as_str) == Some("failed"));
+    for run in &user_runs {
+        if !held_behind_limit {
+            break;
+        }
+        held_behind_limit = match run.get("providerInstanceId").and_then(Value::as_str) {
+            Some(instance) => usage_limit_holds_queue(projection, instance)?,
+            None => false,
+        };
+    }
+    if !held_behind_limit {
+        return Err(dispatch_error(
+            command,
+            format!("Thread {thread_id} has a queued run and cannot be snoozed."),
+        ));
+    }
+    Ok(())
+}
+
+/// The projection array as records; a missing array reads as empty.
+fn records<'a>(projection: &'a Map<String, Value>, key: &str) -> Vec<&'a Map<String, Value>> {
+    projection
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_object).collect())
+        .unwrap_or_default()
+}
+
+/// `latestExecutedRun`: the newest run that ran (queued and never-started cancels do not count).
+fn latest_executed_run<'a>(
+    runs: &'a [&'a Map<String, Value>],
+) -> Result<Option<&'a &'a Map<String, Value>>, OrchestratorError> {
+    let mut latest: Option<&'a &'a Map<String, Value>> = None;
+    for run in runs {
+        match run.get("status").and_then(Value::as_str) {
+            Some("queued") => continue,
+            Some("cancelled") if run.get("startedAt").is_none_or(Value::is_null) => continue,
+            _ => {}
+        }
+        let replaces = match latest {
+            Some(current) => run_ran_after(run, current)?,
+            None => true,
+        };
+        if replaces {
+            latest = Some(run);
+        }
+    }
+    Ok(latest)
+}
+
+/// `runRanAfter`: later completion wins; a tie breaks on the larger ordinal.
+fn run_ran_after(
+    run: &Map<String, Value>,
+    other: &Map<String, Value>,
+) -> Result<bool, OrchestratorError> {
+    let end = |candidate: &Map<String, Value>| -> Result<i64, OrchestratorError> {
+        match candidate.get("completedAt").and_then(Value::as_str) {
+            Some(at) => epoch_millis(at),
+            None => Ok(i64::MAX),
+        }
+    };
+    let ordinal = |candidate: &Map<String, Value>| {
+        candidate
+            .get("ordinal")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+    };
+    let (run_end, other_end) = (end(run)?, end(other)?);
+    if run_end == other_end {
+        return Ok(ordinal(run) > ordinal(other));
+    }
+    Ok(run_end > other_end)
+}
+
+/// `usageLimitHoldsQueue` without `now`: the instance's latest run is usage-limit blocked.
+fn usage_limit_holds_queue(
+    projection: &Map<String, Value>,
+    instance_id: &str,
+) -> Result<bool, OrchestratorError> {
+    let runs = records(projection, "runs");
+    let latest_session = records(projection, "providerSessions")
+        .into_iter()
+        .filter(|session| {
+            session.get("providerInstanceId").and_then(Value::as_str) == Some(instance_id)
+        })
+        .reduce(|latest, candidate| {
+            let newer = match (
+                candidate.get("updatedAt").and_then(Value::as_str),
+                latest.get("updatedAt").and_then(Value::as_str),
+            ) {
+                (Some(candidate_at), Some(latest_at)) => matches!(
+                    (epoch_millis(candidate_at).ok(), epoch_millis(latest_at).ok()),
+                    (Some(candidate_ms), Some(latest_ms)) if candidate_ms > latest_ms
+                ),
+                _ => false,
+            };
+            if newer { candidate } else { latest }
+        });
+    let session_error = latest_session
+        .and_then(|session| session.get("lastError"))
+        .and_then(Value::as_str);
+    let instance_runs: Vec<&Map<String, Value>> = runs
+        .iter()
+        .copied()
+        .filter(|run| run.get("providerInstanceId").and_then(Value::as_str) == Some(instance_id))
+        .collect();
+    let limited = usage_limit_blocked_run(
+        &instance_runs,
+        &records(projection, "turnItems"),
+        session_error,
+    )?;
+    let Some(limited) = limited else {
+        return Ok(false);
+    };
+    let latest = latest_executed_run(&runs)?;
+    Ok(latest.is_some_and(|run| {
+        run.get("id").and_then(Value::as_str) == limited.get("id").and_then(Value::as_str)
+    }))
+}
+
+/// `usageLimitBlockedRun`: the instance's latest executed run failed on its usage limit.
+fn usage_limit_blocked_run<'a>(
+    runs: &'a [&'a Map<String, Value>],
+    turn_items: &[&Map<String, Value>],
+    session_error: Option<&str>,
+) -> Result<Option<&'a &'a Map<String, Value>>, OrchestratorError> {
+    let Some(executed) = latest_executed_run(runs)? else {
+        return Ok(None);
+    };
+    if executed.get("status").and_then(Value::as_str) != Some("failed") {
+        return Ok(None);
+    }
+    let failure = latest_root_provider_failure(executed, turn_items);
+    let summary = thread_error_summary(failure.as_ref(), session_error);
+    Ok((summary.last_error_class.as_deref() == Some("usage_limit")).then_some(executed))
+}
+
+/// `latestRootProviderFailure`: the newest failed error item on the run's root node.
+fn latest_root_provider_failure(
+    run: &Map<String, Value>,
+    turn_items: &[&Map<String, Value>],
+) -> Option<Value> {
+    if run.get("status").and_then(Value::as_str) != Some("failed") {
+        return None;
+    }
+    let run_id = run.get("id").and_then(Value::as_str).unwrap_or("");
+    let root_node_id = run.get("rootNodeId").and_then(Value::as_str).unwrap_or("");
+    let mut latest: Option<&&Map<String, Value>> = None;
+    for item in turn_items {
+        if item.get("type").and_then(Value::as_str) != Some("error")
+            || item.get("status").and_then(Value::as_str) != Some("failed")
+            || item.get("runId").and_then(Value::as_str) != Some(run_id)
+            || item.get("nodeId").and_then(Value::as_str) != Some(root_node_id)
+        {
+            continue;
+        }
+        let newer = |candidate: &Map<String, Value>, current: &Map<String, Value>| {
+            let key = |item: &Map<String, Value>| {
+                (
+                    epoch_millis(item.get("updatedAt").and_then(Value::as_str).unwrap_or(""))
+                        .unwrap_or(0),
+                    item.get("ordinal").and_then(Value::as_i64).unwrap_or(0),
+                    item.get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                )
+            };
+            key(candidate) > key(current)
+        };
+        if latest.is_none_or(|current| newer(item, current)) {
+            latest = Some(item);
+        }
+    }
+    latest.and_then(|item| item.get("failure").cloned())
+}
+
+/// `threadErrorSummary` over a root failure and the session's error text.
+fn thread_error_summary(
+    failure: Option<&Value>,
+    session_error: Option<&str>,
+) -> ThreadErrorSummary {
+    let current = match session_error {
+        Some(error)
+            if Some(error)
+                != failure
+                    .and_then(|failure| failure.get("message"))
+                    .and_then(Value::as_str) =>
+        {
+            None
+        }
+        _ => failure,
+    };
+    ThreadErrorSummary {
+        usage_limit_reset_at: (current
+            .and_then(|failure| failure.get("class"))
+            .and_then(Value::as_str)
+            == Some("usage_limit"))
+        .then(|| {
+            current
+                .and_then(|failure| failure.get("resetAt"))
+                .cloned()
+                .unwrap_or(Value::Null)
+        }),
+        last_error: session_error.map(str::to_owned).or_else(|| {
+            current
+                .and_then(|failure| failure.get("message"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        }),
+        last_error_class: current
+            .and_then(|failure| failure.get("class"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        last_error_code: current
+            .and_then(|failure| failure.get("code"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    }
+}
+
+/// The `threadErrorSummary` result.
+// reason: `threadErrorSummary` ports whole; only `last_error_class` feeds the snooze guard.
+#[allow(dead_code)]
+struct ThreadErrorSummary {
+    usage_limit_reset_at: Option<Value>,
+    last_error: Option<String>,
+    last_error_class: Option<String>,
+    last_error_code: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    // reason: tests may panic on unexpected shapes.
+    #![allow(clippy::unwrap_used)]
+
+    use std::collections::BTreeMap;
+
+    use serde_json::{Value, json};
+
+    use super::super::{OrchestratorError, ReducerContext, ThreadState, decide};
+
+    const NOW: &str = "2026-01-01T00:01:00.000Z";
+    const FUTURE: &str = "2026-01-02T00:00:00.000Z";
+
+    fn context() -> ReducerContext {
+        ReducerContext {
+            now: NOW.to_owned(),
+            event_ids: vec!["event:1".to_owned()],
+            effect_ids: Vec::new(),
+            provider_drivers: BTreeMap::new(),
+            workspace_cwd: None,
+        }
+    }
+
+    fn state(
+        runs: &Value,
+        messages: &Value,
+        runtime_requests: &Value,
+        turn_items: &Value,
+    ) -> ThreadState {
+        let projection = json!({
+            "thread": {
+                "id": "t1",
+                "providerInstanceId": "codex",
+                "deletedAt": null,
+            },
+            "runs": runs,
+            "messages": messages,
+            "runtimeRequests": runtime_requests,
+            "turnItems": turn_items,
+            "providerSessions": [],
+        });
+        ThreadState {
+            thread: projection.as_object().cloned(),
+        }
+    }
+
+    fn empty_state() -> ThreadState {
+        state(&json!([]), &json!([]), &json!([]), &json!([]))
+    }
+
+    fn snooze_command(until: &str) -> Value {
+        json!({"type": "thread.snooze", "commandId": "cmd:snooze", "threadId": "t1", "snoozedUntil": until})
+    }
+
+    fn mark_unread_command() -> Value {
+        json!({"type": "thread.mark-unread", "commandId": "cmd:unread", "threadId": "t1"})
+    }
+
+    fn rejected(error: OrchestratorError, expected: &str) {
+        match error {
+            OrchestratorError::Dispatch { cause, .. } => assert_eq!(cause, expected),
+            other => panic!("expected a dispatch rejection, got {other:?}"),
+        }
+    }
+
+    fn snoozed_until(decision_events: &[Value]) -> &Value {
+        &decision_events[0]["payload"]["snoozedUntil"]
+    }
+
+    #[test]
+    fn a_snooze_wake_time_in_the_past_is_rejected() {
+        let error = decide(
+            &empty_state(),
+            &snooze_command("2025-01-01T00:00:00.000Z"),
+            &context(),
+        )
+        .expect_err("a past wake time is rejected");
+        rejected(
+            error,
+            "Thread t1 snooze wake time 2025-01-01T00:00:00.000Z is not in the future.",
+        );
+    }
+
+    #[test]
+    fn a_pending_approval_blocks_the_snooze_but_user_input_does_not() {
+        let approval = json!([{"status": "pending", "kind": "command_approval"}]);
+        let error = decide(
+            &state(&json!([]), &json!([]), &approval, &json!([])),
+            &snooze_command(FUTURE),
+            &context(),
+        )
+        .expect_err("a pending approval is rejected");
+        rejected(
+            error,
+            "Thread t1 has a pending approval and cannot be snoozed.",
+        );
+        let user_input = json!([{"status": "pending", "kind": "user_input"}]);
+        let decision = decide(
+            &state(&json!([]), &json!([]), &user_input, &json!([])),
+            &snooze_command(FUTURE),
+            &context(),
+        )
+        .expect("a pending user input does not block the snooze");
+        assert_eq!(snoozed_until(&decision.events), &Value::from(FUTURE));
+    }
+
+    #[test]
+    fn an_automatic_queued_run_does_not_block_the_snooze() {
+        let runs = json!([{"id": "r1", "ordinal": 1, "status": "queued", "userMessageId": "m1", "providerInstanceId": "codex", "startedAt": null, "completedAt": null}]);
+        for marker in [
+            json!({"notification": {"source": {"kind": "command"}}}),
+            json!({"scheduledTaskId": "task:1"}),
+        ] {
+            let mut message = json!({"id": "m1", "role": "user", "text": "wake"})
+                .as_object()
+                .cloned()
+                .expect("an object");
+            message.extend(marker.as_object().cloned().expect("an object"));
+            let messages = json!([Value::Object(message)]);
+            let decision = decide(
+                &state(&runs, &messages, &json!([]), &json!([])),
+                &snooze_command(FUTURE),
+                &context(),
+            )
+            .expect("an automatic queued run does not block the snooze");
+            assert_eq!(snoozed_until(&decision.events), &Value::from(FUTURE));
+        }
+    }
+
+    #[test]
+    fn a_plain_queued_run_blocks_the_snooze() {
+        let runs = json!([{"id": "r1", "ordinal": 1, "status": "queued", "userMessageId": "m1", "providerInstanceId": "codex", "startedAt": null, "completedAt": null}]);
+        let messages = json!([{"id": "m1", "role": "user", "text": "hello"}]);
+        let error = decide(
+            &state(&runs, &messages, &json!([]), &json!([])),
+            &snooze_command(FUTURE),
+            &context(),
+        )
+        .expect_err("a queued user run is rejected");
+        rejected(error, "Thread t1 has a queued run and cannot be snoozed.");
+    }
+
+    #[test]
+    fn a_user_run_behind_a_usage_limit_is_allowed() {
+        let runs = json!([
+            {"id": "r1", "ordinal": 1, "status": "failed", "userMessageId": "m1", "providerInstanceId": "codex", "rootNodeId": "n1", "startedAt": "2026-01-01T00:00:00.000Z", "completedAt": "2026-01-01T00:00:30.000Z"},
+            {"id": "r2", "ordinal": 2, "status": "queued", "userMessageId": "m2", "providerInstanceId": "codex", "startedAt": null, "completedAt": null}
+        ]);
+        let messages = json!([{"id": "m2", "role": "user", "text": "hello"}]);
+        let turn_items = json!([{
+            "id": "i1", "runId": "r1", "nodeId": "n1", "ordinal": 1, "status": "failed",
+            "updatedAt": "2026-01-01T00:00:30.000Z", "type": "error",
+            "failure": {"class": "usage_limit", "message": "limited", "code": null, "retryable": null}
+        }]);
+        let decision = decide(
+            &state(&runs, &messages, &json!([]), &turn_items),
+            &snooze_command(FUTURE),
+            &context(),
+        )
+        .expect("a usage-limited queue does not block the snooze");
+        assert_eq!(snoozed_until(&decision.events), &Value::from(FUTURE));
+    }
+
+    #[test]
+    fn mark_unread_uses_the_presented_run_not_the_highest_ordinal() {
+        let runs = json!([
+            {"id": "r1", "ordinal": 1, "status": "completed", "userMessageId": "m1", "completedAt": "2026-01-01T00:00:10.000Z"},
+            {"id": "r2", "ordinal": 2, "status": "queued", "queueHeld": true, "userMessageId": "m2", "completedAt": null}
+        ]);
+        let decision = decide(
+            &state(&runs, &json!([]), &json!([]), &json!([])),
+            &mark_unread_command(),
+            &context(),
+        )
+        .expect("a held queued run is not presented");
+        assert_eq!(decision.events[0]["type"], "thread.marked-unread");
+        assert_eq!(
+            decision.events[0]["payload"]["lastVisitedAt"],
+            "2026-01-01T00:00:09.999Z"
+        );
+    }
+
+    #[test]
+    fn mark_unread_skips_a_silent_compact_run() {
+        let runs = json!([
+            {"id": "r1", "ordinal": 1, "status": "completed", "userMessageId": "m1", "completedAt": "2026-01-01T00:00:10.000Z"},
+            {"id": "r2", "ordinal": 2, "status": "completed", "userMessageId": "m2", "completedAt": "2026-01-01T00:00:20.000Z"}
+        ]);
+        let messages = json!([
+            {"id": "m1", "role": "user", "text": "hello"},
+            {"id": "m2", "role": "user", "text": " /compact ", "attachments": [], "idleCompaction": {"kind": "idle"}}
+        ]);
+        let decision = decide(
+            &state(&runs, &messages, &json!([]), &json!([])),
+            &mark_unread_command(),
+            &context(),
+        )
+        .expect("the silent run is skipped");
+        assert_eq!(
+            decision.events[0]["payload"]["lastVisitedAt"],
+            "2026-01-01T00:00:09.999Z"
+        );
+    }
+
+    #[test]
+    fn mark_unread_without_a_presented_run_is_rejected() {
+        let error = decide(&empty_state(), &mark_unread_command(), &context())
+            .expect_err("no runs means no completed run");
+        rejected(error, "Thread t1 has no completed run to mark unread.");
+    }
 }

@@ -130,7 +130,7 @@ fn thread_cases_match_the_fixture() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(cases.len(), 30, "every thread case ran");
+    assert_eq!(cases.len(), 33, "every thread case ran");
 }
 
 #[test]
