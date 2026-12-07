@@ -1582,6 +1582,7 @@ dependencies = [
  "http-body-util",
  "ignore",
  "nix 0.29.0",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
