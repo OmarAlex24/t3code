@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -65,13 +66,13 @@ pub enum CheckpointError {
         /// Trimmed stderr.
         stderr: String,
     },
-    /// Git produced output that is not valid UTF-8.
-    #[error("git {command} in {cwd} produced non-UTF-8 output")]
-    NonUtf8 {
-        /// Command line that produced the output.
-        command: String,
-        /// Working directory the command ran in.
-        cwd: String,
+    /// A checkpoint ref failed validation and was never passed to git.
+    #[error("invalid checkpoint ref {checkpoint_ref}: {reason}")]
+    InvalidRef {
+        /// The rejected ref.
+        checkpoint_ref: String,
+        /// Why the ref was rejected.
+        reason: String,
     },
     /// `git write-tree` or `git commit-tree` came back without an oid.
     #[error("git {command} in {cwd} returned an empty oid")]
@@ -179,6 +180,10 @@ impl CheckpointStore {
         checkpoint_ref: &str,
         previous_checkpoint_ref: Option<&str>,
     ) -> Result<Option<CheckpointRange>, CheckpointError> {
+        validate_checkpoint_ref(checkpoint_ref)?;
+        if let Some(previous) = previous_checkpoint_ref {
+            validate_checkpoint_ref(previous)?;
+        }
         let head = self.resolve_head(cwd)?;
         let index = TempIndex::new()?;
         let capture_env = self.commit_env(&index.path);
@@ -228,7 +233,12 @@ impl CheckpointStore {
         }
 
         let mut update_args = durable_write_args();
-        update_args.extend(["update-ref", checkpoint_ref, commit.as_str()]);
+        update_args.extend([
+            "update-ref",
+            "--end-of-options",
+            checkpoint_ref,
+            commit.as_str(),
+        ]);
         self.git(cwd, &update_args, &[])?;
 
         let Some(previous_ref) = previous_checkpoint_ref else {
@@ -253,6 +263,7 @@ impl CheckpointStore {
         cwd: &Path,
         checkpoint_ref: &str,
     ) -> Result<bool, CheckpointError> {
+        validate_checkpoint_ref(checkpoint_ref)?;
         Ok(self
             .resolve_checkpoint_commit(cwd, checkpoint_ref)?
             .is_some())
@@ -266,6 +277,7 @@ impl CheckpointStore {
         cwd: &Path,
         checkpoint_ref: &str,
     ) -> Result<bool, CheckpointError> {
+        validate_checkpoint_ref(checkpoint_ref)?;
         let Some(commit) = self.resolve_checkpoint_commit(cwd, checkpoint_ref)? else {
             return Ok(false);
         };
@@ -337,6 +349,8 @@ impl CheckpointStore {
         cwd: &Path,
         input: &DiffInput,
     ) -> Result<String, CheckpointError> {
+        validate_checkpoint_ref(&input.from)?;
+        validate_checkpoint_ref(&input.to)?;
         if input.file_paths.as_ref().is_some_and(Vec::is_empty) {
             return Ok(String::new());
         }
@@ -370,6 +384,7 @@ impl CheckpointStore {
         if input.ignore_whitespace {
             args.push("--ignore-all-space");
         }
+        args.push("--end-of-options");
         args.push(from.as_str());
         args.push(to.as_str());
         if input.file_paths.is_some() {
@@ -400,7 +415,14 @@ impl CheckpointStore {
         checkpoint_refs: &[String],
     ) -> Result<(), CheckpointError> {
         for checkpoint_ref in checkpoint_refs {
-            let _ = self.git_tolerant(cwd, &["update-ref", "-d", checkpoint_ref], &[]);
+            validate_checkpoint_ref(checkpoint_ref)?;
+        }
+        for checkpoint_ref in checkpoint_refs {
+            let _ = self.git_tolerant(
+                cwd,
+                &["update-ref", "-d", "--end-of-options", checkpoint_ref],
+                &[],
+            );
         }
         Ok(())
     }
@@ -462,6 +484,7 @@ impl CheckpointStore {
                 "rev-parse",
                 "--verify",
                 "--quiet",
+                "--end-of-options",
                 &format!("{checkpoint_ref}^{{commit}}"),
             ],
             &[("LC_ALL".to_owned(), "C".to_owned())],
@@ -494,6 +517,7 @@ impl CheckpointStore {
         cwd: &Path,
         checkpoint_ref: &str,
     ) -> Result<Option<PreviousCheckpoint>, CheckpointError> {
+        validate_checkpoint_ref(checkpoint_ref)?;
         let output = self.git_tolerant(
             cwd,
             &[
@@ -574,8 +598,8 @@ impl CheckpointStore {
             .output()
             .map_err(|error| CheckpointError::Spawn(error.to_string()))?;
         Ok(GitOutput {
-            stdout: decode_stdout(cwd, args, output.stdout)?,
-            stderr: decode_stdout(cwd, args, output.stderr)?,
+            stdout: decode_stdout(&output.stdout),
+            stderr: decode_stdout(&output.stderr),
             code: output.status.code().ok_or_else(|| {
                 CheckpointError::Spawn("git was terminated by a signal".to_owned())
             })?,
@@ -638,43 +662,107 @@ struct PreviousCheckpoint {
     head: String,
 }
 
-/// A temporary index file removed when the capture ends, whatever its outcome.
+/// Collision guard for temporary index directories, on top of pid and nanos.
+static TEMP_INDEX_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A private directory holding the capture's temporary index, removed when the capture ends.
 struct TempIndex {
+    dir: PathBuf,
     path: PathBuf,
 }
 
 impl TempIndex {
-    /// Creates the path a capture stages into; the file itself appears on first write.
+    /// Creates the private directory a capture stages into; the index file appears on first write.
     fn new() -> Result<Self, CheckpointError> {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
-        let path = std::env::temp_dir().join(format!(
-            "t3-checkpoint-index-{}-{nanos}",
-            std::process::id()
-        ));
-        if path.exists() {
-            return Err(CheckpointError::Index {
-                path: path.display().to_string(),
-                reason: "a checkpoint index already exists at this path".to_owned(),
-            });
+        let pid = std::process::id();
+        for _ in 0..16 {
+            // create_dir fails on an existing path or symlink, so a planted entry cannot be followed.
+            let counter = TEMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("t3-checkpoint-{pid}-{nanos}-{counter}"));
+            let mut builder = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            match builder.create(&dir) {
+                Ok(()) => {
+                    return Ok(Self {
+                        dir: dir.clone(),
+                        path: dir.join("index"),
+                    });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => {
+                    return Err(CheckpointError::Index {
+                        path: dir.display().to_string(),
+                        reason: error.to_string(),
+                    });
+                }
+            }
         }
-        Ok(Self { path })
+        Err(CheckpointError::Index {
+            path: format!("t3-checkpoint-{pid}-{nanos}"),
+            reason: "no free temporary directory name after 16 attempts".to_owned(),
+        })
     }
 }
 
 impl Drop for TempIndex {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
-/// Turns captured bytes into text, naming the command when git emitted invalid UTF-8.
-fn decode_stdout(cwd: &Path, args: &[&str], bytes: Vec<u8>) -> Result<String, CheckpointError> {
-    String::from_utf8(bytes).map_err(|_| CheckpointError::NonUtf8 {
-        command: args.join(" "),
-        cwd: cwd.display().to_string(),
-    })
+/// Turns captured bytes into text, decoding invalid UTF-8 with replacement characters as TS does.
+fn decode_stdout(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// Rejects refs that git could misread as an option, a pathspec magic, or a ref outside the
+/// checkpoint namespace; every checkpoint ref passes through here before any git command runs.
+fn validate_checkpoint_ref(checkpoint_ref: &str) -> Result<(), CheckpointError> {
+    let reject = |reason: &str| {
+        Err(CheckpointError::InvalidRef {
+            checkpoint_ref: checkpoint_ref.to_owned(),
+            reason: reason.to_owned(),
+        })
+    };
+    if checkpoint_ref.is_empty() {
+        return reject("the ref is empty");
+    }
+    if checkpoint_ref.starts_with('-') {
+        return reject("the ref starts with '-'");
+    }
+    if checkpoint_ref
+        .chars()
+        .any(|c| c.is_ascii_whitespace() || c.is_control())
+    {
+        return reject("the ref contains whitespace or a control character");
+    }
+    if checkpoint_ref.contains("..") || checkpoint_ref.contains("@{") {
+        return reject("the ref contains '..' or '@{");
+    }
+    if checkpoint_ref
+        .chars()
+        .any(|c| matches!(c, '\\' | ':' | '?' | '*' | '[' | '^' | '~'))
+    {
+        return reject("the ref contains a reserved character");
+    }
+    if checkpoint_ref.ends_with('/')
+        || Path::new(checkpoint_ref)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"))
+    {
+        return reject("the ref ends with '/' or '.lock'");
+    }
+    if !checkpoint_ref.starts_with(&format!("{CHECKPOINT_REFS_PREFIX}/")) {
+        return reject("the ref is outside the checkpoint namespace");
+    }
+    Ok(())
 }
 
 /// The `core.fsync` pair the TS driver puts in front of every checkpoint write.
@@ -731,6 +819,173 @@ fn removed_lines(stdout: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A repository with one commit, ready for captures; returns the directory and its git env.
+    fn init_repo() -> (tempfile::TempDir, Vec<(String, String)>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let repo = dir.path();
+        let env = vec![
+            ("GIT_CONFIG_GLOBAL".to_owned(), "/dev/null".to_owned()),
+            ("GIT_CONFIG_SYSTEM".to_owned(), "/dev/null".to_owned()),
+            ("GIT_CONFIG_NOSYSTEM".to_owned(), "1".to_owned()),
+        ];
+        let run = |args: &[&str]| {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(args)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env("GIT_AUTHOR_NAME", "Test")
+                .env("GIT_AUTHOR_EMAIL", "t3code@users.noreply.github.com")
+                .env("GIT_COMMITTER_NAME", "Test")
+                .env("GIT_COMMITTER_EMAIL", "t3code@users.noreply.github.com")
+                .output()
+                .expect("run git");
+            assert!(
+                output.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        run(&["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a.txt"), "one\n").expect("write a.txt");
+        run(&["add", "-A"]);
+        run(&["commit", "-q", "-m", "init"]);
+        (dir, env)
+    }
+
+    #[test]
+    fn validate_checkpoint_ref_rejects_injection_and_foreign_refs() {
+        for bad in [
+            "",
+            "-d",
+            "--foo",
+            "refs/heads/main",
+            "refs/t3/orchestration-v2/checkpoints/../x",
+            "refs/t3/orchestration-v2/checkpoints/MTEy/ordinal/0.lock",
+            "refs/t3/orchestration-v2/checkpoints/MTEy/ ",
+            "refs/t3/orchestration-v2/checkpoints/MTEy/ordinal/0^{{commit}}",
+            "refs/t3/orchestration-v2/checkpoints/MTEy@{0}",
+        ] {
+            assert!(
+                validate_checkpoint_ref(bad).is_err(),
+                "case {bad:?} must be rejected"
+            );
+        }
+        assert!(
+            validate_checkpoint_ref("refs/t3/orchestration-v2/checkpoints/MTEy/ordinal/0").is_ok()
+        );
+        let err = validate_checkpoint_ref("-d").expect_err("-d is rejected");
+        assert!(matches!(err, CheckpointError::InvalidRef { .. }), "case -d");
+    }
+
+    #[test]
+    fn diff_checkpoints_rejects_option_injection() {
+        let (repo, env) = init_repo();
+        let store = CheckpointStore::with_env(env);
+        let checkpoint_ref = checkpoint_ref_for_scope_ordinal("scope:thread-1", 0);
+        store
+            .capture_checkpoint(repo.path(), &checkpoint_ref, None)
+            .expect("capture");
+        let out_dir = tempfile::tempdir().expect("temp dir");
+        let out = out_dir.path().join("injected.txt");
+        let error = store
+            .diff_checkpoints(
+                repo.path(),
+                &DiffInput {
+                    from: format!("--output={}", out.display()),
+                    to: checkpoint_ref.clone(),
+                    ignore_whitespace: false,
+                    format: DiffFormat::Patch,
+                    file_paths: None,
+                },
+            )
+            .expect_err("option injection must be rejected");
+        assert!(
+            matches!(error, CheckpointError::InvalidRef { .. }),
+            "case --output: {error}"
+        );
+        assert!(!out.exists(), "case --output: git must not write the file");
+    }
+
+    #[test]
+    fn has_and_delete_reject_injection_before_running_git() {
+        let (repo, env) = init_repo();
+        let store = CheckpointStore::with_env(env);
+        for bad in [
+            "-d",
+            "--foo",
+            "refs/heads/main",
+            "refs/t3/orchestration-v2/checkpoints/../x",
+        ] {
+            let error = store
+                .has_checkpoint_ref(repo.path(), bad)
+                .expect_err("has_checkpoint_ref must reject the ref");
+            assert!(
+                matches!(error, CheckpointError::InvalidRef { .. }),
+                "case {bad}"
+            );
+            let error = store
+                .delete_checkpoint_refs(repo.path(), &[bad.to_owned()])
+                .expect_err("delete_checkpoint_refs must reject the ref");
+            assert!(
+                matches!(error, CheckpointError::InvalidRef { .. }),
+                "case {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn diff_decodes_non_utf8_content_lossily() {
+        let (repo, env) = init_repo();
+        let store = CheckpointStore::with_env(env);
+        let ref_zero = checkpoint_ref_for_scope_ordinal("scope:thread-1", 0);
+        std::fs::write(repo.path().join("a.txt"), b"caf\xe9\n").expect("write latin-1");
+        store
+            .capture_checkpoint(repo.path(), &ref_zero, None)
+            .expect("capture zero");
+        let ref_one = checkpoint_ref_for_scope_ordinal("scope:thread-1", 1);
+        std::fs::write(repo.path().join("a.txt"), b"caf\xe8\n").expect("write latin-1");
+        store
+            .capture_checkpoint(repo.path(), &ref_one, Some(&ref_zero))
+            .expect("capture one");
+        let output = store
+            .diff_checkpoints(
+                repo.path(),
+                &DiffInput {
+                    from: ref_zero,
+                    to: ref_one,
+                    ignore_whitespace: false,
+                    format: DiffFormat::Patch,
+                    file_paths: None,
+                },
+            )
+            .expect("non-UTF-8 diffs decode with replacement characters");
+        assert!(
+            output.contains("caf\u{FFFD}"),
+            "case non-UTF-8 diff: {output}"
+        );
+    }
+
+    #[test]
+    fn temp_index_directories_are_private_and_distinct() {
+        let first = TempIndex::new().expect("first temp index");
+        let second = TempIndex::new().expect("second temp index");
+        assert_ne!(first.path, second.path, "two indexes get distinct paths");
+        assert!(first.dir.is_dir(), "the private directory exists");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let mode = std::fs::metadata(&first.dir).expect("metadata").mode() & 0o777;
+            assert_eq!(mode, 0o700, "the private directory is mode 0o700");
+        }
+        let dir = first.dir.clone();
+        drop(first);
+        assert!(!dir.exists(), "the private directory is removed on drop");
+        drop(second);
+    }
 
     #[test]
     fn scope_ordinal_ref_matches_the_ts_encoding() {

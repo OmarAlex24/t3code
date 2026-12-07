@@ -18,6 +18,16 @@ const PRUNE_BATCH_SIZE: usize = 500;
 const DEFAULT_MAX_ATTEMPTS: i64 = 5;
 /// Retry backoff cap: `Math.min(30_000, ...)`.
 const RETRY_DELAY_CAP_MS: i64 = 30_000;
+/// Failure phrases that mean a `provider-turn.interrupt` found nothing left to interrupt.
+const NON_RETRYABLE_INTERRUPT_PHRASES: [&str; 4] = [
+    "is not active",
+    "hard teardown is already in progress",
+    "treating as already interrupted",
+    "treating as already stopped",
+];
+/// The marker inside the error text when the starting run's state row is gone, so the failure
+/// can never settle the run and must dead-letter instead of retrying forever.
+const PROVIDER_TURN_START_STATE_MISSING: &str = "ProviderTurnStartRunStateMissingError";
 
 /// Outbox and worker failures: SQLite errors, bad timestamps, undecodable payloads, lost leases.
 #[derive(Debug, thiserror::Error)]
@@ -722,16 +732,42 @@ impl<E: EffectExecutor> EffectWorker<E> {
                 self.run_outbox(move |conn| succeed(conn, &now, &effect_id, &worker_id))
                     .await?
             }
-            Err(error) if effect.attempt_count >= self.max_attempts => {
-                self.run_outbox(move |conn| fail(conn, &now, &effect_id, &worker_id, &error))
-                    .await?
-            }
             Err(error) => {
-                let delay_ms = retry_delay_ms(effect.attempt_count);
-                self.run_outbox(move |conn| {
-                    retry(conn, &now, &effect_id, &worker_id, &error, delay_ms)
-                })
-                .await?
+                let effect_type = effect
+                    .request
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let error_lower = error.to_ascii_lowercase();
+                let non_retryable = effect_type == "provider-turn.interrupt"
+                    && NON_RETRYABLE_INTERRUPT_PHRASES
+                        .iter()
+                        .any(|phrase| error_lower.contains(phrase));
+                // A starting run keeps its owner: retrying may still clean it up, dead-lettering
+                // would strand the run (the TS `ownsStartingRun` / `cannotSettleRun` pair).
+                let owns_starting_run =
+                    matches!(effect_type, "provider-turn.start" | "provider-turn.restart")
+                        || (effect_type == "provider-session.detach"
+                            && effect
+                                .request
+                                .get("handoffRunId")
+                                .is_some_and(|value| !value.is_null()));
+                let cannot_settle_run = error.contains(PROVIDER_TURN_START_STATE_MISSING);
+                if non_retryable {
+                    self.run_outbox(move |conn| succeed(conn, &now, &effect_id, &worker_id))
+                        .await?
+                } else if effect.attempt_count >= self.max_attempts
+                    && (!owns_starting_run || cannot_settle_run)
+                {
+                    self.run_outbox(move |conn| fail(conn, &now, &effect_id, &worker_id, &error))
+                        .await?
+                } else {
+                    let delay_ms = retry_delay_ms(effect.attempt_count);
+                    self.run_outbox(move |conn| {
+                        retry(conn, &now, &effect_id, &worker_id, &error, delay_ms)
+                    })
+                    .await?
+                }
             }
         };
         if !settled {
@@ -778,6 +814,149 @@ impl<E: EffectExecutor> EffectWorker<E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicI64;
+    use std::sync::atomic::Ordering::SeqCst;
+
+    /// The test clock's fixed instant, in epoch millis.
+    const TEST_EPOCH_START: i64 = 1_767_225_600_000;
+
+    struct FailingExecutor(String);
+
+    impl EffectExecutor for FailingExecutor {
+        // reason: the trait pins `impl Future`, so `async fn` cannot match it.
+        #[allow(clippy::manual_async_fn)]
+        fn execute(
+            &self,
+            _effect: &OutboxEffect,
+            _will_retry: bool,
+        ) -> impl std::future::Future<Output = Result<(), String>> + Send {
+            async move { Err(self.0.clone()) }
+        }
+    }
+
+    fn clock() -> Arc<dyn Fn() -> String + Send + Sync> {
+        let epoch = Arc::new(AtomicI64::new(TEST_EPOCH_START));
+        Arc::new(move || {
+            let millis = epoch.load(SeqCst);
+            DateTimeUtc::from_epoch_millis(millis)
+                .expect("the test clock stays inside the Date range")
+                .to_iso_string()
+        })
+    }
+
+    async fn row_state(pool: &SqlitePool) -> (String, i64, Option<String>) {
+        pool.write(|conn| {
+            Ok(conn.query_row(
+                "SELECT status, attempt_count, last_error FROM orchestration_v2_effect_outbox
+                 WHERE effect_id = 'effect-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?)
+        })
+        .await
+        .expect("query the row")
+    }
+
+    /// Runs one `max_attempts = 1` worker against a failing executor and returns the settled row.
+    async fn settle_one(request_type: &str, error: &str) -> (String, i64, Option<String>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let pool = Arc::new(SqlitePool::open(dir.path().join("state.sqlite"), 1).expect("pool"));
+        pool.write(t3_sqlite::migrations::run_all)
+            .await
+            .expect("migrations");
+        let worker = EffectWorker::new(
+            Arc::clone(&pool),
+            FailingExecutor(error.to_owned()),
+            "worker-test".to_owned(),
+            Some(1),
+            clock(),
+        );
+        let effect = PendingEffect {
+            id: "effect-1".to_owned(),
+            command_id: "cmd:effect-1".to_owned(),
+            thread_id: "thread-a".to_owned(),
+            request: json!({ "type": request_type }),
+            available_at: None,
+        };
+        let now = DateTimeUtc::from_epoch_millis(TEST_EPOCH_START)
+            .expect("epoch")
+            .to_iso_string();
+        pool.write(move |conn| {
+            enqueue(conn, &now, &[effect]).expect("the valid effect request enqueues");
+            Ok(())
+        })
+        .await
+        .expect("enqueue");
+        assert!(
+            worker
+                .run_once()
+                .await
+                .expect("run_once settled the effect"),
+            "case {request_type}: the effect settled"
+        );
+        row_state(&pool).await
+    }
+
+    #[tokio::test]
+    async fn start_failure_keeps_retrying_even_at_max_attempts() {
+        let row = settle_one("provider-turn.start", "boom").await;
+        assert_eq!(
+            row,
+            ("pending".to_owned(), 1, Some("boom".to_owned())),
+            "case provider-turn.start boom"
+        );
+    }
+
+    #[tokio::test]
+    async fn start_failure_cannot_settle_run_dead_letters() {
+        let row = settle_one(
+            "provider-turn.start",
+            "execution failed: ProviderTurnStartRunStateMissingError: run is gone",
+        )
+        .await;
+        assert_eq!(
+            row,
+            (
+                "failed".to_owned(),
+                1,
+                Some(
+                    "execution failed: ProviderTurnStartRunStateMissingError: run is gone"
+                        .to_owned()
+                )
+            ),
+            "case provider-turn.start state missing"
+        );
+    }
+
+    #[tokio::test]
+    async fn interrupt_failure_that_is_not_active_succeeds() {
+        let row = settle_one("provider-turn.interrupt", "Provider turn is not active").await;
+        assert_eq!(
+            row,
+            ("succeeded".to_owned(), 1, None),
+            "case provider-turn.interrupt not active"
+        );
+    }
+
+    #[tokio::test]
+    async fn restart_failure_is_not_treated_as_non_retryable() {
+        let row = settle_one("provider-turn.restart", "is not active").await;
+        assert_eq!(
+            row,
+            ("pending".to_owned(), 1, Some("is not active".to_owned())),
+            "case provider-turn.restart is not active"
+        );
+    }
+
+    #[tokio::test]
+    async fn plain_effect_failure_dead_letters_at_max_attempts() {
+        let row = settle_one("terminal.cleanup", "boom").await;
+        assert_eq!(
+            row,
+            ("failed".to_owned(), 1, Some("boom".to_owned())),
+            "case terminal.cleanup boom"
+        );
+    }
 
     #[test]
     fn retry_delay_matches_the_ts_backoff() {
