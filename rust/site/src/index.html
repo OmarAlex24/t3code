@@ -50,15 +50,30 @@
         </a>
         <span class="tag">Unofficial</span>
         <nav class="topnav" aria-label="Sections">
-          <a href="#progress">Total</a>
+          <a href="#activity">Activity</a>
+          <a href="#surfaces">Surfaces</a>
+          <a href="#tokens">Tokens</a>
           <a href="#plan">Plan</a>
-          <a href="#crates">Crates</a>
-          <a href="#models">Models</a>
-          <a href="#decisions">Decisions</a>
         </nav>
+        <div class="sync" id="sync" data-state="snapshot">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span class="sync-text" id="sync-text">{{sync}}</span>
+          <button
+            id="sync-refresh"
+            class="icon-btn sync-btn"
+            type="button"
+            aria-label="Check for new progress now"
+            title="Check for new progress now"
+            hidden
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3.2h-3.2" />
+            </svg>
+          </button>
+        </div>
         <button
           id="theme-toggle"
-          class="theme-toggle"
+          class="icon-btn theme-toggle"
           type="button"
           aria-label="Switch to light theme"
           title="Switch to light theme"
@@ -74,124 +89,129 @@
           </svg>
         </button>
       </div>
+      <div class="notice" id="notice" role="status" hidden>
+        <div class="wrap notice-in">
+          <span class="notice-dot" aria-hidden="true"></span>
+          <p id="notice-text"></p>
+          <button type="button" class="notice-x" id="notice-dismiss">Dismiss</button>
+        </div>
+      </div>
     </header>
 
     <main id="main">
       <section class="hero wrap" id="progress" aria-labelledby="hero-title">
-        <div class="hero-copy">
-          <p class="pill" data-region="pill">{{pill}}</p>
+        <div class="hero-head">
           <h1 id="hero-title">Migrating T3&nbsp;Code to&nbsp;Rust</h1>
           <p class="lede">
-            An unofficial, in-the-open port of the T3 Code server and client runtime from TypeScript
-            to Rust. A unit counts as ported only once the Rust code reproduces the TypeScript
-            server&rsquo;s golden fixtures.
+            An unofficial port, counted unit by unit against the TypeScript server&rsquo;s golden
+            fixtures.
           </p>
+          <p class="now" data-region="now">{{now}}</p>
         </div>
-        <aside class="total" data-region="total" aria-label="Total progress">{{total}}</aside>
-        <dl class="kpis" data-region="kpis">{{kpis}}</dl>
+        <div class="total" data-region="total" aria-label="Total progress">{{total}}</div>
         <div class="instrument" data-region="gauge">{{gauge}}</div>
+        <dl class="kpis" data-region="kpis">{{kpis}}</dl>
       </section>
 
-      <section class="band" id="ledger" aria-labelledby="ledger-title">
-        <div class="wrap">
+      <div class="wrap duo">
+        <section class="panel" id="activity" aria-labelledby="activity-title">
           <header class="sec-head">
-            <h2 id="ledger-title">Surface ledger</h2>
-            <p>
-              The total divides what Rust reproduces today by everything t3code exposes, counted
-              unit by unit from everdoc&rsquo;s inventory. Types and codecs that nothing serves yet
-              count as zero.
-            </p>
+            <h2 id="activity-title">Activity</h2>
+            <p>Waves and reviews as progress.json records them, newest first.</p>
+          </header>
+          <div data-region="activity">{{activity}}</div>
+        </section>
+
+        <section class="panel" id="surfaces" aria-labelledby="surfaces-title">
+          <header class="sec-head">
+            <h2 id="surfaces-title">Surface parity</h2>
+            <p>What Rust reproduces today against everything t3code exposes.</p>
           </header>
           <div class="ledger" data-region="ledger">{{ledger}}</div>
-          <div class="blocks-head">
-            <h3>Big blocks still ahead</h3>
-            <p>
-              Not weighted separately. Their work lands in the ledger as RPCs, flows and processes
-              once Rust serves it.
+          <div class="blocks" id="blocks">
+            <p class="sub-k">
+              <b>Big blocks ahead</b> They count as RPCs, flows and processes once Rust serves them.
             </p>
+            <ul class="blks" data-region="blocks">
+              {{blocks}}
+            </ul>
           </div>
-          <div class="blocks" data-region="blocks">{{blocks}}</div>
-        </div>
+        </section>
+      </div>
+
+      <section class="wrap band" id="tokens" aria-labelledby="tokens-title">
+        <header class="sec-head is-row">
+          <h2 id="tokens-title">Token volume &amp; API equivalent</h2>
+          <p>Qwen4&rsquo;s metered tokens, priced at what the same model costs hosted.</p>
+        </header>
+        <div class="cost" data-region="cost">{{cost}}</div>
       </section>
 
-      <section class="band" id="plan" aria-labelledby="plan-title">
-        <div class="wrap">
-          <header class="sec-head">
-            <h2 id="plan-title">Plan and checklist</h2>
-            <p>
-              Roadmap milestones, F0 to F5. A phase&rsquo;s steps are its waves and the adversarial
-              review that closes each wave; they track the roadmap, not parity with t3code.
-            </p>
-          </header>
-          <p class="eyebrow" id="milestones-title">Roadmap milestones</p>
-          <ol class="milestones" data-region="milestones" aria-labelledby="milestones-title">
-            {{milestones}}
-          </ol>
-          <div class="plan">
-            <aside
-              class="readout"
-              data-region="readout"
-              aria-live="polite"
-              aria-label="Selected phase"
+      <section class="wrap band" id="plan" aria-labelledby="plan-title">
+        <header class="sec-head is-row">
+          <h2 id="plan-title">Plan &amp; decisions</h2>
+          <p>Roadmap F0 to F5, the crates it builds, and the choices behind it.</p>
+        </header>
+        <div class="tabs" data-tabs>
+          <div class="tablist" role="tablist" aria-label="Plan views">
+            <button
+              type="button"
+              role="tab"
+              id="tab-roadmap"
+              aria-controls="roadmap"
+              aria-selected="true"
             >
-              {{readout}}
-            </aside>
-            <div class="checklist">
-              <div class="ex-toolbar">
-                <h3 class="ex-title">Checklist</h3>
-                <div class="filters" data-region="filters">{{filters}}</div>
-              </div>
-              <div class="ck-body" data-region="checklist" aria-live="polite">{{checklist}}</div>
-            </div>
+              Roadmap<span class="tl-x"> &amp; checklist</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-crates"
+              aria-controls="crates"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Crates<span class="tl-x"> &amp; pipeline</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-decisions"
+              aria-controls="decisions"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              <span class="tl-x">Key decisions</span><span class="tl-s">Decisions</span>
+            </button>
           </div>
-        </div>
-      </section>
 
-      <section class="band" id="crates" aria-labelledby="crates-title">
-        <div class="wrap">
-          <header class="sec-head">
-            <h2 id="crates-title">Crate map</h2>
-            <p>
-              Nine crates take over the TypeScript code one layer at a time. Each block sits on the
-              crates it depends on and names the code it replaces. Select one to open its phase in
-              the plan.
-            </p>
-          </header>
-          <figure class="map">
-            <div class="map-wide" data-region="map-wide">{{map-wide}}</div>
-            <div class="map-narrow" data-region="map-narrow">{{map-narrow}}</div>
-          </figure>
-        </div>
-      </section>
+          <div
+            class="tabpanel is-active"
+            id="roadmap"
+            role="tabpanel"
+            aria-labelledby="tab-roadmap"
+          >
+            <h3 class="panel-title">Roadmap &amp; checklist</h3>
+            <div class="plan" data-region="plan">{{plan}}</div>
+          </div>
 
-      <section class="band" id="models" aria-labelledby="models-title">
-        <div class="wrap">
-          <header class="sec-head">
-            <h2 id="models-title">Three models, one pipeline</h2>
-            <p>
-              Gemini plans and attacks, Opus integrates, and local Qwen4 writes the Rust at no cost
-              per token. Only Qwen4&rsquo;s tokens are metered in this repo, so the other two say so
-              instead of showing an estimate.
-            </p>
-          </header>
-          <div class="attr" data-region="attribution">{{attribution}}</div>
-          <ol class="models" data-region="models">
-            {{models}}
-          </ol>
-          <div class="passes-wrap" data-region="passes">{{passes}}</div>
-        </div>
-      </section>
+          <div class="tabpanel" id="crates" role="tabpanel" aria-labelledby="tab-crates">
+            <h3 class="panel-title">Crates &amp; pipeline</h3>
+            <figure class="map">
+              <figcaption>
+                Nine crates replace the TypeScript code layer by layer. Select one to open its
+                phase.
+              </figcaption>
+              <div class="map-wide" data-region="map-wide">{{map-wide}}</div>
+              <div class="map-narrow" data-region="map-narrow">{{map-narrow}}</div>
+            </figure>
+            <div class="pipeline" id="models" data-region="pipeline">{{pipeline}}</div>
+          </div>
 
-      <section class="band" id="decisions" aria-labelledby="decisions-title">
-        <div class="wrap">
-          <header class="sec-head">
-            <h2 id="decisions-title">Architecture decisions</h2>
-            <p>
-              Three choices shape every phase: what draws the UI, how Rust gets in front of users,
-              and how the port keeps up with upstream.
-            </p>
-          </header>
-          <div class="decisions" data-region="decisions">{{decisions}}</div>
+          <div class="tabpanel" id="decisions" role="tabpanel" aria-labelledby="tab-decisions">
+            <h3 class="panel-title">Key decisions</h3>
+            <div class="decs" data-region="decisions">{{decisions}}</div>
+          </div>
         </div>
       </section>
     </main>

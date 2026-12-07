@@ -22,28 +22,28 @@
       title: "Orchestrator + NDJSON replay",
       weight: 20,
       summary:
-        "Event-sourced orchestration (Orchestrator, EventSink, EffectWorker), accepted when it replays the TypeScript testkit's NDJSON provider transcripts.",
+        "Event-sourced Orchestrator, EventSink and EffectWorker, accepted when Rust replays the TypeScript testkit's NDJSON transcripts.",
     },
     {
       id: "F3",
       title: "Pure providers + CLI drop-in",
       weight: 20,
       summary:
-        "Provider adapters in pure Rust and the t3 binary, launched by apps/desktop in place of the Node server.",
+        "Provider adapters in pure Rust and a t3 binary that apps/desktop launches in place of Node.",
     },
     {
       id: "F4",
       title: "Native UI on Rune",
       weight: 20,
       summary:
-        "Client UI on anomalyco/rune over t3-client-runtime, checked against apps/web with headless PNG renders.",
+        "Client UI on anomalyco/rune over t3-client-runtime, checked against apps/web by headless PNG.",
     },
     {
       id: "F5",
       title: "Nightly 3h + upstream tracker",
       weight: 5,
       summary:
-        "Builds, Rust tests and golden vectors every 3 hours, plus drift against everdoc's stable and nightly snapshots.",
+        "Build, Rust tests and golden vectors every 3 hours, plus drift against everdoc snapshots.",
     },
   ];
 
@@ -148,6 +148,7 @@
   var SURFACES = [
     {
       id: "migrations",
+      chip: "SQLite",
       label: "SQLite migrations",
       short: "SQL",
       baseline: null,
@@ -155,6 +156,7 @@
     },
     {
       id: "schemas",
+      chip: "Schemas",
       label: "Schemas",
       short: "Schemas",
       baseline: "schemas",
@@ -162,6 +164,7 @@
     },
     {
       id: "rpc",
+      chip: "RPC",
       label: "RPC methods",
       short: "RPC",
       baseline: "rpc",
@@ -169,6 +172,7 @@
     },
     {
       id: "http",
+      chip: "HTTP",
       label: "HTTP routes",
       short: "HTTP",
       baseline: "http",
@@ -176,6 +180,7 @@
     },
     {
       id: "mcp",
+      chip: "MCP tools",
       label: "MCP tools",
       short: "MCP",
       baseline: "mcp",
@@ -183,6 +188,7 @@
     },
     {
       id: "cli",
+      chip: "CLI commands",
       label: "CLI commands",
       short: "CLI",
       baseline: "cli",
@@ -190,6 +196,7 @@
     },
     {
       id: "flows",
+      chip: "Flows",
       label: "Traced flows",
       short: "Flows",
       baseline: "flows",
@@ -197,6 +204,7 @@
     },
     {
       id: "processes",
+      chip: "Processes",
       label: "External processes",
       short: "Proc",
       baseline: "processes",
@@ -204,6 +212,7 @@
     },
     {
       id: "env",
+      chip: "Env vars",
       label: "Environment variables",
       short: "Env",
       baseline: "env",
@@ -231,6 +240,31 @@
       does: "Write the Rust for each ticket until it matches the golden fixtures.",
     },
   ];
+
+  // Published API list prices, USD per 1M tokens. Tokens are only ever priced at their own
+  // model's rate: Qwen4 at hosted Qwen4, Claude at Claude. `pricing.rates` overrides by model.
+  var ANTHROPIC = {
+    source: "Anthropic API list prices",
+    url: "https://platform.claude.com/docs/en/about-claude/pricing",
+  };
+  var PRICING = {
+    rates: [
+      {
+        model: "Qwen4-35B-A3B",
+        input: 0.06,
+        cacheRead: 0.003,
+        output: 0.36,
+        source: "OpenRouter list price for qwen/qwen4-35b-a3b",
+        url: "https://openrouter.ai/qwen/qwen4-35b-a3b",
+      },
+      Object.assign({ model: "Claude Opus 5.5", input: 4, cacheRead: 0.2, output: 20 }, ANTHROPIC),
+      Object.assign(
+        { model: "Claude Sonnet 5.5", input: 2, cacheRead: 0.1, output: 10 },
+        ANTHROPIC,
+      ),
+    ],
+    subscriptions: ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"],
+  };
 
   var STATUS_ALIASES = {
     done: "done",
@@ -332,6 +366,7 @@
       p1: p1,
       closed: p0 === null && p1 === null ? null : (p0 || 0) + (p1 || 0),
       commits: arr(r.closedIn).map(shortSha).filter(Boolean),
+      closedAt: date(r.closedAt),
       evidence: arr(r.evidence)
         .map(function (e) {
           return str(e);
@@ -351,6 +386,7 @@
       worker: str(t.worker),
       crate: str(t.crate),
       commit: shortSha(t.commit),
+      commits: arr(t.commits).map(shortSha).filter(Boolean),
       golden: ratio(t.golden),
       tests: ratio(t.tests),
     };
@@ -373,6 +409,7 @@
       status: st,
       tickets: tickets,
       review: normalizeReview(w.review, id),
+      closedAt: date(w.closedAt),
       progress: st === "done" ? 1 : tickets.length ? done / tickets.length : 0,
     };
   }
@@ -531,6 +568,7 @@
       return {
         id: d.id,
         label: d.label,
+        chip: d.chip,
         short: d.short,
         total: total,
         ported: ported,
@@ -667,6 +705,182 @@
     };
   }
 
+  function normalizeRate(r) {
+    if (!isObj(r) || !str(r.model)) return null;
+    var rate = {
+      model: str(r.model),
+      input: count(r.input),
+      cacheRead: count(r.cacheRead),
+      output: count(r.output),
+      source: str(r.source),
+      url: str(r.url),
+    };
+    return rate.input === null || rate.cacheRead === null || rate.output === null ? null : rate;
+  }
+
+  // USD for a token bill at per-1M rates. Reasoning is not a term: pi reports it inside `output`.
+  function bill(tokens, rate) {
+    if (!rate || tokens.input === null || tokens.cacheRead === null || tokens.output === null)
+      return null;
+    var lines = {
+      input: (tokens.input * rate.input) / 1e6,
+      cacheRead: (tokens.cacheRead * rate.cacheRead) / 1e6,
+      output: (tokens.output * rate.output) / 1e6,
+    };
+    return {
+      model: rate.model,
+      rate: rate,
+      lines: lines,
+      total: lines.input + lines.cacheRead + lines.output,
+    };
+  }
+
+  function normalizeCost(src, telemetry, workers) {
+    var p = isObj(src.pricing) ? src.pricing : {};
+    var tel = isObj(src.telemetry) ? src.telemetry : {};
+    var byModel = {};
+    PRICING.rates.concat(arr(p.rates)).forEach(function (r) {
+      var rate = normalizeRate(r);
+      if (rate) byModel[rate.model] = rate;
+    });
+    var rateFor = function (model) {
+      return (model && byModel[model]) || null;
+    };
+    var phases = [];
+    telemetry.passes.forEach(function (x) {
+      var m = x.id.match(/-(\d+)[a-z]*$/i);
+      if (m && phases.indexOf(m[1]) < 0) phases.push(m[1]);
+    });
+    var local = workers.filter(function (w) {
+      return w.local;
+    });
+    var qwen = {
+      model: local[0] ? local[0].model : null,
+      runtime: local[0] ? local[0].runtime : null,
+      accelerator: local[0] ? local[0].accelerator : null,
+      tokens: {
+        input: telemetry.input,
+        cacheRead: telemetry.cacheRead,
+        output: telemetry.output,
+        reasoning: telemetry.reasoning,
+      },
+      volume:
+        telemetry.input === null || telemetry.cacheRead === null || telemetry.output === null
+          ? null
+          : telemetry.input + telemetry.cacheRead + telemetry.output,
+    };
+    qwen.equivalent = bill(qwen.tokens, rateFor(qwen.model));
+    var metered = {};
+    arr(tel.frontier)
+      .filter(isObj)
+      .forEach(function (f) {
+        var model = str(f.model);
+        if (model)
+          metered[model] = {
+            input: count(f.inputTokens),
+            cacheRead: count(f.cacheReadTokens),
+            output: count(f.outputTokens),
+          };
+      });
+    var subs = arr(p.subscriptions).map(str).filter(Boolean);
+    var frontier = (subs.length ? subs : PRICING.subscriptions).map(function (model) {
+      var tokens = metered[model] || null;
+      return {
+        model: model,
+        tokens: tokens,
+        equivalent: tokens ? bill(tokens, rateFor(model)) : null,
+        rated: rateFor(model) !== null,
+      };
+    });
+    return {
+      frontierRates: frontier
+        .map(function (f) {
+          return rateFor(f.model);
+        })
+        .filter(Boolean),
+      phases: phases,
+      qwen: qwen,
+      frontier: frontier,
+    };
+  }
+
+  function lastOf(list) {
+    return list.length ? list[list.length - 1] : null;
+  }
+
+  // Newest first: the current wave, then every closed wave, review and wave-less phase. A time is
+  // shown only when the data carries one: `closedAt`, or `updatedAt` for the step whose closing
+  // commit is the record's head commit.
+  function activityOf(phases, currentPhase, currentWave, headCommit, updatedAt) {
+    var log = [];
+    phases.forEach(function (p) {
+      if (!p.waves.length && p.status === "done")
+        log.push({
+          kind: "phase",
+          status: "done",
+          phase: p,
+          commits: p.commit ? [p.commit] : [],
+          at: null,
+        });
+      p.waves.forEach(function (w) {
+        var commits = [];
+        w.tickets.forEach(function (t) {
+          (t.commits.length ? t.commits : t.commit ? [t.commit] : []).forEach(function (c) {
+            if (commits.indexOf(c) < 0) commits.push(c);
+          });
+        });
+        var final = lastOf(
+          w.tickets
+            .map(function (t) {
+              return t.commit;
+            })
+            .filter(Boolean),
+        );
+        if (w.status === "done")
+          log.push({
+            kind: "wave",
+            status: "done",
+            phase: p,
+            wave: w,
+            commits: commits,
+            commit: final,
+            at: w.closedAt,
+          });
+        if (w.review && w.review.status === "done")
+          log.push({
+            kind: "review",
+            status: "done",
+            phase: p,
+            wave: w,
+            review: w.review,
+            commits: w.review.commits,
+            at: w.review.closedAt,
+          });
+      });
+    });
+    log.reverse();
+    log.forEach(function (e) {
+      if (e.commit === undefined) e.commit = lastOf(e.commits);
+      e.head = !!headCommit && e.commits.indexOf(headCommit) >= 0;
+    });
+    var head = log.filter(function (e) {
+      return e.head;
+    })[0];
+    if (head && !head.at) head.at = updatedAt;
+    var now = currentWave || currentPhase;
+    if (now && now.status !== "done")
+      log.unshift({
+        kind: "now",
+        status: now.status,
+        phase: currentPhase,
+        wave: currentWave,
+        commits: [],
+        commit: null,
+        at: null,
+      });
+    return log;
+  }
+
   function normalize(raw) {
     var src = isObj(raw) ? raw : {};
     var repo = isObj(src.repo) ? src.repo : {};
@@ -793,15 +1007,21 @@
     var closedReviews = reviews.filter(function (r) {
       return r.status === "done";
     });
+    var telemetry = normalizeTelemetry(src);
+    var localShare = num(metrics.localShare);
+    if (localShare === null || localShare < 0 || localShare > 1)
+      localShare = telemetry.lines.workerShare;
+    var updatedAt = date(src.updatedAt);
+    var headCommit = shortSha(repo.commit);
 
     return {
       schemaVersion: num(src.schemaVersion) || 1,
       source: str(src.source, "unknown"),
-      updatedAt: date(src.updatedAt),
+      updatedAt: updatedAt,
       repo: {
         upstream: str(repo.upstream, "pingdotgg/t3code"),
         branch: str(repo.branch),
-        commit: shortSha(repo.commit),
+        commit: headCommit,
         url: str(repo.url),
       },
       current: { phase: currentPhase, wave: currentWave },
@@ -812,11 +1032,15 @@
       pipeline: pipeline,
       tickets: tickets,
       reviews: reviews,
+      activity: activityOf(phases, currentPhase, currentWave, headCommit, updatedAt),
       parity: normalizeParity(src),
-      telemetry: normalizeTelemetry(src),
+      telemetry: telemetry,
+      cost: normalizeCost(src, telemetry, workers),
       metrics: {
         rustTests: rustTests,
         golden: golden,
+        e2e: ratio(metrics.e2eChecks),
+        localShare: localShare,
         findingsClosed: closedReviews.length
           ? closedReviews.reduce(function (s, r) {
               return s + (r.closed || 0);

@@ -6,10 +6,10 @@ The site at `https://t3-rust.omaralex.dev` renders one JSON file. The migration 
 node rust/site/build.mjs                    # rust/status/progress.json, else data/progress.initial.json
 node rust/site/build.mjs --source file.json # any other file
 node rust/site/verify.mjs                   # build + headless Chrome checks, PNGs in /tmp/rust-site-preview
-                                            # (recomputes the total from dist/progress.json and checks every ledger row)
+                                            # (recomputes the total and the API cost equivalents from dist/progress.json)
 ```
 
-`dist/` is self-contained static output: `index.html` (prerendered, with the source JSON embedded), `styles.css`, `app.js`, `progress.json`, `favicon.svg`, `fonts/`, `CNAME`. It works from `file://` and from any static host. Over HTTP the page also fetches `progress.json` with `no-store` and re-renders if the deployed copy differs from the embedded one. That means you can refresh the data by replacing only `dist/progress.json`, without rebuilding.
+`dist/` is self-contained static output: `index.html` (prerendered, with the source JSON embedded), `styles.css`, `app.js`, `progress.json`, `favicon.svg`, `fonts/`, `CNAME`. It works from `file://` (as a snapshot) and from any static host. Over HTTP the page polls `progress.json` with `no-store` every 30 seconds while the tab is visible (and on the topbar refresh button), re-renders when the deployed copy differs, and notes a new `repo.commit`. A failed or unreadable fetch keeps the data on screen and the topbar says "Offline". That means you can refresh the data by replacing only `dist/progress.json`, without rebuilding.
 
 A file that is not valid JSON fails the build so stale numbers are never published. Anything else is tolerated: missing fields get defaults, unknown fields are ignored, and wrong types are treated as missing.
 
@@ -41,6 +41,7 @@ Every field is optional. The values below are examples.
         {
           "id": "1A",
           "status": "in_progress", // default: derived from its tickets
+          "closedAt": "2026-12-05T16:02:00Z", // optional; dates the wave in the activity log
           // optional; or top-level `review` / `review.previous` / `reviews[]` matched by id suffix (adversarial-1a → 1A)
           "review": {
             "id": "adversarial-1a",
@@ -48,6 +49,7 @@ Every field is optional. The values below are examples.
             "p0Closed": 2,
             "p1Closed": 8,
             "closedIn": ["770e461988"],
+            "closedAt": "2026-12-05T18:20:00Z", // optional; dates the review in the activity log
             "evidence": ["..."],
           },
           "tickets": [
@@ -90,6 +92,8 @@ Every field is optional. The values below are examples.
   "metrics": {
     "rustTests": { "passed": 1204, "total": 1250 },
     "goldenVectors": { "passed": 412, "total": 430 },
+    "e2eChecks": { "passed": 29, "total": 29 }, // live TS client vs Rust server
+    "localShare": 0.912, // optional; default: the Qwen4 share of Rust lines below
   },
 
   // Denominators: written by rust/scripts/sync-everdoc-counts.mjs, which replaces this key wholesale.
@@ -158,6 +162,41 @@ Every field is optional. The values below are examples.
     },
     "passes": { "wave-1a": { "…": "same fields as totals" } },
     "escalations": [{ "ticket": "F1-03", "lines": 13, "reason": "…" }],
+    // Subscription models, once their usage is measured. Absent = "Not metered in repo".
+    "frontier": [
+      { "model": "Claude Opus 5.5", "inputTokens": 0, "cacheReadTokens": 0, "outputTokens": 0 },
+    ],
+  },
+
+  // Optional. Defaults: the published list prices below, USD per 1M tokens. Entries override by `model`.
+  "pricing": {
+    "rates": [
+      {
+        "model": "Qwen4-35B-A3B", // matches workers[].model
+        "input": 0.06,
+        "cacheRead": 0.003,
+        "output": 0.36,
+        "source": "OpenRouter list price for qwen/qwen4-35b-a3b",
+        "url": "https://openrouter.ai/qwen/qwen4-35b-a3b",
+      },
+      {
+        "model": "Claude Opus 5.5",
+        "input": 4,
+        "cacheRead": 0.2,
+        "output": 20,
+        "source": "…",
+        "url": "…",
+      },
+      {
+        "model": "Claude Sonnet 5.5",
+        "input": 2,
+        "cacheRead": 0.1,
+        "output": 10,
+        "source": "…",
+        "url": "…",
+      },
+    ],
+    "subscriptions": ["Gemini 4 Neon", "Claude Opus 5.5", "Claude Sonnet 5.5"],
   },
 
   "cadence": {
@@ -178,7 +217,9 @@ Every field is optional. The values below are examples.
 - **Phases** `F0`–`F5` are always shown in order, even if absent, with default titles and weights (5 / 30 / 20 / 20 / 20 / 5). Phases are merged by `id`. Extra ids are appended after `F5`. Weights only appear as a "planning estimate".
 - **Steps** (roadmap milestones) are a phase's waves plus each wave's review, or its deliverables when it has no waves. A wave whose status is `done` but whose review is not shows as open (`[~]`). Review-fix tickets whose id starts with `R` + the wave id (`R1A-A`) are listed under that review.
 - **Rust tests** and **golden vectors** come from `metrics`, else the sum of the ticket-level `tests` and `golden` values. With neither, the KPI shows "—" and says no run has been reported.
-- **Qwen4 share** is `totals.rustLinesByPiWorkers` ÷ (`rustLinesByPiWorkers` + `rustLinesByCoordinator`). Generated lines are shown apart.
+- **Qwen4 share** is `totals.rustLinesByPiWorkers` ÷ (`rustLinesByPiWorkers` + `rustLinesByCoordinator`). Generated lines are shown apart. The "Local Rust" KPI shows `metrics.localShare` when set, else this share.
+- **Activity** lists the current wave, then every closed wave, review and wave-less phase, newest first, each with its closing commit. A step shows a time only from its own `closedAt`, or `updatedAt` for the step whose commits include `repo.commit`; nothing else is dated.
 - **Tokens** come only from `telemetry`. Prompt cache hit is `cacheReadTokens` ÷ (`cacheReadTokens` + `inputTokens`), the same definition as the per-ticket `promptCacheHitRatio`. Models without telemetry show "Not metered in repo", never an estimate.
+- **Token volume & API equivalent** prices tokens only at their own model's rate, never another model's. `telemetry.totals` is the local workers' usage, so it is priced at the `pricing.rates` entry whose `model` equals the local `workers[].model` (by default the hosted Qwen4-35B-A3B list price: $0.06 input, $0.003 cache read, $0.36 output per 1M; Phase 1's 91,444,450 tokens come to $0.82). The bill is (`inputTokens` × input + `cacheReadTokens` × cacheRead + `outputTokens` × output) ÷ 1M. With no rate for that model, no dollar figure is shown. `reasoningTokens` is not a term: `pi` reports it as a subset of `outputTokens`, so adding it would charge it twice. Cache writes are not recorded and are left out; electricity and hardware are not metered. Each `pricing.subscriptions` model is labelled "Subscription (frontier)" and priced at its own Claude rate only from a matching `telemetry.frontier` entry; until then it reads "Not metered in repo". Amounts under half a cent read "<$0.01", so the page never shows "$0".
 - **Crates** inherit their status from their phase unless they set `status`. Crate `col`/`row`/`colSpan`/`rowSpan` place a block on the 3-column, 5-row section drawing. An extra crate without a position is skipped.
 - Every string is HTML-escaped before rendering, and the embedded copy escapes `<`.
