@@ -838,6 +838,99 @@ const record = (name: string, detail: string, ok: boolean, why = "assertion fail
   else fail(name, why);
 };
 
+const sessionStateCodec = Schema.toCodecJson(authContracts.AuthSessionState);
+const sessionState = async (port: number, token?: string) => {
+  const response = await httpRequest("GET", `${baseUrl(port)}/api/auth/session`, {
+    headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+  });
+  return {
+    status: response.status,
+    headers: response.headers,
+    state: Schema.decodeUnknownSync(sessionStateCodec)(JSON.parse(response.body)) as any,
+  };
+};
+const postJson = (port: number, path: string, token: string, body: Json | undefined) => {
+  const text = body === undefined ? "" : JSON.stringify(body);
+  return httpRequest("POST", `${baseUrl(port)}${path}`, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(text)),
+    },
+    body: text,
+  });
+};
+// Polls the environment descriptor until the server listens.
+const waitListening = async (child: NodeChildProcess.ChildProcess, port: number) => {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`server exited before listening (code=${child.exitCode})`);
+    }
+    try {
+      const response = await httpRequest("GET", `${baseUrl(port)}/.well-known/t3/environment`);
+      if (response.status === 200) return;
+    } catch {
+      // Not listening yet.
+    }
+    await sleep(100);
+  }
+  throw new Error("server did not listen within 60s");
+};
+// A session minted by the TS server code itself: the real PayloadSigner over the signing key the
+// Rust server persisted, and the real AuthSessionRepository writing the auth_sessions row.
+const mintTsSession = async (scopes: ReadonlyArray<string>) => {
+  const PayloadSigner = await repoModule("apps/server/src/auth/PayloadSigner.ts");
+  const AuthSessions = await repoModule("apps/server/src/persistence/AuthSessions.ts");
+  const key = NodeFS.readFileSync(NodePath.join(userDataDir, "secrets", "server-signing-key.bin"));
+  const sessionId = NodeCrypto.randomUUID();
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60 * 60 * 1000;
+  const claims = {
+    v: 1,
+    kind: "session",
+    sid: sessionId,
+    sub: "smoke-ts-browser",
+    scopes,
+    method: "bearer-access-token",
+    iat: issuedAt,
+    exp: expiresAt,
+  };
+  const token = await Effect.runPromise(
+    Effect.gen(function* () {
+      const signer = yield* PayloadSigner.fromSecret(new Uint8Array(key));
+      const sessions = yield* AuthSessions.AuthSessionRepository;
+      yield* sessions.create({
+        sessionId,
+        subject: claims.sub,
+        scopes,
+        method: claims.method,
+        client: {
+          label: "TS smoke client",
+          ipAddress: null,
+          userAgent: null,
+          deviceType: "unknown",
+          os: null,
+          browser: null,
+        },
+        issuedAt: DateTime.makeUnsafe(issuedAt),
+        expiresAt: DateTime.makeUnsafe(expiresAt),
+      });
+      const payload = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
+      return `${payload}.${yield* signer.sign(payload)}`;
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          AuthSessions.layer.pipe(Layer.provide(NodeSqliteClient.layer({ filename: dbPath }))),
+          Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
+        ),
+      ),
+      Effect.scoped,
+    ),
+  );
+  return { sessionId, token: token as string };
+};
+
 const settingsCodec = Schema.toCodecJson(settingsContracts.ServerSettings);
 const serverConfigCodec = Schema.toCodecJson(serverContracts.ServerConfig);
 const expectedSettings = wire(
@@ -1417,6 +1510,8 @@ try {
     }),
   );
 
+  const narrowBefore = await sessionState(port, narrowAccessToken.access_token);
+
   // A second server on the same state directory must refuse with exit code 78.
   const secondPort = await freePort();
   const secondServer = await spawnServer(secondPort);
@@ -1430,6 +1525,161 @@ try {
   const firstExit = await waitExit(firstServer, 15_000);
   await attempt("SIGTERM clean shutdown", "first server exits 0 within 15s", () =>
     Promise.resolve(firstExit === 0),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Wave 2B: auth sessions persist in statev2.sqlite and share the TS token format.
+  // ---------------------------------------------------------------------------
+  const tsSession = await mintTsSession([authContracts.AuthOrchestrationReadScope]);
+  const restartPort = await freePort();
+  const restartedServer = await spawnServer(restartPort);
+  await waitListening(restartedServer, restartPort);
+
+  const narrowAfter = await sessionState(restartPort, narrowAccessToken.access_token);
+  record(
+    "auth session survives a restart",
+    "GET /api/auth/session with the pre-restart bearer: AuthSessionState, authenticated, same sessionId and scopes, no-store",
+    narrowBefore.state.authenticated === true &&
+      narrowAfter.status === 200 &&
+      narrowAfter.state.authenticated === true &&
+      narrowAfter.state.sessionId === narrowBefore.state.sessionId &&
+      eqJson(narrowAfter.state.scopes, [authContracts.AuthOrchestrationReadScope]) &&
+      narrowAfter.headers["cache-control"] === "no-store",
+    `before=${JSON.stringify(narrowBefore.state)} after=${JSON.stringify(narrowAfter.state)}`,
+  );
+  const restoredTicket = await mintTicket(restartPort, narrowAccessToken.access_token);
+  await withClient(restartPort, Redacted.value(restoredTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      yield* client["server.getConfig"]({});
+      check("restored session opens a socket", "a ticket minted after the restart runs server.getConfig");
+    }),
+  );
+
+  const anonymous = await sessionState(restartPort);
+  record(
+    "GET /api/auth/session anonymous",
+    "no credential: AuthSessionState with authenticated false and no session fields",
+    anonymous.status === 200 &&
+      anonymous.state.authenticated === false &&
+      !("sessionId" in anonymous.state),
+    JSON.stringify(anonymous.state),
+  );
+
+  const tsState = await sessionState(restartPort, tsSession.token);
+  record(
+    "TS-minted session accepted",
+    "a token the TS PayloadSigner signed for a row the TS AuthSessionRepository wrote authenticates on Rust",
+    tsState.state.authenticated === true &&
+      tsState.state.sessionId === tsSession.sessionId &&
+      eqJson(tsState.state.scopes, [authContracts.AuthOrchestrationReadScope]),
+    JSON.stringify(tsState.state),
+  );
+
+  // A full-scope exchange replaces the desktop-bootstrap session (not the TS browser session).
+  const fullAfterRestart = await exchangeToken(restartPort);
+  const replacedNarrow = await sessionState(restartPort, narrowAccessToken.access_token);
+  record(
+    "replaced session unauthenticated",
+    "after a new desktop-bootstrap exchange the old bearer reads authenticated: false",
+    replacedNarrow.state.authenticated === false,
+    JSON.stringify(replacedNarrow.state),
+  );
+
+  const selfRevoke = await postJson(restartPort, "/api/auth/clients/revoke", fullAfterRestart.access_token, {
+    sessionId: (await sessionState(restartPort, fullAfterRestart.access_token)).state.sessionId,
+  });
+  record(
+    "revoking the own session is forbidden",
+    "POST /api/auth/clients/revoke with the caller's session id -> 403",
+    selfRevoke.status === 403,
+    `status=${selfRevoke.status} body=${selfRevoke.body}`,
+  );
+
+  const tsTicket = await mintTicket(restartPort, tsSession.token);
+  await withClient(restartPort, Redacted.value(tsTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const firstItem = yield* Deferred.make();
+      const streamFiber = yield* Effect.forkChild(
+        client["subscribeServerConfig"]({}).pipe(
+          Stream.runForEach(() => Deferred.succeed(firstItem, undefined).pipe(Effect.asVoid)),
+        ),
+      );
+      // A refused stream never yields; fail the check instead of waiting forever.
+      yield* Deferred.await(firstItem).pipe(Effect.timeout("10 seconds"));
+      const revoke = yield* Effect.promise(() =>
+        postJson(restartPort, "/api/auth/clients/revoke", fullAfterRestart.access_token, {
+          sessionId: tsSession.sessionId,
+        }),
+      );
+      const result = decodeWith(environmentHttp.AuthClientSessionRevokeResult, revoke.body);
+      record(
+        "POST /api/auth/clients/revoke",
+        "revokes another client's session: AuthClientSessionRevokeResult { revoked: true }, no-store",
+        revoke.status === 200 && result.revoked === true && revoke.headers["cache-control"] === "no-store",
+        `status=${revoke.status} body=${revoke.body}`,
+      );
+      const outcome = yield* Fiber.join(streamFiber).pipe(
+        Effect.exit,
+        Effect.map((exit: any) => (Exit.isFailure(exit) ? "failed" : "ended")),
+        Effect.race(Effect.sleep("5 seconds").pipe(Effect.as("still-open"))),
+      );
+      record(
+        "revoke route closes the client's socket",
+        "the revoked TS session's open subscribeServerConfig stream fails within 5s",
+        outcome === "failed",
+        `outcome=${outcome}`,
+      );
+    }),
+  );
+  const revokedTsState = await sessionState(restartPort, tsSession.token);
+  const revokedTicket = await httpRequest("POST", `${baseUrl(restartPort)}/api/auth/websocket-ticket`, {
+    headers: { authorization: `Bearer ${tsSession.token}`, "content-length": "0" },
+  });
+  record(
+    "revoked session refused",
+    "the revoked token reads authenticated: false and gets 401 at /api/auth/websocket-ticket",
+    revokedTsState.state.authenticated === false && revokedTicket.status === 401,
+    `state=${JSON.stringify(revokedTsState.state)} ticket=${revokedTicket.status}`,
+  );
+  // The reverse direction: the TS repository reads the row Rust wrote for the full session.
+  const fullSessionId = (await sessionState(restartPort, fullAfterRestart.access_token)).state.sessionId;
+  const tsReadOfRustRow: any = await Effect.runPromise(
+    Effect.gen(function* () {
+      const AuthSessions = yield* Effect.promise(() =>
+        repoModule("apps/server/src/persistence/AuthSessions.ts"),
+      );
+      return yield* Effect.gen(function* () {
+        const sessions = yield* AuthSessions.AuthSessionRepository;
+        return yield* sessions.getById({ sessionId: fullSessionId });
+      }).pipe(
+        Effect.provide(
+          AuthSessions.layer.pipe(Layer.provide(NodeSqliteClient.layer({ filename: dbPath }))),
+        ),
+      );
+    }).pipe(Effect.scoped),
+  );
+  record(
+    "TS reads the Rust session row",
+    "AuthSessionRepository.getById decodes the auth_sessions row Rust wrote: same subject, method and scopes",
+    tsReadOfRustRow?._tag === "Some" &&
+      tsReadOfRustRow.value.subject === "desktop-bootstrap" &&
+      tsReadOfRustRow.value.method === "bearer-access-token" &&
+      tsReadOfRustRow.value.revokedAt === null &&
+      tsReadOfRustRow.value.scopes.includes(authContracts.AuthAccessWriteScope),
+    JSON.stringify(tsReadOfRustRow),
+  );
+  const revokeOthers = await postJson(
+    restartPort,
+    "/api/auth/clients/revoke-others",
+    fullAfterRestart.access_token,
+    undefined,
+  );
+  record(
+    "POST /api/auth/clients/revoke-others",
+    "AuthOtherClientSessionsRevokeResult; nothing else is active, so revokedCount 0",
+    revokeOthers.status === 200 &&
+      decodeWith(environmentHttp.AuthOtherClientSessionsRevokeResult, revokeOthers.body).revokedCount === 0,
+    `status=${revokeOthers.status} body=${revokeOthers.body}`,
   );
 } catch (cause) {
   fail("e2e", cause instanceof Error ? (cause.stack ?? cause.message) : String(cause));

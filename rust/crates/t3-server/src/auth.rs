@@ -319,7 +319,7 @@ fn session_from_row(row: &AuthSessionRow) -> AuthSessionRecord {
         scopes: row
             .scopes
             .iter()
-            .filter_map(|scope| serde_json::from_str(scope).ok())
+            .filter_map(|scope| scope_from_text(scope))
             .collect(),
         method: session_method_from_text(&row.method),
         issued_at_ms: epoch_millis(&row.issued_at),
@@ -339,7 +339,7 @@ fn pairing_link_from_row(row: &AuthPairingLinkRow) -> AuthPairingLinkRecord {
         scopes: row
             .scopes
             .iter()
-            .filter_map(|scope| serde_json::from_str(scope).ok())
+            .filter_map(|scope| scope_from_text(scope))
             .collect(),
         subject: row.subject.clone(),
         label: row.label.clone(),
@@ -367,11 +367,20 @@ fn sqlite<T>(result: Result<T, SqliteError>) -> Result<T, SessionRepositoryError
     result.map_err(|error| SessionRepositoryError::Storage(error.to_string()))
 }
 
+/// The scope literals the `scopes` JSON array column holds, e.g. `orchestration:read`.
 fn scope_texts(scopes: &[AuthEnvironmentScope]) -> Vec<String> {
     scopes
         .iter()
-        .filter_map(|scope| serde_json::to_string(scope).ok())
+        .filter_map(|scope| match serde_json::to_value(scope) {
+            Ok(serde_json::Value::String(text)) => Some(text),
+            _ => None,
+        })
         .collect()
+}
+
+/// A scope literal from the column; an unknown literal is dropped, granting nothing.
+fn scope_from_text(text: &str) -> Option<AuthEnvironmentScope> {
+    serde_json::from_value(serde_json::Value::String(text.to_owned())).ok()
 }
 
 fn session_method_text(method: ServerAuthSessionMethod) -> &'static str {
@@ -584,6 +593,45 @@ mod tests {
                 .authenticate_bearer(&first.access_token, 1_767_225_600_300)
                 .is_err(),
             "case the replaced token is refused"
+        );
+    }
+
+    #[test]
+    fn the_scopes_column_holds_the_ts_json_array_both_ways() {
+        let db = database();
+        let store = credential_store(&db);
+        let issued = store
+            .exchange_bootstrap_token(
+                "bootstrap",
+                Some(&[AuthEnvironmentScope::OrchestrationRead]),
+                1_767_225_600_000,
+            )
+            .expect("the exchange");
+        let conn = rusqlite::Connection::open(&db.1).expect("open");
+        let stored: String = conn
+            .query_row("SELECT scopes FROM auth_sessions", [], |row| row.get(0))
+            .expect("the stored scopes");
+        assert_eq!(
+            stored, r#"["orchestration:read"]"#,
+            "case the column TS reads"
+        );
+
+        // A row the TS AuthSessionRepository wrote reads back with its scopes.
+        conn.execute(
+            "UPDATE auth_sessions SET scopes = '[\"orchestration:read\",\"orchestration:operate\"]'",
+            [],
+        )
+        .expect("rewrite the row");
+        let session = store
+            .authenticate_bearer(&issued.access_token, 1_767_225_600_100)
+            .expect("the session");
+        assert_eq!(
+            session.scopes,
+            [
+                AuthEnvironmentScope::OrchestrationRead,
+                AuthEnvironmentScope::OrchestrationOperate
+            ],
+            "case the scopes TS wrote"
         );
     }
 }
