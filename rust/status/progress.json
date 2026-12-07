@@ -2,15 +2,15 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-07T05:07:48Z",
+  "updatedAt": "2026-12-07T06:39:22Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "b4b9c124bb"
+    "commit": "2cc0a99670"
   },
   "current": {
-    "phase": "F2"
+    "phase": "F3"
   },
   "phases": [
     {
@@ -756,7 +756,7 @@
     },
     {
       "id": "F2",
-      "status": "in_progress",
+      "status": "done",
       "waves": [
         {
           "id": "2A",
@@ -860,8 +860,31 @@
           "closedAt": "2026-12-07T05:07:48Z",
           "review": {
             "id": "adversarial-2b",
-            "status": "pending",
-            "reviewer": "Gemini 4 Neon (cross-provider)"
+            "status": "done",
+            "reviewer": "Gemini 4 Neon (cross-provider)",
+            "reviewedCommit": "733872c57c",
+            "p0Closed": 5,
+            "p1Closed": 7,
+            "p2Closed": 2,
+            "sectionCClosed": 3,
+            "closedIn": [
+              "4ca1d6e035",
+              "ec6ae60860",
+              "f75a5df063",
+              "fe29ee3f7b",
+              "275e6c08ec",
+              "27d81c4f10",
+              "2cc0a99670"
+            ],
+            "evidence": [
+              "5 P0 + 7 P1 + 2 P2 + 3 Section C closed, each proven by a regression test and 18 new live E2E checks (76/76 against the live binary)",
+              "P0: DPoP-bound sessions (stored proof_key_thumbprint, dpop-access-token, or a jkt ticket claim) and mcp-client sessions fail closed with 401 invalid_credential on /api/auth/*, ticket mint and /ws, because this server verifies no DPoP proofs; checkpoint refs are validated to refs/t3/orchestration-v2/checkpoints/ and passed after --end-of-options (from = --output=... writes no file); dispatch allocates event and effect ids separately (thread.delete: 1 event + 4 effects); projects.mutate publishes project.updated/project.removed at the committed sequence and replays them on afterSequence resume",
+              "P1: revoke routes answer invalid_credential for a bad token, Bearer is case-insensitive, /api/auth/session reports the stored sessionMethod, revoke payloads decode AuthSessionId, revoking a DPoP session removes its trusted device and sibling sessions (revoke-others removes other devices and unspent links), /ws stamps last_connected_at; project event correlation/causation ids bind as plain SQL text or NULL, faviconPath: null clears the favicon, project.update rejects another project's workspaceRoot; getThreadProjection returns inherited parent items plus the turn-item:fork divider and equals the TS ProjectionStore on a live fork (a missing fork source fails like TS, dispatch still plans without fork history); unsupported commands such as thread.fork reject before threadId and store no receipt; EffectWorker never dead-letters a starting run at max attempts and settles an already-inactive interrupt as succeeded; diffs decode lossily; apply_run keeps delegatedCompletion and restartCancelledBackgroundWork, thread.settled queues pending_settle_scripts, events for a missing thread are ignored",
+              "P2: SecretReference needs trimmed non-empty provider and reference; the stored thread payload omits null pullRequests and opens (the reported unreadSince field does not exist in the TS schema, so the real optional-key gap was closed instead)",
+              "Section C: provider-thread reads use a rowid UNION so EXPLAIN QUERY PLAN never scans the table; shell streams drop deltas at or below the snapshot/replay high-water mark and answer a lagged receiver with snapshot-required (httpSnapshotFallback) or a fresh snapshot; the checkpoint temp index lives in an O_EXCL 0700 directory named with an atomic counter",
+              "E2E: 76/76 checks against the live binary, 18 new; against the pre-fix binary 9 of them failed and the run aborted on faviconPath: null before the rest"
+            ],
+            "closedAt": "2026-12-07T06:39:22Z"
           },
           "tickets": [
             {
@@ -942,7 +965,9 @@
           ]
         }
       ],
-      "summary": "Wave 2B: persistent auth, outbox worker, git checkpoints, live dispatch and shell deltas; review 2B pending."
+      "summary": "Phase 2 sealed: live dispatch, outbox, checkpoints, persistent auth and shell deltas pass 384 Rust tests and a 76-check E2E against the real TS client, after adversarial reviews 2A and 2B closed 10 P0 + 15 P1.",
+      "weight": 20,
+      "commit": "2cc0a99670"
     },
     {
       "id": "F3",
@@ -993,17 +1018,17 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 350,
-      "total": 350
+      "passed": 384,
+      "total": 384
     },
     "goldenVectors": {
       "passed": 15247,
       "total": 15247
     },
-    "localShare": 0.904,
+    "localShare": 0.908,
     "e2eChecks": {
-      "passed": 59,
-      "total": 59,
+      "passed": 76,
+      "total": 76,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     }
   },
@@ -1015,15 +1040,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 350,
-    "rustTestBinaries": 38,
+    "rustTestsPassing": 384,
+    "rustTestBinaries": 39,
     "goldenFixtureFiles": 21,
     "goldenFixtureFilesVerified": 21,
     "goldenCasesVerified": 15247,
-    "rustLinesInCrates": 57245,
-    "rustLinesByPiWorkers": 49031,
-    "rustLinesByCoordinator": 5195,
-    "piShareOfRustLines": 0.904,
+    "rustLinesInCrates": 60160,
+    "rustLinesByPiWorkers": 51903,
+    "rustLinesByCoordinator": 5238,
+    "piShareOfRustLines": 0.908,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -1562,6 +1587,58 @@
         "modelMs": 2993013,
         "lastExitCode": 0,
         "cacheHitRatio": 0.971
+      },
+      "R2B-AUTH": {
+        "attempts": 1,
+        "turns": 59,
+        "toolCalls": 65,
+        "inputTokens": 97550,
+        "outputTokens": 31970,
+        "cacheReadTokens": 3975040,
+        "reasoningTokens": 10997,
+        "wallSeconds": 1365,
+        "modelMs": 1091260,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.976
+      },
+      "R2B-GIT-OUTBOX": {
+        "attempts": 1,
+        "turns": 37,
+        "toolCalls": 41,
+        "inputTokens": 55293,
+        "outputTokens": 20489,
+        "cacheReadTokens": 1380608,
+        "reasoningTokens": 8943,
+        "wallSeconds": 935,
+        "modelMs": 808540,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.961
+      },
+      "R2B-ORCH": {
+        "attempts": 1,
+        "turns": 57,
+        "toolCalls": 63,
+        "inputTokens": 68929,
+        "outputTokens": 21387,
+        "cacheReadTokens": 2326624,
+        "reasoningTokens": 8422,
+        "wallSeconds": 972,
+        "modelMs": 852604,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.971
+      },
+      "R2B-RPC-BUS": {
+        "attempts": 1,
+        "turns": 118,
+        "toolCalls": 124,
+        "inputTokens": 200147,
+        "outputTokens": 78006,
+        "cacheReadTokens": 6921120,
+        "reasoningTokens": 37862,
+        "wallSeconds": 2001,
+        "modelMs": 1639431,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.972
       }
     },
     "passes": {
@@ -1681,19 +1758,32 @@
         "workerWallSecondsSum": 21492,
         "waveWallSeconds": 8130,
         "circuitBreakerTrips": 1
+      },
+      "review-2b": {
+        "tickets": 4,
+        "attempts": 4,
+        "turns": 271,
+        "toolCalls": 293,
+        "inputTokens": 421919,
+        "outputTokens": 151852,
+        "reasoningTokens": 66224,
+        "cacheReadTokens": 14603392,
+        "workerWallSecondsSum": 5273,
+        "waveWallSeconds": 2042,
+        "circuitBreakerTrips": 0
       }
     },
     "totals": {
-      "tickets": 41,
-      "attempts": 46,
-      "turns": 4165,
-      "toolCalls": 4483,
-      "inputTokens": 6997376,
-      "outputTokens": 2308884,
-      "reasoningTokens": 1118114,
-      "cacheReadTokens": 236708832,
-      "workerWallSecondsSum": 87343,
-      "waveWallSeconds": 34187,
+      "tickets": 45,
+      "attempts": 50,
+      "turns": 4436,
+      "toolCalls": 4776,
+      "inputTokens": 7419295,
+      "outputTokens": 2460736,
+      "reasoningTokens": 1184338,
+      "cacheReadTokens": 251312224,
+      "workerWallSecondsSum": 92616,
+      "waveWallSeconds": 36229,
       "circuitBreakerTrips": 2
     },
     "escalations": [
@@ -1796,6 +1886,11 @@
         "ticket": "F2-08",
         "lines": 6,
         "reason": "wave 2A presentedShellRunId dropped the NOT before isSilentShellRun(earlier), found by the transcript replay; the 2A lifecycle test had encoded it"
+      },
+      {
+        "ticket": "R2B-RPC-BUS",
+        "lines": 43,
+        "reason": "a missing fork source failed TS getThreadProjection but read as local-only in Rust (found by the live TS-vs-Rust fork differential); dispatch keeps the lenient read like TS getThreadRecords; clippy size limits"
       }
     ],
     "sccache": {
@@ -1838,83 +1933,32 @@
     }
   },
   "review": {
-    "id": "adversarial-2a",
+    "id": "adversarial-2b",
     "status": "done",
     "reviewer": "Gemini 4 Neon (cross-provider)",
-    "reviewedCommit": "c31844e34d",
+    "reviewedCommit": "733872c57c",
     "p0Closed": 5,
-    "p1Closed": 8,
-    "p2Closed": 5,
-    "sectionCClosed": 2,
+    "p1Closed": 7,
+    "p2Closed": 2,
+    "sectionCClosed": 3,
     "closedIn": [
-      "82458a2dd3",
-      "11595018b6",
-      "91f00c342b",
-      "0b2fb6dcd6",
-      "54e90dcbf8",
-      "7312b06ec4",
-      "aa6406a906"
+      "4ca1d6e035",
+      "ec6ae60860",
+      "f75a5df063",
+      "fe29ee3f7b",
+      "275e6c08ec",
+      "27d81c4f10",
+      "2cc0a99670"
     ],
     "evidence": [
-      "5 P0 + 8 P1 + 5 P2 + 2 Section C closed",
-      "P0: the sink projects every event the reducer emits (run attempts, nodes, checkpoint scopes, provider threads, visits), proven by a decide -> commit_command -> shell lifecycle test; turn item positions follow TurnItemPositionStore (moveToEnd, keepExisting, payload runId); search_text matches TS readableSearchText on 23 TS vectors; defer_start on an idle thread matches a new TS golden; subscribeShell ends after snapshot-required and resumes at the head with only the marker",
-      "P1: forked visibleItemCount reads the source thread across archive states; waiting cards by updatedAt; thread waits only on running runs; SubscribeShellPayload rejects null, negative and false; snooze rejects past wake times and pending approvals and allows automatic or limit-held queues (TS golden); mark-unread reads the presented run; inline work output uses the TS regex; effect-only commits and top-level availableAt",
-      "P2: envelope runId/nodeId/driver/providerInstanceId/rawEventId and opens.scoredAt keep null vs omitted; provider thread defaults reject scalars; thread-only snapshotSequence and no empty resolvedRepositoryIdentityRoots (TS golden regenerated through shellStreamItemsFromInitialSnapshot); omitIdleSubagents / omitOlderSettled trims match a TS golden and the live E2E; projection metadata updated_at takes the caller clock and the sink golden compares it exactly",
-      "Section C: provider thread rows read by thread id (EXPLAIN QUERY PLAN uses the thread index, no SCAN); commitRejectedCommand failures wrap as EventSinkWriteError with eventCount 0; count-schemas dedupes entries",
-      "E2E: 37/37 checks against the live binary, 4 new (snapshot-required Exit, resume at head, trims, invalid payloads Die)"
+      "5 P0 + 7 P1 + 2 P2 + 3 Section C closed, each proven by a regression test and 18 new live E2E checks (76/76 against the live binary)",
+      "P0: DPoP-bound sessions (stored proof_key_thumbprint, dpop-access-token, or a jkt ticket claim) and mcp-client sessions fail closed with 401 invalid_credential on /api/auth/*, ticket mint and /ws, because this server verifies no DPoP proofs; checkpoint refs are validated to refs/t3/orchestration-v2/checkpoints/ and passed after --end-of-options (from = --output=... writes no file); dispatch allocates event and effect ids separately (thread.delete: 1 event + 4 effects); projects.mutate publishes project.updated/project.removed at the committed sequence and replays them on afterSequence resume",
+      "P1: revoke routes answer invalid_credential for a bad token, Bearer is case-insensitive, /api/auth/session reports the stored sessionMethod, revoke payloads decode AuthSessionId, revoking a DPoP session removes its trusted device and sibling sessions (revoke-others removes other devices and unspent links), /ws stamps last_connected_at; project event correlation/causation ids bind as plain SQL text or NULL, faviconPath: null clears the favicon, project.update rejects another project's workspaceRoot; getThreadProjection returns inherited parent items plus the turn-item:fork divider and equals the TS ProjectionStore on a live fork (a missing fork source fails like TS, dispatch still plans without fork history); unsupported commands such as thread.fork reject before threadId and store no receipt; EffectWorker never dead-letters a starting run at max attempts and settles an already-inactive interrupt as succeeded; diffs decode lossily; apply_run keeps delegatedCompletion and restartCancelledBackgroundWork, thread.settled queues pending_settle_scripts, events for a missing thread are ignored",
+      "P2: SecretReference needs trimmed non-empty provider and reference; the stored thread payload omits null pullRequests and opens (the reported unreadSince field does not exist in the TS schema, so the real optional-key gap was closed instead)",
+      "Section C: provider-thread reads use a rowid UNION so EXPLAIN QUERY PLAN never scans the table; shell streams drop deltas at or below the snapshot/replay high-water mark and answer a lagged receiver with snapshot-required (httpSnapshotFallback) or a fresh snapshot; the checkpoint temp index lives in an O_EXCL 0700 directory named with an atomic counter",
+      "E2E: 76/76 checks against the live binary, 18 new; against the pre-fix binary 9 of them failed and the run aborted on faviconPath: null before the rest"
     ],
-    "previous": {
-      "id": "adversarial-1c",
-      "status": "done",
-      "p0Closed": 4,
-      "p1Closed": 7,
-      "closedIn": [
-        "984863263e",
-        "017441e0cf",
-        "0dadb28e88",
-        "3019e3bca1",
-        "625f378c76"
-      ],
-      "evidence": [
-        "4 P0 + 7 P1 closed",
-        "P0: revoked or expired sessions close open sockets; panicking handlers answer Die and free the id; fd3 socketpairs from Node deliver the envelope; the RNG fails closed",
-        "P1: one Ack per Chunk; number, string and notification ids never collide; one Exit per id; typed 401/400 auth bodies with no-store; %2E tickets; typed payloads; serverVersion 0.1.14",
-        "Premise check: with each P0 fix reverted its regression tests fail (revocation 3/3, panic 2/2, socketpair and Node fd3 2/2)",
-        "E2E: 29/29 checks against the live binary, spawned over fd3 like the desktop app"
-      ],
-      "previous": {
-        "id": "adversarial-1b",
-        "status": "done",
-        "p0Closed": 4,
-        "p1Closed": 5,
-        "closedIn": [
-          "7b8ee405b0",
-          "6459fb6986",
-          "9809b1669e",
-          "17ad2b6b7f",
-          "525e20fb54",
-          "f4cbf2ed3e",
-          "6ec64da0ae",
-          "e291a50f3a",
-          "8f1dad9880",
-          "07592dfa4b",
-          "b5e18ee84d",
-          "3280e0e1a1",
-          "d807af32ec",
-          "8437e6275d",
-          "4083ed75b3"
-        ],
-        "evidence": [
-          "4 P0 + 5 P1 closed",
-          "P0 scopes: peerLinks.pairLink now requires access:write plus mcpClientScopes(access); the payload branches of git.preparePullRequestThread and git.runStackedAction are ported; undecodable payloads fail closed",
-          "P0 RPC: a missing payload, headers, value, error or defect decodes as in Effect 4.2; servers may send Request and ClientProtocolError",
-          "P0 SQLite: reader-less pools read on the writer; reader slots are RAII and cancel-safe; the shell thread index reads one snapshot",
-          "Premise check: the cancel-leak and torn-read regression tests fail 3/3 against the pre-fix pool and query and pass after",
-          "Goldens: DesktopBackendBootstrap vectors now use Schema.fromJsonString (null rejected); rpc_v4 lists the 4 webhook routes"
-        ]
-      }
-    },
-    "closedAt": "2026-12-07T02:10:07Z"
+    "closedAt": "2026-12-07T06:39:22Z"
   },
   "toolchain": {
     "rustc": "1.97.1",
