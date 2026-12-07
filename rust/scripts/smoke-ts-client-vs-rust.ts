@@ -201,6 +201,172 @@ const sampleTypes = (schema: unknown, seed: number, count: number) => {
 const PROJECT_IDS = ["project-alpha", "project-beta"];
 const THREAD_IDS = ["thread-one", "thread-two", "thread-three"];
 
+// thread-one: a running run waiting on a command approval; thread-two: a completed run;
+// thread-three (archived): a completed run.
+const RUN_STATE: ReadonlyArray<[string, "waiting" | "completed", number]> = [
+  ["thread-one", "waiting", 40],
+  ["thread-two", "completed", 50],
+  ["thread-three", "completed", 60],
+];
+const runStateEvents = () =>
+  RUN_STATE.flatMap(([threadId, status, second]) => {
+    const at = iso(second);
+    const done = status === "completed";
+    const runId = `run:${threadId}:1`;
+    const nodeId = `node:${threadId}:1`;
+    const attemptId = `attempt:${threadId}:1`;
+    const providerThreadId = `provider-thread:${threadId}`;
+    const turnId = `turn:${threadId}:1`;
+    const base = { threadId, occurredAt: at };
+    const item = (suffix: string, ordinal: number, fields: Record<string, Json>) => ({
+      ...base,
+      id: `event:${threadId}:item:${suffix}`,
+      type: "turn-item.updated",
+      runId,
+      nodeId,
+      payload: {
+        id: `item:${threadId}:${suffix}`,
+        threadId,
+        runId,
+        nodeId,
+        providerThreadId,
+        providerTurnId: turnId,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1_000_000 + ordinal,
+        status: done ? "completed" : "running",
+        title: null,
+        startedAt: at,
+        completedAt: done ? at : null,
+        updatedAt: at,
+        ...fields,
+      },
+    });
+    return [
+      {
+        ...base,
+        id: `event:${threadId}:provider-thread`,
+        type: "provider-thread.updated",
+        providerInstanceId: "codex",
+        payload: {
+          id: providerThreadId,
+          driver: "codex",
+          providerInstanceId: "codex",
+          providerSessionId: null,
+          appThreadId: threadId,
+          ownerNodeId: null,
+          nativeThreadRef: null,
+          nativeConversationHeadRef: null,
+          status: done ? "idle" : "active",
+          firstRunOrdinal: 1,
+          lastRunOrdinal: 1,
+          handoffIds: [],
+          forkedFrom: null,
+          createdAt: at,
+          updatedAt: at,
+        },
+      },
+      {
+        ...base,
+        id: `event:${threadId}:run`,
+        type: "run.created",
+        runId,
+        providerInstanceId: "codex",
+        payload: {
+          id: runId,
+          threadId,
+          ordinal: 1,
+          providerInstanceId: "codex",
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+          providerThreadId,
+          userMessageId: `message:${threadId}:1`,
+          rootNodeId: nodeId,
+          activeAttemptId: attemptId,
+          status,
+          queuePosition: null,
+          requestedAt: at,
+          startedAt: at,
+          completedAt: done ? at : null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      },
+      {
+        ...base,
+        id: `event:${threadId}:attempt`,
+        type: "run-attempt.created",
+        runId,
+        payload: {
+          id: attemptId,
+          runId,
+          attemptOrdinal: 1,
+          rootNodeId: nodeId,
+          providerInstanceId: "codex",
+          providerThreadId,
+          providerTurnId: turnId,
+          reason: "initial",
+          status: done ? "completed" : "running",
+          startedAt: at,
+          completedAt: done ? at : null,
+        },
+      },
+      {
+        ...base,
+        id: `event:${threadId}:turn`,
+        type: "provider-turn.updated",
+        nodeId,
+        payload: {
+          id: turnId,
+          providerThreadId,
+          nodeId,
+          runAttemptId: attemptId,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: done ? "completed" : "running",
+          startedAt: at,
+          completedAt: done ? at : null,
+          tokenUsage: { usedTokens: 2048, updatedAt: at },
+        },
+      },
+      item("user", 1, {
+        createdBy: "user",
+        creationSource: "web",
+        type: "user_message",
+        messageId: `message:${threadId}:1`,
+        inputIntent: "turn_start",
+        text: `Smoke request for ${threadId}`,
+        attachments: [],
+      }),
+      item("assistant", 2, {
+        type: "assistant_message",
+        messageId: `message:${threadId}:answer`,
+        text: `Smoke answer for ${threadId}`,
+        streaming: !done,
+      }),
+      ...(done
+        ? []
+        : [
+            {
+              ...base,
+              id: `event:${threadId}:request`,
+              type: "runtime-request.updated",
+              nodeId,
+              payload: {
+                id: `request:${threadId}:approval`,
+                nodeId,
+                providerTurnId: turnId,
+                nativeRequestRef: null,
+                kind: "command",
+                status: "pending",
+                responseCapability: { type: "live", providerSessionId: `session:${threadId}` },
+                createdAt: at,
+                resolvedAt: null,
+              },
+            },
+          ]),
+    ];
+  });
+
 const seedDatabase = async (dbPath: string) => {
   const storesLayer = Layer.mergeAll(
     ProjectStore.layer,
@@ -220,7 +386,8 @@ const seedDatabase = async (dbPath: string) => {
       const sql = yield* SqlClient.SqlClient;
 
       const sampledProjects = sampleTypes(appEvents.ApplicationProjectCreatedEvent, 700, 2);
-      if (sampledProjects.length !== 2) throw new Error("expected 2 sampled project.created events");
+      if (sampledProjects.length !== 2)
+        throw new Error("expected 2 sampled project.created events");
       for (const [index, event] of sampledProjects.entries()) {
         const projectId = PROJECT_IDS[index];
         const unsequenced = {
@@ -265,6 +432,15 @@ const seedDatabase = async (dbPath: string) => {
         yield* sql.withTransaction(projections.apply(threadEvent));
       }
 
+      // Run state on top of the thread rows, so the shell RPCs carry runs, attempts, provider
+      // threads and turns, items and a pending runtime request (the archived thread too).
+      const decodeEvent = Schema.decodeUnknownSync(
+        Schema.toCodecJson(v2.OrchestrationV2DomainEvent),
+      );
+      for (const event of runStateEvents()) {
+        yield* sql.withTransaction(projections.apply(decodeEvent(event)));
+      }
+
       const shells = yield* projects.listShells();
       const shellSnapshot = yield* projections.getShellSnapshot();
       const snapshotSequence = yield* eventStore.latestApplicationSequence;
@@ -298,6 +474,9 @@ let seeded: {
   threads: Json[];
   archivedThreads: Json[];
   snapshotSequence: number;
+  // What ws.ts answers for this database (ProjectEnrichmentService cold: repositoryIdentity null).
+  archivedShellSnapshot: Json;
+  subscribeShellSnapshot: Json;
 };
 
 try {
@@ -307,6 +486,23 @@ try {
     threads: encodeThreads(result.shellSnapshot.threads),
     archivedThreads: encodeThreads(result.shellSnapshot.archivedThreads),
     snapshotSequence: result.snapshotSequence,
+    archivedShellSnapshot: wire(
+      Schema.encodeUnknownSync(Schema.toCodecJson(v2.OrchestrationV2ArchivedShellSnapshot))({
+        schemaVersion: result.shellSnapshot.schemaVersion,
+        snapshotSequence: result.snapshotSequence,
+        projects: result.shells.map((shell: any) => ({ ...shell, repositoryIdentity: null })),
+        threads: result.shellSnapshot.archivedThreads,
+      }),
+    ),
+    subscribeShellSnapshot: wire(
+      Schema.encodeUnknownSync(Schema.toCodecJson(v2.OrchestrationV2ShellSnapshot))({
+        schemaVersion: result.shellSnapshot.schemaVersion,
+        snapshotSequence: result.snapshotSequence,
+        projects: result.shells.map((shell: any) => ({ ...shell, repositoryIdentity: null })),
+        threads: result.shellSnapshot.threads,
+        archivedThreads: [],
+      }),
+    ),
   };
   console.log(
     JSON.stringify(
@@ -322,17 +518,22 @@ try {
   );
   await attempt(
     "seed-counts",
-    "2 projects, 2 live threads, 1 archived thread, sequence > 0",
+    "2 projects, 2 live threads, 1 archived thread, sequence > 0, runs on every thread, 1 pending request",
     () =>
       Promise.resolve(
         seeded.projects.length === 2 &&
           seeded.threads.length === 2 &&
           seeded.archivedThreads.length === 1 &&
-          seeded.snapshotSequence > 0,
+          seeded.snapshotSequence > 0 &&
+          [...seeded.threads, ...seeded.archivedThreads].every(
+            (thread: any) => typeof thread.latestRunId === "string" && thread.itemCount === 2,
+          ) &&
+          seeded.threads.filter((thread: any) => thread.pendingRuntimeRequest !== null).length ===
+            1,
       ),
   );
 } catch (cause) {
-  fail("seed", cause instanceof Error ? cause.stack ?? cause.message : String(cause));
+  fail("seed", cause instanceof Error ? (cause.stack ?? cause.message) : String(cause));
 }
 
 if (seedOnly) {
@@ -462,7 +663,9 @@ const exchangeToken = async (port: number, scope?: string) => {
     throw new Error(`token exchange returned ${response.status}: ${response.body}`);
   }
   lastTokenHeaders = response.headers;
-  return Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthAccessTokenResult))(JSON.parse(response.body));
+  return Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthAccessTokenResult))(
+    JSON.parse(response.body),
+  );
 };
 
 const mintTicket = async (port: number, accessToken: string) => {
@@ -475,7 +678,9 @@ const mintTicket = async (port: number, accessToken: string) => {
   if (response.status !== 200) {
     throw new Error(`ticket mint returned ${response.status}: ${response.body}`);
   }
-  return Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthWebSocketTicketResult))(JSON.parse(response.body));
+  return Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthWebSocketTicketResult))(
+    JSON.parse(response.body),
+  );
 };
 
 const socketUrl = (port: number, ticket: string, encodeTicket = encodeURIComponent) =>
@@ -489,7 +694,13 @@ const encodeEveryByte = (value: string) =>
 
 // Raw frames for payloads the typed TS client refuses to encode; resolves once `expected`
 // Chunk/Exit messages arrived, the socket closed, or the timeout passed.
-const rawRpc = (port: number, ticket: string, frames: Json[], expected: number, timeoutMs = 5_000) =>
+const rawRpc = (
+  port: number,
+  ticket: string,
+  frames: Json[],
+  expected: number,
+  timeoutMs = 5_000,
+) =>
   new Promise<any[]>((resolve) => {
     const ws = new WebSocket(socketUrl(port, ticket));
     const received: any[] = [];
@@ -512,7 +723,8 @@ const rawRpc = (port: number, ticket: string, frames: Json[], expected: number, 
     ws.onmessage = (event) => {
       const parsed = JSON.parse(String(event.data));
       for (const message of Array.isArray(parsed) ? parsed : [parsed]) received.push(message);
-      if (received.filter((m) => m._tag === "Exit" || m._tag === "Chunk").length >= expected) done();
+      if (received.filter((m) => m._tag === "Exit" || m._tag === "Chunk").length >= expected)
+        done();
     };
     ws.onerror = done;
     ws.onclose = done;
@@ -600,21 +812,18 @@ try {
     }
     await sleep(250);
   }
-  await attempt(
-    "readiness-proof",
-    "proof verifies against desktopReadinessSecret",
-    () =>
-      Effect.runPromise(
-        Effect.gen(function* () {
-          const valid = yield* readiness.isValidDesktopReadinessProof(
-            desktopReadinessSecret,
-            challenge,
-            proof,
-          );
-          if (!valid) throw new Error(`proof mismatch for ${challenge}`);
-          return true;
-        }).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))),
-      ),
+  await attempt("readiness-proof", "proof verifies against desktopReadinessSecret", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const valid = yield* readiness.isValidDesktopReadinessProof(
+          desktopReadinessSecret,
+          challenge,
+          proof,
+        );
+        if (!valid) throw new Error(`proof mismatch for ${challenge}`);
+        return true;
+      }).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))),
+    ),
   );
 
   // Environment descriptor: decodes with the TS schema and reports the TS server version.
@@ -625,7 +834,10 @@ try {
       const response = await httpRequest("GET", `${baseUrl(port)}/.well-known/t3/environment`, {
         headers: { origin: "https://app.t3.codes" },
       });
-      const descriptor = decodeWith(environmentContracts.ExecutionEnvironmentDescriptor, response.body);
+      const descriptor = decodeWith(
+        environmentContracts.ExecutionEnvironmentDescriptor,
+        response.body,
+      );
       return (
         response.status === 200 &&
         descriptor.serverVersion === serverPackageVersion &&
@@ -667,7 +879,11 @@ try {
     "POST /oauth/token bad credential",
     "401 EnvironmentAuthInvalidError(invalid_credential) + no-store/no-cache",
     async () => {
-      const response = await formPost(port, "/oauth/token", exchangeFields({ subject_token: randomHex(32) }));
+      const response = await formPost(
+        port,
+        "/oauth/token",
+        exchangeFields({ subject_token: randomHex(32) }),
+      );
       const error = decodeWith(environmentHttp.EnvironmentAuthInvalidError, response.body);
       return (
         response.status === 401 &&
@@ -681,7 +897,11 @@ try {
     "POST /oauth/token bad scope",
     "400 EnvironmentRequestInvalidError(invalid_scope) + no-store/no-cache",
     async () => {
-      const response = await formPost(port, "/oauth/token", exchangeFields({ scope: "not:a-scope" }));
+      const response = await formPost(
+        port,
+        "/oauth/token",
+        exchangeFields({ scope: "not:a-scope" }),
+      );
       const error = decodeWith(environmentHttp.EnvironmentRequestInvalidError, response.body);
       return (
         response.status === 400 &&
@@ -695,7 +915,11 @@ try {
     "POST /oauth/token bad body",
     "a payload AuthTokenExchangeRequest rejects -> 400 with an empty body, like Effect HttpApi",
     async () => {
-      const response = await formPost(port, "/oauth/token", exchangeFields({ grant_type: "password" }));
+      const response = await formPost(
+        port,
+        "/oauth/token",
+        exchangeFields({ grant_type: "password" }),
+      );
       return response.status === 400 && response.body === "";
     },
   );
@@ -784,9 +1008,7 @@ try {
 
       // Streaming: the first event is the snapshot, carrying the same config getConfig returns.
       const firstEvents = [
-        ...(yield* Stream.runCollect(
-          client["subscribeServerConfig"]({}).pipe(Stream.take(1)),
-        )),
+        ...(yield* Stream.runCollect(client["subscribeServerConfig"]({}).pipe(Stream.take(1)))),
       ];
       const snapshotEvent = firstEvents[0];
       record(
@@ -795,7 +1017,10 @@ try {
         firstEvents.length === 1 &&
           snapshotEvent?.version === 1 &&
           snapshotEvent?.type === "snapshot" &&
-          eqJson(wire(Schema.encodeUnknownSync(serverConfigCodec)(snapshotEvent.config)), encodedConfig),
+          eqJson(
+            wire(Schema.encodeUnknownSync(serverConfigCodec)(snapshotEvent.config)),
+            encodedConfig,
+          ),
         `events=${firstEvents.map((event: any) => event?.type).join(",")}`,
       );
 
@@ -825,25 +1050,98 @@ try {
         `serverTime=${String(probe.serverTime)}`,
       );
 
-      // The shell snapshot RPCs are not ported yet: they must fail closed, not answer wrong data.
-      for (const method of [
+      // The client decodes each answer with the real TS schema; re-encode it to compare JSON.
+      const archived = yield* client["orchestration.getArchivedShellSnapshot"]({});
+      const archivedJson = wire(
+        Schema.encodeUnknownSync(Schema.toCodecJson(v2.OrchestrationV2ArchivedShellSnapshot))(
+          archived,
+        ),
+      );
+      record(
         "orchestration.getArchivedShellSnapshot",
-        "orchestration.subscribeShell",
-      ]) {
-        const call = method === "orchestration.subscribeShell"
-          ? Stream.runCollect(client[method]({}).pipe(Stream.take(1)))
-          : client[method]({});
-        const exit = yield* Effect.exit(call);
-        const defect = Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "";
-        record(
-          `${method} fails closed`,
-          "answered with a defect naming it unserved",
-          Exit.isFailure(exit) && defect.includes("not served by this server yet"),
-          `exit=${Exit.isFailure(exit) ? defect : "success"}`,
-        );
-      }
+        "decoded by OrchestrationV2ArchivedShellSnapshot and equal to the TS answer for the seeded database",
+        eqJson(archivedJson, seeded.archivedShellSnapshot),
+        `got ${JSON.stringify(archivedJson).slice(0, 400)}`,
+      );
+      const archivedThread: any = (archivedJson as any).threads?.[0];
+      record(
+        "getArchivedShellSnapshot run state",
+        "the archived thread carries its completed run and items",
+        archivedThread?.id === "thread-three" &&
+          archivedThread?.latestRunId === "run:thread-three:1" &&
+          archivedThread?.status === "completed" &&
+          archivedThread?.itemCount === 2,
+        `thread=${JSON.stringify(archivedThread)?.slice(0, 300)}`,
+      );
+
+      const shellItems = yield* Stream.runCollect(
+        client["orchestration.subscribeShell"]({ requestCompletionMarker: true }).pipe(
+          Stream.take(2),
+        ),
+      );
+      const [first, second]: any[] = Array.from(shellItems);
+      const snapshotJson =
+        first?.kind === "snapshot"
+          ? wire(
+              Schema.encodeUnknownSync(Schema.toCodecJson(v2.OrchestrationV2ShellSnapshot))(
+                first.snapshot,
+              ),
+            )
+          : null;
+      record(
+        "orchestration.subscribeShell snapshot",
+        "first item decodes as a snapshot equal to the TS answer, then { kind: synchronized }",
+        snapshotJson !== null &&
+          eqJson(snapshotJson, seeded.subscribeShellSnapshot) &&
+          eqJson(first.resolvedRepositoryIdentityRoots, []) &&
+          second?.kind === "synchronized",
+        `first=${JSON.stringify(snapshotJson)?.slice(0, 300)} second=${JSON.stringify(second)}`,
+      );
+      const waiting: any = (snapshotJson as any)?.threads?.find(
+        (thread: any) => thread.id === "thread-one",
+      );
+      record(
+        "subscribeShell run state",
+        "the waiting thread reports its run and pending command approval",
+        waiting?.status === "waiting" &&
+          waiting?.latestRunId === "run:thread-one:1" &&
+          waiting?.activityRunStatus === "waiting" &&
+          waiting?.pendingRuntimeRequest?.kind === "command",
+        `thread=${JSON.stringify({ status: waiting?.status, activeRunId: waiting?.activeRunId, latestRunId: waiting?.latestRunId, request: waiting?.pendingRuntimeRequest, activity: waiting?.activityRunStatus })}`,
+      );
+
+      // Interrupt the still-open shell stream after its snapshot, then keep using the socket.
+      const shellFirst = yield* Deferred.make();
+      const shellFiber = yield* Effect.forkChild(
+        client["orchestration.subscribeShell"]({}).pipe(
+          Stream.runForEach(() => Deferred.succeed(shellFirst, undefined).pipe(Effect.asVoid)),
+        ),
+      );
+      yield* Deferred.await(shellFirst);
+      const shellInterrupted = yield* Fiber.interrupt(shellFiber).pipe(
+        Effect.as("interrupted"),
+        Effect.race(Effect.sleep("5 seconds").pipe(Effect.as("timeout"))),
+      );
+      record(
+        "subscribeShell interrupt",
+        "open shell stream interrupted within 5s (Interrupt sent to the server)",
+        shellInterrupted === "interrupted",
+        `outcome=${String(shellInterrupted)}`,
+      );
+
+      // A method that is still unported must fail closed, not answer wrong data.
+      const unserved = yield* Effect.exit(
+        client["orchestration.getThreadFamily"]({ threadId: "thread-one" }),
+      );
+      const defect = Exit.isFailure(unserved) ? String(Cause.squash(unserved.cause)) : "";
+      record(
+        "orchestration.getThreadFamily fails closed",
+        "answered with a defect naming it unserved",
+        Exit.isFailure(unserved) && defect.includes("not served by this server yet"),
+        `exit=${Exit.isFailure(unserved) ? defect : "success"}`,
+      );
       yield* client["server.getConfig"]({});
-      check("server.getConfig after unserved calls", "same socket still answers");
+      check("server.getConfig after the shell streams", "same socket still answers");
     }),
   );
 
@@ -858,7 +1156,7 @@ try {
   });
   await attempt(
     "invalid payloads rejected",
-    "server.getConfig(null) and subscribeServerConfig({omitKeybindings: \"bad\"}) -> Die; {omitKeybindings: null} streams",
+    'server.getConfig(null) and subscribeServerConfig({omitKeybindings: "bad"}) -> Die; {omitKeybindings: null} streams',
     async () => {
       const messages = await rawRpc(
         port,
@@ -969,22 +1267,18 @@ try {
   const secondPort = await freePort();
   const secondServer = await spawnServer(secondPort);
   const secondExit = await waitExit(secondServer, 15_000);
-  await attempt(
-    "second server state-dir lock",
-    "same t3Home exits 78 within 15s",
-    () => Promise.resolve(secondExit === bootstrapContracts.SERVER_EXIT_CODE_STATE_DIR_OWNED),
+  await attempt("second server state-dir lock", "same t3Home exits 78 within 15s", () =>
+    Promise.resolve(secondExit === bootstrapContracts.SERVER_EXIT_CODE_STATE_DIR_OWNED),
   );
 
   // SIGTERM the first server; it must exit cleanly.
   process.kill(firstServer.pid, "SIGTERM");
   const firstExit = await waitExit(firstServer, 15_000);
-  await attempt(
-    "SIGTERM clean shutdown",
-    "first server exits 0 within 15s",
-    () => Promise.resolve(firstExit === 0),
+  await attempt("SIGTERM clean shutdown", "first server exits 0 within 15s", () =>
+    Promise.resolve(firstExit === 0),
   );
 } catch (cause) {
-  fail("e2e", cause instanceof Error ? cause.stack ?? cause.message : String(cause));
+  fail("e2e", cause instanceof Error ? (cause.stack ?? cause.message) : String(cause));
 } finally {
   killChildren();
   NodeFS.rmSync(t3Home, { recursive: true, force: true });
