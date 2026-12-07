@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-07T00:44:15Z",
+  "updatedAt": "2026-12-07T02:10:07Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
@@ -762,10 +762,34 @@
         {
           "id": "2A",
           "title": "Orchestrator core",
-          "status": "in_progress",
+          "status": "done",
           "review": {
             "id": "adversarial-2a",
-            "status": "pending"
+            "status": "done",
+            "reviewer": "Gemini 4 Neon (cross-provider)",
+            "reviewedCommit": "c31844e34d",
+            "p0Closed": 5,
+            "p1Closed": 8,
+            "p2Closed": 5,
+            "sectionCClosed": 2,
+            "closedIn": [
+              "82458a2dd3",
+              "11595018b6",
+              "91f00c342b",
+              "0b2fb6dcd6",
+              "54e90dcbf8",
+              "7312b06ec4",
+              "aa6406a906"
+            ],
+            "evidence": [
+              "5 P0 + 8 P1 + 5 P2 + 2 Section C closed",
+              "P0: the sink projects every event the reducer emits (run attempts, nodes, checkpoint scopes, provider threads, visits), proven by a decide -> commit_command -> shell lifecycle test; turn item positions follow TurnItemPositionStore (moveToEnd, keepExisting, payload runId); search_text matches TS readableSearchText on 23 TS vectors; defer_start on an idle thread matches a new TS golden; subscribeShell ends after snapshot-required and resumes at the head with only the marker",
+              "P1: forked visibleItemCount reads the source thread across archive states; waiting cards by updatedAt; thread waits only on running runs; SubscribeShellPayload rejects null, negative and false; snooze rejects past wake times and pending approvals and allows automatic or limit-held queues (TS golden); mark-unread reads the presented run; inline work output uses the TS regex; effect-only commits and top-level availableAt",
+              "P2: envelope runId/nodeId/driver/providerInstanceId/rawEventId and opens.scoredAt keep null vs omitted; provider thread defaults reject scalars; thread-only snapshotSequence and no empty resolvedRepositoryIdentityRoots (TS golden regenerated through shellStreamItemsFromInitialSnapshot); omitIdleSubagents / omitOlderSettled trims match a TS golden and the live E2E; projection metadata updated_at takes the caller clock and the sink golden compares it exactly",
+              "Section C: provider thread rows read by thread id (EXPLAIN QUERY PLAN uses the thread index, no SCAN); commitRejectedCommand failures wrap as EventSinkWriteError with eventCount 0; count-schemas dedupes entries",
+              "E2E: 37/37 checks against the live binary, 4 new (snapshot-required Exit, resume at head, trims, invalid payloads Die)"
+            ],
+            "closedAt": "2026-12-07T02:10:07Z"
           },
           "tickets": [
             {
@@ -831,7 +855,7 @@
           ]
         }
       ],
-      "summary": "Wave 2A: reducer, EventSink, shell RPCs and all three unions in Rust; review 2A is next."
+      "summary": "Wave 2A ported and hardened: review 2A closed 5 P0 + 8 P1 + 5 P2 + 2 C; reducer events now project and read back."
     },
     {
       "id": "F3",
@@ -882,17 +906,17 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 259,
-      "total": 259
+      "passed": 296,
+      "total": 296
     },
     "goldenVectors": {
-      "passed": 14046,
-      "total": 14046
+      "passed": 14073,
+      "total": 14073
     },
-    "localShare": 0.889,
+    "localShare": 0.893,
     "e2eChecks": {
-      "passed": 33,
-      "total": 33,
+      "passed": 37,
+      "total": 37,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     }
   },
@@ -904,15 +928,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 259,
-    "rustTestBinaries": 31,
-    "goldenFixtureFiles": 16,
-    "goldenFixtureFilesVerified": 16,
-    "goldenCasesVerified": 14046,
-    "rustLinesInCrates": 43417,
-    "rustLinesByPiWorkers": 35496,
-    "rustLinesByCoordinator": 4427,
-    "piShareOfRustLines": 0.889,
+    "rustTestsPassing": 296,
+    "rustTestBinaries": 33,
+    "goldenFixtureFiles": 17,
+    "goldenFixtureFilesVerified": 17,
+    "goldenCasesVerified": 14073,
+    "rustLinesInCrates": 46944,
+    "rustLinesByPiWorkers": 39033,
+    "rustLinesByCoordinator": 4700,
+    "piShareOfRustLines": 0.893,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -1333,6 +1357,58 @@
         "modelMs": 2188202,
         "lastExitCode": 0,
         "cacheHitRatio": 0.974
+      },
+      "R2A-CONTRACTS": {
+        "attempts": 1,
+        "turns": 62,
+        "toolCalls": 68,
+        "inputTokens": 93617,
+        "outputTokens": 28762,
+        "cacheReadTokens": 3129984,
+        "reasoningTokens": 8797,
+        "wallSeconds": 1448,
+        "modelMs": 1140071,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.971
+      },
+      "R2A-REDUCER": {
+        "attempts": 1,
+        "turns": 74,
+        "toolCalls": 80,
+        "inputTokens": 94501,
+        "outputTokens": 39577,
+        "cacheReadTokens": 4336320,
+        "reasoningTokens": 15372,
+        "wallSeconds": 1770,
+        "modelMs": 1646714,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.979
+      },
+      "R2A-SHELL": {
+        "attempts": 1,
+        "turns": 70,
+        "toolCalls": 71,
+        "inputTokens": 105046,
+        "outputTokens": 36150,
+        "cacheReadTokens": 4376928,
+        "reasoningTokens": 9257,
+        "wallSeconds": 1289,
+        "modelMs": 1204790,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.977
+      },
+      "R2A-SINK": {
+        "attempts": 1,
+        "turns": 206,
+        "toolCalls": 210,
+        "inputTokens": 248552,
+        "outputTokens": 78269,
+        "cacheReadTokens": 13930976,
+        "reasoningTokens": 26511,
+        "wallSeconds": 2531,
+        "modelMs": 2097693,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.982
       }
     },
     "passes": {
@@ -1426,19 +1502,32 @@
         "workerWallSecondsSum": 26236,
         "waveWallSeconds": 9649,
         "circuitBreakerTrips": 1
+      },
+      "review-2a": {
+        "tickets": 4,
+        "attempts": 4,
+        "turns": 412,
+        "toolCalls": 429,
+        "inputTokens": 541716,
+        "outputTokens": 182758,
+        "reasoningTokens": 59937,
+        "cacheReadTokens": 25774208,
+        "workerWallSecondsSum": 7038,
+        "waveWallSeconds": 2531,
+        "circuitBreakerTrips": 0
       }
     },
     "totals": {
-      "tickets": 32,
-      "attempts": 37,
-      "turns": 2765,
-      "toolCalls": 3030,
-      "inputTokens": 5008704,
-      "outputTokens": 1688797,
-      "reasoningTokens": 878907,
-      "cacheReadTokens": 148055936,
-      "workerWallSecondsSum": 58813,
-      "waveWallSeconds": 23526,
+      "tickets": 36,
+      "attempts": 41,
+      "turns": 3177,
+      "toolCalls": 3459,
+      "inputTokens": 5550420,
+      "outputTokens": 1871555,
+      "reasoningTokens": 938844,
+      "cacheReadTokens": 173830144,
+      "workerWallSecondsSum": 65851,
+      "waveWallSeconds": 26057,
       "circuitBreakerTrips": 1
     },
     "escalations": [
@@ -1511,6 +1600,16 @@
         "ticket": "F2-03",
         "lines": 2063,
         "reason": "circuit breaker: two pi attempts spent their sessions reading and wrote no code; the coordinator wrote the reducer"
+      },
+      {
+        "ticket": "R2A-SINK",
+        "lines": 205,
+        "reason": "P0-1 loop test written by the coordinator: the worker replayed golden decisions instead of the specified decide -> commit_command -> shell lifecycle; its out-of-scope thread.pull-request-link-updated writer (approximate PR key match) removed so that event still fails closed; sink golden now records the TestClock metadata instant instead of a wall-clock mask"
+      },
+      {
+        "ticket": "R2A-CONTRACTS",
+        "lines": 66,
+        "reason": "integration: subscribeShell wired to the shell lane's subscribe_shell_snapshot(conn, options, now) for omitIdleSubagents / omitOlderSettled, host clock shared with server.probe"
       }
     ],
     "sccache": {
@@ -1553,55 +1652,83 @@
     }
   },
   "review": {
-    "id": "adversarial-1c",
+    "id": "adversarial-2a",
     "status": "done",
-    "p0Closed": 4,
-    "p1Closed": 7,
+    "reviewer": "Gemini 4 Neon (cross-provider)",
+    "reviewedCommit": "c31844e34d",
+    "p0Closed": 5,
+    "p1Closed": 8,
+    "p2Closed": 5,
+    "sectionCClosed": 2,
     "closedIn": [
-      "984863263e",
-      "017441e0cf",
-      "0dadb28e88",
-      "3019e3bca1",
-      "625f378c76"
+      "82458a2dd3",
+      "11595018b6",
+      "91f00c342b",
+      "0b2fb6dcd6",
+      "54e90dcbf8",
+      "7312b06ec4",
+      "aa6406a906"
     ],
     "evidence": [
-      "4 P0 + 7 P1 closed",
-      "P0: revoked or expired sessions close open sockets; panicking handlers answer Die and free the id; fd3 socketpairs from Node deliver the envelope; the RNG fails closed",
-      "P1: one Ack per Chunk; number, string and notification ids never collide; one Exit per id; typed 401/400 auth bodies with no-store; %2E tickets; typed payloads; serverVersion 0.1.14",
-      "Premise check: with each P0 fix reverted its regression tests fail (revocation 3/3, panic 2/2, socketpair and Node fd3 2/2)",
-      "E2E: 29/29 checks against the live binary, spawned over fd3 like the desktop app"
+      "5 P0 + 8 P1 + 5 P2 + 2 Section C closed",
+      "P0: the sink projects every event the reducer emits (run attempts, nodes, checkpoint scopes, provider threads, visits), proven by a decide -> commit_command -> shell lifecycle test; turn item positions follow TurnItemPositionStore (moveToEnd, keepExisting, payload runId); search_text matches TS readableSearchText on 23 TS vectors; defer_start on an idle thread matches a new TS golden; subscribeShell ends after snapshot-required and resumes at the head with only the marker",
+      "P1: forked visibleItemCount reads the source thread across archive states; waiting cards by updatedAt; thread waits only on running runs; SubscribeShellPayload rejects null, negative and false; snooze rejects past wake times and pending approvals and allows automatic or limit-held queues (TS golden); mark-unread reads the presented run; inline work output uses the TS regex; effect-only commits and top-level availableAt",
+      "P2: envelope runId/nodeId/driver/providerInstanceId/rawEventId and opens.scoredAt keep null vs omitted; provider thread defaults reject scalars; thread-only snapshotSequence and no empty resolvedRepositoryIdentityRoots (TS golden regenerated through shellStreamItemsFromInitialSnapshot); omitIdleSubagents / omitOlderSettled trims match a TS golden and the live E2E; projection metadata updated_at takes the caller clock and the sink golden compares it exactly",
+      "Section C: provider thread rows read by thread id (EXPLAIN QUERY PLAN uses the thread index, no SCAN); commitRejectedCommand failures wrap as EventSinkWriteError with eventCount 0; count-schemas dedupes entries",
+      "E2E: 37/37 checks against the live binary, 4 new (snapshot-required Exit, resume at head, trims, invalid payloads Die)"
     ],
     "previous": {
-      "id": "adversarial-1b",
+      "id": "adversarial-1c",
       "status": "done",
       "p0Closed": 4,
-      "p1Closed": 5,
+      "p1Closed": 7,
       "closedIn": [
-        "7b8ee405b0",
-        "6459fb6986",
-        "9809b1669e",
-        "17ad2b6b7f",
-        "525e20fb54",
-        "f4cbf2ed3e",
-        "6ec64da0ae",
-        "e291a50f3a",
-        "8f1dad9880",
-        "07592dfa4b",
-        "b5e18ee84d",
-        "3280e0e1a1",
-        "d807af32ec",
-        "8437e6275d",
-        "4083ed75b3"
+        "984863263e",
+        "017441e0cf",
+        "0dadb28e88",
+        "3019e3bca1",
+        "625f378c76"
       ],
       "evidence": [
-        "4 P0 + 5 P1 closed",
-        "P0 scopes: peerLinks.pairLink now requires access:write plus mcpClientScopes(access); the payload branches of git.preparePullRequestThread and git.runStackedAction are ported; undecodable payloads fail closed",
-        "P0 RPC: a missing payload, headers, value, error or defect decodes as in Effect 4.2; servers may send Request and ClientProtocolError",
-        "P0 SQLite: reader-less pools read on the writer; reader slots are RAII and cancel-safe; the shell thread index reads one snapshot",
-        "Premise check: the cancel-leak and torn-read regression tests fail 3/3 against the pre-fix pool and query and pass after",
-        "Goldens: DesktopBackendBootstrap vectors now use Schema.fromJsonString (null rejected); rpc_v4 lists the 4 webhook routes"
-      ]
-    }
+        "4 P0 + 7 P1 closed",
+        "P0: revoked or expired sessions close open sockets; panicking handlers answer Die and free the id; fd3 socketpairs from Node deliver the envelope; the RNG fails closed",
+        "P1: one Ack per Chunk; number, string and notification ids never collide; one Exit per id; typed 401/400 auth bodies with no-store; %2E tickets; typed payloads; serverVersion 0.1.14",
+        "Premise check: with each P0 fix reverted its regression tests fail (revocation 3/3, panic 2/2, socketpair and Node fd3 2/2)",
+        "E2E: 29/29 checks against the live binary, spawned over fd3 like the desktop app"
+      ],
+      "previous": {
+        "id": "adversarial-1b",
+        "status": "done",
+        "p0Closed": 4,
+        "p1Closed": 5,
+        "closedIn": [
+          "7b8ee405b0",
+          "6459fb6986",
+          "9809b1669e",
+          "17ad2b6b7f",
+          "525e20fb54",
+          "f4cbf2ed3e",
+          "6ec64da0ae",
+          "e291a50f3a",
+          "8f1dad9880",
+          "07592dfa4b",
+          "b5e18ee84d",
+          "3280e0e1a1",
+          "d807af32ec",
+          "8437e6275d",
+          "4083ed75b3"
+        ],
+        "evidence": [
+          "4 P0 + 5 P1 closed",
+          "P0 scopes: peerLinks.pairLink now requires access:write plus mcpClientScopes(access); the payload branches of git.preparePullRequestThread and git.runStackedAction are ported; undecodable payloads fail closed",
+          "P0 RPC: a missing payload, headers, value, error or defect decodes as in Effect 4.2; servers may send Request and ClientProtocolError",
+          "P0 SQLite: reader-less pools read on the writer; reader slots are RAII and cancel-safe; the shell thread index reads one snapshot",
+          "Premise check: the cancel-leak and torn-read regression tests fail 3/3 against the pre-fix pool and query and pass after",
+          "Goldens: DesktopBackendBootstrap vectors now use Schema.fromJsonString (null rejected); rpc_v4 lists the 4 webhook routes"
+        ]
+      }
+    },
+    "closedAt": "2026-12-07T02:10:07Z"
   },
   "toolchain": {
     "rustc": "1.97.1",

@@ -217,6 +217,115 @@ fn scalar(conn: &Connection, sql: &str) -> Value {
     .unwrap()
 }
 
+/// `thread.create`, a started dispatch, a queued dispatch, a visit, the queued run's cancel and
+/// the started run's interrupt.
+fn lifecycle_commands(thread_id: &str) -> Vec<Value> {
+    let run = |ordinal: u32| format!("run:thread:{thread_id}:ordinal:{ordinal}");
+    let dispatch = |n: u32, mode: &str| {
+        json!({
+            "type": "message.dispatch", "createdBy": "user", "creationSource": "web",
+            "commandId": format!("cmd:message:{n}"), "threadId": thread_id,
+            "messageId": format!("message:{thread_id}:{n}"), "text": format!("Message {n}"),
+            "attachments": [], "dispatchMode": { "type": mode },
+        })
+    };
+    vec![
+        json!({
+            "type": "thread.create", "createdBy": "user", "creationSource": "web",
+            "commandId": "cmd:create", "threadId": thread_id, "projectId": "project-alpha",
+            "title": "Loop", "modelSelection": { "instanceId": "codex", "model": "gpt-5" },
+            "runtimeMode": "full-access", "interactionMode": "default",
+            "branch": null, "worktreePath": null,
+        }),
+        dispatch(1, "start_immediately"),
+        dispatch(2, "queue_after_active"),
+        json!({
+            "type": "thread.visit", "commandId": "cmd:visit", "threadId": thread_id,
+            "visitedAt": "2026-01-01T00:01:03.000Z", "opened": true,
+        }),
+        json!({
+            "type": "queued-run.cancel", "commandId": "cmd:cancel", "threadId": thread_id,
+            "runId": run(2),
+        }),
+        json!({
+            "type": "run.interrupt", "commandId": "cmd:interrupt", "threadId": thread_id,
+            "runId": run(1),
+        }),
+    ]
+}
+
+/// The rows each reducer event projected: runs, attempts, nodes, scope, provider thread, visit.
+fn assert_projected_rows(conn: &Connection, thread_id: &str) {
+    let status = |id: &str, table: &str, key: &str| {
+        scalar(
+            conn,
+            &format!("SELECT status FROM orchestration_v2_projection_{table} WHERE {key} = '{id}'"),
+        )
+    };
+    assert_eq!(
+        status(
+            &format!("run:thread:{thread_id}:ordinal:1"),
+            "runs",
+            "run_id"
+        ),
+        json!("interrupted")
+    );
+    assert_eq!(
+        status(
+            &format!("run:thread:{thread_id}:ordinal:2"),
+            "runs",
+            "run_id"
+        ),
+        json!("cancelled")
+    );
+    let attempts = scalar(
+        conn,
+        &format!(
+            "SELECT group_concat(status, ',') FROM (SELECT status FROM
+             orchestration_v2_projection_run_attempts WHERE thread_id = '{thread_id}' ORDER BY run_id)"
+        ),
+    );
+    assert_eq!(attempts, json!("interrupted,cancelled"));
+    let nodes = scalar(
+        conn,
+        &format!(
+            "SELECT group_concat(status, ',') FROM (SELECT status FROM
+             orchestration_v2_projection_nodes WHERE thread_id = '{thread_id}' ORDER BY run_id)"
+        ),
+    );
+    assert_eq!(nodes, json!("interrupted,cancelled"));
+    let scopes = scalar(
+        conn,
+        &format!(
+            "SELECT COUNT(*) FROM orchestration_v2_projection_checkpoint_scopes
+             WHERE thread_id = '{thread_id}'"
+        ),
+    );
+    assert!(
+        scopes.as_i64().unwrap() >= 1,
+        "a checkpoint scope row exists"
+    );
+    let provider_thread = scalar(
+        conn,
+        &format!(
+            "SELECT provider_thread_id FROM orchestration_v2_projection_provider_threads
+             WHERE thread_id = '{thread_id}'"
+        ),
+    );
+    assert!(provider_thread.is_string(), "the provider thread projects");
+    assert_eq!(
+        scalar(
+            conn,
+            &format!(
+                "SELECT json_extract(payload_json, '$.lastVisitedAt')
+                 FROM orchestration_v2_projection_threads WHERE thread_id = '{thread_id}'"
+            )
+        ),
+        json!("2026-01-01T00:01:03.000Z"),
+        "the visit rewrote lastVisitedAt"
+    );
+}
+
 /// `decide` -> `commit_command` -> projections -> the shell, for one thread's lifecycle: every
 /// event the reducer plans (provider thread, attempt, node, checkpoint scope, visit) projects.
 #[test]
@@ -231,37 +340,7 @@ fn a_thread_lifecycle_round_trips_through_reducer_sink_and_shell() {
     .unwrap();
     let mut conn = Connection::open(&path).unwrap();
     let run = |ordinal: u32| format!("run:thread:{T}:ordinal:{ordinal}");
-    let dispatch = |n: u32, mode: &str| {
-        json!({
-            "type": "message.dispatch", "createdBy": "user", "creationSource": "web",
-            "commandId": format!("cmd:message:{n}"), "threadId": T,
-            "messageId": format!("message:{T}:{n}"), "text": format!("Message {n}"),
-            "attachments": [], "dispatchMode": { "type": mode },
-        })
-    };
-    let commands = [
-        json!({
-            "type": "thread.create", "createdBy": "user", "creationSource": "web",
-            "commandId": "cmd:create", "threadId": T, "projectId": "project-alpha",
-            "title": "Loop", "modelSelection": { "instanceId": "codex", "model": "gpt-5" },
-            "runtimeMode": "full-access", "interactionMode": "default",
-            "branch": null, "worktreePath": null,
-        }),
-        dispatch(1, "start_immediately"),
-        dispatch(2, "queue_after_active"),
-        json!({
-            "type": "thread.visit", "commandId": "cmd:visit", "threadId": T,
-            "visitedAt": "2026-01-01T00:01:03.000Z", "opened": true,
-        }),
-        json!({
-            "type": "queued-run.cancel", "commandId": "cmd:cancel", "threadId": T,
-            "runId": run(2),
-        }),
-        json!({
-            "type": "run.interrupt", "commandId": "cmd:interrupt", "threadId": T,
-            "runId": run(1),
-        }),
-    ];
+    let commands = lifecycle_commands(T);
     let mut types = Vec::new();
     for (index, command) in commands.iter().enumerate() {
         let now = format!("2026-01-01T00:01:0{index}.000Z");
@@ -309,60 +388,7 @@ fn a_thread_lifecycle_round_trips_through_reducer_sink_and_shell() {
         assert!(types.contains(&json!(kind)), "the loop emitted {kind}");
     }
 
-    let status = |id: &str, table: &str, key: &str| {
-        scalar(
-            &conn,
-            &format!("SELECT status FROM orchestration_v2_projection_{table} WHERE {key} = '{id}'"),
-        )
-    };
-    assert_eq!(status(&run(1), "runs", "run_id"), json!("interrupted"));
-    assert_eq!(status(&run(2), "runs", "run_id"), json!("cancelled"));
-    let attempts = scalar(
-        &conn,
-        &format!(
-            "SELECT group_concat(status, ',') FROM (SELECT status FROM
-             orchestration_v2_projection_run_attempts WHERE thread_id = '{T}' ORDER BY run_id)"
-        ),
-    );
-    assert_eq!(attempts, json!("interrupted,cancelled"));
-    let nodes = scalar(
-        &conn,
-        &format!(
-            "SELECT group_concat(status, ',') FROM (SELECT status FROM
-             orchestration_v2_projection_nodes WHERE thread_id = '{T}' ORDER BY run_id)"
-        ),
-    );
-    assert_eq!(nodes, json!("interrupted,cancelled"));
-    let scopes = scalar(
-        &conn,
-        &format!(
-            "SELECT COUNT(*) FROM orchestration_v2_projection_checkpoint_scopes
-             WHERE thread_id = '{T}'"
-        ),
-    );
-    assert!(
-        scopes.as_i64().unwrap() >= 1,
-        "a checkpoint scope row exists"
-    );
-    let provider_thread = scalar(
-        &conn,
-        &format!(
-            "SELECT provider_thread_id FROM orchestration_v2_projection_provider_threads
-             WHERE thread_id = '{T}'"
-        ),
-    );
-    assert!(provider_thread.is_string(), "the provider thread projects");
-    assert_eq!(
-        scalar(
-            &conn,
-            &format!(
-                "SELECT json_extract(payload_json, '$.lastVisitedAt')
-                 FROM orchestration_v2_projection_threads WHERE thread_id = '{T}'"
-            )
-        ),
-        json!("2026-01-01T00:01:03.000Z"),
-        "the visit rewrote lastVisitedAt"
-    );
+    assert_projected_rows(&conn, T);
 
     let shell = t3_sqlite::queries::shell::read_shell_snapshot(
         &conn,
