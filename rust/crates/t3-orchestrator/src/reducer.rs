@@ -120,6 +120,30 @@ impl OrchestratorError {
     }
 }
 
+/// The command types this reducer plans; every other kind is rejected before `threadId` is read.
+const PLANNED_THREAD_COMMANDS: &[&str] = &[
+    "thread.create",
+    "message.dispatch",
+    "queued-run.cancel",
+    "run.interrupt",
+    "thread.visit",
+    "thread.archive",
+    "thread.unarchive",
+    "thread.delete",
+    "thread.settle",
+    "thread.unsettle",
+    "thread.snooze",
+    "thread.unsnooze",
+    "thread.auto-settle.set",
+    "thread.pin",
+    "thread.unpin",
+    "thread.tag.set",
+    "thread.mark-unread",
+    "thread.metadata.update",
+    "thread.runtime-mode.set",
+    "thread.interaction-mode.set",
+];
+
 /// Plans one thread command against its projection.
 pub fn decide(
     state: &ThreadState,
@@ -130,6 +154,14 @@ pub fn decide(
         .as_object()
         .ok_or_else(|| OrchestratorError::InvalidInput("the command is not an object".into()))?;
     let kind = str_field(command, "type")?;
+    // TS rejects an unplanned kind before it reads the command's thread fields, so an
+    // unsupported command never fails on a missing `threadId` or a missing projection.
+    if !PLANNED_THREAD_COMMANDS.contains(&kind) {
+        return Err(OrchestratorError::Unsupported {
+            command_type: kind.to_owned(),
+            detail: "no planner".into(),
+        });
+    }
     let mut plan = Plan::new(ctx);
     if kind == "thread.create" {
         thread::create(&mut plan, state, command)?;

@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
-use rusqlite::Transaction;
+use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{Map, Value};
 use thiserror::Error;
 use url::Url;
@@ -194,7 +194,7 @@ pub fn apply(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), Projection
 
 /// Thread payload keys the schema declares optional but never nullable; a `null` value for one
 /// of them reads as absent, and the TypeScript codec stores no key at all.
-const THREAD_NULLABLE_EXEMPT_KEYS: [&str; 10] = [
+const THREAD_NULLABLE_EXEMPT_KEYS: [&str; 12] = [
     "historyOrigin",
     "linkOrigin",
     "delegatedFrom",
@@ -205,6 +205,8 @@ const THREAD_NULLABLE_EXEMPT_KEYS: [&str; 10] = [
     "toolOverrides",
     "titleRenamed",
     "rollbackRequestId",
+    "pullRequests",
+    "opens",
 ];
 
 /// Strips `null` values from schema-optional, non-nullable thread keys so the stored payload
@@ -227,6 +229,30 @@ fn thread_payload_for_storage(payload: &Value) -> Value {
 fn apply_thread(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
     let payload = &event.payload;
     let payload_json = thread_payload_for_storage(payload).to_string();
+    // `ProjectionStore.ts` queues the settle script before the thread upsert; a re-emitted
+    // settlement keeps its `settledAt` and is skipped by the `NOT EXISTS` guard.
+    if event.kind == "thread.settled"
+        && payload.get("settledOverride").and_then(Value::as_str) == Some("settled")
+        && payload
+            .get("worktreePath")
+            .is_some_and(|value| !value.is_null())
+    {
+        // TS reads `settledAt` from the encoded payload as a nullable string; anything not a
+        // string reads as absent and queues no script.
+        if let Some(settled_at) = payload.get("settledAt").and_then(Value::as_str) {
+            tx.execute(
+                "INSERT INTO pending_settle_scripts (thread_id, settled_at)
+                 SELECT ?1, ?2
+                 WHERE NOT EXISTS (
+                   SELECT 1 FROM orchestration_v2_projection_threads
+                   WHERE thread_id = ?1
+                     AND json_extract(payload_json, '$.settledAt') = ?2
+                 )
+                 ON CONFLICT (thread_id) DO UPDATE SET settled_at = excluded.settled_at",
+                rusqlite::params![event.thread_id, settled_at],
+            )?;
+        }
+    }
     tx.execute(
         "INSERT INTO orchestration_v2_projection_threads (
            thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
@@ -309,10 +335,50 @@ fn apply_fork_runs(
     Ok(())
 }
 
+/// `keepRecordedRunField` (`ProjectionStore.ts`): on conflict, keep the stored value at `path`
+/// when the new payload lacks the key. The paths are constants, never user input.
+fn keep_recorded_run_field(payload_sql: &str, path: &str) -> String {
+    format!(
+        "CASE
+           WHEN json_type(excluded.payload_json, '{path}') IS NULL
+             AND json_type(orchestration_v2_projection_runs.payload_json, '{path}') IS NOT NULL
+           THEN json_set(
+             {payload_sql},
+             '{path}',
+             orchestration_v2_projection_runs.payload_json -> '{path}'
+           )
+           ELSE {payload_sql}
+         END"
+    )
+}
+
+/// `keepRecordedRunOutput` (`ProjectionStore.ts`): only a submission sets the output; a lifecycle
+/// write carries it as it was when read.
+fn keep_recorded_run_output(payload_sql: &str) -> String {
+    format!(
+        "CASE
+           WHEN json_type(orchestration_v2_projection_runs.payload_json, '$.output') IS NOT NULL
+           THEN json_set(
+             {payload_sql},
+             '$.output',
+             json_extract(orchestration_v2_projection_runs.payload_json, '$.output')
+           )
+           ELSE {payload_sql}
+         END"
+    )
+}
+
 fn apply_run(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
     let payload = &event.payload;
     let payload_json = payload.to_string();
-    tx.execute(
+    let preserved = keep_recorded_run_output(&keep_recorded_run_field(
+        &keep_recorded_run_field(
+            &keep_recorded_run_field("excluded.payload_json", "$.delegatedCompletion"),
+            "$.restartCancelledBackgroundWork",
+        ),
+        "$.explicitQueue",
+    ));
+    let sql = format!(
         "INSERT INTO orchestration_v2_projection_runs (
            run_id, thread_id, ordinal, provider, provider_instance_id, provider_thread_id,
            status, requested_at, completed_at, payload_json
@@ -328,27 +394,10 @@ fn apply_run(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), Projection
            status = excluded.status,
            requested_at = excluded.requested_at,
            completed_at = excluded.completed_at,
-           payload_json = CASE
-             WHEN json_type(orchestration_v2_projection_runs.payload_json, '$.output') IS NOT NULL
-             THEN json_set(
-               CASE
-                 WHEN json_type(excluded.payload_json, '$.explicitQueue') IS NULL
-                   AND json_type(orchestration_v2_projection_runs.payload_json, '$.explicitQueue') IS NOT NULL
-                 THEN json_set(excluded.payload_json, '$.explicitQueue',
-                      orchestration_v2_projection_runs.payload_json -> '$.explicitQueue')
-                 ELSE excluded.payload_json
-               END,
-               '$.output',
-               json_extract(orchestration_v2_projection_runs.payload_json, '$.output')
-             )
-             ELSE CASE
-               WHEN json_type(excluded.payload_json, '$.explicitQueue') IS NULL
-                 AND json_type(orchestration_v2_projection_runs.payload_json, '$.explicitQueue') IS NOT NULL
-               THEN json_set(excluded.payload_json, '$.explicitQueue',
-                    orchestration_v2_projection_runs.payload_json -> '$.explicitQueue')
-               ELSE excluded.payload_json
-             END
-           END",
+           payload_json = {preserved}",
+    );
+    tx.execute(
+        &sql,
         rusqlite::params![
             string_field(payload, event, "id")?,
             string_field(payload, event, "threadId")?,
@@ -643,11 +692,13 @@ fn read_thread_payload_json(
     tx: &Transaction<'_>,
     thread_id: &str,
 ) -> Result<Option<Map<String, Value>>, ProjectionError> {
-    let payload_json: Option<String> = tx.query_row(
-        "SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ?1",
-        rusqlite::params![thread_id],
-        |row| row.get(0),
-    )?;
+    let payload_json: Option<String> = tx
+        .query_row(
+            "SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ?1",
+            rusqlite::params![thread_id],
+            |row| row.get(0),
+        )
+        .optional()?;
     let Some(payload_json) = payload_json else {
         return Ok(None);
     };
