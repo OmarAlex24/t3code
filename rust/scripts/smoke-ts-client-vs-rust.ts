@@ -3245,6 +3245,107 @@ try {
         `before=${running.run?.status} dispatch=${interruptSequence.sequence} effects=${JSON.stringify(interruptEffects)} after=${stopped.run?.status}`,
       );
 
+      // --- Wave 3C: approvals answered through runtime-request.respond, and multi-turn resume.
+      const createScenarioThread = (
+        threadId: string,
+        commandId: string,
+        model: string,
+        runtimeMode = "full-access",
+      ) =>
+        client["orchestration.dispatchCommand"](
+          liveCommand({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId,
+            threadId,
+            projectId: ACP_PROJECT,
+            title: threadId,
+            modelSelection: { instanceId: "devReplay", model },
+            runtimeMode,
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          }),
+        );
+      const pollProjection = (threadId: string, done: (projection: any) => boolean, tries = 400) =>
+        Effect.gen(function* () {
+          let projection: any;
+          for (let attempt = 0; attempt < tries; attempt++) {
+            projection = yield* client["orchestration.getThreadProjection"]({ threadId });
+            if (done(projection)) return projection;
+            yield* Effect.sleep("50 millis");
+          }
+          return projection;
+        });
+      const settled = (run: any) => run !== undefined && !["preparing", "starting", "running", "waiting"].includes(run.status);
+
+      const APPROVAL_THREAD = "thread-acp-approval-e2e";
+      // Full access auto-approves, so this thread asks the user.
+      yield* createScenarioThread(APPROVAL_THREAD, "cmd:approval:create", "approval", "approval-required");
+      yield* dispatchMessage(APPROVAL_THREAD, "cmd:approval:message", "Write the probe file");
+      const asking = yield* pollProjection(APPROVAL_THREAD, (projection) =>
+        (projection.runtimeRequests ?? []).some((request: any) => request.status === "pending"),
+      );
+      const pending = (asking.runtimeRequests ?? []).find((request: any) => request.status === "pending");
+      const card = (asking.turnItems ?? []).find((item: any) => item.type === "approval_request");
+      const respondSequence = pending === undefined
+        ? undefined
+        : yield* client["orchestration.dispatchCommand"](
+            liveCommand({
+              type: "runtime-request.respond",
+              commandId: "cmd:approval:respond",
+              threadId: APPROVAL_THREAD,
+              requestId: pending.id,
+              decision: "accept",
+            }),
+          );
+      const answered = yield* pollProjection(APPROVAL_THREAD, (projection) => settled((projection.runs ?? [])[0]));
+      const resolved = (answered.runtimeRequests ?? []).find((request: any) => request.id === pending?.id);
+      const resolvedCard = (answered.turnItems ?? []).find((item: any) => item.type === "approval_request");
+      const respondEffects = queryDb(
+        "SELECT effect_type, status FROM orchestration_v2_effect_outbox WHERE command_id = ?",
+        "cmd:approval:respond",
+      );
+      record(
+        "runtime-request.respond answers a live ACP permission request",
+        "the devReplay approval scenario's session/request_permission projects a pending runtime-request.updated (live capability) and an approval_request card; the TS client's runtime-request.respond(accept) resolves both, its runtime-request.respond effect reaches the ApprovalBroker, the agent continues and the run completes",
+        pending?.responseCapability?.type === "live" &&
+          card?.requestId === pending?.id &&
+          typeof respondSequence?.sequence === "number" &&
+          resolved?.status === "resolved" &&
+          resolved?.decision === "accept" &&
+          resolvedCard?.status === "completed" &&
+          respondEffects.length === 1 &&
+          respondEffects[0].effect_type === "runtime-request.respond" &&
+          respondEffects[0].status === "succeeded" &&
+          (answered.runs ?? [])[0]?.status === "completed",
+        `pending=${JSON.stringify(pending)?.slice(0, 200)} card=${card?.requestKind} respond=${respondSequence?.sequence} resolved=${resolved?.status}/${resolved?.decision} effects=${JSON.stringify(respondEffects)} run=${(answered.runs ?? [])[0]?.status}`,
+      );
+
+      const RESUME_THREAD = "thread-acp-multi-turn-e2e";
+      yield* createScenarioThread(RESUME_THREAD, "cmd:resume:create", "multi-turn");
+      yield* dispatchMessage(RESUME_THREAD, "cmd:resume:message:1", "First turn");
+      const firstTurn = yield* pollProjection(RESUME_THREAD, (projection) => settled((projection.runs ?? [])[0]));
+      const firstNative = (firstTurn.providerThreads ?? [])[0]?.nativeThreadRef?.nativeId;
+      yield* dispatchMessage(RESUME_THREAD, "cmd:resume:message:2", "Second turn");
+      const secondTurn = yield* pollProjection(
+        RESUME_THREAD,
+        (projection) => (projection.runs ?? []).length === 2 && (projection.runs ?? []).every(settled),
+      );
+      const secondNative = (secondTurn.providerThreads ?? [])[0]?.nativeThreadRef?.nativeId;
+      const resumeAssistant = (secondTurn.turnItems ?? []).filter((item: any) => item.type === "assistant_message");
+      record(
+        "multi-turn: the second turn resumes the provider session",
+        "two turns on one thread both complete, and the second keeps the provider-native session id of the first (the bridge passes it as ProviderTurnRequest.resume, so the ACP driver session/loads it instead of session/new)",
+        (secondTurn.runs ?? []).length === 2 &&
+          (secondTurn.runs ?? []).every((run: any) => run.status === "completed") &&
+          typeof firstNative === "string" &&
+          firstNative === secondNative &&
+          resumeAssistant.length >= 2,
+        `runs=${JSON.stringify((secondTurn.runs ?? []).map((run: any) => run.status))} native=${firstNative} -> ${secondNative} assistant=${resumeAssistant.length}`,
+      );
+
       // --- Settings and provider RPCs, decoded by the real TS client schemas.
       const settings = yield* client["server.getSettings"]({});
       const updated = yield* client["server.updateSettings"]({ patch: { keepAwakeWhileAgentsWork: false } });

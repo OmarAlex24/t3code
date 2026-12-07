@@ -84,6 +84,22 @@ impl Default for AcpDriverConfig {
     }
 }
 
+/// The model `session/set_model` must select: the thread's model when the agent offers it
+/// (`models.availableModels`) and it is not already current; `None` otherwise.
+fn model_to_select(opened: &Value, wanted: Option<&str>) -> Option<String> {
+    let wanted = wanted?;
+    let models = opened.get("models")?;
+    if models.get("currentModelId").and_then(Value::as_str) == Some(wanted) {
+        return None;
+    }
+    let offered = models
+        .get("availableModels")
+        .and_then(Value::as_array)?
+        .iter()
+        .any(|model| model.get("modelId").and_then(Value::as_str) == Some(wanted));
+    offered.then(|| wanted.to_owned())
+}
+
 impl AcpDriverConfig {
     /// A config that launches `kind` with the executable its TS adapter uses; the adapter's
     /// own default arguments are added at spawn time.
@@ -320,9 +336,9 @@ impl AcpDriver {
             .and_then(Value::as_bool)
             == Some(true);
         let cwd = request.cwd.clone().unwrap_or_default();
-        let session_id = match request.resume.as_deref() {
+        let (session_id, opened) = match request.resume.as_deref() {
             Some(resume) if load_session => {
-                session
+                let loaded = session
                     .connection()
                     .request(
                         "session/load",
@@ -334,7 +350,7 @@ impl AcpDriver {
                     )
                     .await
                     .map_err(|error| transport(&error))?;
-                resume.to_owned()
+                (resume.to_owned(), loaded)
             }
             _ => {
                 let created = session
@@ -342,15 +358,26 @@ impl AcpDriver {
                     .request("session/new", json!({ "cwd": cwd, "mcpServers": [] }))
                     .await
                     .map_err(|error| transport(&error))?;
-                created
+                let session_id = created
                     .get("sessionId")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
                     .ok_or_else(|| {
                         ProviderError::Transport("session/new has no sessionId".to_owned())
-                    })?
+                    })?;
+                (session_id, created)
             }
         };
+        if let Some(model) = model_to_select(&opened, request.model.as_deref()) {
+            session
+                .connection()
+                .request(
+                    "session/set_model",
+                    json!({ "sessionId": session_id, "modelId": model }),
+                )
+                .await
+                .map_err(|error| transport(&error))?;
+        }
         emit(
             events,
             ProviderRuntimeEvent::SessionReady {
@@ -360,7 +387,8 @@ impl AcpDriver {
         emit(
             events,
             ProviderRuntimeEvent::TurnStarted {
-                native_turn_id: format!("{session_id}:turn:1"),
+                // A resumed session runs several turns, so each run names its own turn.
+                native_turn_id: format!("{session_id}:turn:{}", request.run_id),
             },
         )?;
 
@@ -865,6 +893,34 @@ impl AcpDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_to_select_picks_an_offered_model_that_is_not_current() {
+        let opened = serde_json::json!({ "models": {
+            "currentModelId": "showcase",
+            "availableModels": [{ "modelId": "showcase" }, { "modelId": "approval" }],
+        }});
+        assert_eq!(
+            super::model_to_select(&opened, Some("approval")),
+            Some("approval".to_owned())
+        );
+        assert_eq!(
+            super::model_to_select(&opened, Some("showcase")),
+            None,
+            "case already current"
+        );
+        assert_eq!(
+            super::model_to_select(&opened, Some("unknown")),
+            None,
+            "case not offered"
+        );
+        assert_eq!(super::model_to_select(&opened, None), None, "case no model");
+        assert_eq!(
+            super::model_to_select(&serde_json::json!({}), Some("approval")),
+            None,
+            "case the agent reports no models"
+        );
+    }
 
     #[test]
     fn for_agent_uses_the_ts_defaults() {

@@ -302,6 +302,25 @@ try {
   );
   console.log(`screenshot ${await shot("03-terminal")}`);
 
+  // The methods this E2E proves through the UI: each was called and none failed.
+  const failedTags = new Set(
+    rpcFailures.map((failure) => /RPC method (\S+) is not served/.exec(failure)?.[1]).filter(Boolean),
+  );
+  for (const method of [
+    "subscribeServerLifecycle",
+    "subscribeDeviceState",
+    "server.reportClientActivity",
+    "orchestration.launchThread",
+    "orchestration.subscribeThread",
+    "orchestration.subscribeShell",
+    "subscribeServerConfig",
+    "terminal.open",
+    "terminal.attach",
+    "terminal.write",
+  ]) {
+    record(`the UI drives ${method}`, rpcTags.has(method) && !failedTags.has(method), method);
+  }
+
   // Hygiene: no page errors, no unparseable frames, and no RPC failure other than methods this
   // port does not serve yet (listed, so the gap stays visible).
   const unserved = new Set<string>();

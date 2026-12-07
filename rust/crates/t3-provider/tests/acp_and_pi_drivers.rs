@@ -293,7 +293,7 @@ async fn acp_registry_happy_path_maps_every_update_kind() {
     assert!(matches!(
         &events[1],
         ProviderRuntimeEvent::TurnStarted { native_turn_id }
-            if native_turn_id == "acp-session-1:turn:1"
+            if native_turn_id == "acp-session-1:turn:run-1"
     ));
     assert_eq!(assistant_text(&events), "hi there");
     assert!(
