@@ -30,7 +30,7 @@ const orchFull = read("contracts/orchestration_v2_full.json");
 const rpc = read("wire/rpc_v4.json");
 const generatedPath = NodePath.join(GOLDEN, "contracts/generated_schemas.json");
 const generated = NodeFS.existsSync(generatedPath) ? read("contracts/generated_schemas.json") : null;
-const generatedTestPath = NodePath.resolve(GOLDEN, "../crates/t3-contracts/tests/generated_schemas_golden.rs");
+const generatedTestPath = NodePath.resolve(GOLDEN, "../crates/t3-contracts-generated/tests/generated_schemas_golden.rs");
 const generatedTest = NodeFS.existsSync(generatedTestPath) ? NodeFS.readFileSync(generatedTestPath, "utf8") : "";
 
 const everdoc = new Map();
@@ -38,13 +38,8 @@ for (const e of snapshot.entities)
   if (e.kind === "schema") everdoc.set(e.name, [...(everdoc.get(e.name) ?? []), e.source.path]);
 
 const entries = [];
-// Overlapping fixtures may name the same schema; each name + kind counts once.
-const seen = new Set();
 const add = (fixture, group, kind) => {
   for (const [name, value] of Object.entries(group ?? {})) {
-    const key = `${kind}:${name}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
     const own = typeof value?.source === "string" ? [value.source.split(":")[0]] : null;
     entries.push({ name, value, kind, files: own ?? Object.keys(fixture.sources) });
   }
@@ -68,7 +63,18 @@ if (generated) {
   add({ sources: generated.sources }, tested, "schema");
 }
 
-const matched = entries.filter((e) => (everdoc.get(e.name) ?? []).some((p) => e.files.includes(p)));
+const matchedByEntity = new Map();
+for (const entry of entries) {
+  for (const sourcePath of everdoc.get(entry.name) ?? []) {
+    if (!entry.files.includes(sourcePath)) continue;
+    const key = `${entry.name}\0${sourcePath}`;
+    if (matchedByEntity.has(key)) {
+      continue;
+    }
+    matchedByEntity.set(key, { ...entry, entityKey: key, sourcePath });
+  }
+}
+const matched = [...matchedByEntity.values()];
 const fullyTyped = (e) => e.value.tags.every((tag) => e.value.typedTags.includes(tag));
 const unions = matched.filter((e) => e.kind === "union" && !fullyTyped(e));
 const counted = matched.filter((e) => e.kind !== "union" || fullyTyped(e));
@@ -78,7 +84,10 @@ const passthrough = (e) =>
     : Object.keys(e.value?.passthrough ?? {}).length > 0;
 const partial = counted.filter(passthrough);
 
+const duplicateCountedEntities = counted.length - new Set(counted.map((e) => e.entityKey)).size;
 console.log(`matched by name + source file   ${matched.length}`);
+console.log(`duplicate counted entities      ${duplicateCountedEntities}`);
+console.log(`everdoc schema entities         ${snapshot.entities.filter((e) => e.kind === "schema").length}`);
 console.log(
   `unions left out                 ${unions.length} (${unions.map((u) => `${u.name} ${u.value.typedTags.length}/${u.value.tags.length} typed`).join(", ")})`,
 );

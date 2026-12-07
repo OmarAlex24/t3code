@@ -6,7 +6,6 @@ pub mod datetime;
 pub mod desktop_bootstrap;
 pub mod environment;
 pub mod forward_compat;
-pub mod generated;
 pub mod ids;
 pub mod js;
 pub mod orchestration_v2;

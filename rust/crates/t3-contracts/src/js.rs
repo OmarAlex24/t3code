@@ -97,8 +97,7 @@ impl serde::Serialize for JsNumber {
 
 impl<'de> serde::Deserialize<'de> for JsNumber {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = serde_json::Value::deserialize(deserializer)?;
-        match value {
+        match serde_json::Value::deserialize(deserializer)? {
             serde_json::Value::Number(number) => number
                 .as_f64()
                 .map(JsNumber)
@@ -172,6 +171,32 @@ mod js_number_tests {
         let json = serde_json::to_string(&Wrapper { n: JsNumber(1e21) })
             .expect("finite JsNumber serializes");
         assert_eq!(json, "{\"n\":1e+21}");
+    }
+
+    #[test]
+    fn decodes_machine_and_non_finite_numbers() {
+        let finite: &[(f64, &str)] = &[
+            (-0.0, "-0"),
+            (1.0, "1"),
+            (1.0, "1.0"),
+            (1e21, "1e21"),
+            (1e21, "1e+21"),
+        ];
+        for &(expected, input) in finite {
+            let parsed: JsNumber = serde_json::from_str(input).expect("finite number parses");
+            assert_eq!(parsed.0.to_bits(), expected.to_bits(), "input {input}");
+        }
+        for (input, predicate) in [
+            ("\"NaN\"", f64::is_nan as fn(f64) -> bool),
+            ("\"Infinity\"", f64::is_infinite as fn(f64) -> bool),
+            ("\"-Infinity\"", f64::is_infinite as fn(f64) -> bool),
+        ] {
+            let parsed: JsNumber = serde_json::from_str(input).expect("non-finite string parses");
+            assert!(predicate(parsed.0), "input {input}");
+        }
+        let negative_infinity: JsNumber =
+            serde_json::from_str("\"-Infinity\"").expect("negative infinity parses");
+        assert!(negative_infinity.0.is_sign_negative());
     }
 
     #[test]

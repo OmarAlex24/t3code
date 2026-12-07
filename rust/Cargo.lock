@@ -1514,12 +1514,22 @@ dependencies = [
 name = "t3-contracts"
 version = "0.0.0"
 dependencies = [
- "regex",
  "ryu-js",
  "serde",
  "serde_json",
  "t3-parity-harness",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "t3-contracts-generated"
+version = "0.0.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "t3-contracts",
+ "t3-parity-harness",
 ]
 
 [[package]]

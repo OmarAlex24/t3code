@@ -1,0 +1,19 @@
+[package]
+name = "t3-contracts-generated"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+t3-contracts.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+t3-parity-harness.workspace = true
+
+[lints]
+workspace = true

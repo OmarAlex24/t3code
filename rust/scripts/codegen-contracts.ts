@@ -19,10 +19,10 @@ import {
 } from "./golden-engine.ts";
 
 const header = makeHeader("rust/scripts/codegen-contracts.ts");
-const GENERATED_RUST = NodePath.join(ROOT, "rust/crates/t3-contracts/src/generated");
+const GENERATED_RUST = NodePath.join(ROOT, "rust/crates/t3-contracts-generated/src/generated");
 const GENERATED_TEST = NodePath.join(
   ROOT,
-  "rust/crates/t3-contracts/tests/generated_schemas_golden.rs",
+  "rust/crates/t3-contracts-generated/tests/generated_schemas_golden.rs",
 );
 const GOLDEN_RELATIVE = "contracts/generated_schemas.json";
 const CONTRACTS_SOURCE = "packages/contracts/src";
@@ -189,25 +189,45 @@ for (const [ast, group] of groups) {
 
 const manualTypes = new Map();
 const manualSamples = new Map();
-const setManual = (schema, rustType, sample) => {
-  manualTypes.set(schema.ast, rustType);
-  manualSamples.set(schema.ast, sample);
+const manualExportTypes = new Map();
+const manualExportKey = (name) => `packages/contracts/src/baseSchemas.ts#${name}`;
+const setManual = (name, schema, rustType, sample, { aliasOnly = false } = {}) => {
+  manualExportTypes.set(manualExportKey(name), rustType);
+  if (!aliasOnly) {
+    manualTypes.set(schema.ast, rustType);
+    manualSamples.set(schema.ast, sample);
+  }
 };
-setManual(base.TrimmedString, "crate::base::TrimmedString", "abc");
-setManual(base.TrimmedNonEmptyString, "crate::base::TrimmedNonEmptyString", "abc");
-setManual(base.NonBlankString, "crate::base::NonBlankString", "abc");
-setManual(base.CliArgsString, "crate::base::CliArgsString", "abc");
-setManual(base.GitRefName, "crate::base::GitRefName", "refs/heads/main");
-setManual(base.IsoDateTime, "crate::base::IsoDateTime", "2026-01-02T03:04:05.678Z");
-setManual(base.NonNegativeInt, "crate::base::NonNegativeInt", 1);
-setManual(base.PositiveInt, "crate::base::PositiveInt", 1);
-setManual(base.PortSchema, "crate::base::Port", 8080);
-setManual(base.RpcClientId, "crate::base::RpcClientId", 1);
+setManual("TrimmedString", base.TrimmedString, "t3_contracts::base::TrimmedString", "abc");
+setManual(
+  "TrimmedNonEmptyString",
+  base.TrimmedNonEmptyString,
+  "t3_contracts::base::TrimmedNonEmptyString",
+  "abc",
+);
+setManual("NonBlankString", base.NonBlankString, "t3_contracts::base::NonBlankString", "abc");
+setManual("CliArgsString", base.CliArgsString, "t3_contracts::base::CliArgsString", "abc");
+setManual("GitRefName", base.GitRefName, "t3_contracts::base::GitRefName", "refs/heads/main");
+setManual(
+  "IsoDateTime",
+  base.IsoDateTime,
+  "t3_contracts::base::IsoDateTime",
+  "2026-01-02T03:04:05.678Z",
+  { aliasOnly: true },
+);
+setManual("NonNegativeInt", base.NonNegativeInt, "t3_contracts::base::NonNegativeInt", 1);
+setManual("PositiveInt", base.PositiveInt, "t3_contracts::base::PositiveInt", 1);
+setManual("PortSchema", base.PortSchema, "t3_contracts::base::Port", 8080);
+setManual("RpcClientId", base.RpcClientId, "t3_contracts::base::RpcClientId", 1, {
+  aliasOnly: true,
+});
 for (const name of ENTITY_ID_NAMES) {
-  if (base[name]) setManual(base[name], `crate::ids::${name}`, `${name.toLowerCase()}-1`);
+  if (base[name]) {
+    setManual(name, base[name], `t3_contracts::ids::${name}`, `${name.toLowerCase()}-1`, {
+      aliasOnly: true,
+    });
+  }
 }
-manualTypes.set(base.TrimmedNonEmptyString.ast, "crate::base::TrimmedNonEmptyString");
-manualSamples.set(base.TrimmedNonEmptyString.ast, "abc");
 
 for (const name of [
   "DpopFailureReason",
@@ -219,10 +239,10 @@ for (const name of [
 ]) {
   if (base[name]) {
     const literal = base[name].ast.types?.[0]?.literal;
-    setManual(base[name], `crate::base::${name}`, literal);
+    setManual(name, base[name], `t3_contracts::base::${name}`, literal);
   }
 }
-manualTypes.set(Schema.DateTimeUtc.ast, "crate::datetime::DateTimeUtc");
+manualTypes.set(Schema.DateTimeUtc.ast, "t3_contracts::datetime::DateTimeUtc");
 manualSamples.set(Schema.DateTimeUtc.ast, "2026-01-02T03:04:05.678Z");
 manualTypes.set(Schema.Json.ast, "serde_json::Value");
 manualSamples.set(Schema.Json.ast, { key: "value" });
@@ -354,6 +374,15 @@ function constructorWireTarget(ast) {
 
 function declarationRepresentation(ast) {
   return ast?.annotations?.representation?.id ?? null;
+}
+
+function nullOrOptionInner(ast) {
+  if (ast?._tag !== "Declaration") return null;
+  if (declarationRepresentation(ast) !== "effect/schema/Option") return null;
+  const nullOrWire = ast.encoding?.length === 1
+    && ast.encoding[0].to?._tag === "Union"
+    && ast.encoding[0].to.types?.some((member) => member._tag === "Null");
+  return nullOrWire ? (ast.typeParameters?.[0] ?? null) : null;
 }
 
 function analyzeNode(ast, rootAst) {
@@ -581,6 +610,13 @@ function sampleFieldType(ast, variant, depth) {
 
 function splitOptional(ast) {
   const optional = ast.context?.isOptional === true;
+  const optionInner = nullOrOptionInner(ast);
+  if (optionInner) {
+    return {
+      mode: optional ? "nullableOptional" : "requiredNullable",
+      core: optionInner,
+    };
+  }
   if (ast._tag !== "Union") {
     return { mode: optional ? "optionalKey" : "required", core: ast };
   }
@@ -702,7 +738,7 @@ function validVectors(entry) {
     const key = stableJson(result.input);
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ in: result.input, out: stableJson(result.output) });
+    out.push({ in: stableJson(result.input), out: stableJson(result.output) });
   };
   for (let variant = 0; variant < 4 && out.length < 3; variant += 1) {
     try {
@@ -767,7 +803,7 @@ function invalidVectors(entry) {
     const key = stableJson(input);
     if (seen.has(key) || validInputs.has(key)) continue;
     seen.add(key);
-    if (rejects(entry.schema, input)) out.push(input);
+    if (rejects(entry.schema, input)) out.push(stableJson(input));
     if (out.length === 2) break;
   }
   return out;
@@ -836,15 +872,59 @@ function registerPattern(payload) {
   return patternRegistry.get(key).index;
 }
 
+function rewriteJsRegexSource(source) {
+  let out = "";
+  let inClass = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === "\\") {
+      const next = source[index + 1];
+      if (next === undefined) {
+        out += char;
+        continue;
+      }
+      const positiveClass = next === "d" ? "0-9" : next === "w" ? "A-Za-z0-9_" : null;
+      const replacement = next === "d"
+        ? "[0-9]"
+        : next === "D"
+          ? "[^0-9]"
+          : next === "w"
+            ? "[A-Za-z0-9_]"
+            : next === "W"
+              ? "[^A-Za-z0-9_]"
+              : null;
+      if (replacement === null) {
+        out += char + next;
+      } else if (inClass && positiveClass !== null) {
+        out += positiveClass;
+      } else {
+        out += replacement;
+      }
+      index += 1;
+      continue;
+    }
+    if (char === "[" && !inClass) inClass = true;
+    else if (char === "]" && inClass) inClass = false;
+    if (char === "." && !inClass) out += "[^\\n\\r\\u{2028}\\u{2029}]";
+    else out += char;
+  }
+  return out;
+}
+
+function rustRegexSource(payload) {
+  const rewritten = rewriteJsRegexSource(payload.source);
+  if (!payload.flags.includes("i")) return rewritten;
+  const ascii = /^[\x00-\x7F]*$/.test(payload.source);
+  if (!payload.flags.includes("u") && ascii) return `(?i-u:${rewritten})`;
+  return `(?i)${rewritten}`;
+}
+
 function rustTypePath(entry) {
   return `crate::generated::${entry.moduleName}::${entry.name}`;
 }
 
 function manualTypeForEntry(entry) {
-  if (entry.source !== "packages/contracts/src/baseSchemas.ts") return manualTypes.get(entry.ast);
-  if (ENTITY_ID_NAMES.has(entry.name)) return `crate::ids::${entry.name}`;
-  if (entry.name === "PortSchema") return "crate::base::Port";
-  return `crate::base::${entry.name}`;
+  return manualExportTypes.get(entry.key) ?? manualTypes.get(entry.ast) ?? null;
 }
 
 
@@ -861,42 +941,50 @@ function uniqueTypeName(state, baseName) {
   return name;
 }
 
+function primitiveTypeUse(ast) {
+  if (ast.encoding?.length || (ast.checks?.length ?? 0) !== 0) return null;
+  switch (ast._tag) {
+    case "String":
+      return "String";
+    case "Number":
+      return "t3_contracts::js::JsNumber";
+    case "Boolean":
+      return "bool";
+    case "Null":
+    case "Undefined":
+      return "()";
+    case "Unknown":
+    case "Any":
+      return "serde_json::Value";
+    default:
+      return null;
+  }
+}
+
 function typeUse(ast, suggestedName, state) {
   if (manualTypes.has(ast)) return manualTypes.get(ast);
+  const primitive = primitiveTypeUse(ast);
+  if (primitive) return primitive;
   if (canonicalByAst.has(ast)) return rustTypePath(canonicalByAst.get(ast));
   if (ast._tag === "Declaration") {
     const representation = declarationRepresentation(ast);
     if (representation === "effect/schema/Json") return "serde_json::Value";
-    if (representation === "effect/schema/DateTimeUtc") return "crate::datetime::DateTimeUtc";
+    if (representation === "effect/schema/DateTimeUtc") return "t3_contracts::datetime::DateTimeUtc";
     if (representation === "effect/schema/Option") {
       const inner = typeUse(ast.typeParameters[0], `${suggestedName}Value`, state);
-      const nullOrWire = ast.encoding?.length === 1
-        && ast.encoding[0].to?._tag === "Union"
-        && ast.encoding[0].to.types?.some((member) => member._tag === "Null");
-      return nullOrWire ? `Option<${inner}>` : `crate::forward_compat::EffectOption<${inner}>`;
+      return nullOrOptionInner(ast) ? `Option<${inner}>` : `t3_contracts::forward_compat::EffectOption<${inner}>`;
     }
   }
   if (!ast.encoding?.length && (ast.checks?.length ?? 0) === 0) {
-    switch (ast._tag) {
-      case "String":
-        return "String";
-      case "Number":
-        return "crate::js::JsNumber";
-      case "Boolean":
-        return "bool";
-      case "Null":
-      case "Undefined":
-        return "()";
-      case "Unknown":
-      case "Any":
-        return "serde_json::Value";
-      case "Arrays":
-        return `Vec<${typeUse(ast.rest[0], `${suggestedName}Item`, state)}>`;
-      case "Objects":
-        if ((ast.indexSignatures?.length ?? 0) === 1 && (ast.propertySignatures?.length ?? 0) === 0) {
-          return `crate::forward_compat::JsRecord<${typeUse(ast.indexSignatures[0].type, `${suggestedName}Value`, state)}>`;
-        }
-        break;
+    if (ast._tag === "Arrays") {
+      return `Vec<${typeUse(ast.rest[0], `${suggestedName}Item`, state)}>`;
+    }
+    if (
+      ast._tag === "Objects"
+      && (ast.indexSignatures?.length ?? 0) === 1
+      && (ast.propertySignatures?.length ?? 0) === 0
+    ) {
+      return `t3_contracts::forward_compat::JsRecord<${typeUse(ast.indexSignatures[0].type, `${suggestedName}Value`, state)}>`;
     }
   }
   if (ast._tag === "Arrays" && (ast.elements?.length ?? 0) === 0 && (ast.checks?.length ?? 0) === 0) {
@@ -922,7 +1010,7 @@ function fieldPlan(ast) {
 
 function serdeTypeForField(plan, suggestedName, state) {
   const inner = typeUse(plan.core, suggestedName, state);
-  if (plan.mode === "nullableOptional") return `crate::forward_compat::NullableOptional<${inner}>`;
+  if (plan.mode === "nullableOptional") return `t3_contracts::forward_compat::NullableOptional<${inner}>`;
   if (plan.mode === "optionalKey" || plan.mode === "requiredNullable") return `Option<${inner}>`;
   return inner;
 }
@@ -930,16 +1018,16 @@ function serdeTypeForField(plan, suggestedName, state) {
 function fieldAttributes(plan) {
   if (plan.mode === "nullableOptional") {
     return [
-      "#[serde(default, skip_serializing_if = \"crate::forward_compat::NullableOptional::is_absent\")]",
+      "#[serde(default, skip_serializing_if = \"t3_contracts::forward_compat::NullableOptional::is_absent\")]",
     ];
   }
   if (plan.mode === "optionalKey") {
     return [
-      "#[serde(default, with = \"crate::forward_compat::optional_key\", skip_serializing_if = \"Option::is_none\")]",
+      "#[serde(default, with = \"t3_contracts::forward_compat::optional_key\", skip_serializing_if = \"Option::is_none\")]",
     ];
   }
   if (plan.mode === "requiredNullable") {
-    return ["#[serde(with = \"crate::forward_compat::required_nullable\")]"];
+    return ["#[serde(with = \"t3_contracts::forward_compat::required_nullable\")]"];
   }
   return [];
 }
@@ -970,26 +1058,83 @@ function renderStructField(field) {
   return lines.join("\n");
 }
 
+function objectFieldHelper(plan) {
+  if (plan.mode === "nullableOptional") return "nullable_optional";
+  if (plan.mode === "optionalKey") return "optional_key";
+  return "required";
+}
+
 function emitObjectDefinition(name, ast, state) {
   const fields = emitStructFields(ast.propertySignatures ?? [], state, name);
   const body = fields.length
     ? fields.map((field) => renderStructField(field)).join("\n")
     : "";
-  const wireBody = fields.length
-    ? fields.map((field) => renderStructField({ ...field, includePub: false })).join("\n")
-    : "";
-  const copies = fields.map((field) => `${field.ident}: _wire.${field.ident},`).join("\n");
-  return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]\npub struct ${name} {\n${body}\n}\n\n#[derive(serde::Deserialize)]\nstruct ${name}Wire {\n${wireBody}\n}\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\nlet value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;\nif !value.is_object() {\nreturn Err(<D::Error as serde::de::Error>::custom("expected a JSON object"));\n}\nlet _wire: ${name}Wire = serde_json::from_value(value).map_err(<D::Error as serde::de::Error>::custom)?;\nOk(Self {\n${copies}\n})\n}\n}\n`;
+  const decodes = fields.map((field) => {
+    const helper = objectFieldHelper(field.plan);
+    return `let ${field.ident} = generated_object_field!(&mut object, ${rustString(field.wireName)}, ${helper})?;`;
+  }).join("\n");
+  const initializers = fields.map((field) => `${field.ident},`).join("\n");
+  const objectBinding = fields.length === 0 ? "_object" : "mut object";
+  return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ${name} {
+${body}
+}
+
+impl<'de> serde::Deserialize<'de> for ${name} {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let ${objectBinding} = generated_object_guard!(deserializer)?;
+${decodes}
+Ok(Self {
+${initializers}
+})
+}
+}
+`;
 }
 
 function literalSerdeSerialize(literal) {
   if (typeof literal === "string") return `serializer.serialize_str(${rustString(literal)})`;
   if (typeof literal === "boolean") return `serializer.serialize_bool(${literal})`;
-  return `serde::Serialize::serialize(&crate::js::JsNumber(${literal}_f64), serializer)`;
+  return `serde::Serialize::serialize(&t3_contracts::js::JsNumber(${literal}_f64), serializer)`;
+}
+
+function literalDeserializeCondition(literal) {
+  if (typeof literal === "number") {
+    return `value.as_f64().is_some_and(|number| number == ${literal}_f64)`;
+  }
+  return `value == serde_json::json!(${rustJsonLiteral(literal)})`;
 }
 
 function emitLiteralDefinition(name, literal) {
-  return `#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]\npub struct ${name};\n\nimpl serde::Serialize for ${name} {\nfn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>\nwhere\nS: serde::Serializer,\n{\n${literalSerdeSerialize(literal)}\n}\n}\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\nlet value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;\nif value == serde_json::json!(${rustJsonLiteral(literal)}) {\nOk(Self)\n} else {\nErr(<D::Error as serde::de::Error>::custom(concat!("expected literal ", ${rustString(JSON.stringify(literal))})))\n}\n}\n}\n`;
+  return `#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ${name};
+
+impl serde::Serialize for ${name} {
+fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+where
+S: serde::Serializer,
+{
+${literalSerdeSerialize(literal)}
+}
+}
+
+impl<'de> serde::Deserialize<'de> for ${name} {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+if ${literalDeserializeCondition(literal)} {
+Ok(Self)
+} else {
+Err(<D::Error as serde::de::Error>::custom(concat!("expected literal ", ${rustString(JSON.stringify(literal))})))
+}
+}
+}
+`;
 }
 
 function validationLines(ast, valueExpr, errorPrefix) {
@@ -1001,17 +1146,17 @@ function validationLines(ast, valueExpr, errorPrefix) {
     const known = knownChecks.get(check);
     const id = check?.annotations?.representation?.id;
     const payload = check?.annotations?.representation?.payload ?? {};
-    if (known === "jsNonBlank") pushCheck(`!crate::js::js_trim(&${valueExpr}).is_empty()`, `${errorPrefix}: blank string`);
-    else if (known === "gitRefNonBlank") pushCheck(`!crate::base::trim_ascii_whitespace(&${valueExpr}).is_empty()`, `${errorPrefix}: blank string`);
+    if (known === "jsNonBlank") pushCheck(`!t3_contracts::js::js_trim(&${valueExpr}).is_empty()`, `${errorPrefix}: blank string`);
+    else if (known === "gitRefNonBlank") pushCheck(`!t3_contracts::base::trim_ascii_whitespace(&${valueExpr}).is_empty()`, `${errorPrefix}: blank string`);
     else if (id === "effect/schema/isMaxLength" && ast._tag === "String") {
-      pushCheck(`crate::js::js_length(&${valueExpr}) <= ${payload.maxLength}`, `${errorPrefix}: length above ${payload.maxLength}`);
+      pushCheck(`t3_contracts::js::js_length(&${valueExpr}) <= ${payload.maxLength}`, `${errorPrefix}: length above ${payload.maxLength}`);
     } else if (id === "effect/schema/isMinLength" && ast._tag === "String") {
-      pushCheck(`crate::js::js_length(&${valueExpr}) >= ${payload.minLength}`, `${errorPrefix}: length below ${payload.minLength}`);
+      pushCheck(`t3_contracts::js::js_length(&${valueExpr}) >= ${payload.minLength}`, `${errorPrefix}: length below ${payload.minLength}`);
     } else if (id === "effect/schema/isPattern") {
       const patternIndex = registerPattern(payload);
       pushCheck(`crate::generated::generated_pattern_${patternIndex}(&${valueExpr})`, `${errorPrefix}: pattern mismatch`);
     } else if (id === "effect/schema/isTrimmed") {
-      pushCheck(`${valueExpr} == crate::js::js_trim(&${valueExpr})`, `${errorPrefix}: not trimmed`);
+      pushCheck(`${valueExpr} == t3_contracts::js::js_trim(&${valueExpr})`, `${errorPrefix}: not trimmed`);
     } else if (id === "effect/schema/isInt") {
       pushCheck(`${valueExpr}.fract() == 0.0 && ${valueExpr}.abs() <= 9_007_199_254_740_991.0`, `${errorPrefix}: expected an integer`);
     } else if (id === "effect/schema/isGreaterThanOrEqualTo") {
@@ -1036,9 +1181,9 @@ function validationLines(ast, valueExpr, errorPrefix) {
 }
 
 function stringTransformExpression(rawExpr, kind) {
-  if (kind === "trim") return `crate::js::js_trim(&${rawExpr}).to_string()`;
-  if (kind === "cliArgs") return `crate::base::trim_unescaped_cli_arg_edges(&${rawExpr})`;
-  if (kind === "gitRef") return `crate::base::trim_ascii_whitespace(&${rawExpr}).to_string()`;
+  if (kind === "trim") return `t3_contracts::js::js_trim(&${rawExpr}).to_string()`;
+  if (kind === "cliArgs") return `t3_contracts::base::trim_unescaped_cli_arg_edges(&${rawExpr})`;
+  if (kind === "gitRef") return `t3_contracts::base::trim_ascii_whitespace(&${rawExpr}).to_string()`;
   return rawExpr;
 }
 
@@ -1050,7 +1195,7 @@ function emitStringNewtype(name, ast) {
 
 function emitNumberNewtype(name, ast) {
   const validations = validationLines(ast, "value.0", name).join("\n");
-  return `#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]\n#[serde(transparent)]\npub struct ${name}(crate::js::JsNumber);\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\nlet value = <crate::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;\n${validations}\nOk(Self(value))\n}\n}\n`;
+  return `#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]\n#[serde(transparent)]\npub struct ${name}(t3_contracts::js::JsNumber);\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\nlet value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;\n${validations}\nOk(Self(value))\n}\n}\n`;
 }
 
 function emitArrayNewtype(name, ast, state) {
@@ -1102,7 +1247,7 @@ function emitTaggedUnionDefinition(name, ast, state, info) {
         const attrs = field.plan.mode === "nullableOptional"
           ? ["#[serde(default)]"]
           : field.plan.mode === "optionalKey"
-            ? ["#[serde(default, with = \"crate::forward_compat::optional_key\")]"]
+            ? ["#[serde(default, with = \"t3_contracts::forward_compat::optional_key\")]"]
             : field.attributes.filter((attribute) => !attribute.includes("skip_serializing_if"));
         return [
           ...attrs,
@@ -1113,7 +1258,7 @@ function emitTaggedUnionDefinition(name, ast, state, info) {
       .join("\n");
     variants.push(`#[serde(rename = ${rustString(memberInfo.literal)})]\n${variant} {\n${renderVariantFields(fields)}\n},`);
     wireVariantTexts.push(`#[serde(rename = ${rustString(memberInfo.literal)})]\n${variant} {\n${renderVariantFields(wireFields)}\n},`);
-    variantFields.push({ variant, fields, wireFields });
+    variantFields.push({ variant, literal: memberInfo.literal, fields, wireFields });
 
     const bindings = fields.map((field) => field.ident).join(", ");
     const writes = [];
@@ -1136,23 +1281,31 @@ function emitTaggedUnionDefinition(name, ast, state, info) {
     }
     serializeArms.push(`Self::${variant} { ${bindings} } => {\n${writes.join("\n")}\n}`);
   }
-  const wireVariants = wireVariantTexts.join("\n");
   const publicVariants = variants.join("\n").split("\n").filter((line) => !line.trimStart().startsWith("#[serde(")).join("\n");
+  const wireVariants = wireVariantTexts.join("\n");
   const optionalTags = info.members.filter((memberInfo) => splitOptional(memberInfo.property.type).mode === "optionalKey");
   const defaultTag = optionalTags.length === 1 ? optionalTags[0].literal : null;
   const optionalVariant = defaultTag === null ? null : variantName(defaultTag, new Set());
   const conversions = variantFields.map(({ variant, fields, wireFields }) => {
     const bindings = wireFields.map((field) => field.ident).join(", ");
+    const initializers = fields.map((field) => variant === optionalVariant && field.wireName === info.key ? `${field.ident}: if default_tag_was_injected { None } else { Some(Default::default()) },` : `${field.ident},`).join(" ");
+    return `${name}Wire::${variant} { ${bindings} } => Self::${variant} { ${initializers} },`;
+  });
+  const rawInput = defaultTag === null
+    ? `let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;\nlet wire_input = serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;\nlet wire_input = wire_input.as_str();`
+    : `let mut raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;\nlet mut default_tag_was_injected = false;\nif let serde_json::Value::Object(object) = &mut raw {\nif !object.contains_key(${rustString(info.key)}) { object.insert(${rustString(info.key)}.to_string(), serde_json::Value::String(${rustString(defaultTag)}.to_string())); default_tag_was_injected = true; }\n}\nlet wire_input = serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;\nlet wire_input = wire_input.as_str();`;
+  const decodeArms = variantFields.map(({ variant, literal, fields, wireFields }) => {
+    const decodes = wireFields.map((field) => `let ${field.ident} = generated_object_field!(&mut object, ${rustString(field.wireName)}, ${objectFieldHelper(field.plan)})?;`).join("\n");
     const initializers = fields.map((field) => {
       if (variant === optionalVariant && field.wireName === info.key) {
         return `${field.ident}: if default_tag_was_injected { None } else { Some(Default::default()) },`;
       }
       return `${field.ident},`;
     }).join(" ");
-    return `${name}Wire::${variant} { ${bindings} } => Self::${variant} { ${initializers} },`;
-  });
-  const injectDefault = defaultTag === null ? "" : `if !object.contains_key(${rustString(info.key)}) {\nobject.insert(${rustString(info.key)}.to_string(), serde_json::Value::String(${rustString(defaultTag)}.to_string()));\ndefault_tag_was_injected = true;\n}\n`;
-  return `#[derive(Debug, Clone, PartialEq)]\npub enum ${name} {\n${publicVariants}\n}\n\n#[derive(serde::Deserialize)]\n#[serde(tag = ${rustString(info.key)})]\nenum ${name}Wire {\n${wireVariants}\n}\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\nlet mut value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;\nlet mut default_tag_was_injected = false;\nlet _ = default_tag_was_injected;\nif let serde_json::Value::Object(object) = &mut value {\n${injectDefault}}\nlet wire: ${name}Wire = serde_json::from_value(value).map_err(<D::Error as serde::de::Error>::custom)?;\nOk(match wire {\n${conversions.join("\n")}\n})\n}\n}\n\nimpl serde::Serialize for ${name} {\nfn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>\nwhere\nS: serde::Serializer,\n{\nuse serde::ser::SerializeMap as _;\nlet mut object = serializer.serialize_map(None)?;\nmatch self {\n${serializeArms.join("\n")}\n}\nobject.end()\n}\n}\n`;
+    return `${rustString(literal)} => {\n${decodes}\nOk(Self::${variant} { ${initializers} })\n},`;
+  }).join("\n");
+  const defaultTagSetup = defaultTag === null ? "" : `let default_tag_was_injected = !object.contains_key(${rustString(info.key)});\n`;
+  return `#[derive(Debug, Clone, PartialEq)]\npub enum ${name} {\n${publicVariants}\n}\n\n#[derive(serde::Deserialize)]\n#[serde(tag = ${rustString(info.key)})]\nenum ${name}Wire {\n${wireVariants}\n}\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\n${rawInput}\nlet wire: ${name}Wire = serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;\nOk(match wire {\n${conversions.join("\n")}\n})\n}\n}\n\nimpl serde::Serialize for ${name} {\nfn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>\nwhere\nS: serde::Serializer,\n{\nuse serde::ser::SerializeMap as _;\nlet mut object = serializer.serialize_map(None)?;\nmatch self {\n${serializeArms.join("\n")}\n}\nobject.end()\n}\n}\n`;
 }
 
 function emitLiteralUnionDefinition(name, ast) {
@@ -1167,20 +1320,22 @@ function emitLiteralUnionDefinition(name, ast) {
 function emitUntaggedUnionDefinition(name, ast, state) {
   const used = new Set();
   const variants = [];
+  const attempts = [];
   ast.types.forEach((member, index) => {
     const base = member._tag === "Literal" ? String(member.literal) : `${name}Member${index + 1}`;
     const variant = variantName(base, used);
     const inner = typeUse(member, `${name}${variant}`, state);
     variants.push(`${variant}(${inner}),`);
+    attempts.push(`if let Ok(value) = serde_json::from_str::<${inner}>(raw.get()) {\nreturn Ok(Self::${variant}(value));\n}`);
   });
-  return `#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]\n#[serde(untagged)]\npub enum ${name} {\n${variants.join("\n")}\n}\n`;
+  return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]\n#[serde(untagged)]\npub enum ${name} {\n${variants.join("\n")}\n}\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\nlet raw = <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;\n${attempts.join("\n")}\nErr(<D::Error as serde::de::Error>::custom("data did not match any untagged union variant"))\n}\n}\n`;
 }
 
 function emitDefinition(name, inputAst, state) {
   const ast = structuralWireAst(inputAst);
   if (ast._tag === "Objects") {
     if ((ast.indexSignatures?.length ?? 0) === 1 && (ast.propertySignatures?.length ?? 0) === 0) {
-      return `pub type ${name} = crate::forward_compat::JsRecord<${typeUse(ast.indexSignatures[0].type, `${name}Value`, state)}>;\n`;
+      return `pub type ${name} = t3_contracts::forward_compat::JsRecord<${typeUse(ast.indexSignatures[0].type, `${name}Value`, state)}>;\n`;
     }
     return emitObjectDefinition(name, ast, state);
   }
@@ -1189,7 +1344,7 @@ function emitDefinition(name, inputAst, state) {
     return emitStringNewtype(name, ast);
   }
   if (ast._tag === "Number") {
-    if ((ast.checks?.length ?? 0) === 0) return `pub type ${name} = crate::js::JsNumber;\n`;
+    if ((ast.checks?.length ?? 0) === 0) return `pub type ${name} = t3_contracts::js::JsNumber;\n`;
     return emitNumberNewtype(name, ast);
   }
   if (ast._tag === "Boolean") return `pub type ${name} = bool;\n`;
@@ -1217,10 +1372,10 @@ function emitDefinition(name, inputAst, state) {
   }
   if (ast._tag === "Declaration") {
     const representation = declarationRepresentation(ast);
-    if (representation === "effect/schema/DateTimeUtc") return `pub type ${name} = crate::datetime::DateTimeUtc;\n`;
+    if (representation === "effect/schema/DateTimeUtc") return `pub type ${name} = t3_contracts::datetime::DateTimeUtc;\n`;
     if (representation === "effect/schema/Json") return `pub type ${name} = serde_json::Value;\n`;
     if (representation === "effect/schema/Option") {
-      return `pub type ${name} = crate::forward_compat::EffectOption<${typeUse(ast.typeParameters[0], `${name}Value`, state)}>;\n`;
+      return `pub type ${name} = t3_contracts::forward_compat::EffectOption<${typeUse(ast.typeParameters[0], `${name}Value`, state)}>;\n`;
     }
   }
   throw new Error(`cannot emit ${name}: ${ast._tag}`);
@@ -1233,12 +1388,19 @@ for (const entry of entries) {
   const state = moduleFor(entry.source, entry.moduleName);
   if (entry !== canonical) {
     if (selectedByKey.has(entry.key)) {
-      state.items.push(`pub type ${entry.name} = ${rustTypePath(canonical)};\n`);
+      const primitive = primitiveTypeUse(entry.ast);
+      state.items.push(`pub type ${entry.name} = ${primitive ?? rustTypePath(canonical)};\n`);
     }
     continue;
   }
-  if (manualTypes.has(entry.ast)) {
-    state.items.push(`pub type ${entry.name} = ${manualTypeForEntry(entry)};\n`);
+  const manualType = manualTypeForEntry(entry);
+  if (manualType) {
+    state.items.push(`pub type ${entry.name} = ${manualType};\n`);
+    continue;
+  }
+  const primitive = primitiveTypeUse(entry.ast);
+  if (primitive) {
+    state.items.push(`pub type ${entry.name} = ${primitive};\n`);
     continue;
   }
   state.items.push(emitDefinition(entry.name, entry.ast, state));
@@ -1256,13 +1418,31 @@ for (const state of moduleStates.values()) {
 const patternFunctions = [...patternRegistry.values()]
   .sort((a, b) => a.index - b.index)
   .map((pattern) => {
-    const flags = pattern.flags.includes("i") ? "(?i)" : "";
-    const source = `${flags}${pattern.source}`;
-    return `pub(crate) fn generated_pattern_${pattern.index}(value: &str) -> bool {\nstatic REGEX: std::sync::LazyLock<Result<regex::Regex, regex::Error>> =\nstd::sync::LazyLock::new(|| regex::Regex::new(${rustString(source)}));\nREGEX.as_ref().is_ok_and(|regex| regex.is_match(value))\n}`;
+    const source = rustRegexSource(pattern);
+    return `pub(crate) fn generated_pattern_${pattern.index}(value: &str) -> bool {\nstatic REGEX: std::sync::LazyLock<regex::Regex> =\nstd::sync::LazyLock::new(|| regex::Regex::new(${rustString(source)}).expect("generated regex must compile"));\nREGEX.is_match(value)\n}`;
   })
   .join("\n\n");
 const emittedModules = [...moduleStates.values()].filter((state) => state.items.length > 0);
-const modContent = `// @generated by rust/scripts/codegen-contracts.ts — DO NOT EDIT\n#![allow(clippy::all, clippy::pedantic, unused_mut, unused_variables)]\n\n${emittedModules
+const objectGuardMacros = `macro_rules! generated_object_guard {
+  ($deserializer:expr) => {
+    t3_contracts::forward_compat::object_guard::object($deserializer)
+  };
+}
+
+macro_rules! generated_object_field {
+  ($object:expr, $key:expr, required) => {
+    t3_contracts::forward_compat::object_guard::required::<_, D::Error>($object, $key)
+  };
+  ($object:expr, $key:expr, optional_key) => {
+    t3_contracts::forward_compat::object_guard::optional_key::<_, D::Error>($object, $key)
+  };
+  ($object:expr, $key:expr, nullable_optional) => {
+    t3_contracts::forward_compat::object_guard::nullable_optional::<_, D::Error>($object, $key)
+  };
+}
+
+`;
+const modContent = `// @generated by rust/scripts/codegen-contracts.ts — DO NOT EDIT\n\n${objectGuardMacros}${emittedModules
   .map((state) => `pub mod ${state.name};`)
   .sort()
   .join("\n")}\n\n${patternFunctions}\n`;
@@ -1289,7 +1469,7 @@ const fixture = {
   },
   sources: header([...new Set(sampleEntries.map((entry) => entry.source))].sort()).sources,
   notes: [
-    "valid entries are {in,out}: decode `in` with Schema.decodeUnknownSync(Schema.toCodecJson(schema)), encode the decoded value with Schema.encodeSync(Schema.toCodecJson(schema)), and compare Rust bytes with the exact `out` JSON text.",
+    "valid entries are exact JSON texts {in,out}: decode `in` with Schema.decodeUnknownSync(Schema.toCodecJson(schema)), encode the decoded value with Schema.encodeSync(Schema.toCodecJson(schema)), and compare Rust bytes with the exact `out` JSON text.",
     "invalid entries are inputs verified to be rejected by the same real TypeScript JSON codec.",
     "Schemas with opaque custom transformations are absent by design; generated Rust never falls back to serde_json::Value for them.",
   ],
@@ -1303,13 +1483,19 @@ NodeFS.writeFileSync(NodePath.join(GOLDEN, GOLDEN_RELATIVE), fixtureText);
 function testIdent(entry) {
   return rustFieldIdent(`generated_${entry.moduleName}_${entry.name}`);
 }
+function testTypePath(rustType) {
+  return rustType.replaceAll("crate::generated::", "t3_contracts_generated::generated::");
+}
+
 const testLines = sampleEntries.map((entry) => {
-  const type = (manualTypes.has(entry.ast)
-    ? manualTypeForEntry(entry)
-    : rustTypePath(canonicalOf.get(entry) ?? entry)).replaceAll("crate::", "t3_contracts::");
+  const type = testTypePath(
+    manualTypeForEntry(entry) ??
+      primitiveTypeUse(entry.ast) ??
+      rustTypePath(canonicalOf.get(entry) ?? entry),
+  );
   return `#[test]\nfn ${testIdent(entry)}() {\ncheck_schema::<${type}>(${rustString(entry.key)});\n}`;
 });
-const testContent = `// @generated by rust/scripts/codegen-contracts.ts — DO NOT EDIT\n\nuse serde_json::Value;\n\nfn fixture() -> Value {\nt3_parity_harness::load_golden_json(${rustString(GOLDEN_RELATIVE)})\n}\n\nfn check_schema<T>(key: &str)\nwhere\nT: serde::de::DeserializeOwned + serde::Serialize,\n{\nlet fixture = fixture();\nlet entry = fixture\n.get("schemas")\n.and_then(|schemas| schemas.get(key))\n.unwrap_or_else(|| panic!("missing schema {key}"));\nlet valid = entry\n.get("valid")\n.and_then(Value::as_array)\n.unwrap_or_else(|| panic!("missing valid vectors for {key}"));\nassert!(!valid.is_empty(), "no valid vectors for {key}");\nfor (index, vector) in valid.iter().enumerate() {\nlet input = vector.get("in").unwrap_or(&Value::Null);\nlet expected = vector\n.get("out")\n.and_then(Value::as_str)\n.unwrap_or_else(|| panic!("missing exact output for {key}/{index}"));\nlet decoded: T = serde_json::from_value(input.clone())\n.unwrap_or_else(|error| panic!("decode {key}/{index}: {error}"));\nlet actual = serde_json::to_string(&decoded)\n.unwrap_or_else(|error| panic!("encode {key}/{index}: {error}"));\nassert_eq!(actual, expected, "byte output differs for {key}/{index}");\n}\nlet invalid = entry\n.get("invalid")\n.and_then(Value::as_array)\n.expect("missing invalid vector array");\nfor (index, input) in invalid.iter().enumerate() {\nassert!(\nserde_json::from_value::<T>(input.clone()).is_err(),\n"TS-invalid input accepted by Rust for {key}/invalid{index}"\n);\n}\n}\n\n${testLines.join("\n\n")}\n`;
+const testContent = `// @generated by rust/scripts/codegen-contracts.ts — DO NOT EDIT\n\nuse serde_json::Value;\n\nstatic FIXTURE: std::sync::LazyLock<Value> =\nstd::sync::LazyLock::new(|| t3_parity_harness::load_golden_json(${rustString(GOLDEN_RELATIVE)}));\n\nfn fixture() -> &'static Value {\n&FIXTURE\n}\n\nfn check_schema<T>(key: &str)\nwhere\nT: serde::de::DeserializeOwned + serde::Serialize,\n{\nlet fixture = fixture();\nlet entry = fixture\n.get("schemas")\n.and_then(|schemas| schemas.get(key))\n.unwrap_or_else(|| panic!("missing schema {key}"));\nlet valid = entry\n.get("valid")\n.and_then(Value::as_array)\n.unwrap_or_else(|| panic!("missing valid vectors for {key}"));\nassert!(!valid.is_empty(), "no valid vectors for {key}");\nfor (index, vector) in valid.iter().enumerate() {\nlet input = vector\n.get("in")\n.and_then(Value::as_str)\n.unwrap_or_else(|| panic!("missing exact input for {key}/{index}"));\nlet expected = vector\n.get("out")\n.and_then(Value::as_str)\n.unwrap_or_else(|| panic!("missing exact output for {key}/{index}"));\nlet decoded: T = serde_json::from_str(input)\n.unwrap_or_else(|error| panic!("decode {key}/{index}: {error}"));\nlet actual = serde_json::to_string(&decoded)\n.unwrap_or_else(|error| panic!("encode {key}/{index}: {error}"));\nassert_eq!(actual, expected, "byte output differs for {key}/{index}");\n}\nlet invalid = entry\n.get("invalid")\n.and_then(Value::as_array)\n.expect("missing invalid vector array");\nfor (index, input) in invalid.iter().filter_map(Value::as_str).enumerate() {\nassert!(\nserde_json::from_str::<T>(input).is_err(),\n"TS-invalid input accepted by Rust for {key}/invalid{index}"\n);\n}\n}\n\n${testLines.join("\n\n")}\n`;
 NodeFS.writeFileSync(GENERATED_TEST, testContent);
 
 for (const file of [
