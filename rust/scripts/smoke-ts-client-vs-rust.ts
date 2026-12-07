@@ -58,6 +58,8 @@ const Schema = await fromServer("effect/Schema");
 const Arbitrary = await fromServer("effect/Arbitrary");
 const Deferred = await fromServer("effect/Deferred");
 const Stream = await fromServer("effect/Stream");
+const DateTime = await fromServer("effect/DateTime");
+const { TestClock } = await fromServer("effect/testing");
 const Fiber = await fromServer("effect/Fiber");
 const Result = await fromServer("effect/Result");
 const SqlClient = await fromServer("effect/sql/SqlClient");
@@ -77,6 +79,7 @@ const OrchestrationEventStoreModule = await repoModule(
 );
 const ProjectStore = await repoModule("apps/server/src/orchestration-v2/ProjectStore.ts");
 const ProjectionStore = await repoModule("apps/server/src/orchestration-v2/ProjectionStore.ts");
+const ShellStream = await repoModule("apps/server/src/orchestration-v2/ShellStream.ts");
 const appEvents = await repoModule("packages/contracts/src/applicationEvent.ts");
 const v2 = await repoModule("packages/contracts/src/orchestrationV2.ts");
 const projectContracts = await repoModule("packages/contracts/src/orchestrationProject.ts");
@@ -200,6 +203,9 @@ const sampleTypes = (schema: unknown, seed: number, count: number) => {
 
 const PROJECT_IDS = ["project-alpha", "project-beta"];
 const THREAD_IDS = ["thread-one", "thread-two", "thread-three"];
+const SUBAGENT_THREAD_ID = "thread-subagent";
+// The instant the TS reference trims at; olderSettled.before only reads it with no settled thread.
+const TRIM_CLOCK_MS = Date.UTC(2026, 0, 1, 1, 0, 0);
 
 // thread-one: a running run waiting on a command approval; thread-two: a completed run;
 // thread-three (archived): a completed run.
@@ -427,10 +433,39 @@ const seedDatabase = async (dbPath: string) => {
             projectId: PROJECT_IDS[index % 2],
             deletedAt: null,
             archivedAt: index === 2 ? event.payload.createdAt : null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            delegatedFrom: undefined,
+            // thread-two is settled, so the older-settled trim has a deterministic cut.
+            ...(index === 1
+              ? { settledOverride: "settled", settledAt: DateTime.makeUnsafe(iso(55)) }
+              : { settledOverride: null, settledAt: null }),
           },
         };
         yield* sql.withTransaction(projections.apply(threadEvent));
       }
+      // An idle subagent child of thread-two: subscribeShell({ omitIdleSubagents }) leaves it out.
+      const child = sampledThreads[1]!;
+      yield* sql.withTransaction(
+        projections.apply({
+          ...child,
+          threadId: SUBAGENT_THREAD_ID,
+          payload: {
+            ...child.payload,
+            id: SUBAGENT_THREAD_ID,
+            projectId: PROJECT_IDS[1],
+            deletedAt: null,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            delegatedFrom: undefined,
+            lineage: {
+              parentThreadId: "thread-two",
+              relationshipToParent: "subagent",
+              rootThreadId: "thread-two",
+            },
+          },
+        }),
+      );
 
       // Run state on top of the thread rows, so the shell RPCs carry runs, attempts, provider
       // threads and turns, items and a pending runtime request (the archived thread too).
@@ -444,7 +479,23 @@ const seedDatabase = async (dbPath: string) => {
       const shells = yield* projects.listShells();
       const shellSnapshot = yield* projections.getShellSnapshot();
       const snapshotSequence = yield* eventStore.latestApplicationSequence;
-      return { shells, shellSnapshot, snapshotSequence };
+      // ws.ts subscribeShell({ omitIdleSubagents: true, omitOlderSettled: true }), TS reference.
+      const trimmed = yield* Effect.gen(function* () {
+        yield* TestClock.setTime(TRIM_CLOCK_MS);
+        return yield* ShellStream.loadSubscriberShellSnapshot({
+          sql,
+          listShellIndex: projections.listActiveShellIndex(),
+          readThreads: (threadIds: any) =>
+            projections.readShellSnapshot({
+              location: "active",
+              ...(threadIds === undefined ? {} : { threadIds }),
+            }),
+          listProjects: projects.listShells(),
+          latestSequence: eventStore.latestApplicationSequence,
+          options: { omitIdleSubagents: true, omitOlderSettled: true },
+        });
+      }).pipe(Effect.provide(TestClock.layer()));
+      return { shells, shellSnapshot, snapshotSequence, trimmed: trimmed.snapshot };
     }).pipe(Effect.provide(storesLayer)),
   );
 
@@ -477,6 +528,7 @@ let seeded: {
   // What ws.ts answers for this database (ProjectEnrichmentService cold: repositoryIdentity null).
   archivedShellSnapshot: Json;
   subscribeShellSnapshot: Json;
+  subscribeShellTrimmedSnapshot: Json;
 };
 
 try {
@@ -503,6 +555,12 @@ try {
         archivedThreads: [],
       }),
     ),
+    subscribeShellTrimmedSnapshot: wire(
+      Schema.encodeUnknownSync(Schema.toCodecJson(v2.OrchestrationV2ShellSnapshot))({
+        ...result.trimmed,
+        projects: result.shells.map((shell: any) => ({ ...shell, repositoryIdentity: null })),
+      }),
+    ),
   };
   console.log(
     JSON.stringify(
@@ -518,16 +576,18 @@ try {
   );
   await attempt(
     "seed-counts",
-    "2 projects, 2 live threads, 1 archived thread, sequence > 0, runs on every thread, 1 pending request",
+    "2 projects, 2 live threads + 1 idle subagent child, 1 archived thread, sequence > 0, runs on every top-level thread, 1 pending request",
     () =>
       Promise.resolve(
         seeded.projects.length === 2 &&
-          seeded.threads.length === 2 &&
+          seeded.threads.length === 3 &&
           seeded.archivedThreads.length === 1 &&
           seeded.snapshotSequence > 0 &&
-          [...seeded.threads, ...seeded.archivedThreads].every(
-            (thread: any) => typeof thread.latestRunId === "string" && thread.itemCount === 2,
-          ) &&
+          [...seeded.threads, ...seeded.archivedThreads]
+            .filter((thread: any) => thread.id !== SUBAGENT_THREAD_ID)
+            .every(
+              (thread: any) => typeof thread.latestRunId === "string" && thread.itemCount === 2,
+            ) &&
           seeded.threads.filter((thread: any) => thread.pendingRuntimeRequest !== null).length ===
             1,
       ),
@@ -1090,10 +1150,10 @@ try {
           : null;
       record(
         "orchestration.subscribeShell snapshot",
-        "first item decodes as a snapshot equal to the TS answer, then { kind: synchronized }",
+        "first item decodes as a snapshot equal to the TS answer (empty resolvedRepositoryIdentityRoots omitted), then { kind: synchronized }",
         snapshotJson !== null &&
           eqJson(snapshotJson, seeded.subscribeShellSnapshot) &&
-          eqJson(first.resolvedRepositoryIdentityRoots, []) &&
+          !("resolvedRepositoryIdentityRoots" in first) &&
           second?.kind === "synchronized",
         `first=${JSON.stringify(snapshotJson)?.slice(0, 300)} second=${JSON.stringify(second)}`,
       );
@@ -1108,6 +1168,73 @@ try {
           waiting?.activityRunStatus === "waiting" &&
           waiting?.pendingRuntimeRequest?.kind === "command",
         `thread=${JSON.stringify({ status: waiting?.status, activeRunId: waiting?.activeRunId, latestRunId: waiting?.latestRunId, request: waiting?.pendingRuntimeRequest, activity: waiting?.activityRunStatus })}`,
+      );
+
+      // A stale cursor with the HTTP fallback: only snapshot-required, then the stream ends.
+      const head = seeded.snapshotSequence;
+      const fallbackItems = yield* Stream.runCollect(
+        client["orchestration.subscribeShell"]({
+          afterSequence: head - 1,
+          httpSnapshotFallback: true,
+          requestCompletionMarker: true,
+        }),
+      ).pipe(
+        Effect.map((items: any) => ({ ended: true, items: Array.from(items) as any[] })),
+        Effect.race(Effect.sleep("5 seconds").pipe(Effect.as({ ended: false, items: [] }))),
+      );
+      record(
+        "subscribeShell snapshot-required ends",
+        "afterSequence < head + httpSnapshotFallback: exactly [{ kind: snapshot-required }], then Exit (no synchronized, no hang)",
+        fallbackItems.ended &&
+          fallbackItems.items.length === 1 &&
+          fallbackItems.items[0]?.kind === "snapshot-required",
+        `ended=${fallbackItems.ended} items=${JSON.stringify(fallbackItems.items)}`,
+      );
+
+      // A cursor at the head missed nothing: synchronized, no snapshot, the stream stays open.
+      const resumed: any[] = [];
+      const resumeFiber = yield* Effect.forkChild(
+        client["orchestration.subscribeShell"]({
+          afterSequence: head,
+          requestCompletionMarker: true,
+        }).pipe(Stream.runForEach((item: any) => Effect.sync(() => resumed.push(item)))),
+      );
+      yield* Effect.sleep("1500 millis");
+      const resumeStillOpen = resumeFiber.pollUnsafe?.() === undefined;
+      yield* Fiber.interrupt(resumeFiber);
+      record(
+        "subscribeShell resume at head",
+        "afterSequence === head: [{ kind: synchronized }] and no snapshot within 1.5s; stream stays open",
+        resumed.length === 1 && resumed[0]?.kind === "synchronized" && resumeStillOpen,
+        `items=${JSON.stringify(resumed).slice(0, 200)} open=${resumeStillOpen}`,
+      );
+
+      // Trims: the idle subagent child is left out and olderSettled describes the cut.
+      const trimmedItems = yield* Stream.runCollect(
+        client["orchestration.subscribeShell"]({
+          omitIdleSubagents: true,
+          omitOlderSettled: true,
+        }).pipe(Stream.take(1)),
+      );
+      const trimmedFirst: any = Array.from(trimmedItems)[0];
+      const trimmedJson =
+        trimmedFirst?.kind === "snapshot"
+          ? wire(
+              Schema.encodeUnknownSync(Schema.toCodecJson(v2.OrchestrationV2ShellSnapshot))(
+                trimmedFirst.snapshot,
+              ),
+            )
+          : null;
+      const trimmedIds = ((trimmedJson as any)?.threads ?? []).map((thread: any) => thread.id);
+      record(
+        "subscribeShell omitIdleSubagents + omitOlderSettled",
+        "equal to the TS loadSubscriberShellSnapshot answer: idle subagent omitted, olderSettled set, empty roots omitted",
+        trimmedJson !== null &&
+          eqJson(trimmedJson, seeded.subscribeShellTrimmedSnapshot) &&
+          !trimmedIds.includes(SUBAGENT_THREAD_ID) &&
+          (trimmedJson as any).olderSettled?.before === iso(55) &&
+          !("resolvedRepositoryIdentityRoots" in trimmedFirst),
+        `threads=${trimmedIds.join(",")} olderSettled=${JSON.stringify((trimmedJson as any)?.olderSettled)} expected=${JSON.stringify((seeded.subscribeShellTrimmedSnapshot as any)?.olderSettled)}`,
       );
 
       // Interrupt the still-open shell stream after its snapshot, then keep using the socket.
@@ -1174,6 +1301,33 @@ try {
         isDieExit(byId("2")[0], "2") &&
         byId("3")[0]?._tag === "Chunk" &&
         byId("3")[0]?.values?.[0]?.type === "snapshot"
+      );
+    },
+  );
+
+  await attempt(
+    "invalid subscribeShell payloads rejected",
+    "afterSequence: -1, httpSnapshotFallback: false, afterSequence: null, omitIdleSubagents: null -> Die before the handler runs",
+    async () => {
+      const payloads: Json[] = [
+        { afterSequence: -1 },
+        { httpSnapshotFallback: false },
+        { afterSequence: null },
+        { omitIdleSubagents: null },
+      ];
+      const messages = await rawRpc(
+        port,
+        fullTicketText,
+        payloads.map((payload, index) =>
+          request(String(index + 1), "orchestration.subscribeShell", payload),
+        ),
+        payloads.length,
+      );
+      return payloads.every((_, index) =>
+        isDieExit(
+          messages.find((message) => message.requestId === String(index + 1)),
+          String(index + 1),
+        ),
       );
     },
   );
