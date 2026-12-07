@@ -167,7 +167,7 @@ const rawHttpStatus = (port: number, path: string): Promise<number> =>
     request.end();
   });
 
-const rawWsStatus = (port: number, path: string): Promise<number> =>
+const rawWsStatus = (port: number, path: string, extraHeaders: Record<string, string> = {}): Promise<number> =>
   new Promise((resolve) => {
     const request = NodeHTTP.request({
       method: "GET",
@@ -179,9 +179,13 @@ const rawWsStatus = (port: number, path: string): Promise<number> =>
         Upgrade: "websocket",
         "Sec-WebSocket-Key": randomHex(16),
         "Sec-WebSocket-Version": "13",
+        ...extraHeaders,
       },
     });
-    request.once("upgrade", () => resolve(101));
+    request.once("upgrade", (_response, socket) => {
+      socket.destroy();
+      resolve(101);
+    });
     request.once("response", (response) => {
       response.resume();
       resolve(response.statusCode ?? 0);
@@ -3449,6 +3453,256 @@ try {
       unauthenticatedPairing.status === 401,
     `token=${pairingToken.status} ${pairingToken.body.replace(/"credential":"[^"]+"/, '"credential":"<redacted>"').slice(0, 160)} revoke=${revokePairing.status} ${revokePairing.body} exchange=${revokedExchange.status} anon=${unauthenticatedPairing.status}`,
   );
+
+  // --- Review 3B hardening (fourth server): settings deep-merge and validation, /mcp session
+  // ownership, scopes and paging, read-only pairing scopes, /oauth/token pairing redemption.
+  const hardenTicket = Redacted.value((await mintTicket(fourthPort, liveUser.access_token)).ticket);
+  const settingsCall = async (id: string, method: string, payload: Json) =>
+    (await rawRpc(fourthPort, hardenTicket, [request(id, method, payload)], 1)).find(
+      (message) => message.requestId === id,
+    );
+  const succeeded = (message: any) => message?._tag === "Exit" && message.exit?._tag === "Success";
+  const failedExit = (message: any) => message?._tag === "Exit" && message.exit?._tag === "Failure";
+  const readDisk = () => JSON.parse(NodeFS.readFileSync(settingsPath, "utf8"));
+  NodeFS.writeFileSync(
+    settingsPath,
+    `${JSON.stringify({
+      ...readDisk(),
+      providers: {
+        codex: { enabled: true, binaryPath: "/opt/smoke/codex" },
+        claudeAgent: { enabled: true, binaryPath: "/opt/smoke/claude" },
+      },
+      storageCleanup: { worktreeAfterDays: 9, logsAfterDays: 11 },
+    })}\n`,
+  );
+  const codexPatch = await settingsCall("h1", "server.updateSettings", { patch: { providers: { codex: { enabled: false } } } });
+  const cleanupPatch = await settingsCall("h2", "server.updateSettings", { patch: { storageCleanup: { logsAfterDays: 14 } } });
+  const mergedDisk = readDisk();
+  record(
+    "P0-4 server.updateSettings deep-merges nested patches",
+    "providers.codex.enabled=false keeps codex.binaryPath and claudeAgent; storageCleanup.logsAfterDays keeps worktreeAfterDays; providerInstances survive",
+    succeeded(codexPatch) &&
+      succeeded(cleanupPatch) &&
+      mergedDisk.providers?.codex?.enabled === false &&
+      mergedDisk.providers?.codex?.binaryPath === "/opt/smoke/codex" &&
+      mergedDisk.providers?.claudeAgent?.binaryPath === "/opt/smoke/claude" &&
+      mergedDisk.storageCleanup?.worktreeAfterDays === 9 &&
+      mergedDisk.storageCleanup?.logsAfterDays === 14 &&
+      mergedDisk.providerInstances?.devReplay?.driver === "acpRegistry",
+    `codex=${JSON.stringify(codexPatch?.exit).slice(0, 160)} cleanup=${JSON.stringify(cleanupPatch?.exit).slice(0, 160)} disk=${JSON.stringify(mergedDisk).slice(0, 300)}`,
+  );
+  const diskBeforeInvalid = NodeFS.readFileSync(settingsPath, "utf8");
+  const badProviders = await settingsCall("h3", "server.updateSettings", { patch: { providers: "not-an-object" } });
+  const badBoolean = await settingsCall("h4", "server.updateSettings", { patch: { keepAwakeWhileAgentsWork: "yes" } });
+  const nullMutation = await settingsCall("h5", "server.updateSettings", { patch: {}, providerInstanceMutation: null });
+  record(
+    "P0-4/P1-9 server.updateSettings rejects malformed patches before writing",
+    "{providers:\"not-an-object\"}, {keepAwakeWhileAgentsWork:\"yes\"} and providerInstanceMutation:null all fail and settings.json is byte-identical",
+    failedExit(badProviders) &&
+      failedExit(badBoolean) &&
+      failedExit(nullMutation) &&
+      NodeFS.readFileSync(settingsPath, "utf8") === diskBeforeInvalid,
+    `providers=${JSON.stringify(badProviders?.exit).slice(0, 140)} boolean=${JSON.stringify(badBoolean?.exit).slice(0, 140)} null=${JSON.stringify(nullMutation?.exit).slice(0, 140)}`,
+  );
+  const concurrentKeys = [
+    "fastWorktreeCheckout",
+    "enableProviderUpdateChecks",
+    "continueThreadsAfterServerUpdate",
+    "ghqCloneLayout",
+    "removeAgentCreditsOnMerge",
+    "promptSuggestionsEnabled",
+    "githubStarPromptDismissed",
+    "hideTaggedThreads",
+  ];
+  const currentSettings = (await settingsCall("h6", "server.getSettings", {}))?.exit?.value ?? {};
+  const flipped = Object.fromEntries(concurrentKeys.map((key) => [key, currentSettings[key] !== true]));
+  const concurrent = await Promise.all(
+    concurrentKeys.map((key, index) =>
+      settingsCall(`c${index}`, "server.updateSettings", { patch: { [key]: flipped[key]! } }),
+    ),
+  );
+  const concurrentDisk = readDisk();
+  record(
+    "P0-4 concurrent server.updateSettings never loses a key",
+    "eight sockets each flip a different boolean at once; settings.json ends with all eight flips and the nested providers intact",
+    concurrent.every(succeeded) &&
+      concurrentKeys.every((key) => concurrentDisk[key] === flipped[key]) &&
+      concurrentDisk.providers?.codex?.binaryPath === "/opt/smoke/codex",
+    `exits=${concurrent.map((message) => message?.exit?._tag).join(",")} disk=${JSON.stringify(Object.fromEntries(concurrentKeys.map((key) => [key, concurrentDisk[key]])))} want=${JSON.stringify(flipped)}`,
+  );
+
+  const issueMcpToken = (...extra: string[]) =>
+    NodeChildProcess.execFileSync(
+      cliBin,
+      ["auth", "session", "issue", "--t3-home", t3Home, "--subject", "mcp-client", ...extra, "--token-only"],
+      { encoding: "utf8" },
+    ).trim();
+  const tokenA = issueMcpToken();
+  const tokenB = issueMcpToken();
+  const fsOnlyToken = issueMcpToken("--scope", "filesystem:read");
+  const openMcp = async (token: string) => {
+    const init = await mcpPost(token, initialize);
+    const id = init.headers["mcp-session-id"] as string | undefined;
+    const headers: Record<string, string> = id === undefined ? {} : { "mcp-session-id": id };
+    if (init.status === 200) await mcpPost(token, { jsonrpc: "2.0", method: "notifications/initialized" }, headers);
+    return { status: init.status, headers };
+  };
+  const sessionA = await openMcp(tokenA);
+  const hijackPost = await mcpPost(tokenB, { jsonrpc: "2.0", id: 30, method: "tools/list" }, sessionA.headers);
+  const hijackDelete = await httpRequest("DELETE", `${baseUrl(fourthPort)}/mcp`, {
+    headers: { authorization: `Bearer ${tokenB}`, ...sessionA.headers },
+  });
+  const ownerAfter = await mcpPost(tokenA, { jsonrpc: "2.0", id: 31, method: "tools/list" }, sessionA.headers);
+  const putMcp = await httpRequest("PUT", `${baseUrl(fourthPort)}/mcp`, {
+    headers: { authorization: `Bearer ${tokenA}`, "content-type": "application/json", "content-length": "2", ...sessionA.headers },
+    body: "{}",
+  });
+  record(
+    "P1-1 /mcp sessions are bound to the principal that opened them",
+    "token B cannot use or DELETE token A's Mcp-Session-Id (404/403), token A still can, and PUT /mcp is 405 with Allow: POST, DELETE",
+    sessionA.status === 200 &&
+      [403, 404].includes(hijackPost.status) &&
+      [403, 404].includes(hijackDelete.status) &&
+      ownerAfter.status === 200 &&
+      putMcp.status === 405 &&
+      String(putMcp.headers.allow ?? "").includes("POST"),
+    `open=${sessionA.status} hijack=${hijackPost.status} hijackDelete=${hijackDelete.status} owner=${ownerAfter.status} put=${putMcp.status} allow=${putMcp.headers.allow}`,
+  );
+  const fsSession = await openMcp(fsOnlyToken);
+  const fsList =
+    fsSession.status === 200
+      ? await mcpPost(
+          fsOnlyToken,
+          { jsonrpc: "2.0", id: 32, method: "tools/call", params: { name: "t3_thread_list", arguments: { allProjects: true } } },
+          fsSession.headers,
+        )
+      : undefined;
+  const fsBody = fsList === undefined ? undefined : JSON.parse(fsList.body);
+  record(
+    "P1-1 /mcp enforces orchestration:read on the thread tools",
+    "an mcp-client token holding only filesystem:read gets no thread data from t3_thread_list (refused at initialize or as a tool/JSON-RPC error)",
+    (fsSession.status !== 200 || fsBody?.error !== undefined || fsBody?.result?.isError === true) &&
+      !JSON.stringify(fsBody ?? {}).includes("thread-acp-replay-e2e"),
+    `open=${fsSession.status} call=${fsList?.status} ${fsList?.body.slice(0, 200)}`,
+  );
+  const readTool = async (id: number, args: Json) => {
+    const response = await mcpPost(
+      tokenA,
+      { jsonrpc: "2.0", id, method: "tools/call", params: { name: "t3_thread_read", arguments: args } },
+      sessionA.headers,
+    );
+    return response.status === 200 ? JSON.parse(response.body).result?.structuredContent : undefined;
+  };
+  const readBase = { threadId: "thread-acp-replay-e2e", view: "activity" };
+  const firstRead = await readTool(33, readBase);
+  const allPositions: number[] = [];
+  const pageOrders: boolean[] = [];
+  const ascending = (items: any[]) => items.every((item, index) => index === 0 || items[index - 1].position < item.position);
+  const backward: number[] = [];
+  let cursor: Json = { ...readBase, limit: 1 };
+  for (let page = 0, id = 40; page < 200; page++) {
+    const result = await readTool(id++, cursor);
+    const items: any[] = result?.items ?? [];
+    pageOrders.push(ascending(items));
+    backward.unshift(...items.map((item) => item.position));
+    if (result?.earlierPosition == null) break;
+    cursor = { ...readBase, limit: 1, beforePosition: result.earlierPosition };
+  }
+  const forward: number[] = [];
+  cursor = { ...readBase, limit: 2, afterPosition: -1 };
+  for (let page = 0, id = 300; page < 200; page++) {
+    const result = await readTool(id++, cursor);
+    const items: any[] = result?.items ?? [];
+    pageOrders.push(ascending(items));
+    forward.push(...items.map((item) => item.position));
+    if (result?.hasMore !== true || result?.nextPosition == null) break;
+    cursor = { ...readBase, limit: 2, afterPosition: result.nextPosition };
+  }
+  allPositions.push(...forward);
+  const unique = (values: number[]) => new Set(values).size === values.length;
+  record(
+    "P1-2 t3_thread_read: archived/pinned and lossless ascending paging",
+    "a live unarchived, unpinned thread reads archived:false pinned:false; walking beforePosition pages back and afterPosition pages forward visits every activity item exactly once, each page ascending",
+    firstRead?.thread?.archived === false &&
+      firstRead?.thread?.pinned === false &&
+      forward.length > 1 &&
+      unique(forward) &&
+      unique(backward) &&
+      JSON.stringify(backward) === JSON.stringify(forward) &&
+      ascending(forward.map((position) => ({ position }))) &&
+      pageOrders.every(Boolean),
+    `archived=${firstRead?.thread?.archived} pinned=${firstRead?.thread?.pinned} backward=${JSON.stringify(backward)} forward=${JSON.stringify(forward)} orders=${JSON.stringify(pageOrders)}`,
+  );
+  const textItem = (firstRead?.items ?? []).find((item: any) => typeof item.text === "string" && item.text.length > 1);
+  const chunks: any[] = [];
+  let textOffset = 1;
+  for (let step = 0, id = 600; step < 50 && textItem !== undefined; step++) {
+    const result = await readTool(id++, { ...readBase, itemId: textItem.itemId, textOffset });
+    const items: any[] = result?.items ?? [];
+    chunks.push({ count: items.length, itemIds: items.map((item) => item.itemId), truncated: items[0]?.textTruncated, next: items[0]?.nextTextOffset });
+    if (items[0]?.textTruncated !== true) break;
+    textOffset = items[0].nextTextOffset;
+  }
+  record(
+    "P1-2 t3_thread_read itemId + textOffset reaches a final chunk",
+    "with itemId the page holds only that item, and reading from a non-zero textOffset ends with textTruncated:false (no endless loop)",
+    textItem !== undefined &&
+      chunks.length > 0 &&
+      chunks.every((chunk) => chunk.count === 1 && chunk.itemIds[0] === textItem.itemId) &&
+      chunks.at(-1)?.truncated === false,
+    `item=${textItem?.itemId} chunks=${JSON.stringify(chunks).slice(0, 300)}`,
+  );
+
+  const readOnlyBody = JSON.stringify({ access: "read-only", label: "smoke read-only" });
+  const readOnlyPairing = await httpRequest("POST", `${baseUrl(fourthPort)}/api/auth/pairing-token`, {
+    headers: {
+      authorization: `Bearer ${liveUser.access_token}`,
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(readOnlyBody)),
+    },
+    body: readOnlyBody,
+  });
+  const readOnlyIssued = readOnlyPairing.status === 200 ? JSON.parse(readOnlyPairing.body) : undefined;
+  const pairingExchange = (subjectToken: string) =>
+    formPost(fourthPort, "/oauth/token", {
+      grant_type: authContracts.AuthTokenExchangeGrantType,
+      subject_token: subjectToken,
+      subject_token_type: authContracts.AuthEnvironmentBootstrapTokenType,
+      requested_token_type: authContracts.AuthAccessTokenType,
+    });
+  const readOnlyExchange = await pairingExchange(readOnlyIssued?.credential ?? "missing");
+  const readOnlyAccess = readOnlyExchange.status === 200 ? JSON.parse(readOnlyExchange.body).access_token : undefined;
+  const readOnlyState = readOnlyAccess === undefined ? undefined : await sessionState(fourthPort, readOnlyAccess);
+  const unknownField = await postJson(fourthPort, "/api/auth/pairing-token", liveUser.access_token, { scope: "terminal:operate" });
+  record(
+    "P0-2 POST /api/auth/pairing-token {access:\"read-only\"} mints only orchestration:read",
+    "the credential carries access read-only and redeems to a session whose scopes are exactly [orchestration:read]; an unknown body field is a 400",
+    readOnlyIssued?.access === "read-only" &&
+      readOnlyState?.state.authenticated === true &&
+      JSON.stringify(readOnlyState?.state.scopes) === JSON.stringify(["orchestration:read"]) &&
+      unknownField.status === 400,
+    `mint=${readOnlyPairing.status} access=${readOnlyIssued?.access} exchange=${readOnlyExchange.status} scopes=${JSON.stringify(readOnlyState?.state.scopes)} unknown=${unknownField.status}`,
+  );
+  const standardBody = JSON.stringify({ label: "smoke oauth pairing" });
+  const standardPairing = await httpRequest("POST", `${baseUrl(fourthPort)}/api/auth/pairing-token`, {
+    headers: {
+      authorization: `Bearer ${liveUser.access_token}`,
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(standardBody)),
+    },
+    body: standardBody,
+  });
+  const standardCredential = standardPairing.status === 200 ? JSON.parse(standardPairing.body).credential : "missing";
+  const oauthPairing = await pairingExchange(standardCredential);
+  const oauthReplay = await pairingExchange(standardCredential);
+  record(
+    "P1-8 POST /oauth/token redeems a one-time pairing credential",
+    "a pairing-token credential exchanges for an access token once; replaying it is refused",
+    oauthPairing.status === 200 &&
+      typeof JSON.parse(oauthPairing.body).access_token === "string" &&
+      oauthReplay.status >= 400,
+    `first=${oauthPairing.status} ${oauthPairing.body.replace(/"access_token":"[^"]+"/, '"access_token":"<redacted>"').slice(0, 160)} replay=${oauthReplay.status}`,
+  );
   process.kill(fourthServer.pid!, "SIGTERM");
   await waitExit(fourthServer, 15_000);
 
@@ -3456,7 +3710,14 @@ try {
   const webDist = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-web-dist-"));
   NodeFS.mkdirSync(NodePath.join(webDist, "assets"));
   NodeFS.writeFileSync(NodePath.join(webDist, "index.html"), "<!doctype html><title>t3 smoke</title>");
-  NodeFS.writeFileSync(NodePath.join(webDist, "assets", "app-abc123.js"), "console.log('t3');");
+  NodeFS.writeFileSync(NodePath.join(webDist, "assets", "app-abc12345.js"), "console.log('t3');");
+  NodeFS.writeFileSync(NodePath.join(webDist, "assets", "custom-abcdefgh.js"), "console.log('custom');");
+  // Like TS http.ts, only files the Vite build manifest names are immutable.
+  NodeFS.mkdirSync(NodePath.join(webDist, ".vite"));
+  NodeFS.writeFileSync(
+    NodePath.join(webDist, ".vite", "manifest.json"),
+    JSON.stringify({ "index.html": { file: "assets/app-abc12345.js" } }),
+  );
   NodeFS.writeFileSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-secret.txt"), "secret");
   const pairOutput = NodeChildProcess.execFileSync(cliBin, ["pair", "--t3-home", t3Home], { encoding: "utf8" });
   const credential = /Token: (\S+)/.exec(pairOutput)?.[1] ?? "";
@@ -3544,14 +3805,14 @@ try {
     }),
   );
   const indexPage = await httpRequest("GET", `${baseUrl(cliPort)}/`);
-  const asset = await httpRequest("GET", `${baseUrl(cliPort)}/assets/app-abc123.js`);
+  const asset = await httpRequest("GET", `${baseUrl(cliPort)}/assets/app-abc12345.js`);
   const spaRoute = await httpRequest("GET", `${baseUrl(cliPort)}/settings/providers`);
   const traversal = await rawHttpStatus(cliPort, "/..%2f..%2ft3-smoke-secret.txt");
   const dotdot = await rawHttpStatus(cliPort, "/assets/../../t3-smoke-secret.txt");
   const apiMiss = await httpRequest("GET", `${baseUrl(cliPort)}/api/nope`);
   record(
     "t3-cli --web-dist serves the web app",
-    "index.html with no-cache, hashed assets immutable with a JS MIME type, SPA routes fall back to index.html; ../ traversal and unknown /api paths are 404",
+    "index.html with no-cache, Vite-manifest hashed assets immutable with a JS MIME type, SPA routes fall back to index.html; ../ traversal and unknown /api paths are 404",
     indexPage.status === 200 &&
       indexPage.body.includes("t3 smoke") &&
       String(indexPage.headers["cache-control"]).includes("no-cache") &&
@@ -3565,6 +3826,96 @@ try {
       apiMiss.status === 404,
     `index=${indexPage.status} ${indexPage.headers["cache-control"]} asset=${asset.status} ${asset.headers["content-type"]} ${asset.headers["cache-control"]} spa=${spaRoute.status} traversal=${traversal} dotdot=${dotdot} api=${apiMiss.status}`,
   );
+
+  // --- Review 3B hardening (cookie server): CSWSH/CSRF origin checks, JSON content type, cookie
+  // name, re-pairing replaces the browser session, static web escapes and cache rules.
+  const cliBase = baseUrl(cliPort);
+  const evil = { origin: "https://evil.example", "sec-fetch-site": "cross-site" };
+  const cookiePost = (path: string, body: string, headers: Record<string, string>) =>
+    httpRequest("POST", `${cliBase}${path}`, {
+      headers: { cookie, "content-length": String(Buffer.byteLength(body)), ...headers },
+      body,
+    });
+  const crossSession = await httpRequest("GET", `${cliBase}/api/auth/session`, { headers: { cookie, ...evil } });
+  const crossTicket = await cookiePost("/api/auth/websocket-ticket/rpc", "", evil);
+  const crossPairing = await cookiePost("/api/auth/pairing-token", "{}", { ...evil, "content-type": "application/json" });
+  const crossRevoke = await cookiePost("/api/auth/clients/revoke", JSON.stringify({ sessionId: "session-none" }), {
+    ...evil,
+    "content-type": "application/json",
+  });
+  const crossWs = await rawWsStatus(cliPort, "/ws?orchestrationProtocol=2", { cookie, ...evil });
+  const sameOriginSession = await httpRequest("GET", `${cliBase}/api/auth/session`, {
+    headers: { cookie, origin: cliBase },
+  });
+  const sameOriginWs = await rawWsStatus(cliPort, "/ws?orchestrationProtocol=2", { cookie, origin: cliBase });
+  const plainPairing = await cookiePost("/api/auth/pairing-token", "{}", { "content-type": "text/plain" });
+  record(
+    "P0-1 cross-origin cookie requests are refused (CSWSH/CSRF)",
+    "with Origin https://evil.example + Sec-Fetch-Site cross-site the cookie is ignored: /api/auth/session unauthenticated, websocket-ticket / pairing-token / clients/revoke 401, /ws not upgraded; the same cookie from the app's own origin works; a text/plain JSON POST is 415/400",
+    JSON.parse(crossSession.body).authenticated === false &&
+      crossTicket.status === 401 &&
+      crossPairing.status === 401 &&
+      crossRevoke.status === 401 &&
+      crossWs !== 101 &&
+      JSON.parse(sameOriginSession.body).authenticated === true &&
+      sameOriginWs === 101 &&
+      [400, 415].includes(plainPairing.status),
+    `session=${crossSession.body.slice(0, 60)} ticket=${crossTicket.status} pairing=${crossPairing.status} revoke=${crossRevoke.status} ws=${crossWs} same=${sameOriginSession.body.slice(0, 40)} sameWs=${sameOriginWs} plain=${plainPairing.status}`,
+  );
+  const cookieName = cookie.split("=")[0] ?? "";
+  const userDataStateDir = NodePath.join(t3Home, "userdata");
+  const expectedCookieName = `t3_session_${cliPort}_${NodeCrypto.createHash("sha256").update(userDataStateDir).digest("hex").slice(0, 12)}`;
+  const secondPair = NodeChildProcess.execFileSync(cliBin, ["pair", "--t3-home", t3Home], { encoding: "utf8" });
+  const secondCredential = /Token: (\S+)/.exec(secondPair)?.[1] ?? "";
+  const repairBody = JSON.stringify({ credential: secondCredential });
+  const repaired = await cookiePost("/api/auth/browser-session", repairBody, { "content-type": "application/json" });
+  const newCookie = ([] as string[]).concat(repaired.headers["set-cookie"] ?? [])[0]?.split(";")[0] ?? "";
+  const oldAfter = await httpRequest("GET", `${cliBase}/api/auth/session`, { headers: { cookie } });
+  const newAfter = await httpRequest("GET", `${cliBase}/api/auth/session`, { headers: { cookie: newCookie } });
+  record(
+    "P1-8 session cookie name and re-pairing",
+    "the cookie is named like TS resolveSessionCookieName (web mode, loopback: t3_session_<port>_<sha256(stateDir)[0..12]>); pairing again with the old cookie present revokes the old browser session",
+    cookieName === expectedCookieName &&
+      repaired.status === 200 &&
+      newCookie.startsWith(`${expectedCookieName}=`) &&
+      JSON.parse(oldAfter.body).authenticated === false &&
+      JSON.parse(newAfter.body).authenticated === true,
+    `cookie=${cookieName} expected=${expectedCookieName} repaired=${repaired.status} old=${oldAfter.body.slice(0, 40)} new=${newAfter.body.slice(0, 40)}`,
+  );
+  NodeFS.writeFileSync(NodePath.join(webDist, "assets", "logo.png"), "png");
+  NodeFS.writeFileSync(NodePath.join(webDist, "assets", "sub.html"), "<p>sub</p>");
+  NodeFS.symlinkSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-secret.txt"), NodePath.join(webDist, "escape_noext"));
+  const doubleSlash = await rawHttpStatus(cliPort, "//api/nonexistent");
+  const dotSlash = await rawHttpStatus(cliPort, "/./api/nonexistent");
+  const logo = await httpRequest("GET", `${cliBase}/assets/logo.png`);
+  const unlisted = await httpRequest("GET", `${cliBase}/assets/custom-abcdefgh.js`);
+  const subHtml = await httpRequest("GET", `${cliBase}/assets/sub.html`);
+  const escapeNoExt = await httpRequest("GET", `${cliBase}/escape_noext`);
+  NodeFS.rmSync(NodePath.join(webDist, "index.html"));
+  NodeFS.writeFileSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-outside-index.html"), "<title>outside secret</title>");
+  NodeFS.symlinkSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-outside-index.html"), NodePath.join(webDist, "index.html"));
+  const escapedIndex = await httpRequest("GET", `${cliBase}/`);
+  const escapedSpa = await httpRequest("GET", `${cliBase}/settings/providers`);
+  record(
+    "P0-3/P2-1 static web refuses escapes and caches only hashed assets",
+    "//api/x and /./api/x are 404 (not SPA HTML); an extensionless symlink out of --web-dist is 404; an index.html symlinked outside --web-dist is 404 on / and SPA routes; logo.png, sub.html and a hash-named file the Vite manifest does not list are not immutable",
+    doubleSlash === 404 &&
+      dotSlash === 404 &&
+      escapeNoExt.status === 404 &&
+      !escapeNoExt.body.includes("secret") &&
+      escapedIndex.status === 404 &&
+      escapedSpa.status === 404 &&
+      !escapedIndex.body.includes("outside secret") &&
+      !escapedSpa.body.includes("outside secret") &&
+      logo.status === 200 &&
+      !String(logo.headers["cache-control"]).includes("immutable") &&
+      subHtml.status === 200 &&
+      !String(subHtml.headers["cache-control"]).includes("immutable") &&
+      unlisted.status === 200 &&
+      !String(unlisted.headers["cache-control"]).includes("immutable"),
+    `//=${doubleSlash} /./=${dotSlash} noext=${escapeNoExt.status} index=${escapedIndex.status} spa=${escapedSpa.status} logo=${logo.headers["cache-control"]} sub=${subHtml.headers["cache-control"]} unlisted=${unlisted.headers["cache-control"]}`,
+  );
+  NodeFS.rmSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-outside-index.html"), { force: true });
   process.kill(cliServer.pid!, "SIGTERM");
   await waitExit(cliServer, 15_000);
   NodeFS.rmSync(webDist, { recursive: true, force: true });
