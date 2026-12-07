@@ -139,10 +139,9 @@ fn register_branches(router: RpcRouter) -> RpcRouter {
             |_context, payload: CwdInput| async move {
                 let cwd = payload.cwd.clone();
                 run_vcs(cwd, "GitVcsDriver.readHeadBranch", |driver, path| {
-                    driver.branch_status(path).map(|_| ())
+                    driver.branch_status(path)
                 })
                 .await
-                .map(|()| Value::Null)
             },
         )
         .typed_unary(
@@ -436,6 +435,84 @@ mod tests {
             panic!("case vcs.refreshStatus expected a Fail, got {failure:?}");
         };
         assert_eq!(wire["_tag"], "GitCommandError", "case {wire}");
+    }
+
+    #[tokio::test]
+    async fn refresh_branch_on_a_plain_folder_answers_the_non_repository_status() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let plain = dir.path().join("plain");
+        std::fs::create_dir_all(&plain).expect("mkdir");
+        let router = rpc_router(&test_context(dir.path()));
+        let branch = call(
+            &router,
+            "vcs.refreshBranch",
+            json!({ "cwd": plain.display().to_string() }),
+        )
+        .await
+        .expect("a folder outside a repository still answers");
+        assert_eq!(
+            branch,
+            json!({ "refName": null, "isRepo": false }),
+            "case vcs.refreshBranch on a plain folder: {branch}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refresh_status_keeps_the_rename_paths_and_the_contract_shape() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("mkdir");
+        git(&repo, &["init", "--quiet", "--initial-branch=main"]);
+        git(&repo, &["config", "user.name", "T3"]);
+        git(&repo, &["config", "user.email", "t3@example.com"]);
+        let mut contents = String::new();
+        for line in 1..=10 {
+            let _ = std::fmt::Write::write_fmt(&mut contents, format_args!("line {line}\n"));
+        }
+        std::fs::write(repo.join("orig_long.txt"), &contents).expect("write");
+        git(&repo, &["add", "--", "orig_long.txt"]);
+        git(&repo, &["commit", "--quiet", "-m", "long"]);
+        git(&repo, &["mv", "--", "orig_long.txt", "renamed.txt"]);
+        std::fs::write(
+            repo.join("renamed.txt"),
+            format!("{contents}more one\nmore two\n"),
+        )
+        .expect("write");
+        git(&repo, &["add", "--", "renamed.txt"]);
+        let router = rpc_router(&test_context(dir.path()));
+        let status = call(
+            &router,
+            "vcs.refreshStatus",
+            json!({ "cwd": repo.display().to_string() }),
+        )
+        .await
+        .expect("refreshStatus");
+        let files = status["workingTree"]["files"]
+            .as_array()
+            .unwrap_or_else(|| panic!("case vcs.refreshStatus: {status}"));
+        assert!(!files.is_empty(), "case vcs.refreshStatus: {status}");
+        for file in files {
+            assert!(
+                file.get("status").is_none(),
+                "case the contract has no status key: {file}"
+            );
+        }
+        let paths: Vec<&str> = files
+            .iter()
+            .filter_map(|file| file["path"].as_str())
+            .collect();
+        assert!(
+            paths.contains(&"renamed.txt") && paths.contains(&"orig_long.txt"),
+            "case vcs.refreshStatus: {status}"
+        );
+        let renamed = files
+            .iter()
+            .find(|file| file["path"] == json!("renamed.txt"))
+            .unwrap_or_else(|| panic!("case renamed.txt: {status}"));
+        assert_eq!(
+            renamed["insertions"], 2,
+            "case renamed.txt numstat: {status}"
+        );
     }
 
     #[test]
