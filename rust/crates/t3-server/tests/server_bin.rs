@@ -121,10 +121,15 @@ impl Running {
         let credential = token
             .map(|token| format!("\r\nAuthorization: Bearer {token}"))
             .unwrap_or_default();
+        let content_type = if body.starts_with('{') {
+            "application/json"
+        } else {
+            "application/x-www-form-urlencoded"
+        };
         write!(
             stream,
             "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\
-             \r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: \
+             \r\nContent-Type: {content_type}\r\nContent-Length: \
              {}{credential}\r\n\r\n{body}",
             body.len()
         )
@@ -657,8 +662,10 @@ fn the_auth_session_route_reports_and_revokes_client_sessions() {
         anonymous["authenticated"], false,
         "case the anonymous flag, got {anonymous}"
     );
+    // TS `resolveSessionCookieName` in desktop mode: one cookie per port.
     assert_eq!(
-        anonymous["auth"]["sessionCookieName"], "t3_session",
+        anonymous["auth"]["sessionCookieName"],
+        format!("t3_session_{}", server.port),
         "case the advertised session cookie, got {anonymous}"
     );
     assert!(

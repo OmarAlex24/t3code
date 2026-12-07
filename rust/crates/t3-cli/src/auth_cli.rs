@@ -170,15 +170,27 @@ pub fn pairing_create(args: &PairingCreateArgs) -> Result<(), AuthCliError> {
 /// [`AuthCliError`] when the store cannot be opened or the rows cannot be read.
 pub fn pairing_list(args: &PairingListArgs) -> Result<(), AuthCliError> {
     with_store(&args.t3_home, |store| {
-        let links: Vec<AuthPairingLinkRecord> = store
-            .list_active_pairing_links(now_ms())
-            .map_err(|source| AuthCliError::issuance("list the pairing credentials", source))?
-            .into_iter()
-            .filter(|link| link.subject != ADMINISTRATIVE_BOOTSTRAP_SUBJECT)
-            .collect();
+        let links = listed_pairing_links(
+            store
+                .list_active_pairing_links(now_ms())
+                .map_err(|source| AuthCliError::issuance("list the pairing credentials", source))?,
+        );
         print!("{}", format_pairing_list(&links, args.json));
         Ok(())
     })
+}
+
+/// TS `listPairingLinks`: no administrative bootstrap link and no agent approval codes.
+fn listed_pairing_links(links: Vec<AuthPairingLinkRecord>) -> Vec<AuthPairingLinkRecord> {
+    links
+        .into_iter()
+        .filter(|link| {
+            link.subject != ADMINISTRATIVE_BOOTSTRAP_SUBJECT
+                && !link
+                    .subject
+                    .starts_with(t3_rpc::auth::MCP_APPROVAL_SUBJECT_PREFIX)
+        })
+        .collect()
 }
 
 /// `t3 auth pairing revoke <id>`: revokes one credential, TS `pairingRevokeCommand`.
@@ -402,6 +414,23 @@ mod tests {
             consumed_at_ms: None,
             revoked_at_ms: None,
         }
+    }
+
+    #[test]
+    fn pairing_list_hides_bootstrap_and_agent_approval_links() {
+        let with_subject = |id: &str, subject: &str| AuthPairingLinkRecord {
+            id: id.to_owned(),
+            subject: subject.to_owned(),
+            ..link(None)
+        };
+        let listed = listed_pairing_links(vec![
+            with_subject("plain", ONE_TIME_TOKEN_SUBJECT),
+            with_subject("admin", ADMINISTRATIVE_BOOTSTRAP_SUBJECT),
+            with_subject("approval", "mcp-approval:read-only"),
+            with_subject("peer", "mcp-approval:peer-link:auto"),
+        ]);
+        let ids: Vec<&str> = listed.iter().map(|link| link.id.as_str()).collect();
+        assert_eq!(ids, vec!["plain"]);
     }
 
     #[test]

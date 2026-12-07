@@ -26,6 +26,7 @@ use t3_rpc::http_types::{
     EnvironmentOperationForbiddenReason, EnvironmentScopeRequiredError, HttpBadRequestTag,
     OperationForbiddenCode, OperationForbiddenTag, ScopeRequiredCode, ScopeRequiredTag,
 };
+use t3_rpc::ws::RequestAuth;
 use t3_shared::crypto::desktop_readiness_proof::{
     DESKTOP_READINESS_CHALLENGE_PARAM, DESKTOP_READINESS_PROOF_PATH, desktop_readiness_proof,
 };
@@ -60,21 +61,6 @@ struct RevokeClientSessionPayload {
     session_id: AuthSessionId,
 }
 
-/// The result of reading the request's bearer credential.
-enum BearerCredential {
-    /// No `Authorization` header, no Bearer scheme, or an empty token.
-    Missing,
-    /// A token the store refuses, or a `DPoP ` scheme this server cannot verify.
-    Invalid,
-    /// A verified session plus the method its row records.
-    Authenticated {
-        /// The authenticated session.
-        session: Arc<AuthSession>,
-        /// How the session authenticates, as its row records it.
-        method: ServerAuthSessionMethod,
-    },
-}
-
 /// A scope as the wire text, for the `requiredPermission` name an error carries.
 fn scope_text(scope: AuthEnvironmentScope) -> Option<String> {
     serde_json::to_value(scope)
@@ -100,75 +86,42 @@ fn trace_id() -> Result<TrimmedNonEmptyString, StatusCode> {
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
-/// True when `value` starts with `scheme`, matched case-insensitively like `/^scheme/i`.
-fn has_scheme_prefix(value: &str, scheme: &str) -> bool {
-    value.len() >= scheme.len()
-        && value
-            .get(..scheme.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
-}
-
-/// The token of a case-insensitive `Bearer ` scheme; `None` without one or for an empty token.
-pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| has_scheme_prefix(value, "Bearer "))
-        .and_then(|value| value.get(7..))
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-}
-
-/// True when the `Authorization` header carries a `DPoP ` scheme, any case.
-pub(crate) fn dpop_scheme(headers: &HeaderMap) -> bool {
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| has_scheme_prefix(value, "DPoP "))
-}
-
-/// The session the `Authorization: Bearer` credential names, if it verifies; a `DPoP ` scheme
-/// fails closed because this server verifies no DPoP proofs. Browser sessions arrive as the
-/// session cookie when no bearer header is present.
-fn bearer_session(state: &AppState, headers: &HeaderMap) -> BearerCredential {
-    if dpop_scheme(headers) {
-        return BearerCredential::Invalid;
-    }
-    if let Some(token) = bearer_token(headers) {
-        return match state.rpc.auth.authenticate_bearer_details(token, now_ms()) {
-            Ok(authenticated) => BearerCredential::Authenticated {
-                session: authenticated.session,
-                method: authenticated.method,
-            },
-            Err(_) => BearerCredential::Invalid,
-        };
-    }
-    let cookie_name = state.ctx.config.auth.session_cookie_name.as_str();
-    match t3_rpc::ws::cookie_value(headers, cookie_name).as_deref() {
-        Some(token) => match state.rpc.auth.authenticate_cookie(token, now_ms()) {
-            Ok(authenticated) => BearerCredential::Authenticated {
-                session: authenticated.session,
-                method: authenticated.method,
-            },
-            Err(_) => BearerCredential::Invalid,
-        },
-        None => BearerCredential::Missing,
-    }
-}
-
-/// The authenticated session and its method, or the auth error response the routes answer.
-fn bearer_session_or_error(
-    state: &AppState,
-    headers: &HeaderMap,
+/// The session the request's credential names (TS `authenticateRequest`: cookie from the app's
+/// own origin, `Bearer`, fail-closed `DPoP`), verified on the blocking pool.
+pub(crate) async fn authenticated(
+    auth: &Arc<t3_rpc::auth::AuthStore>,
+    headers: HeaderMap,
 ) -> Result<(Arc<AuthSession>, ServerAuthSessionMethod), Response> {
-    match bearer_session(state, headers) {
-        BearerCredential::Authenticated { session, method } => Ok((session, method)),
-        BearerCredential::Missing => Err(auth_invalid(
+    let verified = t3_rpc::ws::with_auth_blocking(auth, move |auth| {
+        t3_rpc::ws::authenticate_request(auth, &headers, now_ms())
+    })
+    .await;
+    match verified {
+        Some(RequestAuth::Authenticated(authenticated)) => {
+            Ok((authenticated.session, authenticated.method))
+        }
+        Some(RequestAuth::Missing) => Err(auth_invalid(
             EnvironmentAuthInvalidReason::MissingCredential,
         )),
-        BearerCredential::Invalid => Err(auth_invalid(
+        Some(RequestAuth::Invalid | RequestAuth::Dpop) => Err(auth_invalid(
             EnvironmentAuthInvalidReason::InvalidCredential,
         )),
+        None => Err(internal_error()),
+    }
+}
+
+/// JSON routes decode only `application/json` bodies, so a cross-site `text/plain` "simple"
+/// request (which needs no CORS preflight) never reaches a handler.
+pub(crate) fn require_json(headers: &HeaderMap) -> Result<(), Response> {
+    let media_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(|value| value.trim().to_ascii_lowercase());
+    if media_type.as_deref() == Some("application/json") {
+        Ok(())
+    } else {
+        Err(bad_request("the request body must be application/json"))
     }
 }
 
@@ -256,17 +209,14 @@ pub(crate) fn credential_headers(response: &mut Response) {
 /// `GET /api/auth/session`: the session state of the presented credential.
 async fn auth_session(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let auth = state.ctx.config.auth.clone();
-    let (session, method) = match bearer_session(&state, &headers) {
-        BearerCredential::Authenticated { session, method } => (session, method),
-        BearerCredential::Missing | BearerCredential::Invalid => {
-            let mut response = (
-                StatusCode::OK,
-                Json(json!({ "authenticated": false, "auth": auth })),
-            )
-                .into_response();
-            credential_headers(&mut response);
-            return response;
-        }
+    let Ok((session, method)) = authenticated(&state.rpc.auth, headers).await else {
+        let mut response = (
+            StatusCode::OK,
+            Json(json!({ "authenticated": false, "auth": auth })),
+        )
+            .into_response();
+        credential_headers(&mut response);
+        return response;
     };
     serde_json::to_value(AuthSessionState {
         authenticated: true,
@@ -294,12 +244,15 @@ async fn revoke_client_session(
     headers: HeaderMap,
     body: String,
 ) -> Response {
-    let (session, _method) = match bearer_session_or_error(&state, &headers) {
+    let (session, _method) = match authenticated(&state.rpc.auth, headers.clone()).await {
         Ok(authenticated) => authenticated,
         Err(response) => return response,
     };
     if !session.scopes.contains(&AuthEnvironmentScope::AccessWrite) {
         return scope_required(AuthEnvironmentScope::AccessWrite);
+    }
+    if let Err(response) = require_json(&headers) {
+        return response;
     }
     let Ok(payload) = serde_json::from_str::<RevokeClientSessionPayload>(&body) else {
         return bad_request("the revoke payload");
@@ -307,11 +260,11 @@ async fn revoke_client_session(
     if payload.session_id.as_ref() == session.session_id {
         return operation_forbidden();
     }
-    let Ok(revoked) = state.rpc.auth.revoke_client_session(
-        &session.session_id,
-        payload.session_id.as_ref(),
-        now_ms(),
-    ) else {
+    let revoked = t3_rpc::ws::with_auth_blocking(&state.rpc.auth, move |auth| {
+        auth.revoke_client_session(&session.session_id, payload.session_id.as_ref(), now_ms())
+    })
+    .await;
+    let Some(Ok(revoked)) = revoked else {
         return internal_error();
     };
     json_response(json!({ "revoked": revoked }))
@@ -322,18 +275,18 @@ async fn revoke_other_client_sessions(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Response {
-    let (session, _method) = match bearer_session_or_error(&state, &headers) {
+    let (session, _method) = match authenticated(&state.rpc.auth, headers).await {
         Ok(authenticated) => authenticated,
         Err(response) => return response,
     };
     if !session.scopes.contains(&AuthEnvironmentScope::AccessWrite) {
         return scope_required(AuthEnvironmentScope::AccessWrite);
     }
-    let Ok(revoked_count) = state
-        .rpc
-        .auth
-        .revoke_other_sessions(&session.session_id, now_ms())
-    else {
+    let revoked_count = t3_rpc::ws::with_auth_blocking(&state.rpc.auth, move |auth| {
+        auth.revoke_other_sessions(&session.session_id, now_ms())
+    })
+    .await;
+    let Some(Ok(revoked_count)) = revoked_count else {
         return internal_error();
     };
     json_response(json!({ "revokedCount": revoked_count }))
@@ -363,10 +316,7 @@ pub fn app(ctx: Arc<ServerContext>, rpc: t3_rpc::ws::RpcState) -> axum::Router {
             post(revoke_other_client_sessions),
         )
         .with_state(state.clone())
-        .merge(crate::http_pairing::routes(
-            Arc::clone(&state.ctx),
-            rpc.clone(),
-        ))
+        .merge(crate::http_pairing::routes(rpc.clone()))
         .merge(t3_mcp::router(mcp_state(&state)))
         .merge(t3_rpc::ws::rpc_routes(rpc))
         .fallback_service(
@@ -704,6 +654,9 @@ mod tests {
         if let Some(token) = token {
             builder = builder.header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"));
         }
+        if body.is_some_and(|body| !body.is_empty()) {
+            builder = builder.header(axum::http::header::CONTENT_TYPE, "application/json");
+        }
         let request = builder
             .body(Body::from(body.unwrap_or("").to_owned()))
             .expect("request");
@@ -833,6 +786,60 @@ mod tests {
             body["sessionMethod"],
             json!("bearer-access-token"),
             "case the session method, got {body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn cookies_from_other_origins_and_non_json_bodies_are_refused() {
+        let (router, token, _session_id) = authorized_app();
+        let request = |origin: Option<&'static str>| {
+            let mut builder = axum::http::Request::builder()
+                .method(axum::http::Method::GET)
+                .uri(AUTH_SESSION_PATH)
+                .header(axum::http::header::COOKIE, format!("t3_session={token}"))
+                .header(axum::http::header::HOST, "127.0.0.1:3773");
+            if let Some(origin) = origin {
+                builder = builder
+                    .header(axum::http::header::ORIGIN, origin)
+                    .header("sec-fetch-site", "cross-site");
+            }
+            builder.body(Body::empty()).expect("request")
+        };
+        for (origin, expected) in [
+            (None, true),
+            (Some("http://127.0.0.1:3773"), true),
+            (Some("https://evil.example"), false),
+        ] {
+            let response = tower::ServiceExt::oneshot(router.clone(), request(origin))
+                .await
+                .expect("response");
+            let bytes = response
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes();
+            let body: Value = serde_json::from_slice(&bytes).expect("a JSON body");
+            assert_eq!(
+                body["authenticated"],
+                json!(expected),
+                "case origin {origin:?}"
+            );
+        }
+        let plain = axum::http::Request::builder()
+            .method(axum::http::Method::POST)
+            .uri(AUTH_REVOKE_CLIENT_PATH)
+            .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(axum::http::header::CONTENT_TYPE, "text/plain")
+            .body(Body::from(r#"{"sessionId":"other"}"#))
+            .expect("request");
+        let response = tower::ServiceExt::oneshot(router, plain)
+            .await
+            .expect("response");
+        assert_eq!(
+            response.status(),
+            StatusCode::BAD_REQUEST,
+            "case text/plain"
         );
     }
 

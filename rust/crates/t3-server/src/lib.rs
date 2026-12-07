@@ -115,18 +115,24 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
         .map_err(|cause| startup("read the working directory", cause))?
         .display()
         .to_string();
-    let config = build_server_config(&ConfigInputs {
+    let desktop = envelope
+        .as_ref()
+        .is_some_and(|envelope| envelope.mode == DesktopBackendBootstrapMode::Desktop);
+    let browser_policy = browser_policy(desktop, port, &host, &paths, environment_id.as_ref());
+    let mut config = build_server_config(&ConfigInputs {
         environment_id,
         host: host.clone(),
-        desktop: envelope
-            .as_ref()
-            .is_some_and(|envelope| envelope.mode == DesktopBackendBootstrapMode::Desktop),
+        desktop,
         cwd,
         keybindings_config_path: paths.keybindings_config_path.clone(),
         logs_dir: paths.logs_dir.clone(),
         database_migration,
     })
     .map_err(|cause| startup("build the server config", cause))?;
+    config.auth.session_cookie_name = browser_policy
+        .cookie_name
+        .parse()
+        .map_err(|cause| startup("name the session cookie", cause))?;
 
     let listener = tokio::net::TcpListener::bind((host.as_str(), port))
         .await
@@ -158,7 +164,8 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
                         .and_then(|envelope| envelope.desktop_bootstrap_secret.clone()),
                 },
             )
-            .map_err(|cause| startup("open the auth store", cause))?,
+            .map_err(|cause| startup("open the auth store", cause))?
+            .with_browser_policy(browser_policy),
         ),
         router: Arc::new(rpc_router(&ctx)),
     };
@@ -201,6 +208,30 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = termination.recv() => {}
         _ = interruption.recv() => {}
+    }
+}
+
+/// TS `SessionStore`'s cookie names and `EnvironmentAuth`'s trusted origins for this launch.
+fn browser_policy(
+    desktop: bool,
+    port: u16,
+    host: &str,
+    paths: &bootstrap::ServerPaths,
+    environment_id: &str,
+) -> t3_rpc::auth::BrowserPolicy {
+    let instance_key = paths.state_dir.display().to_string();
+    let input = t3_rpc::auth::CookieNameInput {
+        desktop,
+        port,
+        host: Some(host),
+        instance_key: &instance_key,
+        environment_id,
+        development: false,
+    };
+    t3_rpc::auth::BrowserPolicy {
+        cookie_name: t3_rpc::auth::resolve_session_cookie_name(&input),
+        legacy_cookie_name: t3_rpc::auth::resolve_legacy_session_cookie_name(&input),
+        ..t3_rpc::auth::BrowserPolicy::default()
     }
 }
 

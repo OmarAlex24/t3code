@@ -159,7 +159,18 @@ fn fixture_dirs() -> (tempfile::TempDir, tempfile::TempDir) {
     )
     .expect("case the index");
     std::fs::create_dir_all(dist.path().join("assets")).expect("case the assets dir");
-    std::fs::write(dist.path().join("assets/app.js"), b"console.log(1)").expect("case the app");
+    std::fs::write(
+        dist.path().join("assets/app-abc12345.js"),
+        b"console.log(1)",
+    )
+    .expect("case the app");
+    // Like TS, only files the Vite build manifest lists are immutable.
+    std::fs::create_dir_all(dist.path().join(".vite")).expect("case the vite dir");
+    std::fs::write(
+        dist.path().join(".vite/manifest.json"),
+        br#"{"index.html":{"file":"assets/app-abc12345.js"}}"#,
+    )
+    .expect("case the manifest");
     (home, dist)
 }
 
@@ -194,6 +205,18 @@ async fn served_fixture() -> (Fixture, String) {
     (fixture, credential)
 }
 
+/// The cookie's name, asserted to follow TS `resolveSessionCookieName` for a loopback web
+/// server: `t3_session_<port>_<12 hex>`.
+fn session_cookie_name(cookie: &str, port: u16) -> String {
+    let (name, _) = cookie.split_once('=').expect("case the cookie pair");
+    let prefix = format!("t3_session_{port}_");
+    assert!(
+        name.starts_with(&prefix) && name.len() == prefix.len() + 12,
+        "case the cookie name, got {cookie}"
+    );
+    name.to_owned()
+}
+
 #[tokio::test]
 async fn the_pair_flow_serves_cookies_and_websockets() {
     let (fixture, credential) = served_fixture().await;
@@ -222,10 +245,7 @@ async fn the_pair_flow_serves_cookies_and_websockets() {
         .and_then(|value| value.to_str().ok())
         .unwrap_or_else(|| panic!("case the Set-Cookie header, got {body}"))
         .to_owned();
-    assert!(
-        cookie.starts_with("t3_session="),
-        "case the cookie name, got {cookie}"
-    );
+    let cookie_name = session_cookie_name(&cookie, port);
     assert!(
         cookie.contains("HttpOnly"),
         "case the cookie flags, got {cookie}"
@@ -234,7 +254,7 @@ async fn the_pair_flow_serves_cookies_and_websockets() {
         cookie.contains("SameSite=Lax"),
         "case the cookie flags, got {cookie}"
     );
-    let token = cookie["t3_session=".len()..]
+    let token = cookie[cookie_name.len() + 1..]
         .split(';')
         .next()
         .expect("case the cookie value")
@@ -253,7 +273,7 @@ async fn the_pair_flow_serves_cookies_and_websockets() {
         fixture.addr,
         "GET",
         "/api/auth/session",
-        &[(COOKIE, format!("t3_session={token}"))],
+        &[(COOKIE, format!("{cookie_name}={token}"))],
         None,
     )
     .await
@@ -278,7 +298,7 @@ async fn the_pair_flow_serves_cookies_and_websockets() {
         .header("Upgrade", "websocket")
         .header("Sec-WebSocket-Version", "13")
         .header("Sec-WebSocket-Key", handshake_key())
-        .header(COOKIE, format!("t3_session={token}"))
+        .header(COOKIE, format!("{cookie_name}={token}"))
         .body(())
         .expect("case the ws request");
     let stream = TcpStream::connect(fixture.addr)
@@ -323,9 +343,10 @@ async fn the_static_router_serves_the_built_app_and_keeps_the_api_private() {
         "case the root framing"
     );
 
-    let (status, headers, _) = http_request(fixture.addr, "GET", "/assets/app.js", &[], None)
-        .await
-        .expect("case the asset");
+    let (status, headers, _) =
+        http_request(fixture.addr, "GET", "/assets/app-abc12345.js", &[], None)
+            .await
+            .expect("case the asset");
     assert_eq!(status, hyper::StatusCode::OK, "case the asset");
     assert!(
         headers

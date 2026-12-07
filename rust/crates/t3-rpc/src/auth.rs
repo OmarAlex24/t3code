@@ -40,8 +40,176 @@ pub const PAIRING_CODE_LENGTH: usize = 12;
 pub const PAIRING_CREDENTIAL_TTL_MS: i64 = 5 * 60 * 1000;
 /// The subject the CLI and the pairing routes mint one-time credentials for.
 pub const ONE_TIME_TOKEN_SUBJECT: &str = "one-time-token";
+/// The subject prefix of agent approval and peer-link codes; pairing listings hide them.
+pub const MCP_APPROVAL_SUBJECT_PREFIX: &str = "mcp-approval:";
 /// The session cookie name the browser routes set and read.
 pub const SESSION_COOKIE_NAME: &str = "t3_session";
+/// The Electron renderer origins TS `DESKTOP_RENDERER_ORIGINS` trusts with the session cookie.
+pub const DESKTOP_RENDERER_ORIGINS: [&str; 2] = ["t3code://app", "t3code-dev://app"];
+
+/// How this server names its browser session cookie and which origins may present it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserPolicy {
+    /// TS `resolveSessionCookieName`.
+    pub cookie_name: String,
+    /// TS `resolveLegacySessionCookieName`: the bare name a remote web server still reads.
+    pub legacy_cookie_name: Option<String>,
+    /// Origins besides this server's own host that may send the cookie (TS `trustedBrowserOrigins`).
+    pub trusted_origins: Vec<String>,
+}
+
+impl Default for BrowserPolicy {
+    fn default() -> Self {
+        Self {
+            cookie_name: SESSION_COOKIE_NAME.to_owned(),
+            legacy_cookie_name: None,
+            trusted_origins: DESKTOP_RENDERER_ORIGINS.map(str::to_owned).to_vec(),
+        }
+    }
+}
+
+/// What TS `resolveSessionCookieName` and `resolveLegacySessionCookieName` read.
+#[derive(Debug, Clone, Copy)]
+pub struct CookieNameInput<'a> {
+    /// A desktop launch (TS `mode === "desktop"`).
+    pub desktop: bool,
+    /// The listening port.
+    pub port: u16,
+    /// The bind host; `None` is TS `undefined` (127.0.0.1).
+    pub host: Option<&'a str>,
+    /// TS `instanceKey`: the state directory.
+    pub instance_key: &'a str,
+    /// The persisted environment id.
+    pub environment_id: &'a str,
+    /// A dev-server launch (TS `devUrl !== undefined`).
+    pub development: bool,
+}
+
+/// TS `loopbackBindAddress(host) === undefined`: the server may listen beyond this machine.
+#[must_use]
+pub fn is_remote_reachable_host(host: Option<&str>) -> bool {
+    let Some(host) = host else {
+        return false;
+    };
+    let lower = host.trim().to_ascii_lowercase();
+    let address = lower
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or(&lower);
+    if address == "localhost" || address == "::1" {
+        return false;
+    }
+    let is_ipv4_loopback =
+        address.parse::<std::net::Ipv4Addr>().is_ok() && address.starts_with("127.");
+    !is_ipv4_loopback
+}
+
+/// TS `resolveSessionCookieName`: cookies span ports, so servers sharing a hostname get
+/// separate names.
+#[must_use]
+pub fn resolve_session_cookie_name(input: &CookieNameInput<'_>) -> String {
+    use sha2::Digest as _;
+    if input.desktop {
+        return format!("{SESSION_COOKIE_NAME}_{}", input.port);
+    }
+    let remote = !input.development && is_remote_reachable_host(input.host);
+    let key = if remote {
+        input.environment_id
+    } else {
+        input.instance_key
+    };
+    let digest = Sha256::digest(key.as_bytes());
+    let hash = digest
+        .iter()
+        .take(6)
+        .fold(String::with_capacity(12), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        });
+    if remote {
+        format!("{SESSION_COOKIE_NAME}_{hash}")
+    } else {
+        format!("{SESSION_COOKIE_NAME}_{}_{hash}", input.port)
+    }
+}
+
+/// TS `resolveLegacySessionCookieName`.
+#[must_use]
+pub fn resolve_legacy_session_cookie_name(input: &CookieNameInput<'_>) -> Option<String> {
+    (!input.desktop && !input.development && is_remote_reachable_host(input.host))
+        .then(|| SESSION_COOKIE_NAME.to_owned())
+}
+
+/// TS `firstHeaderValue`: the first comma-separated value, trimmed and lowercased.
+fn first_header_value(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
+    let first = headers
+        .get(name)?
+        .to_str()
+        .ok()?
+        .split(',')
+        .next()?
+        .trim()
+        .to_ascii_lowercase();
+    (!first.is_empty()).then_some(first)
+}
+
+/// WHATWG `new URL(origin).host`, lowercased: the authority without userinfo and without the
+/// scheme's default port; `None` when the text is not an absolute URL.
+fn origin_host(origin: &str) -> Option<String> {
+    let (scheme, rest) = origin.split_once("://")?;
+    if scheme.is_empty()
+        || !scheme
+            .chars()
+            .all(|char| char.is_ascii_alphanumeric() || matches!(char, '+' | '-' | '.'))
+    {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host)
+        .to_ascii_lowercase();
+    let default_port = match scheme.to_ascii_lowercase().as_str() {
+        "http" | "ws" => Some(":80"),
+        "https" | "wss" => Some(":443"),
+        _ => None,
+    };
+    Some(match default_port {
+        Some(port) => host.strip_suffix(port).map_or(host.clone(), str::to_owned),
+        None => host,
+    })
+}
+
+/// TS `isBrowserOriginAllowed`: a missing `Origin` allows same-origin reads and non-browser
+/// clients; otherwise require `Sec-Fetch-Site: same-origin`, a trusted app origin, or an origin
+/// whose host is this server's `Host` or `X-Forwarded-Host`.
+#[must_use]
+pub fn is_browser_origin_allowed(
+    headers: &axum::http::HeaderMap,
+    trusted_origins: &[String],
+) -> bool {
+    let Some(origin) = headers.get("origin") else {
+        return true;
+    };
+    let Ok(origin) = origin.to_str() else {
+        return false;
+    };
+    if headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        == Some("same-origin")
+    {
+        return true;
+    }
+    if trusted_origins.iter().any(|trusted| trusted == origin) {
+        return true;
+    }
+    let Some(host) = origin_host(origin).filter(|host| !host.is_empty()) else {
+        return false;
+    };
+    Some(&host) == first_header_value(headers, "host").as_ref()
+        || Some(&host) == first_header_value(headers, "x-forwarded-host").as_ref()
+}
 
 /// Failures of the credential and ticket flows.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -632,6 +800,8 @@ pub struct AuthStore {
     repository: Arc<dyn SessionRepository>,
     /// Announces every removed session id, like the TS `SessionStore` change stream.
     invalidations: tokio::sync::broadcast::Sender<String>,
+    /// The browser cookie name and the origins allowed to present it.
+    browser: BrowserPolicy,
 }
 
 fn scope_value(scope: AuthEnvironmentScope) -> String {
@@ -683,7 +853,21 @@ impl AuthStore {
             signing_key,
             repository,
             invalidations,
+            browser: BrowserPolicy::default(),
         }
+    }
+
+    /// This store with the browser cookie name and trusted origins the server resolved.
+    #[must_use]
+    pub fn with_browser_policy(mut self, browser: BrowserPolicy) -> Self {
+        self.browser = browser;
+        self
+    }
+
+    /// The browser cookie name and the origins allowed to present it.
+    #[must_use]
+    pub fn browser_policy(&self) -> &BrowserPolicy {
+        &self.browser
     }
 
     /// Subscribes to session removals, like the TS `SessionStore.awaitInvalidation` stream.
@@ -877,7 +1061,7 @@ impl AuthStore {
             .as_deref()
             .is_some_and(|secret| is_valid_desktop_bootstrap_token(secret, subject_token, now_ms));
         if !fixed_ok && !derived_ok {
-            return Err(AuthError::InvalidCredential);
+            return self.exchange_pairing_credential(subject_token, requested_scopes, now_ms);
         }
         let scopes = match requested_scopes {
             None => AUTH_ADMINISTRATIVE_CLIENT_SCOPES.to_vec(),
@@ -935,6 +1119,50 @@ impl AuthStore {
             scopes,
             session: Arc::new(session_of(&record)),
         })
+    }
+
+    /// TS `exchangeBootstrapCredentialForAccessToken` for a one-time pairing credential: the link
+    /// is spent first, then the requested scopes narrow its grant into a bearer session.
+    ///
+    /// # Errors
+    /// [`AuthError::InvalidCredential`] for an unknown, spent, DPoP-bound or `mcp-client` link,
+    /// [`AuthError::ScopeNotGranted`] when no requested scope is in the grant, and
+    /// [`AuthError::Storage`] when the repository fails.
+    fn exchange_pairing_credential(
+        &self,
+        credential: &str,
+        requested_scopes: Option<&[AuthEnvironmentScope]>,
+        now_ms: i64,
+    ) -> Result<IssuedAccessToken, AuthError> {
+        let grant = self
+            .consume_pairing_link(credential, now_ms)?
+            .ok_or(AuthError::InvalidCredential)?;
+        // No DPoP proof verifier here, and MCP clients sign in through their own flow.
+        if grant.subject == MCP_CLIENT_SUBJECT || grant.proof_key_thumbprint.is_some() {
+            return Err(AuthError::InvalidCredential);
+        }
+        let scopes = match requested_scopes {
+            None => grant.scopes.clone(),
+            Some(requested) => {
+                let mut granted = Vec::new();
+                for &scope in requested {
+                    if grant.scopes.contains(&scope) && !granted.contains(&scope) {
+                        granted.push(scope);
+                    }
+                }
+                granted
+            }
+        };
+        if scopes.is_empty() {
+            return Err(AuthError::ScopeNotGranted);
+        }
+        self.issue_session_record(
+            &grant.subject,
+            &scopes,
+            ServerAuthSessionMethod::BearerAccessToken,
+            SESSION_TTL_MS,
+            now_ms,
+        )
     }
 
     /// Mints a one-time pairing credential, following TS `PairingGrantStore.issueOneTimeToken`.
@@ -1130,7 +1358,7 @@ impl AuthStore {
             .ok_or(AuthError::InvalidCredential)?;
         if record.subject != MCP_CLIENT_SUBJECT
             || record.proof_key_thumbprint.is_some()
-            || record.method == ServerAuthSessionMethod::DpopAccessToken
+            || record.method != ServerAuthSessionMethod::BearerAccessToken
         {
             return Err(AuthError::InvalidCredential);
         }
@@ -1633,6 +1861,13 @@ fn payload_dependent_scopes(
                 .and_then(Value::as_object)
                 .ok_or_else(invalid)?;
             let mut scopes = settings_patch_scopes(patch);
+            // TS `optionalKey(ProviderInstanceMutation)`: omitted is fine, `null` never decodes.
+            if input
+                .get("providerInstanceMutation")
+                .is_some_and(|mutation| !mutation.is_object())
+            {
+                return Err(invalid());
+            }
             if input.contains_key("providerInstanceMutation") {
                 if patch.is_empty() {
                     return Ok(Some(vec![AuthEnvironmentScope::ProvidersManage]));
@@ -2183,6 +2418,219 @@ mod tests {
                 record.session_id
             );
         }
+    }
+
+    #[test]
+    fn mcp_bearer_needs_a_bearer_access_token_row() {
+        let repository = Arc::new(MemorySessionRepository::new());
+        let store = AuthStore::with_repository(
+            AuthConfig::default(),
+            [9u8; 32],
+            repository.clone() as Arc<dyn SessionRepository>,
+        );
+        let bearer = stored_record("mcp-bearer", |record| {
+            record.subject = MCP_CLIENT_SUBJECT.to_owned();
+        });
+        let cookie = stored_record("mcp-cookie", |record| {
+            record.subject = MCP_CLIENT_SUBJECT.to_owned();
+            record.method = ServerAuthSessionMethod::BrowserSessionCookie;
+        });
+        for record in [&bearer, &cookie] {
+            repository
+                .create_session(record)
+                .expect("create the session");
+        }
+        assert!(
+            store
+                .authenticate_mcp_bearer(&signed_session_token(&store, &bearer), 1_000)
+                .is_ok(),
+            "case a bearer row"
+        );
+        assert_eq!(
+            store
+                .authenticate_mcp_bearer(&signed_session_token(&store, &cookie), 1_000)
+                .map(|_| ()),
+            Err(AuthError::InvalidCredential),
+            "case a browser-cookie row"
+        );
+    }
+
+    #[test]
+    fn oauth_token_redeems_a_pairing_credential_once() {
+        let store = store();
+        let link = store
+            .issue_pairing_credential(
+                &[
+                    AuthEnvironmentScope::OrchestrationRead,
+                    AuthEnvironmentScope::OrchestrationOperate,
+                ],
+                60_000,
+                None,
+                ONE_TIME_TOKEN_SUBJECT,
+                0,
+            )
+            .expect("issue the link");
+        let narrowed = store
+            .exchange_bootstrap_token(
+                &link.credential,
+                Some(&[
+                    AuthEnvironmentScope::OrchestrationRead,
+                    AuthEnvironmentScope::TerminalOperate,
+                ]),
+                1,
+            )
+            .expect("the pairing credential exchanges");
+        assert_eq!(
+            narrowed.scopes,
+            vec![AuthEnvironmentScope::OrchestrationRead]
+        );
+        assert_eq!(narrowed.session.subject, ONE_TIME_TOKEN_SUBJECT);
+        assert!(store.authenticate_bearer(&narrowed.access_token, 2).is_ok());
+        assert_eq!(
+            store
+                .exchange_bootstrap_token(&link.credential, None, 3)
+                .map(|_| ()),
+            Err(AuthError::InvalidCredential),
+            "case the spent credential"
+        );
+    }
+
+    #[test]
+    fn a_null_provider_instance_mutation_never_decodes() {
+        assert!(matches!(
+            required_scopes_for_call(
+                "server.updateSettings",
+                &json!({"patch": {}, "providerInstanceMutation": null})
+            ),
+            Err(AuthorizationError::InvalidPayload(_))
+        ));
+        assert!(
+            required_scopes_for_call(
+                "server.updateSettings",
+                &json!({"patch": {}, "providerInstanceMutation": {"operation": "remove", "instanceId": "x"}})
+            )
+            .is_ok_and(|scopes| scopes == vec![AuthEnvironmentScope::ProvidersManage])
+        );
+    }
+
+    #[test]
+    fn browser_origins_follow_the_ts_rule() {
+        let headers = |pairs: &[(&'static str, &'static str)]| {
+            let mut map = axum::http::HeaderMap::new();
+            for (name, value) in pairs {
+                map.insert(*name, axum::http::HeaderValue::from_static(value));
+            }
+            map
+        };
+        let trusted = BrowserPolicy::default().trusted_origins;
+        for (case, pairs, expected) in [
+            ("no origin", &[("host", "127.0.0.1:3773")][..], true),
+            (
+                "same host",
+                &[
+                    ("origin", "http://127.0.0.1:3773"),
+                    ("host", "127.0.0.1:3773"),
+                ][..],
+                true,
+            ),
+            (
+                "default port dropped",
+                &[("origin", "https://t3.example"), ("host", "t3.example")][..],
+                true,
+            ),
+            (
+                "sec-fetch-site same-origin",
+                &[
+                    ("origin", "https://elsewhere.example"),
+                    ("sec-fetch-site", "same-origin"),
+                ][..],
+                true,
+            ),
+            (
+                "forwarded host",
+                &[
+                    ("origin", "https://box.tailnet.ts.net"),
+                    ("host", "127.0.0.1:3773"),
+                    ("x-forwarded-host", "box.tailnet.ts.net, proxy"),
+                ][..],
+                true,
+            ),
+            ("desktop renderer", &[("origin", "t3code://app")][..], true),
+            (
+                "cross site",
+                &[
+                    ("origin", "https://evil.example"),
+                    ("sec-fetch-site", "cross-site"),
+                    ("host", "127.0.0.1:3773"),
+                ][..],
+                false,
+            ),
+            (
+                "same site other port",
+                &[
+                    ("origin", "http://127.0.0.1:5000"),
+                    ("host", "127.0.0.1:3773"),
+                ][..],
+                false,
+            ),
+            (
+                "opaque origin",
+                &[("origin", "null"), ("host", "127.0.0.1:3773")][..],
+                false,
+            ),
+        ] {
+            assert_eq!(
+                is_browser_origin_allowed(&headers(pairs), &trusted),
+                expected,
+                "case {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn session_cookie_names_follow_resolve_session_cookie_name() {
+        use sha2::Digest as _;
+        let hash = |key: &str| {
+            Sha256::digest(key.as_bytes())
+                .iter()
+                .take(6)
+                .fold(String::new(), |mut out, byte| {
+                    let _ = write!(out, "{byte:02x}");
+                    out
+                })
+        };
+        let input = |desktop, host| CookieNameInput {
+            desktop,
+            port: 3773,
+            host,
+            instance_key: "/home/me/.t3/userdata",
+            environment_id: "env-1",
+            development: false,
+        };
+        assert_eq!(
+            resolve_session_cookie_name(&input(true, Some("0.0.0.0"))),
+            "t3_session_3773"
+        );
+        assert_eq!(
+            resolve_session_cookie_name(&input(false, Some("127.0.0.1"))),
+            format!("t3_session_3773_{}", hash("/home/me/.t3/userdata"))
+        );
+        assert_eq!(
+            resolve_session_cookie_name(&input(false, Some("0.0.0.0"))),
+            format!("t3_session_{}", hash("env-1"))
+        );
+        assert_eq!(
+            resolve_legacy_session_cookie_name(&input(false, Some("localhost"))),
+            None
+        );
+        assert_eq!(
+            resolve_legacy_session_cookie_name(&input(false, Some("0.0.0.0"))).as_deref(),
+            Some("t3_session")
+        );
+        assert!(!is_remote_reachable_host(None));
+        assert!(!is_remote_reachable_host(Some("127.0.0.2")));
+        assert!(!is_remote_reachable_host(Some("[::1]")));
+        assert!(is_remote_reachable_host(Some("192.168.1.4")));
     }
 
     #[test]

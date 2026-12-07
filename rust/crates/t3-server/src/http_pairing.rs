@@ -2,28 +2,28 @@
 //! `POST /api/auth/browser-session`, `POST /api/auth/pairing-token` and
 //! `POST /api/auth/pairing-links/revoke`.
 
-use std::sync::Arc;
-
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use t3_contracts::DateTimeUtc;
+use t3_contracts::TrimmedNonEmptyString;
 use t3_contracts::auth::{
     AUTH_STANDARD_CLIENT_SCOPES, AuthBrowserSessionRequest, AuthBrowserSessionResult,
-    AuthEnvironmentScope, AuthGrantScope, auth_scope_response,
+    AuthEnvironmentScope, AuthGrantScope, AuthMcpClientAccess, ServerAuthSessionMethod,
+    auth_scope_response, mcp_client_scopes,
 };
-use t3_contracts::{TrimmedNonEmptyString, WireString as _};
-use t3_rpc::auth::{AuthSession, ONE_TIME_TOKEN_SUBJECT, PAIRING_CREDENTIAL_TTL_MS};
+use t3_rpc::auth::{
+    MCP_APPROVAL_SUBJECT_PREFIX, ONE_TIME_TOKEN_SUBJECT, PAIRING_CREDENTIAL_TTL_MS,
+};
 use t3_rpc::http_types::EnvironmentAuthInvalidReason;
 use t3_rpc::ws::RpcState;
 
-use crate::handlers::ServerContext;
 use crate::http::{
-    MAX_REQUEST_BODY_BYTES, auth_invalid, bad_request, credential_headers, internal_error,
-    json_response, now_ms, scope_required,
+    MAX_REQUEST_BODY_BYTES, auth_invalid, authenticated, bad_request, credential_headers,
+    internal_error, json_response, now_ms, require_json, scope_required,
 };
 
 /// The `POST /api/auth/browser-session` route.
@@ -36,14 +36,13 @@ pub const AUTH_REVOKE_PAIRING_LINK_PATH: &str = "/api/auth/pairing-links/revoke"
 /// What the pairing routes share.
 #[derive(Clone)]
 struct PairingState {
-    ctx: Arc<ServerContext>,
     /// The auth store that mints and spends the credentials.
     rpc: RpcState,
 }
 
-/// The `POST /api/auth/pairing-token` payload: the delegated scopes and the label.
+/// The `POST /api/auth/pairing-token` payload: TS `AuthCreatePairingCredentialInput`.
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PairingTokenPayload {
     /// The scopes the minted credential may carry; `None` takes the standard scopes.
     #[serde(default)]
@@ -51,6 +50,20 @@ struct PairingTokenPayload {
     /// The label the listing shows.
     #[serde(default)]
     label: Option<TrimmedNonEmptyString>,
+    /// An agent access level; its `mcpClientScopes` replace `scopes`.
+    #[serde(default)]
+    access: Option<AuthMcpClientAccess>,
+    /// Only `peer-link`, and only together with `access`.
+    #[serde(default)]
+    purpose: Option<PairingPurpose>,
+}
+
+/// The one `purpose` the pairing route accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+enum PairingPurpose {
+    /// A code that links a peer environment at an access level.
+    #[serde(rename = "peer-link")]
+    PeerLink,
 }
 
 /// The `POST /api/auth/pairing-links/revoke` payload: `AuthRevokePairingLinkInput`.
@@ -62,69 +75,45 @@ struct RevokePairingLinkPayload {
 }
 
 /// The pairing and browser-session routes.
-pub fn routes(ctx: Arc<ServerContext>, rpc: RpcState) -> axum::Router {
+pub fn routes(rpc: RpcState) -> axum::Router {
     axum::Router::new()
         .route(AUTH_BROWSER_SESSION_PATH, post(browser_session))
         .route(AUTH_PAIRING_TOKEN_PATH, post(pairing_token))
         .route(AUTH_REVOKE_PAIRING_LINK_PATH, post(revoke_pairing_link))
-        .with_state(PairingState { ctx, rpc })
-}
-
-/// The session the bearer or cookie credential names, or the auth error response.
-fn authenticated_session(
-    state: &PairingState,
-    headers: &HeaderMap,
-) -> Result<
-    (
-        Arc<AuthSession>,
-        t3_contracts::auth::ServerAuthSessionMethod,
-    ),
-    Response,
-> {
-    if crate::http::dpop_scheme(headers) {
-        // No DPoP proof verifier here, so a DPoP credential fails closed.
-        return Err(auth_invalid(
-            EnvironmentAuthInvalidReason::InvalidCredential,
-        ));
-    }
-    if let Some(token) = crate::http::bearer_token(headers) {
-        let Ok(authenticated) = state.rpc.auth.authenticate_bearer_details(token, now_ms()) else {
-            return Err(auth_invalid(
-                EnvironmentAuthInvalidReason::InvalidCredential,
-            ));
-        };
-        return Ok((authenticated.session, authenticated.method));
-    }
-    // Browser sessions arrive as the session cookie when no bearer header is present.
-    let cookie_name = state.ctx.config.auth.session_cookie_name.as_str();
-    let Some(token) = t3_rpc::ws::cookie_value(headers, cookie_name) else {
-        return Err(auth_invalid(
-            EnvironmentAuthInvalidReason::MissingCredential,
-        ));
-    };
-    let Ok(authenticated) = state.rpc.auth.authenticate_cookie(&token, now_ms()) else {
-        return Err(auth_invalid(
-            EnvironmentAuthInvalidReason::InvalidCredential,
-        ));
-    };
-    Ok((authenticated.session, authenticated.method))
+        .with_state(PairingState { rpc })
 }
 
 /// `POST /api/auth/browser-session`: spends a pairing credential for a session cookie token.
 async fn browser_session(State(state): State<PairingState>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
+    if let Err(response) = require_json(&parts.headers) {
+        return response;
+    }
     let Ok(bytes) = axum::body::to_bytes(body, MAX_REQUEST_BODY_BYTES).await else {
         return internal_error();
     };
     let Ok(payload) = serde_json::from_slice::<AuthBrowserSessionRequest>(&bytes) else {
         return bad_request("the browser session payload");
     };
-    let Ok(issued) = state
-        .rpc
-        .auth
-        .create_browser_session(payload.credential.as_ref(), now_ms())
-    else {
-        return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential);
+    // TS `replaceSessionId`: pairing again from a browser that holds a session replaces it.
+    let previous = match authenticated(&state.rpc.auth, parts.headers.clone()).await {
+        Ok((session, ServerAuthSessionMethod::BrowserSessionCookie)) => {
+            Some(session.session_id.clone())
+        }
+        _ => None,
+    };
+    let issued = t3_rpc::ws::with_auth_blocking(&state.rpc.auth, move |auth| {
+        let issued = auth.create_browser_session(payload.credential.as_ref(), now_ms())?;
+        if let Some(previous) = previous {
+            auth.revoke_session_at(&previous, now_ms())?;
+        }
+        Ok::<_, t3_rpc::auth::AuthError>(issued)
+    })
+    .await;
+    let issued = match issued {
+        Some(Ok(issued)) => issued,
+        Some(Err(_)) => return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential),
+        None => return internal_error(),
     };
     let Some(expires_at) = DateTimeUtc::from_epoch_millis(issued.session.expires_at_ms).ok() else {
         return internal_error();
@@ -140,7 +129,8 @@ async fn browser_session(State(state): State<PairingState>, request: Request) ->
     let Ok(body) = serde_json::to_value(body) else {
         return internal_error();
     };
-    let cookie_name = state.ctx.config.auth.session_cookie_name.as_str();
+    let cookie_name = state.rpc.auth.browser_policy().cookie_name.as_str();
+    // TS `requestUrl`: only the exact `X-Forwarded-Proto: https` marks a TLS-terminating proxy.
     let secure = parts
         .uri
         .scheme_str()
@@ -148,9 +138,7 @@ async fn browser_session(State(state): State<PairingState>, request: Request) ->
         || parts
             .headers
             .get("x-forwarded-proto")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.split(',').next())
-            .is_some_and(|value| value.trim().eq_ignore_ascii_case("https"));
+            .is_some_and(|value| value.as_bytes() == b"https");
     let Some(cookie) = session_cookie_header(
         cookie_name,
         &issued.access_token,
@@ -173,12 +161,15 @@ async fn browser_session(State(state): State<PairingState>, request: Request) ->
 /// `POST /api/auth/pairing-token`: mints a one-time pairing credential for the caller.
 async fn pairing_token(State(state): State<PairingState>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
-    let (session, _method) = match authenticated_session(&state, &parts.headers) {
+    let (session, _method) = match authenticated(&state.rpc.auth, parts.headers.clone()).await {
         Ok(authenticated) => authenticated,
         Err(response) => return response,
     };
     if !session.scopes.contains(&AuthEnvironmentScope::AccessWrite) {
         return scope_required(AuthEnvironmentScope::AccessWrite);
+    }
+    if let Err(response) = require_json(&parts.headers) {
+        return response;
     }
     let Ok(bytes) = axum::body::to_bytes(body, MAX_REQUEST_BODY_BYTES).await else {
         return internal_error();
@@ -186,10 +177,15 @@ async fn pairing_token(State(state): State<PairingState>, request: Request) -> R
     let Ok(payload) = serde_json::from_slice::<PairingTokenPayload>(&bytes) else {
         return bad_request("the pairing token payload");
     };
-    // A grant scope is an environment scope minus `review:write`, so the same text decodes.
-    let delegated: Vec<AuthEnvironmentScope> = match payload.scopes {
-        None => AUTH_STANDARD_CLIENT_SCOPES.to_vec(),
-        Some(scopes) => scopes
+    if payload.purpose.is_some() && payload.access.is_none() {
+        return bad_request("the pairing token payload");
+    }
+    // TS `issuePairingCredential`: an access level's scopes win over `scopes`.
+    let delegated: Vec<AuthEnvironmentScope> = match (payload.access, payload.scopes) {
+        (Some(access), _) => mcp_client_scopes(access),
+        (None, None) => AUTH_STANDARD_CLIENT_SCOPES.to_vec(),
+        // A grant scope is an environment scope minus `review:write`, so the same text decodes.
+        (None, Some(scopes)) => scopes
             .iter()
             .filter_map(|scope| {
                 serde_json::from_value::<AuthEnvironmentScope>(serde_json::to_value(*scope).ok()?)
@@ -211,13 +207,31 @@ async fn pairing_token(State(state): State<PairingState>, request: Request) -> R
     {
         return scope_required(*missing);
     }
-    match state.rpc.auth.issue_pairing_credential(
-        &delegated,
-        PAIRING_CREDENTIAL_TTL_MS,
-        payload.label.map(|label| label.as_ref().to_owned()),
-        ONE_TIME_TOKEN_SUBJECT,
-        now_ms(),
-    ) {
+    let subject = match (payload.purpose, payload.access) {
+        (Some(PairingPurpose::PeerLink), Some(access)) => {
+            let Ok(Value::String(level)) = serde_json::to_value(access) else {
+                return internal_error();
+            };
+            // TS `PEER_LINK_PAIRING_SUBJECT_PREFIX`.
+            format!("{MCP_APPROVAL_SUBJECT_PREFIX}peer-link:{level}")
+        }
+        _ => ONE_TIME_TOKEN_SUBJECT.to_owned(),
+    };
+    let label = payload.label.map(|label| label.as_ref().to_owned());
+    let issued = t3_rpc::ws::with_auth_blocking(&state.rpc.auth, move |auth| {
+        auth.issue_pairing_credential(
+            &delegated,
+            PAIRING_CREDENTIAL_TTL_MS,
+            label,
+            &subject,
+            now_ms(),
+        )
+    })
+    .await;
+    let Some(issued) = issued else {
+        return internal_error();
+    };
+    match issued {
         Ok(link) => {
             let mut body = serde_json::Map::new();
             body.insert("id".to_owned(), json!(link.id));
@@ -229,6 +243,12 @@ async fn pairing_token(State(state): State<PairingState>, request: Request) -> R
                 return internal_error();
             };
             body.insert("expiresAt".to_owned(), json!(expires_at.to_iso_string()));
+            if let Some(access) = payload.access {
+                body.insert("access".to_owned(), json!(access));
+            }
+            if payload.purpose == Some(PairingPurpose::PeerLink) {
+                body.insert("purpose".to_owned(), json!("peer-link"));
+            }
             json_response(Value::Object(body))
         }
         Err(_) => internal_error(),
@@ -238,12 +258,15 @@ async fn pairing_token(State(state): State<PairingState>, request: Request) -> R
 /// `POST /api/auth/pairing-links/revoke`: revokes one pairing link by id.
 async fn revoke_pairing_link(State(state): State<PairingState>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
-    let (session, _method) = match authenticated_session(&state, &parts.headers) {
+    let (session, _method) = match authenticated(&state.rpc.auth, parts.headers.clone()).await {
         Ok(authenticated) => authenticated,
         Err(response) => return response,
     };
     if !session.scopes.contains(&AuthEnvironmentScope::AccessWrite) {
         return scope_required(AuthEnvironmentScope::AccessWrite);
+    }
+    if let Err(response) = require_json(&parts.headers) {
+        return response;
     }
     let Ok(bytes) = axum::body::to_bytes(body, MAX_REQUEST_BODY_BYTES).await else {
         return internal_error();
@@ -251,11 +274,11 @@ async fn revoke_pairing_link(State(state): State<PairingState>, request: Request
     let Ok(payload) = serde_json::from_slice::<RevokePairingLinkPayload>(&bytes) else {
         return bad_request("the pairing revoke payload");
     };
-    let Ok(revoked) = state
-        .rpc
-        .auth
-        .revoke_pairing_link(payload.id.as_ref(), now_ms())
-    else {
+    let revoked = t3_rpc::ws::with_auth_blocking(&state.rpc.auth, move |auth| {
+        auth.revoke_pairing_link(payload.id.as_ref(), now_ms())
+    })
+    .await;
+    let Some(Ok(revoked)) = revoked else {
         return internal_error();
     };
     json_response(json!({ "revoked": revoked }))
@@ -320,6 +343,7 @@ fn civil_from_days(days: i64) -> Option<(i64, u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::handlers::ServerContext;
     use axum::body::Body;
     use axum::http::Request;
     use http_body_util::BodyExt;
@@ -353,7 +377,8 @@ mod tests {
     ) -> (StatusCode, Value, axum::http::HeaderMap) {
         let mut builder = Request::builder()
             .method(axum::http::Method::POST)
-            .uri(path);
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json");
         if let Some(token) = token {
             builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
@@ -548,6 +573,7 @@ mod tests {
                 .method(axum::http::Method::POST)
                 .uri(AUTH_BROWSER_SESSION_PATH)
                 .header("x-forwarded-proto", "https")
+                .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
                     json!({ "credential": link.credential }).to_string(),
                 ))
@@ -565,6 +591,39 @@ mod tests {
             cookie.contains("Secure"),
             "case the secure flag, got {cookie}"
         );
+
+        // TS `requestUrl` compares the header exactly: a list or other casing is not TLS.
+        for proto in ["https, http", "HTTPS"] {
+            let link = auth
+                .issue_pairing_credential(
+                    AUTH_STANDARD_CLIENT_SCOPES,
+                    PAIRING_CREDENTIAL_TTL_MS,
+                    None,
+                    ONE_TIME_TOKEN_SUBJECT,
+                    now_ms(),
+                )
+                .expect("the credential");
+            let response = tower::ServiceExt::oneshot(
+                app(StdArc::clone(&auth)),
+                Request::builder()
+                    .method(axum::http::Method::POST)
+                    .uri(AUTH_BROWSER_SESSION_PATH)
+                    .header("x-forwarded-proto", proto)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({ "credential": link.credential }).to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+            let cookie = response
+                .headers()
+                .get(header::SET_COOKIE)
+                .and_then(|value| value.to_str().ok())
+                .expect("the set-cookie header");
+            assert!(!cookie.contains("Secure"), "case {proto}, got {cookie}");
+        }
     }
 
     #[tokio::test]
@@ -738,6 +797,183 @@ mod tests {
             response.status(),
             StatusCode::UNAUTHORIZED,
             "case a DPoP scheme"
+        );
+    }
+
+    fn admin(auth: &AuthStore) -> String {
+        auth.issue_session(
+            "cli",
+            AUTH_STANDARD_CLIENT_SCOPES,
+            SESSION_TTL_MS,
+            None,
+            now_ms(),
+        )
+        .expect("the session")
+        .access_token
+    }
+
+    fn stored_scopes(auth: &AuthStore, id: &Value) -> Vec<AuthEnvironmentScope> {
+        auth.list_active_pairing_links(now_ms())
+            .expect("the links")
+            .into_iter()
+            .find(|link| Some(link.id.as_str()) == id.as_str())
+            .expect("the stored link")
+            .scopes
+    }
+
+    #[tokio::test]
+    async fn pairing_token_access_levels_never_widen_and_unknown_fields_fail() {
+        let auth = store();
+        let token = admin(&auth);
+        let (status, body, _) = post_json(
+            app(StdArc::clone(&auth)),
+            AUTH_PAIRING_TOKEN_PATH,
+            Some(&token),
+            None,
+            json!({ "access": "read-only" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case read-only, got {body}");
+        assert_eq!(body["access"], json!("read-only"), "case the echoed access");
+        assert_eq!(
+            stored_scopes(&auth, &body["id"]),
+            vec![AuthEnvironmentScope::OrchestrationRead],
+            "case read-only scopes"
+        );
+
+        let (status, body, _) = post_json(
+            app(StdArc::clone(&auth)),
+            AUTH_PAIRING_TOKEN_PATH,
+            Some(&token),
+            None,
+            json!({ "access": "auto", "purpose": "peer-link" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case peer-link, got {body}");
+        assert_eq!(
+            body["purpose"],
+            json!("peer-link"),
+            "case the echoed purpose"
+        );
+        let peer = auth
+            .list_active_pairing_links(now_ms())
+            .expect("the links")
+            .into_iter()
+            .find(|link| Some(link.id.as_str()) == body["id"].as_str())
+            .expect("the peer link");
+        assert_eq!(
+            peer.subject, "mcp-approval:peer-link:auto",
+            "case the subject"
+        );
+
+        for (case, payload) in [
+            ("an unknown field", json!({ "scope": "terminal:operate" })),
+            ("purpose without access", json!({ "purpose": "peer-link" })),
+            (
+                "an unknown purpose",
+                json!({ "access": "auto", "purpose": "other" }),
+            ),
+        ] {
+            let (status, _, _) = post_json(
+                app(StdArc::clone(&auth)),
+                AUTH_PAIRING_TOKEN_PATH,
+                Some(&token),
+                None,
+                payload,
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "case {case}");
+        }
+
+        let plain = Request::builder()
+            .method(axum::http::Method::POST)
+            .uri(AUTH_PAIRING_TOKEN_PATH)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "text/plain")
+            .body(Body::from("{}"))
+            .expect("request");
+        let response = tower::ServiceExt::oneshot(app(StdArc::clone(&auth)), plain)
+            .await
+            .expect("response");
+        assert_eq!(
+            response.status(),
+            StatusCode::BAD_REQUEST,
+            "case text/plain"
+        );
+    }
+
+    #[tokio::test]
+    async fn cross_origin_cookies_cannot_mint_and_re_pairing_replaces_the_cookie() {
+        let auth = store();
+        let pair = |auth: &AuthStore| {
+            auth.issue_pairing_credential(
+                AUTH_STANDARD_CLIENT_SCOPES,
+                PAIRING_CREDENTIAL_TTL_MS,
+                None,
+                ONE_TIME_TOKEN_SUBJECT,
+                now_ms(),
+            )
+            .expect("the credential")
+            .credential
+        };
+        let cookie_of = |headers: &axum::http::HeaderMap| {
+            headers
+                .get(header::SET_COOKIE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.split(';').next())
+                .expect("the cookie")
+                .to_owned()
+        };
+        let (status, _, headers) = post_json(
+            app(StdArc::clone(&auth)),
+            AUTH_BROWSER_SESSION_PATH,
+            None,
+            None,
+            json!({ "credential": pair(&auth) }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case the first pairing");
+        let first = cookie_of(&headers);
+
+        let cross = Request::builder()
+            .method(axum::http::Method::POST)
+            .uri(AUTH_PAIRING_TOKEN_PATH)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, first.clone())
+            .header(header::ORIGIN, "https://evil.example")
+            .header("sec-fetch-site", "cross-site")
+            .header(header::HOST, "127.0.0.1:3773")
+            .body(Body::from("{}"))
+            .expect("request");
+        let response = tower::ServiceExt::oneshot(app(StdArc::clone(&auth)), cross)
+            .await
+            .expect("response");
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "case cross-origin"
+        );
+
+        let (status, _, headers) = post_json(
+            app(StdArc::clone(&auth)),
+            AUTH_BROWSER_SESSION_PATH,
+            None,
+            Some(&first),
+            json!({ "credential": pair(&auth) }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "case re-pairing");
+        let second = cookie_of(&headers);
+        let token_of = |cookie: &str| cookie.split_once('=').expect("pair").1.to_owned();
+        assert!(
+            auth.authenticate_cookie(&token_of(&first), now_ms())
+                .is_err(),
+            "case the replaced cookie"
+        );
+        assert!(
+            auth.authenticate_cookie(&token_of(&second), now_ms())
+                .is_ok(),
+            "case the new cookie"
         );
     }
 

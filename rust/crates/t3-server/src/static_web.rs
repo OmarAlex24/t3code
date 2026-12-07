@@ -1,8 +1,9 @@
 //! Serves the built `apps/web/dist` directory `--web-dist` names: canonical path containment,
 //! MIME types, SPA fallback to `index.html` and cache headers.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
@@ -17,9 +18,11 @@ const IMMUTABLE_MAX_AGE: &str = "31536000";
 /// The path prefixes that never fall back to the SPA.
 const RESERVED_PREFIXES: [&str; 5] = ["/api", "/ws", "/mcp", "/oauth", "/.well-known"];
 
-/// The router fallback: a static file, the SPA `index.html`, or `404`.
+/// The router fallback: a static file, the SPA `index.html`, or `404`. Every filesystem call
+/// runs on the blocking pool.
 pub async fn fallback(State(ctx): State<Arc<ServerContext>>, request: Request) -> Response {
-    if request.method() != Method::GET && request.method() != Method::HEAD {
+    let method = request.method().clone();
+    if method != Method::GET && method != Method::HEAD {
         return not_found();
     }
     let Some(dist) = ctx.web_dist.clone() else {
@@ -28,44 +31,136 @@ pub async fn fallback(State(ctx): State<Arc<ServerContext>>, request: Request) -
     let Some(decoded) = percent_decode(request.uri().path()) else {
         return not_found();
     };
-    let Some(relative) = safe_relative_path(&decoded) else {
+    let Some(segments) = path_segments(&decoded) else {
         return not_found();
     };
-    let Ok(root) = std::fs::canonicalize(&dist) else {
-        return not_found();
-    };
-    let is_root = relative.as_os_str().is_empty();
-    let candidate = root.join(relative);
-    let target = match std::fs::canonicalize(&candidate) {
-        Ok(path) if path == root || path.starts_with(&root) => path,
-        // A symlinked escape or a missing file falls through to the SPA rule below.
-        _ => {
-            return spa_or_not_found(&root, &decoded, request.method());
-        }
-    };
-    if target.is_dir() {
-        if is_root {
-            return serve_file(&root.join(SPA_ENTRY), false, request.method());
-        }
-        return not_found();
-    }
-    let immutable = decoded.starts_with("/assets/");
-    serve_file(&target, immutable, request.method())
+    tokio::task::spawn_blocking(move || resolve(&dist, &segments, &method))
+        .await
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "").into_response())
 }
 
-/// The SPA fallback: extension-less, non-reserved paths serve the root `index.html`.
-fn spa_or_not_found(root: &Path, decoded: &str, method: &Method) -> Response {
-    if is_reserved(decoded) || last_segment_has_extension(decoded) {
+/// Resolves the normalized `segments` under the canonical `dist` root.
+fn resolve(dist: &Path, segments: &[String], method: &Method) -> Response {
+    let Ok(root) = std::fs::canonicalize(dist) else {
         return not_found();
+    };
+    if segments.is_empty() {
+        return serve_index(&root, method);
     }
-    serve_file(&root.join(SPA_ENTRY), false, method)
+    let relative: PathBuf = segments.iter().collect();
+    match std::fs::canonicalize(root.join(&relative)) {
+        Ok(target) if target.starts_with(&root) && target != root => {
+            if target.is_dir() {
+                return not_found();
+            }
+            let immutable = is_immutable_asset(&root, &target);
+            serve_file(&target, immutable, method)
+        }
+        // A symlink out of the root is never served and never becomes the SPA page.
+        Ok(_) => not_found(),
+        Err(_) => {
+            let normalized = format!("/{}", segments.join("/"));
+            if is_reserved(&normalized) || last_segment_has_extension(&normalized) {
+                return not_found();
+            }
+            serve_index(&root, method)
+        }
+    }
 }
 
-/// True when `decoded` names a reserved API prefix rather than a browser route.
-fn is_reserved(decoded: &str) -> bool {
+/// Serves `index.html` only when it resolves inside the root.
+fn serve_index(root: &Path, method: &Method) -> Response {
+    match std::fs::canonicalize(root.join(SPA_ENTRY)) {
+        Ok(index) if index.starts_with(root) && index.is_file() => {
+            serve_file(&index, false, method)
+        }
+        _ => not_found(),
+    }
+}
+
+/// TS `http.ts`: immutable only for a non-HTML `assets/<name>-<8 hash chars>.<ext>` file the Vite
+/// build manifest names; a hash-like name alone is not enough.
+fn is_immutable_asset(root: &Path, target: &Path) -> bool {
+    let Ok(relative) = target.strip_prefix(root) else {
+        return false;
+    };
+    let relative = relative
+        .components()
+        .filter_map(|component| component.as_os_str().to_str())
+        .collect::<Vec<_>>()
+        .join("/");
+    !content_type(target).starts_with("text/html")
+        && has_hashed_asset_name(&relative)
+        && build_manifest_files(root).contains(&relative)
+}
+
+/// `/^assets\/.+-[\w-]{8}\.[^/]+$/`.
+fn has_hashed_asset_name(relative: &str) -> bool {
+    let Some(tail) = relative.strip_prefix("assets/") else {
+        return false;
+    };
+    let bytes = tail.as_bytes();
+    bytes.iter().enumerate().any(|(dash, &byte)| {
+        let hash = dash + 1..dash + 9;
+        byte == b'-'
+            && dash > 0
+            && bytes.get(hash.clone()).is_some_and(|hash| {
+                hash.iter()
+                    .all(|&char| char.is_ascii_alphanumeric() || char == b'_' || char == b'-')
+            })
+            && bytes.get(dash + 9) == Some(&b'.')
+            && bytes
+                .get(dash + 10..)
+                .is_some_and(|ext| !ext.is_empty() && !ext.contains(&b'/'))
+    })
+}
+
+/// The files `.vite/manifest.json` lists (`file`, `css`, `assets`), cached per root like TS's
+/// startup load; an unreadable manifest lists nothing.
+fn build_manifest_files(root: &Path) -> Arc<HashSet<String>> {
+    static CACHE: Mutex<Option<(PathBuf, Arc<HashSet<String>>)>> = Mutex::new(None);
+    if let Some((cached_root, files)) = CACHE.lock().ok().and_then(|cache| cache.clone())
+        && cached_root == root
+    {
+        return files;
+    }
+    let files: HashSet<String> = std::fs::read(root.join(".vite/manifest.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|manifest| manifest.as_object().cloned())
+        .map(|entries| {
+            entries
+                .values()
+                .flat_map(|entry| {
+                    let file = entry.get("file").and_then(serde_json::Value::as_str);
+                    let lists = ["css", "assets"].into_iter().flat_map(|key| {
+                        entry
+                            .get(key)
+                            .and_then(serde_json::Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(serde_json::Value::as_str)
+                    });
+                    file.into_iter()
+                        .chain(lists)
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let files = Arc::new(files);
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some((root.to_path_buf(), Arc::clone(&files)));
+    }
+    files
+}
+
+/// True when `normalized` names a reserved API prefix rather than a browser route.
+fn is_reserved(normalized: &str) -> bool {
     RESERVED_PREFIXES.iter().any(|prefix| {
-        decoded == *prefix
-            || decoded
+        normalized == *prefix
+            || normalized
                 .strip_prefix(prefix)
                 .is_some_and(|rest| rest.starts_with('/'))
     })
@@ -101,15 +196,16 @@ fn percent_decode(raw: &str) -> Option<String> {
     String::from_utf8(decoded).ok()
 }
 
-/// The decoded path as a relative path; `None` for traversal, NUL bytes or backslashes.
-fn safe_relative_path(decoded: &str) -> Option<PathBuf> {
+/// The decoded path's segments with `//` and `/./` collapsed; `None` for traversal, NUL bytes or
+/// backslashes.
+fn path_segments(decoded: &str) -> Option<Vec<String>> {
     if decoded.is_empty() || !decoded.starts_with('/') {
         return None;
     }
     if decoded.contains('\0') || decoded.contains('\\') {
         return None;
     }
-    let mut path = PathBuf::new();
+    let mut segments = Vec::new();
     for segment in decoded.split('/') {
         if segment.is_empty() || segment == "." {
             continue;
@@ -117,9 +213,9 @@ fn safe_relative_path(decoded: &str) -> Option<PathBuf> {
         if segment == ".." {
             return None;
         }
-        path.push(segment);
+        segments.push(segment.to_owned());
     }
-    Some(path)
+    Some(segments)
 }
 
 /// Serves `path` with its MIME type and cache headers; `HEAD` keeps the headers.
@@ -198,11 +294,24 @@ mod tests {
         std::fs::create_dir_all(root.join("assets")).expect("assets dir");
         std::fs::write(root.join("index.html"), "<!doctype html>spa").expect("index");
         std::fs::write(root.join("assets/app-abc12345.js"), "console.log(1)").expect("asset");
+        std::fs::write(root.join("assets/custom-abcdefgh.js"), "custom").expect("unlisted");
+        std::fs::write(root.join("assets/logo.png"), "png").expect("logo");
+        std::fs::write(root.join("assets/sub.html"), "<p>sub</p>").expect("sub html");
+        std::fs::create_dir_all(root.join(".vite")).expect("vite dir");
+        std::fs::write(
+            root.join(".vite/manifest.json"),
+            r#"{"index.html":{"file":"assets/app-abc12345.js","assets":["assets/sub.html"]}}"#,
+        )
+        .expect("manifest");
         std::fs::write(root.join("plain.txt"), "plain").expect("text");
         std::fs::write(dir.path().join("outside.txt"), "secret").expect("outside");
         #[cfg(unix)]
-        std::os::unix::fs::symlink(dir.path().join("outside.txt"), root.join("escape.txt"))
-            .expect("symlink");
+        {
+            std::os::unix::fs::symlink(dir.path().join("outside.txt"), root.join("escape.txt"))
+                .expect("symlink");
+            std::os::unix::fs::symlink(dir.path().join("outside.txt"), root.join("escape_noext"))
+                .expect("extensionless symlink");
+        }
         (dir, root)
     }
 
@@ -395,24 +504,103 @@ mod tests {
             "case a truncated escape stays literal"
         );
         assert_eq!(
-            safe_relative_path("/../etc/passwd"),
+            path_segments("/../etc/passwd"),
             None,
             "case a traversal segment"
         );
+        assert_eq!(path_segments("/assets\\app.js"), None, "case a backslash");
         assert_eq!(
-            safe_relative_path("/assets\\app.js"),
-            None,
-            "case a backslash"
-        );
-        assert_eq!(
-            safe_relative_path("relative"),
+            path_segments("relative"),
             None,
             "case a missing leading slash"
         );
         assert_eq!(
-            safe_relative_path("/a/./b").as_deref(),
-            Some(Path::new("a/b")),
-            "case a dot segment"
+            path_segments("/a/./b//c"),
+            Some(vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]),
+            "case dot and empty segments collapse"
         );
+    }
+
+    #[test]
+    fn only_vite_shaped_hashed_names_can_be_immutable() {
+        for (relative, expected) in [
+            ("assets/app-abc12345.js", true),
+            ("assets/nested/chunk-AbC_-123.css", true),
+            ("assets/app-abc123.js", false),
+            ("assets/logo.png", false),
+            ("assets/-abc12345.js", false),
+            ("assets/app-abc12345.", false),
+            ("other/app-abc12345.js", false),
+        ] {
+            assert_eq!(has_hashed_asset_name(relative), expected, "case {relative}");
+        }
+    }
+
+    #[tokio::test]
+    async fn dot_and_double_slash_paths_cannot_reach_the_spa_for_reserved_prefixes() {
+        let (_dir, root) = dist();
+        let ctx = context_with(root);
+        for path in [
+            "//api/nonexistent",
+            "/./api/nonexistent",
+            "/.//mcp/x",
+            "//oauth",
+        ] {
+            let (status, body, _) = get(StdArc::clone(&ctx), path).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "case {path}");
+            assert!(body.is_empty(), "case {path} is not SPA HTML");
+        }
+    }
+
+    #[tokio::test]
+    async fn immutable_needs_the_build_manifest_and_a_non_html_type() {
+        let (_dir, root) = dist();
+        let ctx = context_with(root);
+        for (path, expected) in [
+            (
+                "/assets/app-abc12345.js",
+                "public, max-age=31536000, immutable",
+            ),
+            ("/assets/custom-abcdefgh.js", "no-cache"),
+            ("/assets/logo.png", "no-cache"),
+            ("/assets/sub.html", "no-cache"),
+        ] {
+            let (status, _, headers) = get(StdArc::clone(&ctx), path).await;
+            assert_eq!(status, StatusCode::OK, "case {path} status");
+            assert_eq!(
+                headers
+                    .get(header::CACHE_CONTROL)
+                    .and_then(|value| value.to_str().ok()),
+                Some(expected),
+                "case {path}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlinks_out_of_the_root_never_serve_or_become_the_spa() {
+        let (dir, root) = dist();
+        let ctx = context_with(root.clone());
+        let (status, body, _) = get(StdArc::clone(&ctx), "/escape_noext").await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "case the extensionless escape"
+        );
+        assert!(!body.contains("secret"), "case the escape leaks nothing");
+
+        std::fs::remove_file(root.join("index.html")).expect("drop the index");
+        std::fs::write(dir.path().join("outside.html"), "outside secret").expect("outside index");
+        std::os::unix::fs::symlink(dir.path().join("outside.html"), root.join("index.html"))
+            .expect("index symlink");
+        for path in ["/", "/settings/providers"] {
+            let (status, body, _) = get(StdArc::clone(&ctx), path).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "case {path}");
+            assert!(
+                !body.contains("outside secret"),
+                "case {path} leaks nothing"
+            );
+        }
     }
 }

@@ -23,7 +23,9 @@ use t3_contracts::js::js_trim;
 use t3_contracts::{TrimmedNonEmptyString, WireString};
 use tokio::sync::broadcast;
 
-use crate::auth::{AuthError, AuthSession, AuthStore, SESSION_COOKIE_NAME};
+use crate::auth::{
+    AuthError, AuthSession, AuthStore, AuthenticatedSession, is_browser_origin_allowed,
+};
 use crate::http_types::{
     AuthInvalidCode, AuthInvalidTag, EnvironmentAuthInvalidError, EnvironmentAuthInvalidReason,
     EnvironmentRequestInvalidError, EnvironmentRequestInvalidReason, RequestInvalidCode,
@@ -177,6 +179,60 @@ pub fn cookie_value(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
     None
 }
 
+/// How a request's credential verified, read in TS `selectRequestCredential` order.
+pub enum RequestAuth {
+    /// The credential names a live session.
+    Authenticated(AuthenticatedSession),
+    /// No credential at all.
+    Missing,
+    /// An unknown or expired credential, or a cookie a disallowed browser origin presented.
+    Invalid,
+    /// A `DPoP` credential, which this server cannot verify.
+    Dpop,
+}
+
+/// TS `authenticateRequest`: the session cookie, then `Bearer`, then `DPoP`, then the legacy
+/// cookie. Cookies span ports and sites, so a cookie credential counts only from the app's own
+/// origin (TS `isBrowserOriginAllowed`).
+#[must_use]
+pub fn authenticate_request(auth: &AuthStore, headers: &HeaderMap, now_ms: i64) -> RequestAuth {
+    let policy = auth.browser_policy();
+    let (token, from_cookie) = if let Some(token) = cookie_value(headers, &policy.cookie_name) {
+        (token, true)
+    } else if let Some(token) = bearer_token(headers) {
+        (token.to_owned(), false)
+    } else if dpop_scheme(headers) {
+        return RequestAuth::Dpop;
+    } else if let Some(token) = policy
+        .legacy_cookie_name
+        .as_deref()
+        .and_then(|name| cookie_value(headers, name))
+    {
+        (token, true)
+    } else {
+        return RequestAuth::Missing;
+    };
+    if from_cookie && !is_browser_origin_allowed(headers, &policy.trusted_origins) {
+        return RequestAuth::Invalid;
+    }
+    let verified = if from_cookie {
+        auth.authenticate_cookie(&token, now_ms)
+    } else {
+        auth.authenticate_bearer_details(&token, now_ms)
+    };
+    verified.map_or(RequestAuth::Invalid, RequestAuth::Authenticated)
+}
+
+/// Runs `work` against the store on the blocking pool, because the session repository may hold
+/// a SQLite connection mutex; `None` only when the blocking task panicked.
+pub async fn with_auth_blocking<T: Send + 'static>(
+    auth: &Arc<AuthStore>,
+    work: impl FnOnce(&AuthStore) -> T + Send + 'static,
+) -> Option<T> {
+    let auth = Arc::clone(auth);
+    tokio::task::spawn_blocking(move || work(&auth)).await.ok()
+}
+
 /// TS `OAUTH_SCOPE_TOKEN`: printable ASCII without the space and the double quote.
 fn is_oauth_scope_token(token: &str) -> bool {
     !token.is_empty()
@@ -267,11 +323,18 @@ async fn token_exchange(
         }
         return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
     }
-    match state.auth.exchange_bootstrap_token(
-        subject_token.as_str(),
-        requested_scopes.as_deref(),
-        now_ms(),
-    ) {
+    let exchanged = with_auth_blocking(&state.auth, move |auth| {
+        auth.exchange_bootstrap_token(
+            subject_token.as_str(),
+            requested_scopes.as_deref(),
+            now_ms(),
+        )
+    })
+    .await;
+    let Some(exchanged) = exchanged else {
+        return server_error();
+    };
+    match exchanged {
         Ok(issued) => {
             let scope = issued
                 .scopes
@@ -315,33 +378,35 @@ fn ticket_response(
     response
 }
 
-fn ticket_with_bearer(
+/// Mints a WebSocket ticket for the request's credential, on the blocking pool.
+async fn ticket_for_request(
     state: &RpcState,
-    headers: &HeaderMap,
+    headers: HeaderMap,
     ticket_use: Option<AuthWebSocketTicketUse>,
 ) -> Response {
-    if let Some(token) = bearer_token(headers) {
-        return match state.auth.authenticate_bearer(token, now_ms()) {
-            Ok(session) => ticket_response(&state.auth, &session, ticket_use),
-            Err(_) => auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false),
-        };
-    }
-    if dpop_scheme(headers) {
-        // No DPoP proof verifier here, so a DPoP credential fails closed.
-        return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
-    }
-    // Browser sessions arrive as the session cookie when no bearer header is present.
-    match cookie_value(headers, SESSION_COOKIE_NAME).as_deref() {
-        Some(token) => match state.auth.authenticate_cookie(token, now_ms()) {
-            Ok(authenticated) => ticket_response(&state.auth, &authenticated.session, ticket_use),
-            Err(_) => auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false),
-        },
-        None => auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false),
-    }
+    with_auth_blocking(&state.auth, move |auth| {
+        match authenticate_request(auth, &headers, now_ms()) {
+            RequestAuth::Authenticated(authenticated) => {
+                ticket_response(auth, &authenticated.session, ticket_use)
+            }
+            RequestAuth::Missing => {
+                auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false)
+            }
+            RequestAuth::Invalid => {
+                auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false)
+            }
+            // No DPoP proof verifier here, so a DPoP credential fails closed.
+            RequestAuth::Dpop => {
+                auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true)
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(server_error)
 }
 
 async fn websocket_ticket(State(state): State<RpcState>, headers: HeaderMap) -> Response {
-    ticket_with_bearer(&state, &headers, None)
+    ticket_for_request(&state, headers, None).await
 }
 
 async fn websocket_ticket_for(
@@ -354,7 +419,7 @@ async fn websocket_ticket_for(
         "media" => AuthWebSocketTicketUse::Media,
         _ => return payload_decode_failure(),
     };
-    ticket_with_bearer(&state, &headers, Some(ticket_use))
+    ticket_for_request(&state, headers, Some(ticket_use)).await
 }
 
 async fn websocket(State(state): State<RpcState>, request: axum::extract::Request) -> Response {
@@ -380,40 +445,38 @@ async fn websocket(State(state): State<RpcState>, request: axum::extract::Reques
         )
             .into_response();
     }
-    let ws_ticket = query.get("wsTicket").map(String::as_str);
-    let session = if let Some(ticket) = ws_ticket.filter(|ticket| !js_trim(ticket).is_empty()) {
-        match state
-            .auth
-            .verify_ws_ticket(ticket, AuthWebSocketTicketUse::Rpc, now_ms())
-        {
-            Ok(session) => Some(session),
-            Err(_) => {
-                return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
-            }
+    let ws_ticket = query
+        .get("wsTicket")
+        .filter(|ticket| !js_trim(ticket).is_empty())
+        .cloned();
+    let verified = with_auth_blocking(&state.auth, move |auth| {
+        if let Some(ticket) = ws_ticket {
+            return auth
+                .verify_ws_ticket(&ticket, AuthWebSocketTicketUse::Rpc, now_ms())
+                .map_err(|_| auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false));
         }
-    } else if let Some(token) = bearer_token(&headers) {
-        match state.auth.authenticate_bearer(token, now_ms()) {
-            Ok(session) => Some(session),
-            Err(_) => {
-                return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
-            }
+        match authenticate_request(auth, &headers, now_ms()) {
+            RequestAuth::Authenticated(authenticated) => Ok(authenticated.session),
+            RequestAuth::Missing => Err(auth_invalid(
+                EnvironmentAuthInvalidReason::MissingCredential,
+                false,
+            )),
+            RequestAuth::Invalid => Err(auth_invalid(
+                EnvironmentAuthInvalidReason::InvalidCredential,
+                false,
+            )),
+            // No DPoP proof verifier here, so a DPoP credential fails closed.
+            RequestAuth::Dpop => Err(auth_invalid(
+                EnvironmentAuthInvalidReason::InvalidCredential,
+                true,
+            )),
         }
-    } else if dpop_scheme(&headers) {
-        // No DPoP proof verifier here, so a DPoP credential fails closed.
-        return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, true);
-    } else if let Some(token) = cookie_value(&headers, SESSION_COOKIE_NAME) {
-        // Browser sessions arrive as the session cookie when no bearer header is present.
-        match state.auth.authenticate_cookie(&token, now_ms()) {
-            Ok(authenticated) => Some(authenticated.session),
-            Err(_) => {
-                return auth_invalid(EnvironmentAuthInvalidReason::InvalidCredential, false);
-            }
-        }
-    } else {
-        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
-    };
-    let Some(session) = session else {
-        return auth_invalid(EnvironmentAuthInvalidReason::MissingCredential, false);
+    })
+    .await;
+    let session = match verified {
+        Some(Ok(session)) => session,
+        Some(Err(response)) => return response,
+        None => return server_error(),
     };
     let Ok(ws) = WebSocketUpgrade::from_request(request, &state).await else {
         return (StatusCode::BAD_REQUEST, "expected a WebSocket upgrade").into_response();
@@ -522,6 +585,89 @@ async fn handle_socket(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::{AuthConfig, BrowserPolicy, SESSION_COOKIE_NAME};
+
+    fn cookie_headers(pairs: &[(&'static str, String)]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for (name, value) in pairs {
+            headers.append(
+                *name,
+                header::HeaderValue::from_str(value).expect("header value"),
+            );
+        }
+        headers
+    }
+
+    #[test]
+    fn cookies_count_only_from_allowed_origins_and_win_over_bearer() {
+        let store = AuthStore::new(AuthConfig {
+            desktop_bootstrap_token: Some("fixed".to_owned()),
+            desktop_bootstrap_secret: None,
+        })
+        .expect("store")
+        .with_browser_policy(BrowserPolicy {
+            cookie_name: "t3_session_3773_abc".to_owned(),
+            ..BrowserPolicy::default()
+        });
+        let link = store
+            .issue_pairing_credential(
+                &[AuthEnvironmentScope::OrchestrationRead],
+                60_000,
+                None,
+                crate::auth::ONE_TIME_TOKEN_SUBJECT,
+                now_ms(),
+            )
+            .expect("link");
+        let browser = store
+            .create_browser_session(&link.credential, now_ms())
+            .expect("browser session");
+        let cookie = format!("t3_session_3773_abc={}", browser.access_token);
+        let same_origin = cookie_headers(&[
+            ("cookie", cookie.clone()),
+            ("origin", "http://127.0.0.1:3773".to_owned()),
+            ("host", "127.0.0.1:3773".to_owned()),
+        ]);
+        assert!(matches!(
+            authenticate_request(&store, &same_origin, now_ms()),
+            RequestAuth::Authenticated(_)
+        ));
+        let cross_site = cookie_headers(&[
+            ("cookie", cookie.clone()),
+            ("origin", "https://evil.example".to_owned()),
+            ("sec-fetch-site", "cross-site".to_owned()),
+            ("host", "127.0.0.1:3773".to_owned()),
+        ]);
+        assert!(matches!(
+            authenticate_request(&store, &cross_site, now_ms()),
+            RequestAuth::Invalid
+        ));
+        // The old fixed name is no longer this server's cookie.
+        let stale_name = cookie_headers(&[(
+            "cookie",
+            format!("{SESSION_COOKIE_NAME}={}", browser.access_token),
+        )]);
+        assert!(matches!(
+            authenticate_request(&store, &stale_name, now_ms()),
+            RequestAuth::Missing
+        ));
+        // Bearer requests are not browser requests, so an Origin never blocks them.
+        let desktop = store
+            .exchange_bootstrap_token("fixed", None, now_ms())
+            .expect("desktop token");
+        let bearer = cookie_headers(&[
+            ("authorization", format!("Bearer {}", desktop.access_token)),
+            ("origin", "https://evil.example".to_owned()),
+        ]);
+        assert!(matches!(
+            authenticate_request(&store, &bearer, now_ms()),
+            RequestAuth::Authenticated(_)
+        ));
+        let dpop = cookie_headers(&[("authorization", "DPoP abc".to_owned())]);
+        assert!(matches!(
+            authenticate_request(&store, &dpop, now_ms()),
+            RequestAuth::Dpop
+        ));
+    }
 
     #[test]
     fn cookie_value_reads_the_named_pair_across_headers() {
