@@ -169,7 +169,14 @@ pub fn write_runtime_state(path: &Path, state: &RuntimeState) -> Result<(), Runt
 
 /// `clearPersistedServerRuntimeState`: removes the record, and never fails a stopping server.
 pub fn clear_runtime_state(path: &Path) {
-    let _ = std::fs::remove_file(path);
+    // A newer server on the same home may already have replaced the record; only our own goes.
+    let ours = read_runtime_state(path)
+        .ok()
+        .flatten()
+        .is_some_and(|state| i64::from(state.pid) == i64::from(std::process::id()));
+    if ours {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// `readPersistedServerRuntimeState`: `None` for a missing, empty or undecodable record. A
@@ -376,6 +383,22 @@ mod tests {
                 .expect("read after the clear")
                 .is_none(),
             "case the record is gone"
+        );
+    }
+
+    #[test]
+    fn clearing_keeps_a_newer_servers_record() {
+        // A server stopping after another one started on the same home must not erase its record.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = runtime_state_path(dir.path());
+        let mut newer = build_runtime_state(Some("127.0.0.1"), 3774);
+        newer.pid = newer.pid.wrapping_add(1);
+        write_runtime_state(&path, &newer).expect("write the newer record");
+        clear_runtime_state(&path);
+        assert_eq!(
+            read_runtime_state(&path).expect("read").as_ref(),
+            Some(&newer),
+            "case another process's record survives"
         );
     }
 

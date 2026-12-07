@@ -3378,23 +3378,116 @@ try {
         resources !== undefined && resources !== null && typeof resources === "object",
         `resources=${JSON.stringify(resources).slice(0, 200)}`,
       );
-      // Unported settings-group methods fail closed instead of answering a misleading success.
-      const unserved: Array<[string, Json]> = [
-        ["server.upsertKeybinding", { key: "mod+shift+y", command: "terminal.toggle" }],
-        ["server.removeKeybinding", { key: "mod+shift+y", command: "terminal.toggle" }],
-        ["server.updateProvider", { provider: "acpRegistry" }],
-        ["server.listTextGeneratorModels", { id: "devReplay" }],
-      ];
-      const refusals: string[] = [];
-      for (const [method, payload] of unserved) {
-        const exit = yield* Effect.exit(client[method](payload));
-        refusals.push(Exit.isFailure(exit) ? String(Cause.pretty(exit.cause)).includes("is not served by this server yet") ? "closed" : "other-failure" : "succeeded");
+      // --- Wave 3C: a real `pi` CLI turn through the server (opt in: T3_REAL_PI_CLI=1 and `pi` on PATH).
+      const realPi =
+        process.env.T3_REAL_PI_CLI === "1" &&
+        NodeChildProcess.spawnSync("pi", ["--version"], { timeout: 5000 }).status === 0;
+      if (realPi) {
+        const refreshed = yield* client["server.refreshProviders"]({});
+        const piSnapshot = (refreshed.providers ?? []).find((provider: any) => provider.instanceId === "pi");
+        const PI_THREAD = "thread-real-pi-e2e";
+        yield* client["orchestration.dispatchCommand"](
+          liveCommand({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: "cmd:pi:create",
+            threadId: PI_THREAD,
+            projectId: ACP_PROJECT,
+            title: "Real pi",
+            modelSelection: { instanceId: "pi", model: "default" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          }),
+        );
+        yield* dispatchMessage(PI_THREAD, "cmd:pi:message", "Reply with exactly: RUST_PI_LIVE_OK");
+        const piDone = yield* pollProjection(PI_THREAD, (projection) => settled((projection.runs ?? [])[0]), 2400);
+        const piText = (piDone.turnItems ?? [])
+          .filter((item: any) => item.type === "assistant_message")
+          .map((item: any) => item.text)
+          .join("");
+        const piReasoning = (piDone.turnItems ?? []).filter((item: any) => item.type === "reasoning" && item.text);
+        const piUsage = (piDone.providerTurns ?? [])[0]?.tokenUsage;
+        record(
+          "a real pi CLI turn runs through PiDriver and the EventSink",
+          "server.refreshProviders lists the installed pi; a thread on the pi instance runs the real `pi --mode rpc` against its configured model, and the run completes with the requested text, its reasoning item and the provider turn's tokenUsage in the projection",
+          piSnapshot?.installed === true &&
+            (piDone.runs ?? [])[0]?.status === "completed" &&
+            piText.includes("RUST_PI_LIVE_OK") &&
+            typeof piUsage?.usedTokens === "number",
+          `pi=${piSnapshot?.version} run=${(piDone.runs ?? [])[0]?.status} text=${JSON.stringify(piText)} reasoning=${piReasoning.length} usage=${JSON.stringify(piUsage)}`,
+        );
+      } else {
+        console.log("skip a real pi CLI turn (set T3_REAL_PI_CLI=1 with pi on PATH)");
       }
+
+      // --- Wave 3C: keybindings, provider updates and text-generator models, decoded by the TS client.
+      const keybindingsPath = NodePath.join(userDataDir, "keybindings.json");
+      const rule = { key: "mod+shift+y", command: "terminal.toggle" };
+      const isRule = (binding: any) =>
+        binding.command === "terminal.toggle" &&
+        binding.shortcut?.key === "y" &&
+        binding.shortcut?.shiftKey === true &&
+        binding.shortcut?.modKey === true;
+      const upserted = yield* client["server.upsertKeybinding"](rule);
+      const upsertedFile = JSON.parse(NodeFS.readFileSync(keybindingsPath, "utf8"));
+      const configAfterUpsert = yield* client["server.getConfig"]({});
+      const removed = yield* client["server.removeKeybinding"](rule);
+      const removedFile = JSON.parse(NodeFS.readFileSync(keybindingsPath, "utf8"));
       record(
-        "unported settings RPCs fail closed",
-        "upsertKeybinding, removeKeybinding, updateProvider and listTextGeneratorModels die with \"not served\" until the keybinding resolver, provider maintenance and text-generator clients are ported",
-        refusals.every((refusal) => refusal === "closed"),
-        JSON.stringify(refusals),
+        "server.upsertKeybinding / server.removeKeybinding persist keybindings.json",
+        "upsert answers {keybindings, issues} (ResolvedKeybindingsConfig: the defaults merged with the user rule, which overrides terminal.toggle), writes the raw rule to <stateDir>/keybindings.json and server.getConfig serves it; remove drops it from the file and the result",
+        upserted.keybindings.some(isRule) &&
+          upserted.keybindings.length > 50 &&
+          upsertedFile.some((entry: any) => entry.key === rule.key && entry.command === rule.command) &&
+          configAfterUpsert.keybindings.some(isRule) &&
+          !removed.keybindings.some(isRule) &&
+          !removedFile.some((entry: any) => entry.key === rule.key),
+        `upserted=${upserted.keybindings.length} file=${JSON.stringify(upsertedFile)} config=${configAfterUpsert.keybindings.some(isRule)} removed=${removed.keybindings.some(isRule)} fileAfter=${JSON.stringify(removedFile)}`,
+      );
+      const badKey = yield* Effect.result(client["server.upsertKeybinding"]({ key: "mod+", command: "terminal.toggle" }));
+      record(
+        "server.upsertKeybinding refuses an unparseable shortcut",
+        "KeybindingsConfigParseError, as the TS keybindings service",
+        Result.isFailure(badKey) && (badKey.failure as any)._tag === "KeybindingsConfigParseError",
+        Result.isFailure(badKey) ? JSON.stringify(badKey.failure).slice(0, 200) : "succeeded",
+      );
+      const update = yield* Effect.result(client["server.updateProvider"]({ provider: "codex" }));
+      record(
+        "server.updateProvider answers the TS no-one-click-update error",
+        "ServerProviderUpdateError {provider, reason: \"This provider does not support one-click updates.\"}: this port ships no provider maintenance capabilities",
+        Result.isFailure(update) &&
+          (update.failure as any)._tag === "ServerProviderUpdateError" &&
+          (update.failure as any).reason === "This provider does not support one-click updates.",
+        Result.isFailure(update) ? JSON.stringify(update.failure).slice(0, 200) : "succeeded",
+      );
+      // A local OpenAI-compatible /models endpoint stands in for a text generator.
+      const modelsServer = NodeHTTP.createServer((request, response) => {
+        const authorized = request.headers.authorization === "Bearer sk-smoke";
+        response.writeHead(authorized && request.url === "/v1/models" ? 200 : 401, { "content-type": "application/json" });
+        response.end(JSON.stringify({ data: [{ id: "gen-small" }, { id: "gen-large" }] }));
+      });
+      yield* Effect.promise(() => new Promise<void>((resolve) => modelsServer.listen(0, "127.0.0.1", () => resolve())));
+      const modelsPort = (modelsServer.address() as NodeNet.AddressInfo).port;
+      const listed = yield* Effect.result(
+        client["server.listTextGeneratorModels"]({
+          id: "smoke-generator",
+          config: { kind: "openaiCompatible", baseUrl: `http://127.0.0.1:${modelsPort}/v1`, apiKey: "sk-smoke", enabled: true },
+        }),
+      );
+      const missing = yield* Effect.result(client["server.listTextGeneratorModels"]({ id: "no-such-generator" }));
+      modelsServer.close();
+      const listedIds = Result.isSuccess(listed) ? listed.success.models.map((model: any) => model.id) : [];
+      record(
+        "server.listTextGeneratorModels lists an OpenAI-compatible endpoint's models",
+        "an unsaved config reaches GET <baseUrl>/models with its bearer key and answers {models}; a generator that does not exist is a TextGeneratorError",
+        listedIds.includes("gen-small") &&
+          listedIds.includes("gen-large") &&
+          Result.isFailure(missing) &&
+          (missing.failure as any)._tag === "TextGeneratorError",
+        `listed=${JSON.stringify(listedIds)} missing=${Result.isFailure(missing) ? JSON.stringify(missing.failure).slice(0, 160) : "succeeded"}`,
       );
     }),
   );
@@ -3820,7 +3913,19 @@ try {
     JSON.stringify({ "index.html": { file: "assets/app-abc12345.js" } }),
   );
   NodeFS.writeFileSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-secret.txt"), "secret");
-  const pairOutput = NodeChildProcess.execFileSync(cliBin, ["pair", "--t3-home", t3Home], { encoding: "utf8" });
+  // No server runs on this home yet, so the credential is minted with an explicit --base-url.
+  const pairOutput = NodeChildProcess.execFileSync(
+    cliBin,
+    ["pair", "--t3-home", t3Home, "--base-url", "http://127.0.0.1:1"],
+    { encoding: "utf8" },
+  );
+  let noServerPair = "";
+  try {
+    NodeChildProcess.execFileSync(cliBin, ["pair", "--t3-home", t3Home], { encoding: "utf8", stdio: "pipe" });
+    noServerPair = "succeeded";
+  } catch (cause: any) {
+    noServerPair = `${cause.status}:${String(cause.stderr ?? cause.stdout ?? "")}`;
+  }
   const credential = /Token: (\S+)/.exec(pairOutput)?.[1] ?? "";
   const cliJson = (...cliArgs: string[]) =>
     JSON.parse(NodeChildProcess.execFileSync(cliBin, [...cliArgs, "--t3-home", t3Home], { encoding: "utf8" }));
@@ -3838,6 +3943,28 @@ try {
   cliServer.stdout?.pipe(process.stdout);
   cliServer.stderr?.pipe(process.stderr);
   await waitListening(cliServer, cliPort);
+  // No --base-url: like TS `t3 pair`, the CLI finds the live server through
+  // <stateDir>/server-runtime.json (pid alive, /.well-known/t3/environment answers).
+  const discoveredPair = NodeChildProcess.execFileSync(cliBin, ["pair", "--t3-home", t3Home], { encoding: "utf8" });
+  const discoveredOrigin = /Pairing URL: (http:\/\/127\.0\.0\.1:(\d+))\/pair#token=\S+/.exec(discoveredPair);
+  const runtimeState = JSON.parse(NodeFS.readFileSync(NodePath.join(userDataDir, "server-runtime.json"), "utf8"));
+  const discoveredProbe = discoveredOrigin === null ? undefined : await httpRequest("GET", `${discoveredOrigin[1]}/.well-known/t3/environment`);
+  record(
+    "t3 pair discovers the running server",
+    "t3 pair without --base-url reads <stateDir>/server-runtime.json ({version:1,pid,port,origin,startedAt,serverVersion}), checks the pid and probes the origin, then prints the TS lines; with no live server it exits 1 naming the paths it checked, like TS NoRunningServerError: Pairing with <label> (<origin>), Pairing URL, Token, Expires",
+    discoveredOrigin !== null &&
+      Number(discoveredOrigin[2]) === cliPort &&
+      runtimeState.version === 1 &&
+      runtimeState.port === cliPort &&
+      runtimeState.origin === discoveredOrigin[1] &&
+      /^Pairing with .+ \(http:\/\/127\.0\.0\.1:\d+\)\.$/m.test(discoveredPair) &&
+      /^Token: \S+$/m.test(discoveredPair) &&
+      /^Expires: \S+$/m.test(discoveredPair) &&
+      discoveredProbe?.status === 200 &&
+      noServerPair.startsWith("1:") &&
+      noServerPair.includes("No running T3 Code server found."),
+    `origin=${discoveredOrigin?.[1]} cli=${cliPort} noServer=${JSON.stringify(noServerPair.slice(0, 80))} state=${JSON.stringify(runtimeState)} probe=${discoveredProbe?.status}`,
+  );
   const exchangeBody = JSON.stringify({ credential });
   const browserSession = await httpRequest("POST", `${baseUrl(cliPort)}/api/auth/browser-session`, {
     headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(exchangeBody)) },

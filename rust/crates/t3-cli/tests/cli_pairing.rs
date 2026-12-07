@@ -557,11 +557,12 @@ fn the_version_flag_and_usage_errors_work() {
         "case the version flag, got {stdout}"
     );
 
-    let (success, _, stderr) = run(&["pair"]);
-    assert!(!success, "case pair without --t3-home");
+    // A bare `pair` discovers the user's real T3 home, so tests only exercise usage errors.
+    let (success, _, stderr) = run(&["pair", "--ttl"]);
+    assert!(!success, "case pair with a dangling flag");
     assert!(
         stderr.contains("usage"),
-        "case pair without --t3-home, got {stderr}"
+        "case pair with a dangling flag, got {stderr}"
     );
 
     let (success, _, stderr) = run(&["auth", "pairing", "revoke"]);

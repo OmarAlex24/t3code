@@ -750,17 +750,27 @@ fn shell_snapshot_failure(error: &SqliteError) -> RpcFailure {
 /// `ws.ts`'s `getOrchestrationV2ArchivedShellSnapshot` error message.
 const ARCHIVED_SNAPSHOT_ERROR_MESSAGE: &str = "Failed to load archived thread snapshot";
 
-/// The config with the live `settings.json` overlaid, like TS's settings-backed `getConfig`;
-/// an unreadable file keeps the startup settings.
+/// The config with the live `settings.json` and `keybindings.json` overlaid, like TS's
+/// service-backed `getConfig`; an unreadable settings file keeps the startup settings.
 async fn config_value(ctx: Arc<ServerContext>) -> Result<Value, ServerError> {
     let mut value = serde_json::to_value(&ctx.config).map_err(ServerError::from)?;
-    let settings_ctx = Arc::clone(&ctx);
-    let settings = tokio::task::spawn_blocking(move || {
-        crate::handlers_settings::current_settings(&settings_ctx)
+    let live_ctx = Arc::clone(&ctx);
+    let live = tokio::task::spawn_blocking(move || {
+        let keybindings = crate::keybindings::state_wire(&crate::keybindings::read_state(
+            &live_ctx.paths.keybindings_config_path,
+        ));
+        (
+            crate::handlers_settings::current_settings(&live_ctx),
+            keybindings,
+        )
     })
     .await;
-    if let (Ok(Ok(settings)), Some(config)) = (settings, value.as_object_mut()) {
-        config.insert("settings".to_owned(), Value::Object(settings));
+    if let (Ok((settings, (keybindings, issues))), Some(config)) = (live, value.as_object_mut()) {
+        if let Ok(settings) = settings {
+            config.insert("settings".to_owned(), Value::Object(settings));
+        }
+        config.insert("keybindings".to_owned(), Value::Array(keybindings));
+        config.insert("issues".to_owned(), Value::Array(issues));
     }
     Ok(value)
 }

@@ -190,6 +190,18 @@ fn normalize_serve_args(args: Vec<String>) -> Vec<String> {
     normalized
 }
 
+/// The base dir `t3 pair` discovers a server in when none is given.
+fn default_pair_home() -> Option<PathBuf> {
+    let env_home = std::env::var("T3CODE_HOME")
+        .ok()
+        .filter(|home| !t3_contracts::js::js_trim(home).is_empty());
+    env_home.map(PathBuf::from).or_else(|| {
+        std::env::var_os("HOME")
+            .filter(|home| !home.is_empty())
+            .map(|home| PathBuf::from(home).join(".t3"))
+    })
+}
+
 fn parse_pair(mut cursor: Cursor) -> Result<PairArgs, ArgsError> {
     let mut t3_home = None;
     let mut base_url = None;
@@ -206,8 +218,11 @@ fn parse_pair(mut cursor: Cursor) -> Result<PairArgs, ArgsError> {
             other => return Err(ArgsError::usage(format!("unknown argument {other}"))),
         }
     }
-    let Some(t3_home) = t3_home else {
-        return Err(ArgsError::usage("--t3-home is required"));
+    // TS `discoverPairTarget`: an explicit base dir, else `T3CODE_HOME`, else `~/.t3`.
+    let Some(t3_home) = t3_home.or_else(default_pair_home) else {
+        return Err(ArgsError::usage(
+            "--t3-home is required when neither T3CODE_HOME nor HOME is set",
+        ));
     };
     Ok(PairArgs {
         t3_home,
@@ -522,7 +537,6 @@ mod tests {
     #[test]
     fn malformed_subcommand_lines_are_usage_errors() {
         for (args, case) in [
-            (vec!["pair"], "pair without --t3-home"),
             (vec!["auth"], "auth without a subcommand"),
             (vec!["auth", "pairing"], "pairing without a subcommand"),
             (vec!["auth", "pairing", "revoke"], "revoke without an id"),
