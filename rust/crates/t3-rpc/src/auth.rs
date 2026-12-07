@@ -1846,6 +1846,53 @@ fn settings_patch_scopes(patch: &Map<String, Value>) -> Vec<AuthEnvironmentScope
     scopes
 }
 
+/// `orchestration.launchThread`'s scopes: a first message that signs the operator out of every
+/// provider also needs the provider scope.
+fn launch_thread_scopes(payload: &Value) -> Result<Vec<AuthEnvironmentScope>, AuthorizationError> {
+    let input = payload.as_object().ok_or_else(|| {
+        AuthorizationError::InvalidPayload(String::from("invalid input for launchThread"))
+    })?;
+    let mut scopes = vec![AuthEnvironmentScope::OrchestrationOperate];
+    let signs_out = input
+        .get("initialMessage")
+        .and_then(Value::as_object)
+        .is_some_and(|message| {
+            message
+                .get("attachments")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+                && message
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_sign_out_prompt)
+        });
+    if signs_out {
+        scopes.push(AuthEnvironmentScope::ProvidersManage);
+    }
+    Ok(scopes)
+}
+
+/// `server.listTextGeneratorModels`'s scopes: a payload carrying a secret reference needs the
+/// provider scope as well, since the credential would leave for a URL the caller names.
+fn text_generator_scopes(
+    method: &str,
+    payload: &Value,
+) -> Result<Vec<AuthEnvironmentScope>, AuthorizationError> {
+    if !payload.is_object() {
+        return Err(AuthorizationError::InvalidPayload(format!(
+            "invalid input for {method}"
+        )));
+    }
+    if contains_secret_reference(payload) {
+        return Ok(vec![
+            AuthEnvironmentScope::SettingsWrite,
+            AuthEnvironmentScope::ProvidersManage,
+        ]);
+    }
+    client_rpc_required_scopes(method, Some(payload))
+        .map_err(|error| AuthorizationError::InvalidPayload(error.to_string()))
+}
+
 /// The payload-dependent rules of TS `requiredScopesForRpcCall` this server serves; `None` for
 /// every other method.
 fn payload_dependent_scopes(
@@ -1910,6 +1957,9 @@ fn payload_dependent_scopes(
             }
             Ok(Some(scopes))
         }
+        "orchestration.launchThread" => launch_thread_scopes(payload).map(Some),
+        // These send the credential they are given to a URL the caller names.
+        "server.listTextGeneratorModels" => text_generator_scopes(method, payload).map(Some),
         "projects.mutate" => {
             let mutation = payload.as_object().ok_or_else(invalid)?;
             let kind = mutation

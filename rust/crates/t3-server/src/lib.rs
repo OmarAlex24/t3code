@@ -10,17 +10,21 @@ pub mod handlers_terminal;
 pub mod handlers_vcs;
 pub mod http;
 pub mod http_pairing;
+pub mod keybindings;
 pub mod provider_runtime;
+pub mod runtime_state;
 pub mod shell_bus;
 pub mod static_web;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use t3_contracts::desktop_bootstrap::DesktopBackendBootstrapMode;
 use t3_rpc::auth::AuthConfig;
+use t3_rpc::auth::BrowserPolicy;
 use t3_rpc::ws::RpcState;
 use t3_sqlite::error::SqliteError;
 use t3_sqlite::pool::SqlitePool;
@@ -137,7 +141,10 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
     let listener = tokio::net::TcpListener::bind((host.as_str(), port))
         .await
         .map_err(|cause| startup("bind the listening socket", cause))?;
-    tracing::info!("t3-server listening on http://{host}:{port}");
+    let bound_port = listener.local_addr().map_or(port, |address| address.port());
+    tracing::info!("t3-server listening on http://{host}:{bound_port}");
+
+    let runtime_state_path = record_runtime_state(&paths, host.as_str(), bound_port);
 
     let ctx = Arc::new(ServerContext {
         pool: Arc::clone(&pool),
@@ -152,21 +159,11 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
         web_dist: cli.web_dist.clone(),
     });
     let rpc = RpcState {
-        auth: Arc::new(
-            auth::open_auth_store(
-                &ctx.paths,
-                AuthConfig {
-                    desktop_bootstrap_token: envelope
-                        .as_ref()
-                        .map(|envelope| envelope.desktop_bootstrap_token.clone()),
-                    desktop_bootstrap_secret: envelope
-                        .as_ref()
-                        .and_then(|envelope| envelope.desktop_bootstrap_secret.clone()),
-                },
-            )
-            .map_err(|cause| startup("open the auth store", cause))?
-            .with_browser_policy(browser_policy),
-        ),
+        auth: Arc::new(open_auth_store(
+            &ctx.paths,
+            envelope.as_ref(),
+            &browser_policy,
+        )?),
         router: Arc::new(rpc_router(&ctx)),
     };
 
@@ -189,8 +186,38 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
     }
     // Every effect loop stops before the database lock is released: no task outlives the server.
     effect_workers.shutdown(SHUTDOWN_GRACE).await;
+    // A stopped server's record would send a pairing token to a port another process may own.
+    runtime_state::clear_runtime_state(&runtime_state_path);
     drop(ownership_lock);
     Ok(bootstrap::EXIT_OK)
+}
+
+/// Writes the record `t3 pair` discovers this server through, warning when it cannot: losing the
+/// record costs pairing discovery, never serving.
+fn record_runtime_state(paths: &bootstrap::ServerPaths, host: &str, port: u16) -> PathBuf {
+    let state_path = runtime_state::runtime_state_path(&paths.state_dir);
+    let running = runtime_state::build_runtime_state(Some(host), port);
+    if let Err(cause) = runtime_state::write_runtime_state(&state_path, &running) {
+        tracing::warn!("failed to record the server runtime state: {cause}");
+    }
+    state_path
+}
+
+/// The auth store this server serves with, opened under the desktop bootstrap credentials the
+/// envelope carries.
+fn open_auth_store(
+    paths: &bootstrap::ServerPaths,
+    envelope: Option<&t3_contracts::desktop_bootstrap::DesktopBackendBootstrap>,
+    browser_policy: &BrowserPolicy,
+) -> Result<t3_rpc::auth::AuthStore, BootstrapError> {
+    let config = AuthConfig {
+        desktop_bootstrap_token: envelope.map(|envelope| envelope.desktop_bootstrap_token.clone()),
+        desktop_bootstrap_secret: envelope
+            .and_then(|envelope| envelope.desktop_bootstrap_secret.clone()),
+    };
+    let store = auth::open_auth_store(paths, config)
+        .map_err(|cause| startup("open the auth store", cause))?;
+    Ok(store.with_browser_policy(browser_policy.clone()))
 }
 
 async fn shutdown_signal() {
