@@ -160,6 +160,25 @@ pub fn apply(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), Projection
         "thread.visit-recorded" => apply_thread_visit_recorded(tx, event)?,
         "message.updated" => apply_message(tx, event)?,
         "turn-item.updated" => apply_turn_item(tx, event)?,
+        "subagent.updated" => apply_subagent(tx, event)?,
+        "provider-session.attached" | "provider-session.updated" => {
+            apply_provider_session(tx, event)?;
+        }
+        "provider-session.detached" => apply_provider_session_detached(tx, event)?,
+        "provider-turn.updated" => apply_provider_turn(tx, event)?,
+        "runtime-request.updated" => apply_runtime_request(tx, event)?,
+        "plan.updated" => apply_plan(tx, event)?,
+        "checkpoint.captured" => apply_checkpoint(tx, event)?,
+        // TS applies `checkpoint.rollback-requested` as a no-op.
+        "checkpoint.rollback-requested" => {}
+        "context-handoff.updated" => apply_context_handoff(tx, event)?,
+        "context-transfer.created" | "context-transfer.updated" => {
+            apply_context_transfer(tx, event)?;
+        }
+        "run.background-work-cancelled" => {
+            apply_run_payload_patch(tx, event, "restartCancelledBackgroundWork")?;
+        }
+        "run.output-submitted" => apply_run_payload_patch(tx, event, "output")?,
         other => {
             return Err(ProjectionError::UnsupportedEvent {
                 event_type: other.to_owned(),
@@ -173,9 +192,41 @@ pub fn apply(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), Projection
     Ok(())
 }
 
+/// Thread payload keys the schema declares optional but never nullable; a `null` value for one
+/// of them reads as absent, and the TypeScript codec stores no key at all.
+const THREAD_NULLABLE_EXEMPT_KEYS: [&str; 10] = [
+    "historyOrigin",
+    "linkOrigin",
+    "delegatedFrom",
+    "workflowRun",
+    "handoff",
+    "issues",
+    "tags",
+    "toolOverrides",
+    "titleRenamed",
+    "rollbackRequestId",
+];
+
+/// Strips `null` values from schema-optional, non-nullable thread keys so the stored payload
+/// matches what the TypeScript encoder writes (an optional field the codec cannot represent is
+/// omitted entirely).
+fn thread_payload_for_storage(payload: &Value) -> Value {
+    let Some(object) = payload.as_object() else {
+        return payload.clone();
+    };
+    let mut stored = Map::with_capacity(object.len());
+    for (key, value) in object {
+        if value.is_null() && THREAD_NULLABLE_EXEMPT_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        stored.insert(key.clone(), value.clone());
+    }
+    Value::Object(stored)
+}
+
 fn apply_thread(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
     let payload = &event.payload;
-    let payload_json = payload.to_string();
+    let payload_json = thread_payload_for_storage(payload).to_string();
     tx.execute(
         "INSERT INTO orchestration_v2_projection_threads (
            thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
@@ -623,6 +674,386 @@ fn apply_thread_visit_recorded(
     visit.kind = "thread.visited".into();
     visit.payload = Value::Object(thread);
     apply_thread(tx, &visit)
+}
+
+fn apply_subagent(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    let delivery_state = payload
+        .get("completionDelivery")
+        .and_then(|delivery| delivery.get("state"))
+        .and_then(Value::as_str);
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_subagents (
+           subagent_id, thread_id, run_id, parent_node_id, provider, driver,
+           provider_instance_id, provider_thread_id, child_thread_id, origin, status,
+           started_at, completed_at, updated_at, completion_delivery_state, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+         ON CONFLICT(subagent_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           run_id = excluded.run_id,
+           parent_node_id = excluded.parent_node_id,
+           provider = excluded.provider,
+           driver = excluded.driver,
+           provider_instance_id = excluded.provider_instance_id,
+           provider_thread_id = excluded.provider_thread_id,
+           child_thread_id = excluded.child_thread_id,
+           origin = excluded.origin,
+           status = excluded.status,
+           started_at = excluded.started_at,
+           completed_at = excluded.completed_at,
+           updated_at = excluded.updated_at,
+           completion_delivery_state = COALESCE(
+             excluded.completion_delivery_state,
+             orchestration_v2_projection_subagents.completion_delivery_state
+           ),
+           payload_json = CASE
+             WHEN json_type(excluded.payload_json, '$.completionDelivery') IS NULL
+               AND json_type(orchestration_v2_projection_subagents.payload_json, '$.completionDelivery') IS NOT NULL
+             THEN json_set(
+               excluded.payload_json,
+               '$.completionDelivery',
+               json_extract(
+                 orchestration_v2_projection_subagents.payload_json,
+                 '$.completionDelivery'
+               )
+             )
+             ELSE excluded.payload_json
+           END",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            string_field(payload, event, "threadId")?,
+            optional_string(payload, event, "runId")?,
+            string_field(payload, event, "parentNodeId")?,
+            string_field(payload, event, "providerInstanceId")?,
+            optional_string(payload, event, "driver")?,
+            string_field(payload, event, "providerInstanceId")?,
+            optional_string(payload, event, "providerThreadId")?,
+            optional_string(payload, event, "childThreadId")?,
+            string_field(payload, event, "origin")?,
+            string_field(payload, event, "status")?,
+            optional_string(payload, event, "startedAt")?,
+            optional_string(payload, event, "completedAt")?,
+            string_field(payload, event, "updatedAt")?,
+            delivery_state,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+fn apply_provider_session(
+    tx: &Transaction<'_>,
+    event: &DomainEvent,
+) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_provider_sessions (
+           provider_session_id, thread_id, provider, driver, provider_instance_id,
+           status, updated_at, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(provider_session_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           provider = excluded.provider,
+           driver = excluded.driver,
+           provider_instance_id = excluded.provider_instance_id,
+           status = excluded.status,
+           updated_at = excluded.updated_at,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            event.thread_id,
+            string_field(payload, event, "providerInstanceId")?,
+            optional_string(payload, event, "driver")?,
+            string_field(payload, event, "providerInstanceId")?,
+            string_field(payload, event, "status")?,
+            string_field(payload, event, "updatedAt")?,
+            payload_json,
+        ],
+    )?;
+    if event.kind == "provider-session.attached" {
+        tx.execute(
+            "INSERT OR IGNORE INTO orchestration_v2_projection_provider_session_bindings (
+               provider_session_id, thread_id
+             )
+             VALUES (?1, ?2)",
+            rusqlite::params![string_field(payload, event, "id")?, event.thread_id,],
+        )?;
+    }
+    Ok(())
+}
+
+fn apply_provider_session_detached(
+    tx: &Transaction<'_>,
+    event: &DomainEvent,
+) -> Result<(), ProjectionError> {
+    tx.execute(
+        "DELETE FROM orchestration_v2_projection_provider_session_bindings
+         WHERE provider_session_id = ?1 AND thread_id = ?2",
+        rusqlite::params![
+            string_field(&event.payload, event, "providerSessionId")?,
+            event.thread_id,
+        ],
+    )?;
+    Ok(())
+}
+
+/// `upsertProviderTurn`'s tokenUsage merge: a resend without usage keeps the stored one.
+fn merge_provider_turn_token_usage(
+    payload: &Value,
+    tx: &Transaction<'_>,
+    event: &DomainEvent,
+) -> Result<Value, ProjectionError> {
+    if payload.get("tokenUsage").is_some() {
+        return Ok(payload.clone());
+    }
+    let turn_id = string_field(payload, event, "id")?;
+    let stored: Option<String> = tx
+        .query_row(
+            "SELECT payload_json FROM orchestration_v2_projection_provider_turns
+             WHERE provider_turn_id = ?1 LIMIT 1",
+            rusqlite::params![turn_id],
+            |row| row.get(0),
+        )
+        .ok();
+    let Some(stored) = stored else {
+        return Ok(payload.clone());
+    };
+    let stored: Value = serde_json::from_str(&stored)?;
+    let Some(usage) = stored.get("tokenUsage").filter(|usage| !usage.is_null()) else {
+        return Ok(payload.clone());
+    };
+    let mut merged = payload.clone();
+    if let Some(object) = merged.as_object_mut() {
+        object.insert("tokenUsage".to_owned(), usage.clone());
+    }
+    Ok(merged)
+}
+
+fn apply_provider_turn(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
+    let payload = merge_provider_turn_token_usage(&event.payload, tx, event)?;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_provider_turns (
+           provider_turn_id, thread_id, provider_thread_id, node_id, run_attempt_id,
+           ordinal, status, started_at, completed_at, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT(provider_turn_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           provider_thread_id = excluded.provider_thread_id,
+           node_id = excluded.node_id,
+           run_attempt_id = excluded.run_attempt_id,
+           ordinal = excluded.ordinal,
+           status = excluded.status,
+           started_at = excluded.started_at,
+           completed_at = excluded.completed_at,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(&payload, event, "id")?,
+            event.thread_id,
+            string_field(&payload, event, "providerThreadId")?,
+            string_field(&payload, event, "nodeId")?,
+            optional_string(&payload, event, "runAttemptId")?,
+            int_field(&payload, event, "ordinal")?,
+            string_field(&payload, event, "status")?,
+            optional_string(&payload, event, "startedAt")?,
+            optional_string(&payload, event, "completedAt")?,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+fn apply_runtime_request(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_runtime_requests (
+           runtime_request_id, thread_id, node_id, provider_turn_id, kind, status,
+           created_at, resolved_at, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(runtime_request_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           node_id = excluded.node_id,
+           provider_turn_id = excluded.provider_turn_id,
+           kind = excluded.kind,
+           status = excluded.status,
+           created_at = excluded.created_at,
+           resolved_at = excluded.resolved_at,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            event.thread_id,
+            string_field(payload, event, "nodeId")?,
+            optional_string(payload, event, "providerTurnId")?,
+            string_field(payload, event, "kind")?,
+            string_field(payload, event, "status")?,
+            string_field(payload, event, "createdAt")?,
+            optional_string(payload, event, "resolvedAt")?,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+fn apply_plan(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_plans (
+           plan_id, thread_id, run_id, node_id, kind, status, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(plan_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           run_id = excluded.run_id,
+           node_id = excluded.node_id,
+           kind = excluded.kind,
+           status = excluded.status,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            string_field(payload, event, "threadId")?,
+            optional_string(payload, event, "runId")?,
+            string_field(payload, event, "nodeId")?,
+            string_field(payload, event, "kind")?,
+            string_field(payload, event, "status")?,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+fn apply_checkpoint(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_checkpoints (
+           checkpoint_id, thread_id, scope_id, run_id, node_id, ordinal_within_scope,
+           app_run_ordinal, status, captured_at, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT(checkpoint_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           scope_id = excluded.scope_id,
+           run_id = excluded.run_id,
+           node_id = excluded.node_id,
+           ordinal_within_scope = excluded.ordinal_within_scope,
+           app_run_ordinal = excluded.app_run_ordinal,
+           status = excluded.status,
+           captured_at = excluded.captured_at,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            string_field(payload, event, "threadId")?,
+            string_field(payload, event, "scopeId")?,
+            optional_string(payload, event, "runId")?,
+            string_field(payload, event, "nodeId")?,
+            int_field(payload, event, "ordinalWithinScope")?,
+            nullable_i64(payload, event, "appRunOrdinal")?,
+            string_field(payload, event, "status")?,
+            string_field(payload, event, "capturedAt")?,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+fn apply_context_handoff(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_context_handoffs (
+           context_handoff_id, thread_id, target_run_id, to_provider_thread_id, strategy,
+           status, updated_at, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(context_handoff_id)
+         DO UPDATE SET
+           thread_id = excluded.thread_id,
+           target_run_id = excluded.target_run_id,
+           to_provider_thread_id = excluded.to_provider_thread_id,
+           strategy = excluded.strategy,
+           status = excluded.status,
+           updated_at = excluded.updated_at,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            string_field(payload, event, "threadId")?,
+            string_field(payload, event, "targetRunId")?,
+            string_field(payload, event, "toProviderThreadId")?,
+            string_field(payload, event, "strategy")?,
+            string_field(payload, event, "status")?,
+            string_field(payload, event, "updatedAt")?,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+fn apply_context_transfer(
+    tx: &Transaction<'_>,
+    event: &DomainEvent,
+) -> Result<(), ProjectionError> {
+    let payload = &event.payload;
+    let payload_json = payload.to_string();
+    tx.execute(
+        "INSERT INTO orchestration_v2_projection_context_transfers (
+           context_transfer_id, source_thread_id, target_thread_id, target_run_id, type,
+           status, updated_at, payload_json
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(context_transfer_id)
+         DO UPDATE SET
+           source_thread_id = excluded.source_thread_id,
+           target_thread_id = excluded.target_thread_id,
+           target_run_id = excluded.target_run_id,
+           type = excluded.type,
+           status = excluded.status,
+           updated_at = excluded.updated_at,
+           payload_json = excluded.payload_json",
+        rusqlite::params![
+            string_field(payload, event, "id")?,
+            string_field(payload, event, "sourceThreadId")?,
+            string_field(payload, event, "targetThreadId")?,
+            optional_string(payload, event, "targetRunId")?,
+            string_field(payload, event, "type")?,
+            string_field(payload, event, "status")?,
+            string_field(payload, event, "updatedAt")?,
+            payload_json,
+        ],
+    )?;
+    Ok(())
+}
+
+/// `run.background-work-cancelled` and `run.output-submitted` patch one payload field on the run.
+fn apply_run_payload_patch(
+    tx: &Transaction<'_>,
+    event: &DomainEvent,
+    key: &str,
+) -> Result<(), ProjectionError> {
+    let value = field(&event.payload, event, "runId")?
+        .as_str()
+        .ok_or_else(|| missing(event, "runId"))?;
+    let patched = field(&event.payload, event, key)?.to_string();
+    let sql = format!(
+        "UPDATE orchestration_v2_projection_runs
+         SET payload_json = json_set(payload_json, '$.{key}', json(?1))
+         WHERE run_id = ?2 AND thread_id = ?3"
+    );
+    tx.execute(&sql, rusqlite::params![patched, value, event.thread_id])?;
+    Ok(())
 }
 
 fn apply_message(tx: &Transaction<'_>, event: &DomainEvent) -> Result<(), ProjectionError> {
