@@ -641,6 +641,59 @@ pub fn subscribe_shell_snapshot(
     }
 }
 
+/// `ProjectionStore.getThreadShell`: the `OrchestrationV2ThreadShell` of every thread in
+/// `thread_ids`, in the order asked, skipping an id with no projection row. Archived threads are
+/// included, so a caller can tell a removal from a rename.
+///
+/// # Errors
+/// A failed statement, or a projection row the shell wire object cannot be built from.
+pub fn thread_shells(
+    conn: &rusqlite::Connection,
+    thread_ids: &[String],
+) -> Result<Vec<Value>, SqliteError> {
+    if thread_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let transaction = if conn.is_autocommit() {
+        Some(conn.unchecked_transaction()?)
+    } else {
+        None
+    };
+    let result = (|| -> Result<Vec<Value>, SqliteError> {
+        let snapshot = shell_snapshot_for(
+            conn,
+            ShellLocation::All,
+            latest_application_sequence(conn)?,
+            thread_ids,
+        )?;
+        let mut shells: Vec<Value> = Vec::new();
+        for key in ["threads", "archivedThreads"] {
+            if let Some(rows) = snapshot.get(key).and_then(Value::as_array) {
+                shells.extend(rows.iter().cloned());
+            }
+        }
+        let mut out = Vec::new();
+        for id in thread_ids {
+            if let Some(shell) = shells
+                .iter()
+                .find(|shell| shell.get("id").and_then(Value::as_str) == Some(id))
+            {
+                out.push(shell.clone());
+            }
+        }
+        Ok(out)
+    })();
+    match result {
+        Ok(value) => {
+            if let Some(transaction) = transaction {
+                transaction.commit()?;
+            }
+            Ok(value)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// `isListedThreadLineage`: subagents, side chats, and workflow steps are never listed.
 fn is_listed_thread_lineage(lineage: &Value) -> bool {
     lineage.get("relationshipToParent").and_then(Value::as_str) != Some("subagent")
@@ -955,8 +1008,29 @@ fn shell_snapshot(
     location: ShellLocation,
     snapshot_sequence: i64,
 ) -> Result<Map<String, Value>, SqliteError> {
-    let target_rows =
-        query_shell_thread_rows(conn, &shell_thread_rows_sql(location, false, false), &[])?;
+    shell_snapshot_for(conn, location, snapshot_sequence, &[])
+}
+
+/// `shell_snapshot`, restricted to `thread_ids` and the fork sources those threads name.
+// reason: `ProjectionStore.getThreadShell` and `readShellSnapshot({ threadIds })` share the
+/// snapshot build; only the first `SELECT` differs.
+// reason: the build is one port of `getShellSnapshot`, kept in one place.
+#[allow(clippy::too_many_lines)]
+fn shell_snapshot_for(
+    conn: &rusqlite::Connection,
+    location: ShellLocation,
+    snapshot_sequence: i64,
+    thread_ids: &[String],
+) -> Result<Map<String, Value>, SqliteError> {
+    let (target_sql, target_ids) = if thread_ids.is_empty() {
+        (shell_thread_rows_sql(location, false, false), Vec::new())
+    } else {
+        (
+            shell_thread_rows_sql(location, true, false),
+            thread_ids.to_vec(),
+        )
+    };
+    let target_rows = query_shell_thread_rows(conn, &target_sql, &target_ids)?;
     let mut states: HashMap<String, ShellThreadState> = HashMap::new();
     let mut requested: HashSet<String> = target_rows
         .iter()

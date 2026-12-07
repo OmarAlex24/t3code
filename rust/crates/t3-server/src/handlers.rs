@@ -1,6 +1,7 @@
 //! The live RPC handlers of the `t3-server` binary: `server.getConfig`, `server.probe`,
 //! `orchestration.getArchivedShellSnapshot` and `orchestration.subscribeShell` (lane F2-01).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use futures_util::StreamExt as _;
@@ -17,14 +18,22 @@ use t3_contracts::environment::{
 };
 use t3_contracts::forward_compat::{LiteralTrue, optional_key};
 use t3_contracts::js::js_trim;
+use t3_contracts::orchestration_v2::commands::OrchestrationV2Command;
 use t3_contracts::server::{ServerConfig, ServerObservability, default_server_settings};
-use t3_contracts::{DateTimeUtc, EnvironmentId};
+use t3_contracts::{CommandId, DateTimeUtc, EnvironmentId, ProjectId, ThreadId};
+use t3_orchestrator::event_sink::{CommitCommandInput, EventSinkError, RejectedCommandInput};
+use t3_orchestrator::reducer::{
+    Decision, OrchestratorError, ProjectCommandError, ReducerContext, ThreadState, decide,
+    decide_project,
+};
 use t3_rpc::server::{RpcFailure, RpcRouter};
 use t3_sqlite::error::SqliteError;
 use t3_sqlite::pool::SqlitePool;
 use t3_sqlite::queries::shell::ShellSubscriberOptions;
 
 use crate::bootstrap::{ServerPaths, hostname_label};
+use t3_orchestrator::reducer::ProjectState as ReducerProjectState;
+use t3_sqlite::queries::projects::ProjectState;
 
 /// What the RPC handlers and the HTTP routes share.
 #[derive(Clone)]
@@ -286,6 +295,10 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let stream_context = Arc::clone(ctx);
     let unary_shell_context = Arc::clone(ctx);
     let stream_shell_context = Arc::clone(ctx);
+    let dispatch_context = Arc::clone(ctx);
+    let projection_context = Arc::clone(ctx);
+    let titles_context = Arc::clone(ctx);
+    let project_context = Arc::clone(ctx);
     RpcRouter::new()
         .typed_unary(
             "server.getConfig",
@@ -330,6 +343,39 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
             ORCHESTRATION_SUBSCRIBE_SHELL,
             move |_context, payload: SubscribeShellPayload| {
                 subscribe_shell(Arc::clone(&stream_shell_context), &payload)
+            },
+        )
+        .typed_unary(
+            ORCHESTRATION_DISPATCH_COMMAND,
+            move |_context, command: OrchestrationV2Command| {
+                let ctx = Arc::clone(&dispatch_context);
+                async move {
+                    match serde_json::to_value(&command) {
+                        Ok(command) => dispatch_command(&ctx, &command).await,
+                        Err(error) => Err(rpc_defect(&ServerError::Json(error))),
+                    }
+                }
+            },
+        )
+        .typed_unary(
+            ORCHESTRATION_GET_THREAD_PROJECTION,
+            move |_context, payload: ThreadProjectionPayload| {
+                let ctx = Arc::clone(&projection_context);
+                async move { get_thread_projection(&ctx, payload).await }
+            },
+        )
+        .typed_unary(
+            ORCHESTRATION_GET_THREAD_TITLES,
+            move |_context, payload: ThreadTitlesPayload| {
+                let ctx = Arc::clone(&titles_context);
+                async move { get_thread_titles(&ctx, payload).await }
+            },
+        )
+        .typed_unary(
+            PROJECTS_MUTATE,
+            move |_context, mutation: ProjectMutationPayload| {
+                let ctx = Arc::clone(&project_context);
+                async move { mutate_project(&ctx, &mutation).await }
             },
         )
 }
@@ -379,26 +425,30 @@ struct ShellStreamPlan {
 
 /// `ws.ts`'s `subscribeOrchestrationV2Shell`: the snapshot path, the resume path and the
 /// `snapshot-required` answer, with the completion marker only when the client asked for it.
+///
+/// `replay` carries the deltas the bus buffered after the client's cursor when its whole gap is
+/// buffered; a `None` means the gap has to be caught up with a snapshot.
 async fn shell_stream_plan(
     ctx: &ServerContext,
     after_sequence: Option<NonNegativeInt>,
     http_snapshot_fallback: bool,
     wants_marker: bool,
     options: ShellSubscriberOptions,
+    replay: Option<Vec<Value>>,
 ) -> Result<ShellStreamPlan, RpcFailure> {
     let marker = || Ok(json!({ "kind": "synchronized" }));
-    let with_marker = |item: Value| {
+    let with_marker = |items: Vec<Result<Value, RpcFailure>>| {
+        let mut items = items;
         if wants_marker {
-            vec![Ok(item), marker()]
-        } else {
-            vec![Ok(item)]
+            items.push(marker());
         }
+        items
     };
     match after_sequence {
         None => {
             let snapshot = subscribe_shell_snapshot(ctx, options).await?;
             Ok(ShellStreamPlan {
-                items: with_marker(snapshot),
+                items: with_marker(vec![Ok(snapshot)]),
                 stays_open: true,
             })
         }
@@ -418,9 +468,16 @@ async fn shell_stream_plan(
                     },
                     stays_open: true,
                 })
+            } else if let Some(replayed) = replay {
+                // The replay buffer holds every delta the cursor missed, so no snapshot is needed.
+                let items = replayed.into_iter().map(Ok).collect();
+                Ok(ShellStreamPlan {
+                    items: with_marker(items),
+                    stays_open: true,
+                })
             } else if http_snapshot_fallback {
-                // This server replays nothing, so a gap is answered with the HTTP snapshot download
-                // and the socket stream ends.
+                // A gap older than the replay buffer needs the HTTP snapshot download, and the
+                // socket stream ends after asking for it.
                 Ok(ShellStreamPlan {
                     items: vec![Ok(json!({ "kind": "snapshot-required" }))],
                     stays_open: false,
@@ -428,7 +485,7 @@ async fn shell_stream_plan(
             } else {
                 let snapshot = subscribe_shell_snapshot(ctx, options).await?;
                 Ok(ShellStreamPlan {
-                    items: with_marker(snapshot),
+                    items: with_marker(vec![Ok(snapshot)]),
                     stays_open: true,
                 })
             }
@@ -449,36 +506,40 @@ async fn subscribe_shell_snapshot(
         .map_err(|error| shell_snapshot_failure(&error))
 }
 
-/// `subscribeOrchestrationV2Shell`: the snapshot or the resume answer, then a stream that stays
-/// open until the client drops it (or ends at once for `snapshot-required`).
+/// `subscribeOrchestrationV2Shell`: the snapshot or the resume answer, then every live delta the
+/// bus publishes, until the client drops the stream (or ends at once for `snapshot-required`).
 fn subscribe_shell(
     ctx: Arc<ServerContext>,
     payload: &SubscribeShellPayload,
 ) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send + use<> {
     let after_sequence = payload.after_sequence;
+    let cursor = after_sequence.map(|cursor| i64::try_from(cursor.get()).unwrap_or(i64::MAX));
     let http_snapshot_fallback = payload.http_snapshot_fallback.is_some();
     let wants_marker = payload.request_completion_marker == Some(true);
     let options = ShellSubscriberOptions {
         omit_idle_subagents: payload.omit_idle_subagents == Some(true),
         omit_older_settled: payload.omit_older_settled == Some(true),
     };
+    let bus = Arc::clone(&ctx.shell_bus);
     futures_util::stream::once(async move {
-        shell_stream_plan(
+        // Subscribing first means a delta committed while the snapshot is read still arrives.
+        let (buffered, receiver, coverage) = bus.subscribe(cursor.unwrap_or(0)).await;
+        let replay = replay_window(&bus, &ctx, &buffered, coverage).await;
+        let plan = shell_stream_plan(
             &ctx,
             after_sequence,
             http_snapshot_fallback,
             wants_marker,
             options,
+            replay,
         )
-        .await
-    })
-    .flat_map(|plan| {
+        .await;
         let stream: futures_util::stream::BoxStream<'static, Result<Value, RpcFailure>> = match plan
         {
             Ok(plan) => {
                 let items = futures_util::stream::iter(plan.items);
                 if plan.stays_open {
-                    Box::pin(items.chain(futures_util::stream::pending()))
+                    Box::pin(items.chain(live_shell_items(receiver)))
                 } else {
                     Box::pin(items)
                 }
@@ -486,6 +547,40 @@ fn subscribe_shell(
             Err(failure) => Box::pin(futures_util::stream::iter(vec![Err(failure)])),
         };
         stream
+    })
+    .flatten()
+}
+
+/// The deltas to replay for a resuming stream: `None` when the gap needs a snapshot instead.
+async fn replay_window(
+    bus: &Arc<crate::shell_bus::ShellBus>,
+    ctx: &ServerContext,
+    buffered: &[Value],
+    coverage: crate::shell_bus::ReplayCoverage,
+) -> Option<Vec<Value>> {
+    if !matches!(coverage, crate::shell_bus::ReplayCoverage::Complete) || buffered.is_empty() {
+        return None;
+    }
+    // The buffer only stands in for a snapshot when it has not fallen behind the projection.
+    let head = bus.head_sequence().await?;
+    let projected = ctx
+        .pool
+        .read(|conn| t3_sqlite::queries::shell::latest_application_sequence(conn))
+        .await
+        .ok()?;
+    (head >= projected).then(|| buffered.to_vec())
+}
+
+/// The deltas a subscriber's channel carries; a subscriber that fell behind ends its stream, so the
+/// client resyncs from a snapshot.
+fn live_shell_items(
+    receiver: tokio::sync::broadcast::Receiver<Value>,
+) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send + use<> {
+    // A closed sender ends the stream, and so does a subscriber that fell behind: its deltas are
+    // gone, so the client has to resync from a snapshot.
+    futures_util::stream::unfold(receiver, |mut receiver| async move {
+        let item = receiver.recv().await.ok()?;
+        Some((Ok(item), receiver))
     })
 }
 
@@ -548,6 +643,757 @@ fn now_iso() -> Result<String, ServerError> {
             cause: Box::new(cause),
         })?
         .to_iso_string())
+}
+
+/// `orchestration.dispatchCommand`.
+pub const ORCHESTRATION_DISPATCH_COMMAND: &str = "orchestration.dispatchCommand";
+
+/// `orchestration.getThreadProjection`.
+pub const ORCHESTRATION_GET_THREAD_PROJECTION: &str = "orchestration.getThreadProjection";
+
+/// `orchestration.getThreadTitles`.
+pub const ORCHESTRATION_GET_THREAD_TITLES: &str = "orchestration.getThreadTitles";
+
+/// `projects.mutate`.
+pub const PROJECTS_MUTATE: &str = "projects.mutate";
+
+/// How many id allocations one command's planning may need before the handler gives up.
+///
+/// The reducer counts the events it plans, so the caller cannot know the count up front; no command
+/// of the contracts plans more than this.
+const MAX_PLANNED_IDS: usize = 8;
+
+/// `orchestration.getThreadProjection`'s payload: `OrchestrationV2GetThreadProjectionInput`.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ThreadProjectionPayload {
+    /// The thread whose projection is read.
+    thread_id: ThreadId,
+}
+
+/// `orchestration.getThreadTitles`'s payload: `OrchestrationV2GetThreadTitlesInput`.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ThreadTitlesPayload {
+    /// The threads whose titles are read.
+    thread_ids: Vec<ThreadId>,
+}
+
+/// `ProjectCreatePayload`: the shape `ProjectService.toProject`'s caller sends.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectCreatePayload {
+    /// The command's id.
+    command_id: CommandId,
+    /// The id the new project takes.
+    project_id: ProjectId,
+    /// The project's title.
+    title: TrimmedNonEmptyString,
+    /// Where the project's checkout lives.
+    workspace_root: TrimmedNonEmptyString,
+    /// Ask for the checkout to be created when it is missing.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    create_workspace_root_if_missing: Option<bool>,
+    /// The model selection new threads start with.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    default_model_selection: Option<Value>,
+    /// The project's scripts.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    scripts: Option<Value>,
+    /// Extra folders, by absolute path.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    tracked_folders: Option<Value>,
+}
+
+/// `ProjectUpdatePayload`, plus the folder edits the list-level mutation applies.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectUpdatePayload {
+    /// The command's id.
+    command_id: CommandId,
+    /// The project the command edits.
+    project_id: ProjectId,
+    /// The new title.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    title: Option<TrimmedNonEmptyString>,
+    /// The new checkout root.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    workspace_root: Option<TrimmedNonEmptyString>,
+    /// The model selection new threads start with.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    default_model_selection: Option<Value>,
+    /// Whether background sync pulls the checkout.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    auto_pull: Option<bool>,
+    /// The project's icon override.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    project_icon: Option<Value>,
+    /// The project's favicon path.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    favicon_path: Option<TrimmedNonEmptyString>,
+    /// The env mode new threads start with.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    default_thread_env_mode: Option<Value>,
+    /// The project's scripts.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    scripts: Option<Value>,
+    /// Extra folders, by absolute path; replaces the whole list.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    tracked_folders: Option<Value>,
+    /// Folders to add to the list's own set.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    track_folders: Option<Value>,
+    /// Folders to drop from the list's own set.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    untrack_folders: Option<Value>,
+    /// Pin the project.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    pinned: Option<bool>,
+    /// Archive the project; threads and files are kept.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    archived: Option<bool>,
+}
+
+/// `ProjectDeletePayload`.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectDeletePayload {
+    /// The command's id.
+    command_id: CommandId,
+    /// The project the command deletes.
+    project_id: ProjectId,
+    /// Delete even when the project still holds threads.
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
+    force: Option<bool>,
+}
+
+/// `ProjectMutation`: the three project commands as the contracts' union shapes them.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(tag = "type")]
+enum ProjectMutationPayload {
+    /// `project.create`.
+    #[serde(rename = "project.create")]
+    Create(Box<ProjectCreatePayload>),
+    /// `project.update`.
+    #[serde(rename = "project.update")]
+    Update(Box<ProjectUpdatePayload>),
+    /// `project.delete`.
+    #[serde(rename = "project.delete")]
+    Delete(ProjectDeletePayload),
+}
+
+impl ProjectMutationPayload {
+    /// The `commandId` a rejection is answered with.
+    fn command_id(&self) -> &str {
+        match self {
+            Self::Create(payload) => payload.command_id.as_str(),
+            Self::Update(payload) => payload.command_id.as_str(),
+            Self::Delete(payload) => payload.command_id.as_str(),
+        }
+    }
+
+    /// The project the command targets.
+    fn project_id(&self) -> &str {
+        match self {
+            Self::Create(payload) => payload.project_id.as_str(),
+            Self::Update(payload) => payload.project_id.as_str(),
+            Self::Delete(payload) => payload.project_id.as_str(),
+        }
+    }
+
+    /// The checkout root a `project.create` names, if it names one.
+    fn workspace_root(&self) -> Option<&str> {
+        match self {
+            Self::Create(payload) => Some(payload.workspace_root.as_str()),
+            Self::Update(_) | Self::Delete(_) => None,
+        }
+    }
+
+    /// The `ProjectCommand` the reducer plans: a `project.update` mutation is the `project.meta.update`
+    /// command, every other mutation keeps its own type.
+    fn command(&self) -> Value {
+        match self {
+            Self::Create(payload) => json!({
+                "type": "project.create",
+                "commandId": payload.command_id.as_str(),
+                "projectId": payload.project_id.as_str(),
+                "title": payload.title.as_str(),
+                "workspaceRoot": payload.workspace_root.as_str(),
+                "createWorkspaceRootIfMissing": payload
+                    .create_workspace_root_if_missing
+                    .unwrap_or(false),
+                "defaultModelSelection": payload.default_model_selection.clone().unwrap_or(Value::Null),
+                "scripts": payload.scripts.clone().unwrap_or(Value::Null),
+                "trackedFolders": payload.tracked_folders.clone().unwrap_or(Value::Null),
+            }),
+            Self::Update(payload) => {
+                let mut command = Map::new();
+                command.insert(
+                    "type".to_owned(),
+                    Value::String("project.meta.update".to_owned()),
+                );
+                command.insert(
+                    "commandId".to_owned(),
+                    Value::String(payload.command_id.as_str().to_owned()),
+                );
+                command.insert(
+                    "projectId".to_owned(),
+                    Value::String(payload.project_id.as_str().to_owned()),
+                );
+                optional_field(
+                    &mut command,
+                    "title",
+                    payload.title.as_ref().map(string_field),
+                );
+                optional_field(
+                    &mut command,
+                    "workspaceRoot",
+                    payload.workspace_root.as_ref().map(string_field),
+                );
+                optional_field(
+                    &mut command,
+                    "defaultModelSelection",
+                    payload.default_model_selection.clone(),
+                );
+                optional_field(&mut command, "autoPull", payload.auto_pull.map(Value::Bool));
+                optional_field(&mut command, "projectIcon", payload.project_icon.clone());
+                optional_field(
+                    &mut command,
+                    "faviconPath",
+                    payload.favicon_path.as_ref().map(string_field),
+                );
+                optional_field(
+                    &mut command,
+                    "defaultThreadEnvMode",
+                    payload.default_thread_env_mode.clone(),
+                );
+                optional_field(&mut command, "scripts", payload.scripts.clone());
+                optional_field(
+                    &mut command,
+                    "trackedFolders",
+                    payload.tracked_folders.clone(),
+                );
+                // The list-level mutation's folder edits reach the project's own list.
+                optional_field(&mut command, "trackFolders", payload.track_folders.clone());
+                optional_field(
+                    &mut command,
+                    "untrackFolders",
+                    payload.untrack_folders.clone(),
+                );
+                optional_field(&mut command, "pinned", payload.pinned.map(Value::Bool));
+                optional_field(&mut command, "archived", payload.archived.map(Value::Bool));
+                Value::Object(command)
+            }
+            Self::Delete(payload) => json!({
+                "type": "project.delete",
+                "commandId": payload.command_id.as_str(),
+                "projectId": payload.project_id.as_str(),
+                "force": payload.force.unwrap_or(false),
+            }),
+        }
+    }
+}
+
+/// Copies `value` onto `command` when the client sent the key; an explicit `null` travels as `null`.
+fn optional_field(command: &mut Map<String, Value>, key: &str, value: Option<Value>) {
+    if let Some(value) = value {
+        command.insert(key.to_owned(), value);
+    }
+}
+
+/// A trimmed string field as the JSON string the reducer reads.
+fn string_field(value: &TrimmedNonEmptyString) -> Value {
+    Value::String(value.as_str().to_owned())
+}
+
+/// The thread a command's events land under.
+fn command_thread_id(command: &Value) -> Option<&str> {
+    command.as_object()?.iter().find_map(|(key, value)| {
+        [
+            "threadId",
+            "targetThreadId",
+            "sourceThreadId",
+            "parentThreadId",
+        ]
+        .contains(&key.as_str())
+        .then(|| value.as_str())?
+    })
+}
+
+/// A field the command must carry as a string, named in the failure the way the reducer names it.
+fn required_string(command: &Value, key: &str) -> Result<String, ServerError> {
+    command
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| missing_command_field(key))
+}
+
+/// The failure of a command that does not carry one of its required string fields.
+fn missing_command_field(key: &str) -> ServerError {
+    ServerError::Invalid {
+        message: format!("the command's {key}"),
+        cause: Box::new(std::io::Error::other(format!(
+            "the command carries no {key}"
+        ))),
+    }
+}
+
+/// Plans one command, allocating one event id and one effect id per attempt: the reducer decides how
+/// many ids a command needs, so the handler grows the batch until the plan succeeds.
+fn plan_command(
+    state: &ThreadState,
+    command: &Value,
+    now: &str,
+) -> Result<Decision, OrchestratorError> {
+    let mut event_ids = Vec::new();
+    let mut effect_ids = Vec::new();
+    for attempt in 0..MAX_PLANNED_IDS {
+        event_ids.push(planned_id()?);
+        effect_ids.push(planned_id()?);
+        let context = ReducerContext {
+            now: now.to_owned(),
+            event_ids: event_ids.clone(),
+            effect_ids: effect_ids.clone(),
+            provider_drivers: BTreeMap::new(),
+            workspace_cwd: None,
+        };
+        match decide(state, command, &context) {
+            Ok(decision) => return Ok(decision),
+            // Only a short id batch reads this way; every other failure is the command's own.
+            Err(OrchestratorError::MissingContext(detail))
+                if detail.contains(" id #") && attempt + 1 < MAX_PLANNED_IDS => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(OrchestratorError::MissingContext(
+        "an id count the command's events fit".to_owned(),
+    ))
+}
+
+/// One planned id: an allocator failure reads like a context failure the reducer reports.
+fn planned_id() -> Result<String, OrchestratorError> {
+    crate::bootstrap::uuid_v4().map_err(|error| OrchestratorError::InvalidInput(error.to_string()))
+}
+
+/// Plans one project command, whose single event needs one id.
+fn plan_project_command(
+    state: &ProjectState,
+    command: &Value,
+    now: &str,
+) -> Result<Value, ProjectCommandError> {
+    let event_id = planned_id().map_err(|_| ProjectCommandError::MissingEventId)?;
+    let context = ReducerContext {
+        now: now.to_owned(),
+        event_ids: vec![event_id],
+        effect_ids: Vec::new(),
+        provider_drivers: BTreeMap::new(),
+        workspace_cwd: None,
+    };
+    decide_project(
+        &ReducerProjectState {
+            project: state.project.clone(),
+            workspace_owner: state.workspace_owner.clone(),
+        },
+        command,
+        &context,
+    )
+}
+
+/// `ws.ts`'s `dispatchCommand`: plan under the dispatch lock, commit through the sink, then publish
+/// the affected thread's shell delta to every open `subscribeShell` stream.
+async fn dispatch_command(ctx: &ServerContext, command: &Value) -> Result<Value, RpcFailure> {
+    // One command at a time, so two commits never interleave their sequences.
+    let _dispatch = ctx.shell_bus.dispatch().await;
+    let command_id = required_string(command, "commandId").map_err(|error| rpc_defect(&error))?;
+    let command_type = required_string(command, "type").map_err(|error| rpc_defect(&error))?;
+    let thread_id = command_thread_id(command)
+        .map(str::to_owned)
+        .ok_or_else(|| rpc_defect(&missing_command_field("threadId")))?;
+    let projection = ctx
+        .pool
+        .read({
+            let thread_id = thread_id.clone();
+            move |conn| t3_sqlite::queries::thread_detail::load_thread_projection(conn, &thread_id)
+        })
+        .await
+        .map_err(|error: SqliteError| dispatch_failure(&error))?;
+    let state = ThreadState { thread: projection };
+    let now = now_iso().map_err(|error| rpc_defect(&error))?;
+    let plan = match plan_command(&state, command, &now) {
+        Ok(decision) => decision,
+        // A command this port does not plan commits nothing, so the client may fix it and resend.
+        Err(error @ OrchestratorError::Unsupported { .. }) => {
+            return Err(RpcFailure::Fail(dispatch_command_error(
+                &command_id,
+                &command_type,
+                &error,
+            )));
+        }
+        Err(error) => {
+            let rejected = ctx
+                .pool
+                .write({
+                    let thread_id = thread_id.clone();
+                    let now = now.clone();
+                    let command_id = command_id.clone();
+                    let command_type = command_type.clone();
+                    let error = error.clone();
+                    move |conn| {
+                        t3_orchestrator::event_sink::commit_rejected_command(
+                            conn,
+                            &RejectedCommandInput {
+                                command_id: command_id.clone(),
+                                thread_id: thread_id.clone(),
+                                command_type: command_type.clone(),
+                                rejected_at: now,
+                                error: error.receipt_error(),
+                            },
+                        )
+                        .map_err(|error| sink_write_failure(&error))
+                    }
+                })
+                .await
+                .map_err(|error: SqliteError| dispatch_failure(&error))?;
+            // A command id already stored answers with its own receipt, like the sink's replay path.
+            if rejected.status == "accepted" {
+                return dispatch_result(rejected.result_sequence);
+            }
+            return Err(RpcFailure::Fail(dispatch_command_error(
+                &command_id,
+                &command_type,
+                &error,
+            )));
+        }
+    };
+    let committed = ctx
+        .pool
+        .write(move |conn| {
+            let committed_after = t3_sqlite::queries::shell::latest_application_sequence(conn)?;
+            let outcome = t3_orchestrator::event_sink::commit_command(
+                conn,
+                &CommitCommandInput {
+                    command_id: command_id.clone(),
+                    thread_id: thread_id.clone(),
+                    command_type: command_type.clone(),
+                    accepted_at: now.clone(),
+                    events: plan.events.clone(),
+                    effects: plan.effects.clone(),
+                },
+                &now,
+            )
+            .map_err(|error| sink_write_failure(&error))?;
+            // A replayed command already published its deltas, so it publishes nothing again.
+            let items = if outcome.committed {
+                let sequence = outcome
+                    .stored_events
+                    .last()
+                    .map_or(outcome.receipt.result_sequence, |stored| stored.sequence);
+                t3_sqlite::queries::shell::thread_shells(conn, std::slice::from_ref(&thread_id))?
+                    .into_iter()
+                    .map(|shell| thread_shell_item(&shell, sequence))
+                    .collect::<Vec<Value>>()
+            } else {
+                Vec::new()
+            };
+            Ok((outcome.receipt.result_sequence, committed_after, items))
+        })
+        .await
+        .map_err(|error: SqliteError| dispatch_failure(&error))?;
+    let (sequence, committed_after, items) = committed;
+    ctx.shell_bus
+        .publish_after(Some(committed_after), &items)
+        .await;
+    dispatch_result(sequence)
+}
+
+/// `shellStreamItemFromThreadShell`: an archived thread's shell is its removal, otherwise its delta.
+fn thread_shell_item(shell: &Value, sequence: i64) -> Value {
+    let archived = shell
+        .get("archivedAt")
+        .is_some_and(serde_json::Value::is_string);
+    let thread_id = shell.get("id").and_then(Value::as_str).unwrap_or_default();
+    if archived {
+        json!({
+            "kind": "thread.removed",
+            "sequence": sequence,
+            "location": "active",
+            "threadId": thread_id,
+        })
+    } else {
+        json!({
+            "kind": "thread.updated",
+            "sequence": sequence,
+            "location": "active",
+            "thread": shell,
+        })
+    }
+}
+
+/// The `OrchestrationV2DispatchCommandResult` of one committed or replayed command.
+fn dispatch_result(sequence: i64) -> Result<Value, RpcFailure> {
+    let sequence = u64::try_from(sequence).map_err(|cause| ServerError::Invalid {
+        message: "the committed sequence".to_owned(),
+        cause: Box::new(cause),
+    });
+    let sequence = sequence.map_err(|error| rpc_defect(&error))?;
+    Ok(json!({ "sequence": sequence }))
+}
+
+/// `OrchestrationV2DispatchCommandError`: the rejection a dispatch answers with.
+fn dispatch_command_error(
+    command_id: &str,
+    command_type: &str,
+    error: &OrchestratorError,
+) -> Value {
+    let mut failure = Map::new();
+    failure.insert("_tag".to_owned(), Value::String(error.tag().to_owned()));
+    failure.insert("commandId".to_owned(), Value::String(command_id.to_owned()));
+    failure.insert(
+        "commandType".to_owned(),
+        Value::String(command_type.to_owned()),
+    );
+    failure.insert("message".to_owned(), Value::String(error.message()));
+    match error {
+        OrchestratorError::Dispatch { cause, .. }
+        | OrchestratorError::Unsupported { detail: cause, .. } => {
+            failure.insert("detail".to_owned(), Value::String(cause.clone()));
+        }
+        OrchestratorError::Projection { .. }
+        | OrchestratorError::ThreadAlreadyExists { .. }
+        | OrchestratorError::InvalidInput(_)
+        | OrchestratorError::MissingContext(_) => {}
+    }
+    Value::Object(failure)
+}
+
+/// A projection read failure the dispatch answers as its own typed error.
+fn dispatch_failure(error: &SqliteError) -> RpcFailure {
+    RpcFailure::Fail(json!({
+        "_tag": "OrchestrationV2DispatchCommandError",
+        "message": "Failed to load orchestration projection",
+        "cause": { "message": error.to_string() },
+    }))
+}
+
+/// A rejected receipt the event sink refused to store: the write failed, so nothing committed.
+fn sink_write_failure(error: &EventSinkError) -> SqliteError {
+    SqliteError::InvalidColumn {
+        column: "orchestration_command_receipts".to_owned(),
+        reason: error.to_string(),
+    }
+}
+
+/// `ws.ts`'s `projects.mutate`: plan the project command, commit it through the sink, and answer
+/// with the project the projection now holds.
+async fn mutate_project(
+    ctx: &ServerContext,
+    mutation: &ProjectMutationPayload,
+) -> Result<Value, RpcFailure> {
+    // One command at a time, so a project's sequences are never interleaved by another command.
+    let _dispatch = ctx.shell_bus.dispatch().await;
+    let command_id = mutation.command_id().to_owned();
+    let project_id = mutation.project_id().to_owned();
+    let workspace_root = mutation.workspace_root().map(str::to_owned);
+    let read = {
+        let project_id = project_id.clone();
+        let command_id = command_id.clone();
+        let workspace_root = workspace_root.clone();
+        move |conn: &mut rusqlite::Connection| {
+            let state = t3_sqlite::queries::projects::read_project_state(
+                conn,
+                &project_id,
+                workspace_root.as_deref(),
+            )?;
+            let receipt = t3_sqlite::queries::projects::read_project_receipt(conn, &command_id)?;
+            Ok::<(ProjectState, Option<(i64, String)>), SqliteError>((state, receipt))
+        }
+    };
+    let (state, receipt) = ctx
+        .pool
+        .read(read)
+        .await
+        .map_err(|error| project_mutation_failure(&command_id, &error))?;
+    // A command id this server already accepted answers with the project it committed.
+    if receipt.is_some_and(|(_, status)| status == "accepted") {
+        return committed_project(ctx, &command_id, &project_id).await;
+    }
+    let command = mutation.command();
+    let now = now_iso().map_err(|error| rpc_defect(&error))?;
+    let planned = plan_project_command(&state, &command, &now);
+    let planned = match planned {
+        Ok(event) => event,
+        Err(error) => {
+            let rejected_at = now.clone();
+            let message = error.message();
+            let answer = message.clone();
+            let receipt = json!({
+                "commandId": command_id.clone(),
+                "aggregateId": project_id.clone(),
+                "type": command.get("type").and_then(Value::as_str),
+            });
+            ctx.pool
+                .write(move |conn| {
+                    t3_sqlite::queries::projects::commit_rejected_project_event(
+                        conn,
+                        &receipt,
+                        &message,
+                        &rejected_at,
+                    )
+                })
+                .await
+                .map_err(|error| project_mutation_failure(&command_id, &error))?;
+            return Err(RpcFailure::Fail(project_mutation_error(
+                &command_id,
+                &answer,
+            )));
+        }
+    };
+    let project_id = project_id.clone();
+    ctx.pool
+        .write(move |conn| {
+            t3_sqlite::queries::projects::commit_project_event(conn, &planned)?;
+            committed_project_value(conn, &project_id)
+        })
+        .await
+        .map_err(|error: SqliteError| project_mutation_failure(&command_id, &error))
+}
+
+/// Reads one project row and builds the `Project` wire object.
+fn committed_project_value(
+    conn: &rusqlite::Connection,
+    project_id: &str,
+) -> Result<Value, SqliteError> {
+    let row = t3_sqlite::queries::projects::read_project_row(conn, project_id)?;
+    let row = row.ok_or_else(|| SqliteError::InvalidColumn {
+        column: "project_id".to_owned(),
+        reason: "the accepted project command produced no project row".to_owned(),
+    })?;
+    Ok(project_wire(&row))
+}
+
+/// The project a replayed command committed, read outside the write transaction.
+async fn committed_project(
+    ctx: &ServerContext,
+    command_id: &str,
+    project_id: &str,
+) -> Result<Value, RpcFailure> {
+    let project_id = project_id.to_owned();
+    ctx.pool
+        .read(move |conn| committed_project_value(conn, &project_id))
+        .await
+        .map_err(|error| project_mutation_failure(command_id, &error))
+}
+
+/// `ProjectService.toProject`: the stored row under the `Project` wire key order.
+fn project_wire(row: &Map<String, Value>) -> Value {
+    let field = |key: &str| row.get(key).cloned().unwrap_or(Value::Null);
+    // This server holds no enrichment, so a repository identity is always absent.
+    let values: [(&str, Value); 16] = [
+        ("id", field("projectId")),
+        ("title", field("title")),
+        ("workspaceRoot", field("workspaceRoot")),
+        ("repositoryIdentity", Value::Null),
+        ("faviconPath", field("faviconPath")),
+        ("projectIcon", field("projectIcon")),
+        ("defaultModelSelection", field("defaultModelSelection")),
+        ("defaultThreadEnvMode", field("defaultThreadEnvMode")),
+        ("autoPull", field("autoPull")),
+        ("scripts", field("scripts")),
+        ("trackedFolders", field("trackedFolders")),
+        ("pinnedAt", field("pinnedAt")),
+        ("archivedAt", field("archivedAt")),
+        ("createdAt", field("createdAt")),
+        ("updatedAt", field("updatedAt")),
+        ("deletedAt", field("deletedAt")),
+    ];
+    let project: Map<String, Value> = values
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+    Value::Object(project)
+}
+
+/// `ProjectMutationError`: the answer a failed `projects.mutate` gives.
+fn project_mutation_error(command_id: &str, message: &str) -> Value {
+    json!({
+        "_tag": "ProjectMutationError",
+        "commandId": command_id,
+        "message": message,
+    })
+}
+
+/// The failure `projects.mutate` answers a projection read or write failure with.
+fn project_mutation_failure(command_id: &str, error: &SqliteError) -> RpcFailure {
+    RpcFailure::Fail(json!({
+        "_tag": "ProjectMutationError",
+        "commandId": command_id,
+        "message": "Failed to mutate project.",
+        "cause": { "message": error.to_string() },
+    }))
+}
+/// `orchestration.getThreadProjection`: the `OrchestrationV2ThreadProjection` of one thread.
+async fn get_thread_projection(
+    ctx: &ServerContext,
+    payload: ThreadProjectionPayload,
+) -> Result<Value, RpcFailure> {
+    let thread_id = payload.thread_id.as_str().to_owned();
+    let projection = ctx
+        .pool
+        .read({
+            let thread_id = thread_id.clone();
+            move |conn| t3_sqlite::queries::thread_detail::load_thread_projection(conn, &thread_id)
+        })
+        .await
+        .map_err(|error| thread_projection_failure(&thread_id, &error))?;
+    projection
+        .map(Value::Object)
+        .ok_or_else(|| thread_projection_failure(&thread_id, &projection_missing()))
+}
+
+/// The `OrchestrationV2GetThreadProjectionError` of a thread this server holds no projection for.
+fn thread_projection_failure(thread_id: &str, error: &SqliteError) -> RpcFailure {
+    RpcFailure::Fail(json!({
+        "_tag": "OrchestrationV2GetThreadProjectionError",
+        "threadId": thread_id,
+        "message": format!("Failed to load orchestration V2 thread {thread_id}"),
+        "cause": { "message": error.to_string() },
+    }))
+}
+
+/// The failure of a thread with no projection row.
+fn projection_missing() -> SqliteError {
+    SqliteError::InvalidColumn {
+        column: "thread_id".to_owned(),
+        reason: "no orchestration projection exists for this thread".to_owned(),
+    }
+}
+
+/// `orchestration.getThreadTitles`: the titles of the requested threads that exist.
+async fn get_thread_titles(
+    ctx: &ServerContext,
+    payload: ThreadTitlesPayload,
+) -> Result<Value, RpcFailure> {
+    let ids: Vec<String> = payload
+        .thread_ids
+        .iter()
+        .map(std::convert::AsRef::as_ref)
+        .map(str::to_owned)
+        .collect();
+    ctx.pool
+        .read(move |conn| t3_sqlite::queries::thread_detail::thread_titles(conn, &ids))
+        .await
+        .map(Value::Object)
+        .map_err(|error| thread_titles_failure(&error))
+}
+
+/// `ws.ts`'s `getThreadTitles` error: `OrchestrationV2GetShellSnapshotError`.
+fn thread_titles_failure(error: &SqliteError) -> RpcFailure {
+    RpcFailure::Fail(json!({
+        "_tag": "OrchestrationV2GetShellSnapshotError",
+        "message": "Failed to load thread titles",
+        "cause": { "message": error.to_string() },
+    }))
 }
 
 /// An unexpected handler failure: the transport encodes it as a `Die` cause.
@@ -730,8 +1576,12 @@ mod tests {
         assert_eq!(
             router.methods(),
             vec![
+                "orchestration.dispatchCommand",
                 "orchestration.getArchivedShellSnapshot",
+                "orchestration.getThreadProjection",
+                "orchestration.getThreadTitles",
                 "orchestration.subscribeShell",
+                "projects.mutate",
                 "server.getConfig",
                 "server.probe",
                 "subscribeServerConfig",
@@ -779,7 +1629,40 @@ mod tests {
                 json!({ "omitKeybindings": true, "hostPressure": null }),
             ),
             ("subscribeServerConfig", json!({ "unknownKey": 3 })),
+            (
+                "orchestration.getThreadProjection",
+                json!({ "threadId": "thread-a" }),
+            ),
+            (
+                "orchestration.getThreadTitles",
+                json!({ "threadIds": ["thread-a"] }),
+            ),
+            ("orchestration.getThreadTitles", json!({ "threadIds": [] })),
+            (
+                "orchestration.dispatchCommand",
+                dispatch_command_payload("command-a", "thread-a"),
+            ),
+            (
+                "projects.mutate",
+                json!({
+                    "type": "project.create",
+                    "commandId": "command-p",
+                    "projectId": "project-p",
+                    "title": "Project",
+                    "workspaceRoot": "/tmp/project-p",
+                }),
+            ),
         ]
+    }
+
+    /// A `thread.metadata.update` command, the dispatch payload the contract union accepts.
+    fn dispatch_command_payload(command_id: &str, thread_id: &str) -> Value {
+        json!({
+            "type": "thread.metadata.update",
+            "commandId": command_id,
+            "threadId": thread_id,
+            "title": "Renamed",
+        })
     }
 
     /// Every payload the TS schemas of the three served methods reject.
@@ -797,6 +1680,44 @@ mod tests {
             (
                 "subscribeServerConfig",
                 json!({ "modelCapabilityProfiles": "yes" }),
+            ),
+            ("orchestration.getThreadProjection", json!({})),
+            (
+                "orchestration.getThreadProjection",
+                json!({ "threadId": "" }),
+            ),
+            (
+                "orchestration.getThreadProjection",
+                json!({ "threadId": 1 }),
+            ),
+            ("orchestration.getThreadTitles", json!({})),
+            (
+                "orchestration.getThreadTitles",
+                json!({ "threadIds": "thread-a" }),
+            ),
+            (
+                "orchestration.getThreadTitles",
+                json!({ "threadIds": [""] }),
+            ),
+            (
+                "orchestration.dispatchCommand",
+                json!({ "type": "thread.metadata.update", "threadId": "thread-a" }),
+            ),
+            (
+                "orchestration.dispatchCommand",
+                json!({ "type": "unknown.command", "commandId": "command-a" }),
+            ),
+            (
+                "projects.mutate",
+                json!({
+                    "type": "project.create",
+                    "commandId": "command-p",
+                    "projectId": "project-p",
+                }),
+            ),
+            (
+                "projects.mutate",
+                json!({ "type": "project.unknown", "commandId": "command-p" }),
             ),
         ]
     }
@@ -823,7 +1744,7 @@ mod tests {
             );
             checked += 1;
         }
-        assert!(checked >= 19, "case {checked} payloads were checked");
+        assert!(checked >= 32, "case {checked} payloads were checked");
     }
 
     #[tokio::test]
@@ -1166,5 +2087,685 @@ mod shell_tests {
                 panic!("case the transport rejects the payload with a failure: {cause}")
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    // reason: these tests drive one lane's RPC handlers against the database they set up.
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    /// Golden fixtures live in `rust/golden`, relative to this crate.
+    fn golden_path(relative: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../golden")
+            .join(relative)
+    }
+
+    /// A migrated database: seeded from `source` when the case needs the reference shell database.
+    fn context_from(source: Option<&std::path::Path>) -> (tempfile::TempDir, Arc<ServerContext>) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("statev2.sqlite");
+        if let Some(source) = source {
+            std::fs::copy(source, &path).expect("copy the reference database");
+        }
+        let mut conn = rusqlite::Connection::open(&path).expect("open the database");
+        t3_sqlite::migrations::run_all(&mut conn).expect("migrate the database");
+        drop(conn);
+        let pool = Arc::new(SqlitePool::open(&path, 2).expect("open pool"));
+        let config = build_server_config(&ConfigInputs {
+            environment_id: EnvironmentId::decode("env-1").expect("environment id"),
+            host: "127.0.0.1".to_owned(),
+            desktop: true,
+            cwd: "/tmp/t3".to_owned(),
+            keybindings_config_path: dir.path().join("keybindings.json"),
+            logs_dir: dir.path().join("logs"),
+            database_migration: Some(131),
+        })
+        .expect("server config");
+        let ctx = Arc::new(ServerContext {
+            pool,
+            config,
+            paths: crate::bootstrap::derive_server_paths(dir.path()),
+            desktop_readiness_secret: Some("secret".to_owned()),
+            shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
+        });
+        (dir, ctx)
+    }
+
+    /// The reference shell database, copied into its own temp directory.
+    fn reference() -> std::path::PathBuf {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("statev2.sqlite");
+        std::fs::copy(golden_path("orchestration/shell_reference.sqlite"), &path)
+            .expect("copy the reference database");
+        std::mem::forget(dir);
+        path
+    }
+
+    fn request_context(payload: Value) -> t3_rpc::server::RpcRequestContext {
+        t3_rpc::server::RpcRequestContext {
+            session: Arc::new(t3_rpc::auth::AuthSession {
+                session_id: "session-1".to_owned(),
+                subject: "desktop-bootstrap".to_owned(),
+                scopes: Vec::new(),
+                expires_at_ms: 0,
+            }),
+            payload,
+            headers: Vec::new(),
+        }
+    }
+
+    /// Calls one unary RPC by tag.
+    async fn call(
+        ctx: &Arc<ServerContext>,
+        method: &str,
+        payload: Value,
+    ) -> Result<Value, RpcFailure> {
+        let router = rpc_router(ctx);
+        let handler = match router.get(method).expect("handler") {
+            t3_rpc::server::RpcHandler::Unary(handler) => Arc::clone(handler),
+            t3_rpc::server::RpcHandler::Stream(_) => panic!("{method} is not unary"),
+        };
+        handler(request_context(payload)).await
+    }
+
+    /// Opens one `orchestration.subscribeShell` stream.
+    fn shell_stream(
+        ctx: &Arc<ServerContext>,
+        payload: Value,
+    ) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Unpin {
+        let router = rpc_router(ctx);
+        match router.get(ORCHESTRATION_SUBSCRIBE_SHELL).expect("handler") {
+            t3_rpc::server::RpcHandler::Stream(handler) => handler(request_context(payload)),
+            t3_rpc::server::RpcHandler::Unary(_) => panic!("the shell stream is a stream"),
+        }
+    }
+
+    /// A `thread.create` command: the fields the reducer reads to open a thread.
+    fn create_command(command_id: &str, thread_id: &str, title: &str) -> Value {
+        json!({
+            "type": "thread.create",
+            "createdBy": "user",
+            "creationSource": "web",
+            "commandId": command_id,
+            "threadId": thread_id,
+            "projectId": "project-1",
+            "title": title,
+            "modelSelection": { "instanceId": "instance-1" },
+            "runtimeMode": "approval-required",
+            "interactionMode": "default",
+            "branch": null,
+            "worktreePath": null,
+        })
+    }
+
+    /// A `thread.metadata.update` command carrying a new title.
+    fn rename_command(command_id: &str, thread_id: &str, title: &str) -> Value {
+        json!({
+            "type": "thread.metadata.update",
+            "commandId": command_id,
+            "threadId": thread_id,
+            "title": title,
+        })
+    }
+
+    fn archive_command(command_id: &str, thread_id: &str) -> Value {
+        json!({
+            "type": "thread.archive",
+            "commandId": command_id,
+            "threadId": thread_id,
+        })
+    }
+
+    /// The stored event count, the number a replay must not change.
+    async fn event_count(ctx: &Arc<ServerContext>) -> i64 {
+        ctx.pool
+            .read(|conn| {
+                let count: i64 =
+                    conn.query_row("SELECT COUNT(*) FROM orchestration_events", [], |row| {
+                        row.get(0)
+                    })?;
+                Ok(count)
+            })
+            .await
+            .expect("count events")
+    }
+
+    #[tokio::test]
+    async fn a_dispatched_create_then_rename_advances_the_projection() {
+        let (_dir, ctx) = context_from(None);
+        let created = call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            create_command("command-1", "thread-1", "First"),
+        )
+        .await
+        .expect("the create command commits");
+        let first = created["sequence"].as_i64().expect("the create sequence");
+        assert!(first > 0, "case the create sequence, got {created}");
+        let renamed = call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            rename_command("command-2", "thread-1", "Renamed"),
+        )
+        .await
+        .expect("the rename command commits");
+        let second = renamed["sequence"].as_i64().expect("the rename sequence");
+        assert!(
+            second > first,
+            "case the rename advances, got {first} then {second}"
+        );
+        let projection = call(
+            &ctx,
+            ORCHESTRATION_GET_THREAD_PROJECTION,
+            json!({ "threadId": "thread-1" }),
+        )
+        .await
+        .expect("the projection");
+        assert_eq!(
+            projection["thread"]["title"], "Renamed",
+            "case the projection holds the new title: {projection}"
+        );
+        assert_eq!(
+            projection["thread"]["projectId"], "project-1",
+            "case the projection holds the project: {projection}"
+        );
+        for key in t3_sqlite::queries::thread_detail::PROJECTION_KEYS {
+            assert!(
+                projection.get(*key).is_some(),
+                "case the projection carries {key}: {}",
+                projection.as_object().expect("object").keys().count()
+            );
+        }
+        // The replayed command id answers with its own sequence and stores nothing new.
+        let before = event_count(&ctx).await;
+        let replayed = call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            create_command("command-1", "thread-1", "First"),
+        )
+        .await
+        .expect("the replayed create answers");
+        assert_eq!(
+            replayed["sequence"], created["sequence"],
+            "case the replay answers the stored sequence: {replayed}"
+        );
+        assert_eq!(
+            event_count(&ctx).await,
+            before,
+            "case the replay stores no new events"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_thread_projection_answers_the_typed_error() {
+        let (_dir, ctx) = context_from(None);
+        let failure = call(
+            &ctx,
+            ORCHESTRATION_GET_THREAD_PROJECTION,
+            json!({ "threadId": "thread-absent" }),
+        )
+        .await
+        .expect_err("the missing thread fails");
+        let RpcFailure::Fail(value) = failure else {
+            panic!("case a failure is a Fail, got {failure:?}");
+        };
+        assert_eq!(
+            value["_tag"], "OrchestrationV2GetThreadProjectionError",
+            "case the projection error tag: {value}"
+        );
+        assert_eq!(
+            value["threadId"], "thread-absent",
+            "case the projection error names the thread: {value}"
+        );
+    }
+
+    #[tokio::test]
+    async fn thread_titles_answer_only_the_threads_that_exist() {
+        let path = reference();
+        let (_dir, ctx) = context_from(Some(&path));
+        let titles = call(
+            &ctx,
+            ORCHESTRATION_GET_THREAD_TITLES,
+            json!({ "threadIds": ["thread-idle", "thread-absent"] }),
+        )
+        .await
+        .expect("the titles");
+        let titles = titles.as_object().expect("the titles object");
+        assert_eq!(
+            titles.len(),
+            1,
+            "case only the existing thread is answered: {titles:?}"
+        );
+        let title = titles["thread-idle"].as_str().expect("a title");
+        assert!(
+            !title.trim().is_empty(),
+            "case the title is not blank: {title:?}"
+        );
+        let empty = call(
+            &ctx,
+            ORCHESTRATION_GET_THREAD_TITLES,
+            json!({ "threadIds": [] }),
+        )
+        .await
+        .expect("an empty request");
+        assert_eq!(
+            empty.as_object().expect("object").len(),
+            0,
+            "case no threads are answered: {empty}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_open_shell_stream_receives_the_dispatched_delta() {
+        let path = reference();
+        let (_dir, ctx) = context_from(Some(&path));
+        let mut stream = shell_stream(&ctx, json!({}));
+        let snapshot = stream
+            .next()
+            .await
+            .expect("the snapshot")
+            .expect("the snapshot is no failure");
+        assert_eq!(
+            snapshot["kind"], "snapshot",
+            "case the stream opens: {snapshot}"
+        );
+        let head = ctx
+            .pool
+            .read(|conn| t3_sqlite::queries::shell::latest_application_sequence(conn))
+            .await
+            .expect("the head");
+        let archived = call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            archive_command("command-archive", "thread-idle"),
+        )
+        .await
+        .expect("the archive commits");
+        let item = stream
+            .next()
+            .await
+            .expect("the delta")
+            .expect("the delta is no failure");
+        assert_eq!(
+            item["kind"], "thread.removed",
+            "case archiving removes the shell: {item}"
+        );
+        assert_eq!(
+            item["threadId"], "thread-idle",
+            "case the delta names the thread: {item}"
+        );
+        assert_eq!(
+            item["sequence"].as_i64(),
+            archived["sequence"].as_i64(),
+            "case the delta carries the dispatch's sequence: {item}"
+        );
+        assert!(
+            item["sequence"].as_i64().expect("sequence") >= head,
+            "case the delta is at or past the head: {item}"
+        );
+        // The renamed thread arrives as an updated shell of the active list.
+        let renamed = call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            rename_command("command-rename", "thread-done", "Done renamed"),
+        )
+        .await
+        .expect("the rename commits");
+        let item = stream
+            .next()
+            .await
+            .expect("the delta")
+            .expect("the delta is no failure");
+        assert_eq!(
+            item["kind"], "thread.updated",
+            "case renaming updates: {item}"
+        );
+        assert_eq!(
+            item["thread"]["id"], "thread-done",
+            "case the delta carries the shell: {item}"
+        );
+        assert_eq!(
+            item["thread"]["title"], "Done renamed",
+            "case the delta carries the new title: {item}"
+        );
+        assert_eq!(
+            item["sequence"].as_i64(),
+            renamed["sequence"].as_i64(),
+            "case the delta carries the dispatch's sequence: {item}"
+        );
+        assert!(
+            item.get("acknowledgesCommand").is_none(),
+            "case the TS-internal acknowledgement marker stays off the wire: {item}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_resume_inside_the_replay_window_replays_the_missed_delta() {
+        let path = reference();
+        let (_dir, ctx) = context_from(Some(&path));
+        let head = ctx
+            .pool
+            .read(|conn| t3_sqlite::queries::shell::latest_application_sequence(conn))
+            .await
+            .expect("the head");
+        // A stream opened before the dispatch subscribes to the bus.
+        let mut live = shell_stream(&ctx, json!({ "requestCompletionMarker": false }));
+        let _ = live.next().await.expect("the snapshot");
+        let archived = call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            archive_command("command-archive", "thread-idle"),
+        )
+        .await
+        .expect("the archive commits");
+        let sequence = archived["sequence"].as_i64().expect("the sequence");
+        assert!(
+            sequence > head,
+            "case the dispatch advanced the head: {archived}"
+        );
+        // One below the head is inside the buffer, so the missed delta is replayed and the marker
+        // follows it; a stream that resumed inside the window never sees a snapshot.
+        let mut resumed = shell_stream(
+            &ctx,
+            json!({
+                "afterSequence": sequence - 1,
+                "requestCompletionMarker": true,
+                "httpSnapshotFallback": true,
+            }),
+        );
+        let first = resumed
+            .next()
+            .await
+            .expect("the replay")
+            .expect("the replay is no failure");
+        assert_eq!(
+            first["kind"], "thread.removed",
+            "case the replay holds the missed delta: {first}"
+        );
+        assert_eq!(
+            first["sequence"], sequence,
+            "case the replay carries the sequence: {first}"
+        );
+        let marker = resumed
+            .next()
+            .await
+            .expect("the marker")
+            .expect("the marker is no failure");
+        assert_eq!(
+            marker["kind"], "synchronized",
+            "case the marker follows the replay: {marker}"
+        );
+        drop(resumed);
+        drop(live);
+    }
+
+    #[tokio::test]
+    async fn a_resume_from_behind_the_buffer_answers_snapshot_required() {
+        let path = reference();
+        let (_dir, ctx) = context_from(Some(&path));
+        // More deltas than the buffer holds: the buffer drops its oldest and its floor rises, so a
+        // cursor from before that floor can only be caught up by a snapshot.
+        let capacity = i64::try_from(crate::shell_bus::REPLAY_CAPACITY).expect("the capacity");
+        let items: Vec<Value> = (1..=capacity + 1)
+            .map(|sequence| json!({ "kind": "thread.updated", "sequence": sequence }))
+            .collect();
+        // One open stream listens, so the bus has someone to send to and buffers the deltas.
+        let mut listener = shell_stream(&ctx, json!({}));
+        let snapshot = listener
+            .next()
+            .await
+            .expect("the snapshot")
+            .expect("the snapshot is no failure");
+        assert_eq!(
+            snapshot["kind"], "snapshot",
+            "case the listener opens: {snapshot}"
+        );
+        let published = ctx.shell_bus.publish(&items).await;
+        assert_eq!(
+            published,
+            items.len(),
+            "case every delta reached the listener"
+        );
+        let floor = ctx
+            .shell_bus
+            .floor_sequence()
+            .await
+            .expect("the buffer's floor");
+        assert!(
+            floor > 1,
+            "case the buffer dropped its oldest delta, got floor {floor}"
+        );
+        let stream = shell_stream(
+            &ctx,
+            json!({
+                // The cursor never saw the dropped delta (`floor - 1`), so it is behind the buffer.
+                "afterSequence": floor - 2,
+                "requestCompletionMarker": true,
+                "httpSnapshotFallback": true,
+            }),
+        );
+        let items: Vec<Value> = stream
+            .map(|item| item.expect("the item"))
+            .collect::<Vec<_>>()
+            .await;
+        assert_eq!(
+            items,
+            vec![json!({ "kind": "snapshot-required" })],
+            "case a cursor behind the floor ends with snapshot-required: {items:?}"
+        );
+        drop(listener);
+    }
+
+    #[tokio::test]
+    async fn an_unsupported_command_commits_nothing() {
+        let (_dir, ctx) = context_from(None);
+        let mut command = create_command("command-1", "thread-1", "First");
+        command["initialMessage"] = json!({ "body": "hello" });
+        let failure = call(&ctx, ORCHESTRATION_DISPATCH_COMMAND, command)
+            .await
+            .expect_err("the unsupported command fails");
+        let RpcFailure::Fail(value) = failure else {
+            panic!("case a failure is a Fail, got {failure:?}");
+        };
+        assert_eq!(
+            value["_tag"], "OrchestratorReducerUnsupportedError",
+            "case the unsupported tag: {value}"
+        );
+        assert_eq!(
+            value["commandId"], "command-1",
+            "case the error names the command: {value}"
+        );
+        assert_eq!(
+            value["commandType"], "thread.create",
+            "case the error names the command type: {value}"
+        );
+        assert!(
+            value["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.contains("initialMessage")),
+            "case the error carries the detail: {value}"
+        );
+        assert_eq!(event_count(&ctx).await, 0, "case nothing committed");
+        let receipts = ctx
+            .pool
+            .read(|conn| {
+                let count: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM orchestration_command_receipts",
+                    [],
+                    |row| row.get(0),
+                )?;
+                Ok(count)
+            })
+            .await
+            .expect("count receipts");
+        assert_eq!(receipts, 0, "case no receipt was stored");
+    }
+
+    #[tokio::test]
+    async fn a_rejected_command_commits_a_rejected_receipt() {
+        let (_dir, ctx) = context_from(None);
+        call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            create_command("command-1", "thread-1", "First"),
+        )
+        .await
+        .expect("the create commits");
+        let after_create = event_count(&ctx).await;
+        let failure = call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            create_command("command-2", "thread-1", "Again"),
+        )
+        .await
+        .expect_err("the duplicate thread fails");
+        let RpcFailure::Fail(value) = failure else {
+            panic!("case a failure is a Fail, got {failure:?}");
+        };
+        assert_eq!(
+            value["commandId"], "command-2",
+            "case the rejection names the command: {value}"
+        );
+        assert!(
+            value["message"].as_str().is_some(),
+            "case the rejection carries a message: {value}"
+        );
+        assert_eq!(
+            event_count(&ctx).await,
+            after_create,
+            "case the rejection stored no events"
+        );
+        let receipt: Option<String> = ctx
+            .pool
+            .read(|conn| {
+                let receipt = conn
+                    .query_row(
+                        "SELECT status FROM orchestration_command_receipts WHERE command_id = 'command-2'",
+                        [],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .ok();
+                Ok(receipt)
+            })
+            .await
+            .expect("read the receipt");
+        assert_eq!(
+            receipt.as_deref(),
+            Some("rejected"),
+            "case the rejection is receipted: {receipt:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_project_mutation_creates_then_updates_and_the_snapshot_shows_it() {
+        let (_dir, ctx) = context_from(None);
+        let created = call(
+            &ctx,
+            PROJECTS_MUTATE,
+            json!({
+                "type": "project.create",
+                "commandId": "project-command-1",
+                "projectId": "project-1",
+                "title": "First title",
+                "workspaceRoot": "/tmp/t3/project-1",
+            }),
+        )
+        .await
+        .expect("the project is created");
+        assert_eq!(
+            created["id"], "project-1",
+            "case the created project: {created}"
+        );
+        assert_eq!(
+            created["title"], "First title",
+            "case the created project's title: {created}"
+        );
+        assert_eq!(
+            created["workspaceRoot"], "/tmp/t3/project-1",
+            "case the created project's workspace: {created}"
+        );
+        let updated = call(
+            &ctx,
+            PROJECTS_MUTATE,
+            json!({
+                "type": "project.update",
+                "commandId": "project-command-2",
+                "projectId": "project-1",
+                "title": "Renamed project",
+            }),
+        )
+        .await
+        .expect("the project is renamed");
+        assert_eq!(
+            updated["title"], "Renamed project",
+            "case the renamed project: {updated}"
+        );
+        assert_eq!(
+            updated["workspaceRoot"], "/tmp/t3/project-1",
+            "case the rename keeps the workspace: {updated}"
+        );
+        // The shell snapshot's project list is the projection the mutation committed.
+        let snapshot = call(&ctx, ORCHESTRATION_GET_ARCHIVED_SHELL_SNAPSHOT, json!({}))
+            .await
+            .expect("the archived snapshot");
+        let projects = snapshot["projects"].as_array().expect("the project list");
+        let project = projects
+            .iter()
+            .find(|project| project["id"] == "project-1")
+            .expect("the created project");
+        assert_eq!(
+            project["title"], "Renamed project",
+            "case the snapshot holds the rename: {projects:?}"
+        );
+        // A rejected mutation answers the typed error and leaves the project as it was.
+        let failure = call(
+            &ctx,
+            PROJECTS_MUTATE,
+            json!({
+                "type": "project.update",
+                "commandId": "project-command-3",
+                "projectId": "project-absent",
+                "title": "Nobody",
+            }),
+        )
+        .await
+        .expect_err("the missing project fails");
+        let RpcFailure::Fail(value) = failure else {
+            panic!("case a failure is a Fail, got {failure:?}");
+        };
+        assert_eq!(
+            value["_tag"], "ProjectMutationError",
+            "case the project error tag: {value}"
+        );
+        assert_eq!(
+            value["commandId"], "project-command-3",
+            "case the project error names the command: {value}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_replayed_project_mutation_answers_the_project_it_committed() {
+        let (_dir, ctx) = context_from(None);
+        let payload = json!({
+            "type": "project.create",
+            "commandId": "project-command-1",
+            "projectId": "project-1",
+            "title": "First title",
+            "workspaceRoot": "/tmp/t3/project-1",
+        });
+        let first = call(&ctx, PROJECTS_MUTATE, payload.clone())
+            .await
+            .expect("the create commits");
+        let again = call(&ctx, PROJECTS_MUTATE, payload)
+            .await
+            .expect("the replayed create answers");
+        assert_eq!(
+            again, first,
+            "case the replay answers the same project: {again} vs {first}"
+        );
     }
 }
