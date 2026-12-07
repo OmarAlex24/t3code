@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Reproduces `parity.surfaces[schemas].ported` in rust/status/progress.json.
 // A schema counts when an everdoc schema entity matches a golden fixture entry by name and source
-// file. Unions whose variants are mostly kept as opaque JSON are left out.
+// file. A union counts only when every member is typed (contracts/orchestration_v2_full.json).
 //
 //   node rust/site/count-schemas.mjs [--snapshot <everdoc snapshot.json>]
 import * as NodeFS from "node:fs";
@@ -26,6 +26,7 @@ const read = (path) => JSON.parse(NodeFS.readFileSync(NodePath.join(GOLDEN, path
 const base = read("contracts/base_schemas.json");
 const auth = read("contracts/auth_server.json");
 const orch = read("contracts/orchestration_v2.json");
+const orchFull = read("contracts/orchestration_v2_full.json");
 const rpc = read("wire/rpc_v4.json");
 
 const everdoc = new Map();
@@ -43,15 +44,20 @@ add(base, base.schemas, "schema");
 add(base, base.literals, "literal");
 add(auth, auth.schemas, "schema");
 add(orch, orch.schemas, "schema");
-add(orch, orch.unions, "union");
+add(orchFull, orchFull.unions, "union");
 add(rpc, rpc.http.errors, "error");
 add(rpc, rpc.http.literals, "literal");
 add(rpc, rpc.http.queries, "query");
 
 const matched = entries.filter((e) => (everdoc.get(e.name) ?? []).some((p) => e.files.includes(p)));
-const unions = matched.filter((e) => e.kind === "union");
-const counted = matched.filter((e) => e.kind !== "union");
-const partial = counted.filter((e) => Object.keys(e.value?.passthrough ?? {}).length > 0);
+const fullyTyped = (e) => e.value.tags.every((tag) => e.value.typedTags.includes(tag));
+const unions = matched.filter((e) => e.kind === "union" && !fullyTyped(e));
+const counted = matched.filter((e) => e.kind !== "union" || fullyTyped(e));
+const passthrough = (e) =>
+  e.kind === "union"
+    ? Object.values(e.value.passthroughByTag ?? {}).some((fields) => Object.keys(fields).length > 0)
+    : Object.keys(e.value?.passthrough ?? {}).length > 0;
+const partial = counted.filter(passthrough);
 
 console.log(`matched by name + source file   ${matched.length}`);
 console.log(
