@@ -1030,3 +1030,66 @@ async fn drivers_report_their_kinds() {
         "pi"
     );
 }
+
+/// The real TS `Replay (dev)` ACP agent (`apps/server/scripts/dev-replay-agent.ts`) runs its
+/// showcase turn to completion: a `full-access` thread answers its edit permission at once with
+/// the `allow_once` option, like `clientPolicy.ts`, so nothing waits on the broker.
+#[tokio::test]
+async fn acp_drives_the_ts_dev_replay_agent_in_full_access() {
+    require_node!();
+    let agent = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../apps/server/scripts/dev-replay-agent.ts");
+    let approvals = ApprovalBroker::new();
+    let driver = AcpDriver::new(
+        AcpDriverConfig {
+            agent: AcpAgentKind::AcpRegistry,
+            program: "node".to_owned(),
+            args: vec![agent.to_string_lossy().into_owned()],
+            env: Vec::new(),
+        },
+        approvals.clone(),
+    );
+    let mut turn = request("Show me what you can do", None);
+    turn.projection.insert(
+        "thread".to_owned(),
+        json!({ "runtimeMode": "full-access", "interactionMode": "default" }),
+    );
+    let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (_interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+    let handle = tokio::spawn(async move { driver.run_turn(turn, events_tx, interrupt_rx).await });
+    let collected = tokio::time::timeout(
+        Duration::from_secs(60),
+        collect_until_terminal(&mut events, handle),
+    )
+    .await
+    .expect("the showcase turn finishes within 60s");
+    assert!(
+        matches!(
+            collected.last(),
+            Some(ProviderRuntimeEvent::TurnCompleted { .. })
+        ),
+        "the turn completes: {:?}",
+        collected.last()
+    );
+    assert!(
+        find(&collected, |event| matches!(
+            event,
+            ProviderRuntimeEvent::ApprovalRequested { .. }
+        ))
+        .is_none(),
+        "full-access never asks"
+    );
+    assert!(
+        !assistant_text(&collected).is_empty(),
+        "the agent streamed assistant text"
+    );
+    assert!(
+        find(&collected, |event| matches!(
+            event,
+            ProviderRuntimeEvent::ToolCallStarted { .. }
+        ))
+        .is_some(),
+        "the showcase edit ran as a tool call"
+    );
+    assert!(approvals.pending_ids().is_empty());
+}

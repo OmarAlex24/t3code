@@ -164,6 +164,28 @@ struct TurnState {
     interrupted: bool,
     /// The permission request awaiting its decision.
     permission: Option<PendingPermission>,
+    /// The thread runs `full-access`: permissions are answered without asking (`clientPolicy.ts`).
+    full_access: bool,
+}
+
+/// `selectAutoApprovedPermissionOption`: `allow_once`, else `allow_always`, else cancelled.
+fn auto_approved_outcome(params: Option<&Value>) -> Value {
+    let option_of_kind = |kind: &str| {
+        params
+            .and_then(|params| params.get("options"))
+            .and_then(Value::as_array)
+            .and_then(|options| {
+                options
+                    .iter()
+                    .find(|option| option.get("kind").and_then(Value::as_str) == Some(kind))
+            })
+            .and_then(|option| option.get("optionId"))
+            .cloned()
+    };
+    match option_of_kind("allow_once").or_else(|| option_of_kind("allow_always")) {
+        Some(option_id) => json!({ "outcome": { "outcome": "selected", "optionId": option_id } }),
+        None => json!({ "outcome": { "outcome": "cancelled" } }),
+    }
 }
 
 /// How the turn protocol ended.
@@ -185,6 +207,7 @@ impl TurnState {
             segment: 0,
             interrupted: false,
             permission: None,
+            full_access: false,
         }
     }
 
@@ -349,6 +372,12 @@ impl AcpDriver {
             }),
         );
         let mut state = TurnState::new(session_id);
+        state.full_access = request
+            .projection
+            .get("thread")
+            .and_then(|thread| thread.get("runtimeMode"))
+            .and_then(Value::as_str)
+            == Some("full-access");
         let mut interrupt_watch = interrupt.clone();
         let mut terminal: Option<Terminal> = None;
 
@@ -476,6 +505,13 @@ impl AcpDriver {
             AcpIncoming::Request { id, method, params }
                 if method == "session/request_permission" =>
             {
+                if state.full_access {
+                    let _ = session
+                        .connection()
+                        .respond(id, auto_approved_outcome(params.as_ref()))
+                        .await;
+                    return Ok(());
+                }
                 self.register_permission(events, id, params.as_ref(), state)
             }
             AcpIncoming::Request { id, .. } => {
