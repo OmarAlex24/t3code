@@ -454,19 +454,25 @@ impl OpenCodeDriver {
                                     return Ok(None);
                                 }
                                 state.started_tools.push(part_id.clone());
+                                let tool_name =
+                                    part.get("tool").and_then(Value::as_str).unwrap_or("tool");
+                                let kind = match tool_name {
+                                    "bash" => Some("execute".to_owned()),
+                                    "edit" | "write" | "patch" => Some("edit".to_owned()),
+                                    "read" => Some("read".to_owned()),
+                                    "grep" | "glob" | "list" => Some("search".to_owned()),
+                                    _ => None,
+                                };
                                 emit(
                                     events,
                                     ProviderRuntimeEvent::ToolCallStarted {
                                         item_key: part_id,
-                                        title: part
-                                            .get("tool")
-                                            .and_then(Value::as_str)
-                                            .unwrap_or("tool")
-                                            .to_owned(),
+                                        title: tool_name.to_owned(),
                                         input: part
                                             .pointer("/state/input")
                                             .cloned()
                                             .unwrap_or(Value::Null),
+                                        kind,
                                     },
                                 )?;
                                 Ok(None)

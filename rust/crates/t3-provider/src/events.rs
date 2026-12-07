@@ -66,6 +66,17 @@ struct ItemState {
     finished: bool,
     /// A tool item's title and input, kept for the completion update.
     tool: Option<(String, Value)>,
+    /// A tool item's ACP kind, kept for the completion update.
+    tool_kind: Option<String>,
+    /// Whether the item is a standalone reasoning item.
+    is_reasoning: bool,
+}
+
+/// A runtime request the projector emitted as pending, kept until the driver resolves it.
+#[derive(Debug, Clone)]
+struct PendingApproval {
+    /// The `runtime-request.updated` payload as emitted.
+    payload: Value,
 }
 
 /// The payload inputs of one `turn-item.updated` event.
@@ -107,6 +118,12 @@ pub struct TurnProjector {
     started_modes: Value,
     items: HashMap<String, ItemState>,
     item_order: i64,
+    /// The turn's single todo-list plan id, derived on the first `PlanUpdated`.
+    plan_id: Option<String>,
+    /// The todo-list turn item's ordinal, stable across plan updates.
+    todo_ordinal: Option<i64>,
+    /// Runtime requests the projector emitted as pending, by broker request id.
+    pending_approvals: HashMap<String, PendingApproval>,
     terminal: bool,
 }
 
@@ -190,6 +207,9 @@ impl TurnProjector {
             started_modes,
             items: HashMap::new(),
             item_order: ordinal * 1_000_000 + i64::try_from(existing_items).unwrap_or(0),
+            plan_id: None,
+            todo_ordinal: None,
+            pending_approvals: HashMap::new(),
             terminal: false,
         }
     }
@@ -213,26 +233,44 @@ impl TurnProjector {
                 item_key,
                 title,
                 input,
-            } => self.tool_call(item_key, title, Some(input), None, "running", false),
+                kind,
+            } => self.tool_call(
+                item_key,
+                title,
+                Some(input),
+                None,
+                "running",
+                false,
+                kind.as_deref(),
+            ),
             ProviderRuntimeEvent::ToolCallCompleted {
                 item_key,
                 output,
                 success,
             } => {
                 let status = if *success { "completed" } else { "failed" };
-                self.tool_call(item_key, "", None, Some(output), status, true)
+                self.tool_call(item_key, "", None, Some(output), status, true, None)
             }
+            ProviderRuntimeEvent::ReasoningDelta { item_key, text } => {
+                self.reasoning_delta(item_key, text)
+            }
+            ProviderRuntimeEvent::PlanUpdated { entries } => self.plan_updated(entries),
+            ProviderRuntimeEvent::TokenUsage { usage } => self.token_usage(usage),
+            ProviderRuntimeEvent::ApprovalRequested {
+                request_id,
+                kind,
+                title,
+                ..
+            } => self.approval_requested(request_id, kind, title),
+            ProviderRuntimeEvent::ApprovalResolved {
+                request_id,
+                decision,
+            } => self.approval_resolved(request_id, *decision),
             ProviderRuntimeEvent::TurnCompleted { stop_reason } => {
                 let _ = stop_reason;
                 self.turn_completed()
             }
             ProviderRuntimeEvent::TurnInterrupted => self.turn_ended("interrupted"),
-            // Reasoning, plan, usage and approval events have no domain projection yet.
-            ProviderRuntimeEvent::ReasoningDelta { .. }
-            | ProviderRuntimeEvent::PlanUpdated { .. }
-            | ProviderRuntimeEvent::TokenUsage { .. }
-            | ProviderRuntimeEvent::ApprovalRequested { .. }
-            | ProviderRuntimeEvent::ApprovalResolved { .. } => Vec::new(),
             ProviderRuntimeEvent::TurnFailed { message } => {
                 let _ = message;
                 self.turn_ended("failed")
@@ -570,7 +608,7 @@ impl TurnProjector {
     }
 
     /// Opens (or reuses) the item state for `item_key`; `None` before the turn started.
-    fn open_item(&mut self, item_key: &str) -> Option<ItemState> {
+    fn open_item(&mut self, item_key: &str, reasoning: bool) -> Option<ItemState> {
         if let Some(state) = self.items.get(item_key) {
             return Some(state.clone());
         }
@@ -591,6 +629,8 @@ impl TurnProjector {
             opened: false,
             finished: false,
             tool: None,
+            tool_kind: None,
+            is_reasoning: reasoning,
         };
         self.items.insert(item_key.to_owned(), state.clone());
         Some(state)
@@ -603,20 +643,283 @@ impl TurnProjector {
     /// Deltas accumulate the item's text; the item's node/turn-item pair is committed when the
     /// item completes, like the golden sequence, so deltas emit nothing on their own.
     fn assistant_delta(&mut self, item_key: &str, text: &str) -> Vec<Value> {
-        if self.open_item(item_key).is_none() {
-            return Vec::new();
+        // A non-reasoning item opening finalizes any streaming reasoning item.
+        let events = self.flush_open_reasoning();
+        if self.open_item(item_key, false).is_none() {
+            return events;
         }
         if let Some(item) = self.items.get_mut(item_key) {
             item.text.push_str(text);
         }
-        Vec::new()
+        events
+    }
+
+    /// Emits the final `streaming: false` pair of every reasoning item still streaming.
+    fn flush_open_reasoning(&mut self) -> Vec<Value> {
+        let mut keys: Vec<String> = self
+            .items
+            .iter()
+            .filter(|(_, item)| item.is_reasoning && item.opened && !item.finished)
+            .map(|(key, _)| (*key).clone())
+            .collect();
+        keys.sort();
+        let mut events = Vec::new();
+        for key in keys {
+            let Some(state) = self.items.get(key.as_str()).cloned() else {
+                continue;
+            };
+            let now = self.now();
+            events.push(self.envelope(
+                Envelope::Turn,
+                "node.updated",
+                self.item_node_payload(
+                    &state.native_item_ref,
+                    "reasoning",
+                    "completed",
+                    &now,
+                    true,
+                ),
+            ));
+            events.push(self.envelope(
+                Envelope::Turn,
+                "turn-item.updated",
+                self.reasoning_item_payload(&state, "completed", false),
+            ));
+            if let Some(item) = self.items.get_mut(key.as_str()) {
+                item.finished = true;
+            }
+        }
+        events
+    }
+
+    /// A reasoning delta streams its accumulated text as a `reasoning` turn item.
+    fn reasoning_delta(&mut self, item_key: &str, text: &str) -> Vec<Value> {
+        if self.open_item(item_key, true).is_none() {
+            return Vec::new();
+        }
+        if let Some(item) = self.items.get_mut(item_key) {
+            item.opened = true;
+            item.text.push_str(text);
+        }
+        let Some(state) = self.items.get(item_key).cloned() else {
+            return Vec::new();
+        };
+        let now = self.now();
+        vec![
+            self.envelope(
+                Envelope::Turn,
+                "node.updated",
+                self.item_node_payload(&state.native_item_ref, "reasoning", "running", &now, false),
+            ),
+            self.envelope(
+                Envelope::Turn,
+                "turn-item.updated",
+                self.reasoning_item_payload(&state, "running", true),
+            ),
+        ]
+    }
+
+    fn reasoning_item_payload(&self, state: &ItemState, status: &str, streaming: bool) -> Value {
+        let mut item = self.turn_item_payload(&TurnItemSpec {
+            native_id: &state.native_item_ref,
+            item_type: "reasoning",
+            status,
+            finished: status == "completed",
+            message_id: None,
+            ordinal: state.ordinal,
+            text: &state.text,
+        });
+        if let Some(map) = item.as_object_mut() {
+            map.insert("streaming".into(), Value::Bool(streaming));
+        }
+        item
+    }
+
+    /// ACP plan entries become one `todo_list` plan artifact and turn item with a stable id.
+    fn plan_updated(&mut self, entries: &Value) -> Vec<Value> {
+        if self.turn.is_none() {
+            return Vec::new();
+        }
+        let now = self.now();
+        if self.plan_id.is_none() {
+            self.plan_id = Some(join_id("plan", &["run", &self.request.run_id]));
+        }
+        let plan_id = self.plan_id.clone().unwrap_or_default();
+        let steps = plan_steps(entries);
+        if self.todo_ordinal.is_none() {
+            self.item_order += 1;
+            self.todo_ordinal = Some(self.item_order);
+        }
+        let ordinal = self.todo_ordinal.unwrap_or(self.item_order);
+        let native_id = match self.turn_id_str() {
+            Some(turn_id) => format!("{turn_id}:todo-list"),
+            None => format!("todo-list:{}", self.request.run_id),
+        };
+        let node_payload = self.item_node_payload(&native_id, "todo_list", "running", &now, false);
+        let mut item = self.turn_item_payload(&TurnItemSpec {
+            native_id: &native_id,
+            item_type: "todo_list",
+            status: "running",
+            finished: false,
+            message_id: None,
+            ordinal,
+            text: "",
+        });
+        if let Some(map) = item.as_object_mut() {
+            map.remove("text");
+            map.remove("streaming");
+            map.insert("planId".into(), Value::from(plan_id.clone()));
+            map.insert("steps".into(), steps.clone());
+        }
+        let mut plan = Map::new();
+        plan.insert("id".into(), Value::from(plan_id));
+        plan.insert(
+            "threadId".into(),
+            Value::from(self.request.thread_id.clone()),
+        );
+        plan.insert("runId".into(), Value::from(self.request.run_id.clone()));
+        plan.insert("nodeId".into(), self.root_node_id());
+        plan.insert("status".into(), Value::from("active"));
+        plan.insert("kind".into(), Value::from("todo_list"));
+        plan.insert("steps".into(), steps);
+        let mut plan_event = self.envelope(Envelope::Turn, "plan.updated", Value::Object(plan));
+        if let Some(map) = plan_event.as_object_mut() {
+            // The plan's envelope node is the todo-list node, like the golden sequence.
+            map.insert(
+                "nodeId".into(),
+                node_payload.get("id").cloned().unwrap_or(Value::Null),
+            );
+        }
+        vec![
+            self.envelope(Envelope::Turn, "node.updated", node_payload),
+            plan_event,
+            self.envelope(Envelope::Turn, "turn-item.updated", item),
+        ]
+    }
+
+    /// Provider token usage replaces the turn's `tokenUsage` and re-commits the turn record.
+    fn token_usage(&mut self, usage: &Value) -> Vec<Value> {
+        if self.turn.is_none() {
+            return Vec::new();
+        }
+        let Some(token_usage) = build_token_usage(usage, &self.now()) else {
+            return Vec::new();
+        };
+        if let Some(turn) = self.turn.as_mut() {
+            turn.insert("tokenUsage".into(), token_usage);
+        }
+        let Some(turn) = self.turn.clone() else {
+            return Vec::new();
+        };
+        vec![self.envelope(Envelope::Turn, "provider-turn.updated", Value::Object(turn))]
+    }
+
+    /// A provider approval opens its request node, the pending runtime request and the
+    /// `approval_request` turn item, in that order.
+    fn approval_requested(&mut self, request_id: &str, kind: &str, title: &str) -> Vec<Value> {
+        if self.turn.is_none() {
+            return Vec::new();
+        }
+        let now = self.now();
+        let native_id = format!("approval:{request_id}");
+        self.item_order += 1;
+        let ordinal = self.item_order;
+        let provider_session_id = self
+            .session
+            .as_ref()
+            .and_then(|session| session.get("id"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let request_kind = provider_request_kind(kind);
+        let mut node =
+            self.item_node_payload(&native_id, "approval_request", "waiting", &now, false);
+        if let Some(map) = node.as_object_mut() {
+            map.insert("runtimeRequestId".into(), Value::from(request_id));
+        }
+        let mut request = Map::new();
+        request.insert("id".into(), Value::from(request_id));
+        request.insert(
+            "nodeId".into(),
+            node.get("id").cloned().unwrap_or(Value::Null),
+        );
+        request.insert("providerTurnId".into(), self.turn_id());
+        request.insert("nativeRequestRef".into(), Value::Null);
+        request.insert("kind".into(), Value::from(request_kind));
+        request.insert("status".into(), Value::from("pending"));
+        request.insert(
+            "responseCapability".into(),
+            json!({ "type": "live", "providerSessionId": provider_session_id }),
+        );
+        request.insert("createdAt".into(), Value::from(now.clone()));
+        request.insert("resolvedAt".into(), Value::Null);
+        let request = Value::Object(request);
+        let mut item = self.turn_item_payload(&TurnItemSpec {
+            native_id: &native_id,
+            item_type: "approval_request",
+            status: "waiting",
+            finished: false,
+            message_id: None,
+            ordinal,
+            text: "",
+        });
+        if let Some(map) = item.as_object_mut() {
+            map.remove("text");
+            map.remove("streaming");
+            map.insert("requestId".into(), Value::from(request_id));
+            map.insert("requestKind".into(), Value::from(request_kind));
+            if !t3_contracts::js::js_trim(title).is_empty() {
+                map.insert("prompt".into(), Value::from(title));
+            }
+            map.insert(
+                "options".into(),
+                json!([
+                    { "decision": "accept", "label": "Allow" },
+                    { "decision": "decline", "label": "Deny" },
+                    { "decision": "cancel", "label": "Cancel" },
+                ]),
+            );
+        }
+        self.pending_approvals.insert(
+            request_id.to_owned(),
+            PendingApproval {
+                payload: request.clone(),
+            },
+        );
+        vec![
+            self.envelope(Envelope::Turn, "node.updated", node),
+            self.envelope(Envelope::Turn, "runtime-request.updated", request),
+            self.envelope(Envelope::Turn, "turn-item.updated", item),
+        ]
+    }
+
+    /// A cancelled approval the projector still holds as pending settles `cancelled`; the reducer
+    /// resolves accepted and declined requests itself, so those emit nothing here.
+    fn approval_resolved(
+        &mut self,
+        request_id: &str,
+        decision: crate::drivers::ApprovalDecision,
+    ) -> Vec<Value> {
+        if !matches!(decision, crate::drivers::ApprovalDecision::Cancel) {
+            return Vec::new();
+        }
+        let Some(approval) = self.pending_approvals.remove(request_id) else {
+            return Vec::new();
+        };
+        let mut cancelled = approval.payload;
+        if let Some(map) = cancelled.as_object_mut() {
+            map.insert("status".into(), Value::from("cancelled"));
+            map.insert("resolvedAt".into(), Value::from(self.now()));
+        }
+        vec![self.envelope(Envelope::Turn, "runtime-request.updated", cancelled)]
     }
 
     /// The completed assistant item commits its reasoning node/turn-item pair, its assistant
     /// node/turn-item pair and the `message.updated` record, in the golden sequence's order.
     fn assistant_completed(&mut self, item_key: &str) -> Vec<Value> {
-        if self.open_item(item_key).is_none() {
-            return Vec::new();
+        // A non-reasoning item opening finalizes any streaming reasoning item.
+        let mut events = self.flush_open_reasoning();
+        if self.open_item(item_key, false).is_none() {
+            return events;
         }
         if let Some(item) = self.items.get_mut(item_key) {
             item.finished = true;
@@ -627,7 +930,7 @@ impl TurnProjector {
         let now = self.now();
         let assistant_ids = self.item_ids(&state.native_item_ref);
         let reasoning_native = format!("{}:reasoning", state.native_item_ref);
-        let mut events = vec![
+        events.extend([
             self.envelope(
                 Envelope::Turn,
                 "node.updated",
@@ -670,7 +973,7 @@ impl TurnProjector {
                     text: &state.text,
                 }),
             ),
-        ];
+        ]);
         let mut message = Map::new();
         message.insert("createdBy".into(), Value::from("agent"));
         message.insert("creationSource".into(), Value::from("provider"));
@@ -691,6 +994,8 @@ impl TurnProjector {
         events
     }
 
+    // Start and completion share one builder, as the item's fields come from both halves.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn tool_call(
         &mut self,
         item_key: &str,
@@ -699,31 +1004,40 @@ impl TurnProjector {
         output: Option<&Value>,
         status: &str,
         finished: bool,
+        kind: Option<&str>,
     ) -> Vec<Value> {
-        if self.open_item(item_key).is_none() {
-            return Vec::new();
+        // A non-reasoning item opening finalizes any streaming reasoning item.
+        let mut events = self.flush_open_reasoning();
+        if self.open_item(item_key, false).is_none() {
+            return events;
         }
         if let Some(item) = self.items.get_mut(item_key) {
             item.opened = true;
             // The completion carries no title or input: keep the ones the start reported.
             if item.tool.is_none() {
                 item.tool = Some((title.to_owned(), input.cloned().unwrap_or(Value::Null)));
+                item.tool_kind = kind.map(str::to_owned);
             }
         }
         let Some(state) = self.items.get(item_key).cloned() else {
-            return Vec::new();
+            return events;
         };
         let (tool_title, tool_input) = state.tool.clone().unwrap_or_default();
         let now = self.now();
-        let mut events = vec![self.envelope(
+        events.push(self.envelope(
             Envelope::Turn,
             "node.updated",
             self.item_node_payload(&state.native_item_ref, "tool_call", status, &now, finished),
-        )];
-        // A provider tool without a dedicated TS item maps to `dynamic_tool`.
+        ));
+        // The ACP tool kind picks the turn item type; unknown kinds stay `dynamic_tool`.
+        let item_type = match state.tool_kind.as_deref() {
+            Some("execute") => "command_execution",
+            Some("edit" | "delete" | "move") => "file_change",
+            _ => "dynamic_tool",
+        };
         let mut item = self.turn_item_payload(&TurnItemSpec {
             native_id: &state.native_item_ref,
-            item_type: "dynamic_tool",
+            item_type,
             status,
             finished,
             message_id: None,
@@ -733,26 +1047,67 @@ impl TurnProjector {
         if let Some(map) = item.as_object_mut() {
             map.remove("text");
             map.remove("streaming");
-            let tool_name = t3_contracts::js::js_trim(&tool_title);
-            map.insert(
-                "title".into(),
-                if tool_title.is_empty() {
-                    Value::Null
-                } else {
-                    Value::from(tool_title.clone())
-                },
-            );
-            map.insert(
-                "toolName".into(),
-                if tool_name.is_empty() {
-                    Value::Null
-                } else {
-                    Value::from(tool_name.to_owned())
-                },
-            );
-            map.insert("input".into(), tool_input);
-            if let Some(output) = output {
-                map.insert("output".into(), output.clone());
+            match item_type {
+                "command_execution" => {
+                    map.insert(
+                        "input".into(),
+                        Value::from(command_input(&tool_input, &tool_title)),
+                    );
+                    if let Some(output) = output {
+                        if let Some(text) = output_text(output) {
+                            map.insert("output".into(), Value::from(text));
+                        }
+                        if let Some(code) = output.get("exitCode").and_then(Value::as_i64) {
+                            map.insert("exitCode".into(), json!(code));
+                        }
+                    }
+                }
+                "file_change" => {
+                    map.insert(
+                        "fileName".into(),
+                        Value::from(file_name(&tool_input, &tool_title)),
+                    );
+                    if let Some(new_str) = first_string(&tool_input, &["newText", "content"])
+                        .or_else(|| {
+                            output.and_then(|out| first_string(out, &["newText", "content"]))
+                        })
+                    {
+                        map.insert("newStr".into(), Value::from(new_str));
+                    }
+                    if let Some(old_str) = first_string(&tool_input, &["oldText"])
+                        .or_else(|| output.and_then(|out| first_string(out, &["oldText"])))
+                    {
+                        map.insert("oldStr".into(), Value::from(old_str));
+                    }
+                    if let Some(diff_str) = first_string(&tool_input, &["diff"])
+                        .or_else(|| output.and_then(|out| first_string(out, &["diff"])))
+                    {
+                        map.insert("diffStr".into(), Value::from(diff_str));
+                    }
+                }
+                _ => {
+                    let tool_name = t3_contracts::js::js_trim(&tool_title);
+                    map.insert(
+                        "title".into(),
+                        if tool_title.is_empty() {
+                            Value::Null
+                        } else {
+                            Value::from(tool_title.clone())
+                        },
+                    );
+                    map.insert(
+                        "toolName".into(),
+                        if tool_name.is_empty() {
+                            Value::Null
+                        } else {
+                            Value::from(tool_name.to_owned())
+                        },
+                    );
+                    map.insert("input".into(), tool_input);
+                    if let Some(output) = output {
+                        map.insert("output".into(), output.clone());
+                    }
+                }
             }
         }
         events.push(self.envelope(Envelope::Turn, "turn-item.updated", item));
@@ -848,13 +1203,21 @@ impl TurnProjector {
             .unwrap_or(Value::Null)
     }
 
+    fn turn_id_str(&self) -> Option<&str> {
+        self.turn
+            .as_ref()
+            .and_then(|turn| turn.get("id"))
+            .and_then(Value::as_str)
+    }
+
     fn turn_completed(&mut self) -> Vec<Value> {
         if self.terminal {
             return Vec::new();
         }
         self.terminal = true;
         let now = self.now();
-        let mut events = Vec::new();
+        // The turn end finalizes any reasoning item still streaming.
+        let mut events = self.flush_open_reasoning();
         events.push(self.envelope(
             Envelope::Session,
             "provider-session.updated",
@@ -863,17 +1226,20 @@ impl TurnProjector {
         if let Some(turn) = self.turn.as_mut() {
             turn.insert("status".into(), Value::from("completed"));
             turn.insert("completedAt".into(), Value::from(now.clone()));
-            turn.insert(
-                "tokenUsage".into(),
-                json!({
-                    "usedTokens": 0,
-                    "maxTokens": Value::Null,
-                    "inputTokens": 0,
-                    "cachedInputTokens": 0,
-                    "outputTokens": 0,
-                    "updatedAt": now.clone(),
-                }),
-            );
+            // A reported token usage survives the turn's completion.
+            if turn.get("tokenUsage").is_none_or(Value::is_null) {
+                turn.insert(
+                    "tokenUsage".into(),
+                    json!({
+                        "usedTokens": 0,
+                        "maxTokens": Value::Null,
+                        "inputTokens": 0,
+                        "cachedInputTokens": 0,
+                        "outputTokens": 0,
+                        "updatedAt": now.clone(),
+                    }),
+                );
+            }
             turn.insert(
                 "model".into(),
                 match &self.request.model {
@@ -941,7 +1307,8 @@ impl TurnProjector {
         }
         self.terminal = true;
         let now = self.now();
-        let mut events = Vec::new();
+        // The turn end finalizes any reasoning item still streaming.
+        let mut events = self.flush_open_reasoning();
         if let Some(turn) = self.turn.as_mut() {
             turn.insert("status".into(), Value::from(status.to_owned()));
             turn.insert("completedAt".into(), Value::from(now.clone()));
@@ -1146,4 +1513,151 @@ fn acp_registry_capabilities() -> Value {
             "enforcement": "client-boundary"
         }
     })
+}
+
+/// Maps one ACP plan entry array to the contract's `todo_list` plan steps.
+fn plan_steps(entries: &Value) -> Value {
+    let rows: &[Value] = entries.as_array().map_or(&[], Vec::as_slice);
+    let steps: Vec<Value> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let text = entry.get("content").and_then(Value::as_str)?;
+            let status = match entry.get("status").and_then(Value::as_str) {
+                Some("completed") => "completed",
+                Some("in_progress") => "running",
+                _ => "pending",
+            };
+            Some(json!({
+                "id": format!("step-{}", index + 1),
+                "text": text,
+                "status": status,
+            }))
+        })
+        .collect();
+    Value::Array(steps)
+}
+
+/// The provider's `ProviderRequestKind` for one driver-reported approval kind, accepting the ACP
+/// tool-kind spelling too; anything else stays `permission`.
+fn provider_request_kind(kind: &str) -> &'static str {
+    match kind {
+        "command" | "execute" => "command",
+        "file-read" | "read" => "file-read",
+        "file-change" | "edit" | "delete" | "move" => "file-change",
+        "mcp-elicitation" => "mcp-elicitation",
+        _ => "permission",
+    }
+}
+
+/// The first non-negative integer the driver reported under any of `keys`, if any.
+fn pick_counter(usage: &Value, keys: &[&str]) -> Option<u64> {
+    keys.iter()
+        .filter_map(|key| usage.get(*key))
+        .find_map(non_negative_int)
+}
+
+/// Builds the contract's `tokenUsage` object from a driver's usage keys; `None` when no positive
+/// total can be derived, because the contract requires `usedTokens`.
+fn build_token_usage(usage: &Value, now: &str) -> Option<Value> {
+    let input = pick_counter(usage, &["inputTokens", "input"]);
+    let output = pick_counter(usage, &["outputTokens", "output"]);
+    let used = pick_counter(usage, &["totalTokens", "used"]).or(match (input, output) {
+        (Some(input), Some(output)) => input.checked_add(output),
+        _ => None,
+    })?;
+    let mut map = Map::new();
+    map.insert("usedTokens".into(), json!(used));
+    if let Some(max_tokens) = pick_counter(usage, &["maxTokens", "size"]) {
+        map.insert("maxTokens".into(), json!(max_tokens));
+    }
+    if let Some(input) = input {
+        map.insert("inputTokens".into(), json!(input));
+    }
+    if let Some(cached) = pick_counter(
+        usage,
+        &["cachedInputTokens", "cachedReadTokens", "cachedTokens"],
+    ) {
+        map.insert("cachedInputTokens".into(), json!(cached));
+    }
+    if let Some(output) = output {
+        map.insert("outputTokens".into(), json!(output));
+    }
+    if let Some(reasoning) = pick_counter(
+        usage,
+        &["reasoningOutputTokens", "thoughtTokens", "reasoningTokens"],
+    ) {
+        map.insert("reasoningOutputTokens".into(), json!(reasoning));
+    }
+    map.insert("updatedAt".into(), Value::from(now));
+    Some(Value::Object(map))
+}
+
+/// Reads one usage field as a non-negative integer, accepting integer-valued floats.
+fn non_negative_int(value: &Value) -> Option<u64> {
+    match value {
+        Value::Number(number) => number.as_u64(),
+        _ => None,
+    }
+}
+
+/// The `command_execution` input string: the input `command` (joined with spaces when an array),
+/// falling back to the tool title and then `"tool"`.
+fn command_input(input: &Value, title: &str) -> String {
+    let command = match input.get("command") {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => String::new(),
+    };
+    required_text(&command, title)
+}
+
+/// The `file_change` file name: the first input path field (or the first location's path),
+/// falling back to the tool title and then `"tool"`.
+fn file_name(input: &Value, title: &str) -> String {
+    let path = ["path", "file_path", "filePath"]
+        .iter()
+        .filter_map(|key| input.get(*key))
+        .find_map(Value::as_str)
+        .or_else(|| {
+            input
+                .get("locations")
+                .and_then(Value::as_array)
+                .and_then(|locations| locations.first())
+                .and_then(|location| location.get("path"))
+                .and_then(Value::as_str)
+        });
+    required_text(path.unwrap_or_default(), title)
+}
+
+/// A required contract string: the first non-empty trimmed candidate wins, then `"tool"`.
+fn required_text(primary: &str, title: &str) -> String {
+    if !t3_contracts::js::js_trim(primary).is_empty() {
+        return primary.to_owned();
+    }
+    if !t3_contracts::js::js_trim(title).is_empty() {
+        return title.to_owned();
+    }
+    "tool".to_owned()
+}
+
+/// The string form of a tool output, when the provider reported one.
+fn output_text(output: &Value) -> Option<String> {
+    match output {
+        Value::Null => None,
+        Value::String(text) => Some(text.clone()),
+        other => serde_json::to_string(other).ok(),
+    }
+}
+
+/// The first of `keys` holding a string, when any.
+fn first_string(value: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .filter_map(|key| value.get(*key))
+        .find_map(Value::as_str)
+        .map(str::to_owned)
 }

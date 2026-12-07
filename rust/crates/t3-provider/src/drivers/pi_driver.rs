@@ -627,12 +627,19 @@ impl PiDriver {
                     .unwrap_or_default()
                     .to_owned();
                 let input = frame.get("args").cloned().unwrap_or(Value::Null);
+                let kind = match title.as_str() {
+                    "bash" => Some("execute".to_owned()),
+                    "edit" | "write" => Some("edit".to_owned()),
+                    "read" => Some("read".to_owned()),
+                    _ => None,
+                };
                 let _ = emit(
                     events,
                     ProviderRuntimeEvent::ToolCallStarted {
                         item_key,
                         title,
                         input,
+                        kind,
                     },
                 );
             }

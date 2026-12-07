@@ -626,6 +626,7 @@ impl CodexDriver {
                                     .unwrap_or("command")
                                     .to_owned(),
                                 input: json!({"command": item.get("command").cloned().unwrap_or(Value::Null)}),
+                                kind: Some("execute".to_owned()),
                             },
                         )?;
                     }
@@ -640,6 +641,7 @@ impl CodexDriver {
                                     .to_owned(),
                                 title: "file change".to_owned(),
                                 input: item.get("changes").cloned().unwrap_or(Value::Null),
+                                kind: Some("edit".to_owned()),
                             },
                         )?;
                     }
@@ -660,6 +662,7 @@ impl CodexDriver {
                                     item.get("tool").and_then(Value::as_str).unwrap_or_default(),
                                 ),
                                 input: item.get("arguments").cloned().unwrap_or(Value::Null),
+                                kind: None,
                             },
                         )?;
                     }
