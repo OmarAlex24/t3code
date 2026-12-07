@@ -1,7 +1,6 @@
 //! The shell-thread projection: `ProjectionStore.selectShellThreadRows` and everything the
 //! `OrchestrationV2ThreadShell` wire objects are built from (lane F2-01).
 
-use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
@@ -418,9 +417,10 @@ const SHELL_ITEM_COUNTS: &str = "SELECT totals.thread_id,
         FROM orchestration_v2_projection_thread_item_counts totals
         WHERE totals.thread_id IN (SELECT value FROM json_each(?1))";
 
+/// `selectShellProviderThreadRows(threadIds)`: only the provider threads of the ids read.
 const SHELL_PROVIDER_THREAD_ROWS: &str = "SELECT thread_id, payload_json
             FROM orchestration_v2_projection_provider_threads
-            WHERE thread_id IS NOT NULL";
+            WHERE thread_id IN (SELECT value FROM json_each(?1))";
 
 const SHELL_PENDING_TURN_ITEMS: &str =
     "SELECT i.thread_id, i.payload_json, p.provider_instance_id AS owning_provider_instance_id,
@@ -462,15 +462,26 @@ const SHELL_PENDING_TURN_ITEMS_ACTIVE: &str = "UNION ALL
           AND i.type IN ('file_change', 'file_search', 'web_search', 'compaction')
           AND i.status IN ('running', 'waiting')";
 
-/// `OrchestrationEventStore.latestApplicationSequence`: the snapshot sequence a shell reports.
+/// `OrchestrationEventStore.latestApplicationSequence`: the snapshot sequence `ws.ts` reports.
 pub fn latest_application_sequence(conn: &rusqlite::Connection) -> Result<i64, SqliteError> {
-    let sequence: Option<i64> = conn.query_row(
-        "SELECT MAX(sequence) FROM orchestration_events \
-         WHERE aggregate_kind = 'project' \
+    max_event_sequence(
+        conn,
+        "aggregate_kind = 'project' \
             OR (application_event_version = 2 AND aggregate_kind = 'thread')",
-        [],
-        |row| row.get(0),
-    )?;
+    )
+}
+
+/// The thread-only `MAX(sequence)` that `read_shell_snapshot` reports.
+fn latest_thread_sequence(conn: &rusqlite::Connection) -> Result<i64, SqliteError> {
+    max_event_sequence(
+        conn,
+        "application_event_version = 2 AND aggregate_kind = 'thread'",
+    )
+}
+
+fn max_event_sequence(conn: &rusqlite::Connection, predicate: &str) -> Result<i64, SqliteError> {
+    let sql = format!("SELECT MAX(sequence) FROM orchestration_events WHERE {predicate}");
+    let sequence: Option<i64> = conn.query_row(&sql, [], |row| row.get(0))?;
     Ok(sequence.unwrap_or(0))
 }
 
@@ -486,7 +497,7 @@ pub fn read_shell_snapshot(
     } else {
         None
     };
-    let snapshot = shell_snapshot(conn, location)?;
+    let snapshot = shell_snapshot(conn, location, latest_thread_sequence(conn)?)?;
     if let Some(transaction) = transaction {
         transaction.commit()?;
     }
@@ -503,7 +514,11 @@ pub fn archived_shell_snapshot(
         None
     };
     let result = (|| -> Result<Map<String, Value>, SqliteError> {
-        let snapshot = shell_snapshot(conn, ShellLocation::Archive)?;
+        let snapshot = shell_snapshot(
+            conn,
+            ShellLocation::Archive,
+            latest_application_sequence(conn)?,
+        )?;
         let threads = snapshot
             .get("archivedThreads")
             .and_then(Value::as_array)
@@ -539,17 +554,37 @@ pub fn archived_shell_snapshot(
     }
 }
 
-/// The first `orchestration.subscribeShell` item: the active snapshot with no archived threads.
+/// `orchestration.subscribeShell` trim options (`ShellSubscriberOptions`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShellSubscriberOptions {
+    /// `omitIdleSubagents`: drop idle subagent children that are not a parent of another child.
+    pub omit_idle_subagents: bool,
+    /// `omitOlderSettled`: keep the 25 newest settled top-level threads and count the rest.
+    pub omit_older_settled: bool,
+}
+
+/// The first `orchestration.subscribeShell` item: the active snapshot with no archived threads,
+/// trimmed by `options`, with `now` (an ISO instant) as the snooze clock.
 pub fn subscribe_shell_snapshot(
     conn: &rusqlite::Connection,
+    options: ShellSubscriberOptions,
+    now: &str,
 ) -> Result<Map<String, Value>, SqliteError> {
+    let now_ms = parse_iso_millis(now).ok_or_else(|| SqliteError::InvalidColumn {
+        column: "now".to_owned(),
+        reason: format!("{now} is not an ISO instant"),
+    })?;
     let transaction = if conn.is_autocommit() {
         Some(conn.unchecked_transaction()?)
     } else {
         None
     };
     let result = (|| -> Result<Map<String, Value>, SqliteError> {
-        let mut snapshot = shell_snapshot(conn, ShellLocation::Active)?;
+        let mut snapshot = shell_snapshot(
+            conn,
+            ShellLocation::Active,
+            latest_application_sequence(conn)?,
+        )?;
         snapshot.insert("archivedThreads".to_owned(), json!([]));
         let mut projects: Vec<Value> = Vec::new();
         for project in list_project_shells(conn)? {
@@ -558,10 +593,41 @@ pub fn subscribe_shell_snapshot(
             projects.push(Value::Object(enriched));
         }
         snapshot.insert("projects".to_owned(), Value::Array(projects));
+        let threads = snapshot
+            .get("threads")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let facts = shell_trim_facts(&threads);
+        let kept = if options.omit_idle_subagents {
+            omit_idle_subagent_shells(&threads, &facts)
+        } else {
+            threads.clone()
+        };
+        let snapshot_sequence = snapshot
+            .get("snapshotSequence")
+            .and_then(Value::as_i64)
+            .unwrap_or_default();
+        let older_settled = if options.omit_older_settled {
+            let older = omit_older_settled_shells(&kept, snapshot_sequence, now_ms, &facts);
+            snapshot.insert("threads".to_owned(), Value::Array(older.0));
+            Some(older.1)
+        } else {
+            snapshot.insert("threads".to_owned(), Value::Array(kept));
+            None
+        };
+        // `olderSettled` is declared after `projects`, so the map is rebuilt around it.
+        let mut ordered = Map::new();
+        for (key, value) in snapshot {
+            let is_projects = key == "projects";
+            ordered.insert(key, value);
+            if is_projects && let Some(older_settled) = &older_settled {
+                ordered.insert("olderSettled".to_owned(), older_settled.clone());
+            }
+        }
         let mut out = Map::new();
         out.insert("kind".to_owned(), json!("snapshot"));
-        out.insert("snapshot".to_owned(), Value::Object(snapshot));
-        out.insert("resolvedRepositoryIdentityRoots".to_owned(), json!([]));
+        out.insert("snapshot".to_owned(), Value::Object(ordered));
         Ok(out)
     })();
     match result {
@@ -575,11 +641,320 @@ pub fn subscribe_shell_snapshot(
     }
 }
 
+/// `isListedThreadLineage`: subagents, side chats, and workflow steps are never listed.
+fn is_listed_thread_lineage(lineage: &Value) -> bool {
+    lineage.get("relationshipToParent").and_then(Value::as_str) != Some("subagent")
+        && lineage.get("sideChat") != Some(&json!(true))
+        && lineage.get("workflowStep") != Some(&json!(true))
+}
+
+/// `isLiveSubagentShell`: a child that can still need the user or hold its parent.
+fn is_live_subagent_shell(thread: &Value) -> bool {
+    thread
+        .get("activityRunStatus")
+        .is_some_and(|status| !status.is_null())
+        || matches!(
+            thread.get("status").and_then(Value::as_str),
+            Some("queued" | "preparing" | "starting" | "running" | "waiting")
+        )
+        || thread
+            .get("pendingRuntimeRequest")
+            .is_some_and(|request| !request.is_null())
+        || thread
+            .get("pendingBackgroundTasks")
+            .and_then(Value::as_array)
+            .is_some_and(|tasks| !tasks.is_empty())
+}
+
+/// `isOlderSettledThreadShell`: a settled top-level thread settled before `before_ms`.
+fn is_older_settled_thread_shell(thread: &Value, before_ms: i64) -> bool {
+    let lineage = thread.get("lineage").unwrap_or(&Value::Null);
+    is_listed_thread_lineage(lineage)
+        && thread.get("delegatedFrom").is_none_or(Value::is_null)
+        && thread.get("settledOverride").and_then(Value::as_str) == Some("settled")
+        && thread
+            .get("settledAt")
+            .and_then(Value::as_str)
+            .is_some_and(|settled_at| iso_to_epoch_millis(settled_at) < before_ms)
+}
+
+/// The number of settled threads a trimmed snapshot keeps newest.
+const NEWEST_SETTLED_KEPT: usize = 25;
+
+/// `ShellTrimFacts`: what the subscriber trims read across every active row.
+struct ShellTrimFacts {
+    subagent_parent_ids: HashSet<String>,
+    older_settled_before_ms: Option<i64>,
+    older_settled_counts: Vec<(String, i64)>,
+}
+
+/// `shellTrimFacts` over the untrimmed shells. `remoteTaskParentIds` stays empty: this server has
+/// no linked environments, so no thread carries remote tasks.
+fn shell_trim_facts(threads: &[Value]) -> ShellTrimFacts {
+    let mut subagent_parent_ids = HashSet::new();
+    let mut settled_times: Vec<i64> = Vec::new();
+    for thread in threads {
+        let Some(lineage) = thread.get("lineage") else {
+            continue;
+        };
+        if lineage.get("relationshipToParent").and_then(Value::as_str) == Some("subagent") {
+            if let Some(parent) = lineage
+                .get("parentThreadId")
+                .and_then(Value::as_str)
+                .filter(|parent| !parent.is_empty())
+            {
+                subagent_parent_ids.insert(parent.to_owned());
+            }
+        } else if is_listed_thread_lineage(lineage)
+            && thread.get("settledOverride").and_then(Value::as_str) == Some("settled")
+            && let Some(settled_at) = thread.get("settledAt").and_then(Value::as_str)
+        {
+            settled_times.push(iso_to_epoch_millis(settled_at));
+        }
+    }
+    settled_times.sort_unstable_by(|left, right| right.cmp(left));
+    // With fewer than 25, the oldest one is the cut, so nothing is older.
+    let older_settled_before_ms = settled_times
+        .get(NEWEST_SETTLED_KEPT - 1)
+        .copied()
+        .or(settled_times.last().copied());
+    let mut older_settled_counts: Vec<(String, i64)> = Vec::new();
+    if let Some(before_ms) = older_settled_before_ms {
+        for thread in threads {
+            if !is_older_settled_thread_shell(thread, before_ms) {
+                continue;
+            }
+            let project_id = thread
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            match older_settled_counts
+                .iter_mut()
+                .find(|(known, _)| *known == project_id)
+            {
+                Some((_, count)) => *count += 1,
+                None => older_settled_counts.push((project_id, 1)),
+            }
+        }
+    }
+    ShellTrimFacts {
+        subagent_parent_ids,
+        older_settled_before_ms,
+        older_settled_counts,
+    }
+}
+
+/// `hiddenChildAncestorIds`: the threads a hidden child hangs under.
+fn hidden_child_ancestor_ids(threads: &[Value]) -> HashSet<String> {
+    let mut ancestor_ids = HashSet::new();
+    for thread in threads {
+        let Some(lineage) = thread.get("lineage") else {
+            continue;
+        };
+        if is_listed_thread_lineage(lineage) {
+            continue;
+        }
+        if let Some(parent) = lineage.get("parentThreadId").and_then(Value::as_str) {
+            ancestor_ids.insert(parent.to_owned());
+        }
+        if let Some(root) = lineage.get("rootThreadId").and_then(Value::as_str) {
+            ancestor_ids.insert(root.to_owned());
+        }
+    }
+    ancestor_ids
+}
+
+/// `omitIdleSubagentShellsWith`: idle subagent children get no sidebar row.
+fn omit_idle_subagent_shells(threads: &[Value], facts: &ShellTrimFacts) -> Vec<Value> {
+    threads
+        .iter()
+        .filter(|thread| {
+            thread
+                .get("lineage")
+                .and_then(|lineage| lineage.get("relationshipToParent"))
+                != Some(&json!("subagent"))
+                || is_live_subagent_shell(thread)
+                || facts
+                    .subagent_parent_ids
+                    .contains(thread.get("id").and_then(Value::as_str).unwrap_or_default())
+        })
+        .cloned()
+        .collect()
+}
+
+/// `omitOlderSettledShellsWith`: keep the newest settled threads and name the cut.
+fn omit_older_settled_shells(
+    threads: &[Value],
+    snapshot_sequence: i64,
+    now_ms: i64,
+    facts: &ShellTrimFacts,
+) -> (Vec<Value>, Value) {
+    let before_ms = facts.older_settled_before_ms.unwrap_or(now_ms);
+    let ancestor_ids = hidden_child_ancestor_ids(threads);
+    let kept: Vec<Value> = threads
+        .iter()
+        .filter(|thread| {
+            let thread_id = thread.get("id").and_then(Value::as_str).unwrap_or_default();
+            !is_older_settled_thread_shell(thread, before_ms)
+                || thread
+                    .get("pinnedAt")
+                    .is_some_and(|pinned| !pinned.is_null())
+                || thread
+                    .get("snoozedUntil")
+                    .and_then(Value::as_str)
+                    .is_some_and(|snoozed| iso_to_epoch_millis(snoozed) > now_ms)
+                || is_live_subagent_shell(thread)
+                || ancestor_ids.contains(thread_id)
+        })
+        .cloned()
+        .collect();
+    let counts: Vec<Value> = facts
+        .older_settled_counts
+        .iter()
+        .map(|(project_id, count)| json!({ "projectId": project_id, "count": count }))
+        .collect();
+    let older_settled = json!({
+        "before": format_iso_millis(before_ms),
+        "asOfSequence": snapshot_sequence,
+        "counts": counts,
+    });
+    (kept, older_settled)
+}
+
+fn iso_digits(raw: &str, count: usize) -> Option<(i64, &str)> {
+    let bytes = raw.as_bytes();
+    if bytes.len() < count {
+        return None;
+    }
+    let mut value = 0i64;
+    for &byte in &bytes[..count] {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value * 10 + i64::from(byte - b'0');
+    }
+    Some((value, &raw[count..]))
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * mp + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let mp = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if month <= 2 { year + 1 } else { year }, month, day)
+}
+
+/// `DateTime.toEpochMillis` for the ISO instants the projection stores.
+fn iso_to_epoch_millis(raw: &str) -> i64 {
+    parse_iso_millis(raw).unwrap_or_default()
+}
+
+/// The ISO instant `raw` in epoch milliseconds, or `None` for anything else.
+fn parse_iso_millis(raw: &str) -> Option<i64> {
+    let (year, rest) = iso_digits(raw, 4)?;
+    let rest = rest.strip_prefix('-')?;
+    let (month, rest) = iso_digits(rest, 2)?;
+    let rest = rest.strip_prefix('-')?;
+    let (day, rest) = iso_digits(rest, 2)?;
+    let rest = rest.strip_prefix(['T', 't', ' ']).unwrap_or(rest);
+    let (hour, rest) = iso_digits(rest, 2)?;
+    let rest = rest.strip_prefix(':')?;
+    let (minute, rest) = iso_digits(rest, 2)?;
+    let mut rest = rest;
+    let mut second = 0;
+    let mut millis = 0;
+    if let Some(after_colon) = rest.strip_prefix(':') {
+        let (value, after_digits) = iso_digits(after_colon, 2)?;
+        second = value;
+        rest = if let Some(after_dot) = after_digits.strip_prefix('.') {
+            let (value, after_digits) = iso_digits(after_dot, 3)?;
+            millis = value;
+            after_digits
+        } else {
+            after_digits
+        };
+    }
+    let offset_millis = match rest.as_bytes().first() {
+        Some(b'Z' | b'z') => {
+            if rest.len() != 1 {
+                return None;
+            }
+            0
+        }
+        Some(b'+' | b'-') => {
+            let sign = if rest.starts_with('-') { -1 } else { 1 };
+            let (hours, offset_rest) = iso_digits(&rest[1..], 2)?;
+            let offset_rest = offset_rest.strip_prefix(':').unwrap_or(offset_rest);
+            let (minutes, offset_rest) = iso_digits(offset_rest, 2)?;
+            if !offset_rest.is_empty() {
+                return None;
+            }
+            sign * (hours * 3600 + minutes * 60) * 1000
+        }
+        _ => return None,
+    };
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+        || millis > 999
+    {
+        return None;
+    }
+    Some(
+        days_from_civil(year, month, day) * 86_400_000
+            + (hour * 3600 + minute * 60 + second) * 1000
+            + millis
+            - offset_millis,
+    )
+}
+
+/// `DateTime.formatIso`: `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+fn format_iso_millis(epoch_millis: i64) -> String {
+    let millis = epoch_millis.rem_euclid(1000);
+    let seconds = epoch_millis.div_euclid(1000);
+    let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
+    let seconds_of_day = seconds.rem_euclid(86_400);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{millis:03}Z",
+        seconds_of_day / 3600,
+        seconds_of_day / 60 % 60,
+        seconds_of_day % 60
+    )
+}
+
+/// The epoch millis of one ISO field of a shell value, for the waiting-card order.
+fn epoch_millis_of(value: &Value, key: &str) -> i64 {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(iso_to_epoch_millis)
+        .unwrap_or_default()
+}
+
 fn shell_snapshot(
     conn: &rusqlite::Connection,
     location: ShellLocation,
+    snapshot_sequence: i64,
 ) -> Result<Map<String, Value>, SqliteError> {
-    let snapshot_sequence = latest_application_sequence(conn)?;
     let target_rows =
         query_shell_thread_rows(conn, &shell_thread_rows_sql(location, false, false), &[])?;
     let mut states: HashMap<String, ShellThreadState> = HashMap::new();
@@ -605,7 +980,7 @@ fn shell_snapshot(
         }
         source_rows = query_shell_thread_rows(
             conn,
-            &shell_thread_rows_sql(location, true, true),
+            &shell_thread_rows_sql(ShellLocation::All, true, true),
             &source_ids,
         )?;
         for row in &source_rows {
@@ -629,7 +1004,7 @@ fn shell_snapshot(
     } else {
         shell_item_counts(conn, &thread_ids)?
     };
-    let provider_threads_by_thread = provider_threads_by_thread(conn)?;
+    let provider_threads_by_thread = provider_threads_by_thread(conn, &thread_ids)?;
     let active_run_ids: Vec<String> = rows
         .iter()
         .filter(|row| {
@@ -910,10 +1285,11 @@ fn shell_item_counts(
 
 fn provider_threads_by_thread(
     conn: &rusqlite::Connection,
+    thread_ids: &[String],
 ) -> Result<HashMap<String, Vec<Value>>, SqliteError> {
     let mut stmt = conn.prepare(SHELL_PROVIDER_THREAD_ROWS)?;
     let rows = stmt
-        .query_map([], |row| {
+        .query_map(rusqlite::params![id_list(thread_ids)], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1011,9 +1387,8 @@ fn shell_thread_state(
         &pending_items,
         active_provider_thread_id.as_ref(),
     );
-    let blocked_on_thread_wait = row.active_run_status.as_deref().is_some_and(|_| {
-        derive_blocked_on_thread_wait(row.active_run_id.as_deref(), &pending_items)
-    });
+    // `deriveBlockedOnThreadWait` only counts a running active run.
+    let blocked_on_thread_wait = blocked_on_thread_wait_for(row, &pending_items);
     let activity_run_status = row
         .activity_run_status
         .as_deref()
@@ -1114,31 +1489,49 @@ fn background_work(
     (pending_background_tasks, running_subagent_count)
 }
 
+/// `blockedOnThreadWait`: only a `running` active run can wait on another thread.
+fn blocked_on_thread_wait_for(row: &ShellThreadRow, pending_items: &[PendingTurnItem]) -> bool {
+    row.active_run_status.as_deref() == Some("running")
+        && derive_blocked_on_thread_wait(row.active_run_id.as_deref(), pending_items)
+}
+
+/// `pendingRuntimeRequestSummary`, with the newest still-asking waiting card as fallback.
 fn waiting_runtime_request(row: &ShellThreadRow) -> Result<Option<Value>, SqliteError> {
     let current = match row.pending_request_payload_json.as_deref() {
         Some(raw) => pending_runtime_request_summary(&parse_json(raw)?),
         None => None,
     };
+    Ok(waiting_card_fallback(
+        current.as_ref(),
+        &waiting_cards(row)?,
+    ))
+}
+
+/// The newest still-asking waiting card, ordered by `updatedAt` descending.
+fn waiting_card_fallback(current: Option<&Value>, cards: &[Value]) -> Option<Value> {
     let asks_user = current
-        .as_ref()
         .and_then(|value| value.get("kind"))
         .and_then(Value::as_str)
         == Some("user_input");
-    let cards = waiting_cards(row)?;
-    if !cards.is_empty() && (current.is_none() || asks_user) {
-        let mut cards = cards;
-        cards.sort_by_key(|card| Reverse(iso_of(card)));
-        if let Some(card) = cards.first()
-            && let Some(summary) = secret_request_as_pending_input(card)
-            && match &current {
-                None => true,
-                Some(current) => iso_of(&summary) >= iso_of(current),
-            }
-        {
-            return Ok(Some(summary));
-        }
+    if cards.is_empty() || (current.is_some() && !asks_user) {
+        return current.cloned();
     }
-    Ok(current)
+    let mut ordered: Vec<&Value> = cards.iter().collect();
+    ordered.sort_by(|left, right| {
+        epoch_millis_of(right, "updatedAt").cmp(&epoch_millis_of(left, "updatedAt"))
+    });
+    let summary = secret_request_as_pending_input(ordered.first()?)?;
+    let newer = match current {
+        None => true,
+        Some(current) => {
+            epoch_millis_of(&summary, "createdAt") >= epoch_millis_of(current, "createdAt")
+        }
+    };
+    if newer {
+        Some(summary)
+    } else {
+        current.cloned()
+    }
 }
 
 /// The presented run of a thread, plus the terminal failure item that explains it.
@@ -1186,14 +1579,6 @@ fn presented_run(row: &ShellThreadRow) -> Result<(LatestRun, Option<Value>), Sql
         }
     }
     Ok((latest, terminal_failure))
-}
-
-fn iso_of(value: &Value) -> String {
-    value
-        .get("createdAt")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
 }
 
 fn thread_error_summary(
@@ -1790,8 +2175,9 @@ fn visible_item_count(
         0
     };
     inherited_prefix
+        // `itemCountThroughRun` reads the source's runs and counts, the child's fork point.
         + item_count_through_run(
-            state,
+            source,
             &forked.run_id,
             &state.thread_created_at(),
             state.inherited_run_ids.as_ref(),
@@ -1818,12 +2204,15 @@ fn item_count_through_run(
     };
     for (item_run_id, item_count) in &state.item_counts_by_run_id {
         if let Some(item_run) = state.runs_by_id.get(item_run_id) {
-            let inherited = inherited_run_ids.is_some_and(|ids| ids.contains(item_run_id));
-            let not_rolled_back_before_fork = item_run
+            let rolled_back_before_fork = item_run
                 .rolled_back_at
                 .as_deref()
-                .is_none_or(|rolled| rolled >= fork_created_at);
-            if item_run.ordinal <= run_ordinal && (inherited || not_rolled_back_before_fork) {
+                .is_some_and(|rolled| rolled < fork_created_at);
+            let counts = match inherited_run_ids {
+                Some(ids) => ids.contains(item_run_id),
+                None => !rolled_back_before_fork,
+            };
+            if item_run.ordinal <= run_ordinal && counts {
                 count += *item_count;
             }
         }
@@ -2156,8 +2545,8 @@ fn shell_from_state(state: &ShellThreadState, visible_item_count: i64) -> Value 
     );
     Value::Object(shell)
 }
-
 #[cfg(test)]
+// reason: tests may unwrap on fixtures the tests build themselves.
 mod tests {
     use super::*;
 
@@ -2169,5 +2558,409 @@ mod tests {
             "starting"
         );
         assert_eq!(shell_status_from_stored_run_status(Some("bogus")), "failed");
+    }
+
+    #[test]
+    fn provider_thread_rows_use_the_thread_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shell_reference.sqlite");
+        std::fs::copy(
+            t3_parity_harness::golden_path("orchestration/shell_reference.sqlite"),
+            &path,
+        )
+        .unwrap();
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {SHELL_PROVIDER_THREAD_ROWS}"))
+            .unwrap()
+            .query_map(
+                rusqlite::params![id_list(&["thread-queued".to_owned()])],
+                |row| row.get::<_, String>(3),
+            )
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|detail| detail
+                    .contains("orchestration_v2_projection_provider_threads_thread_idx")),
+            "provider thread plan: {plan:?}"
+        );
+        assert!(
+            !plan
+                .iter()
+                .any(|detail| detail
+                    .starts_with("SCAN orchestration_v2_projection_provider_threads")),
+            "provider thread plan: {plan:?}"
+        );
+    }
+
+    fn thread(
+        id: &str,
+        project_id: &str,
+        relationship: Option<&str>,
+        parent_thread_id: Option<&str>,
+        status: &str,
+    ) -> Value {
+        json!({
+            "id": id,
+            "projectId": project_id,
+            "status": status,
+            "activityRunStatus": null,
+            "pendingRuntimeRequest": null,
+            "pendingBackgroundTasks": [],
+            "settledOverride": null,
+            "settledAt": null,
+            "delegatedFrom": null,
+            "pinnedAt": null,
+            "snoozedUntil": null,
+            "lineage": {
+                "parentThreadId": parent_thread_id,
+                "relationshipToParent": relationship,
+                "rootThreadId": parent_thread_id.unwrap_or(id),
+                "sideChat": false,
+            },
+        })
+    }
+
+    fn settled(thread: &mut Value, settled_at: &str) {
+        thread["settledOverride"] = json!("settled");
+        thread["settledAt"] = json!(settled_at);
+    }
+
+    fn ids(threads: &[Value]) -> Vec<String> {
+        threads
+            .iter()
+            .map(|thread| thread["id"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn an_idle_subagent_child_is_dropped_but_a_live_or_parenting_one_stays() {
+        let idle_child = thread(
+            "child-idle",
+            "p",
+            Some("subagent"),
+            Some("parent"),
+            "completed",
+        );
+        let live_child = thread(
+            "child-live",
+            "p",
+            Some("subagent"),
+            Some("parent"),
+            "running",
+        );
+        let idle_parent = thread(
+            "child-parent",
+            "p",
+            Some("subagent"),
+            Some("parent"),
+            "completed",
+        );
+        let nested_child = thread(
+            "child-nested",
+            "p",
+            Some("subagent"),
+            Some("child-parent"),
+            "completed",
+        );
+        let threads = vec![
+            thread("parent", "p", None, None, "completed"),
+            idle_child,
+            live_child,
+            idle_parent,
+            nested_child,
+        ];
+        let kept = omit_idle_subagent_shells(&threads, &shell_trim_facts(&threads));
+        assert_eq!(
+            ids(&kept),
+            ["parent", "child-live", "child-parent"],
+            "an idle child with no children of its own was kept"
+        );
+    }
+
+    #[test]
+    fn older_settled_threads_are_counted_per_project_and_kept_when_pinned() {
+        let mut threads = Vec::new();
+        for index in 0..27 {
+            let project = if index % 2 == 0 { "alpha" } else { "beta" };
+            let mut thread = thread(
+                &format!("thread-{index:02}"),
+                project,
+                None,
+                None,
+                "completed",
+            );
+            settled(&mut thread, &format!("2025-01-01T00:{index:02}:00.000Z"));
+            threads.push(thread);
+        }
+        let now_ms = iso_to_epoch_millis("2025-01-01T01:00:00.000Z");
+        let (kept, older_settled) =
+            omit_older_settled_shells(&threads, 127, now_ms, &shell_trim_facts(&threads));
+        assert_eq!(
+            ids(&kept).len(),
+            25,
+            "the two oldest settled threads were kept"
+        );
+        assert!(!ids(&kept).contains(&"thread-00".to_owned()));
+        assert!(!ids(&kept).contains(&"thread-01".to_owned()));
+        assert_eq!(
+            older_settled,
+            json!({
+                "before": "2025-01-01T00:02:00.000Z",
+                "asOfSequence": 127,
+                "counts": [{ "projectId": "alpha", "count": 1 }, { "projectId": "beta", "count": 1 }],
+            }),
+            "olderSettled"
+        );
+
+        let mut pinned = Vec::new();
+        for (index, thread) in threads.iter().enumerate() {
+            let mut thread = thread.clone();
+            if index < 2 {
+                thread["pinnedAt"] = json!("2025-01-01T00:00:00.000Z");
+            }
+            if index == 2 {
+                thread["snoozedUntil"] = json!("2025-06-01T00:00:00.000Z");
+            }
+            pinned.push(thread);
+        }
+        let (kept, older_settled) =
+            omit_older_settled_shells(&pinned, 127, now_ms, &shell_trim_facts(&pinned));
+        assert_eq!(
+            ids(&kept).len(),
+            27,
+            "a pinned or snoozed old thread was dropped"
+        );
+        assert_eq!(
+            older_settled["counts"],
+            json!([{ "projectId": "alpha", "count": 1 }, { "projectId": "beta", "count": 1 }]),
+            "counts name every older settled thread, sent or not"
+        );
+    }
+
+    fn state(
+        thread_id: &str,
+        item_count: i64,
+        runless_item_count: i64,
+        runs: &[(&str, i64, Option<&str>)],
+        item_counts: &[(&str, i64)],
+        inherited_run_ids: Option<Vec<&str>>,
+        thread: Value,
+    ) -> ShellThreadState {
+        ShellThreadState {
+            thread_id: thread_id.to_owned(),
+            thread,
+            latest_run: LatestRun::default(),
+            active_run_id: None,
+            blocked_on_thread_wait: false,
+            activity_run_started_at: None,
+            activity_run_status: None,
+            last_error: None,
+            last_error_class: None,
+            last_error_code: None,
+            usage_limit_reset_at: None,
+            pending_runtime_request: None,
+            latest_user_message_at: None,
+            latest_user_authored_message_at: None,
+            has_actionable_proposed_plan: false,
+            pending_background_tasks: Vec::new(),
+            running_subagent_count: 0,
+            provider_instance_history: Vec::new(),
+            goal: Value::Null,
+            item_count,
+            runless_item_count,
+            updated_at: None,
+            runs_by_id: runs
+                .iter()
+                .map(|(run_id, ordinal, rolled_back_at)| {
+                    (
+                        (*run_id).to_owned(),
+                        ShellRun {
+                            ordinal: *ordinal,
+                            rolled_back_at: rolled_back_at.map(str::to_owned),
+                        },
+                    )
+                })
+                .collect(),
+            inherited_run_ids: inherited_run_ids.map(|ids| {
+                ids.into_iter()
+                    .map(str::to_owned)
+                    .collect::<HashSet<String>>()
+            }),
+            item_counts_by_run_id: item_counts
+                .iter()
+                .map(|(run_id, count)| ((*run_id).to_owned(), *count))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_fork_child_inherits_the_source_items_through_the_fork_run() {
+        let source = state(
+            "parent",
+            0,
+            0,
+            &[
+                ("run:parent:ordinal:1", 1, None),
+                ("run:parent:ordinal:2", 2, Some("2025-01-01T00:00:00.000Z")),
+            ],
+            &[("run:parent:ordinal:1", 5), ("run:parent:ordinal:2", 3)],
+            None,
+            json!({ "createdAt": "2024-01-01T00:00:00.000Z" }),
+        );
+        let child = state(
+            "child",
+            2,
+            0,
+            &[],
+            &[],
+            None,
+            json!({
+                "createdAt": "2026-01-01T00:00:00.000Z",
+                "forkedFrom": { "type": "run", "threadId": "parent", "runId": "run:parent:ordinal:2" },
+            }),
+        );
+        let mut states = HashMap::new();
+        states.insert("parent".to_owned(), source);
+        states.insert("child".to_owned(), child);
+        assert_eq!(
+            visible_item_count("child", &states, &mut HashSet::new()),
+            8,
+            "the rolled-back source run is not inherited"
+        );
+
+        let named = state(
+            "child",
+            2,
+            0,
+            &[],
+            &[],
+            Some(vec!["run:parent:ordinal:1"]),
+            json!({
+                "createdAt": "2026-01-01T00:00:00.000Z",
+                "forkedFrom": { "type": "run", "threadId": "parent", "runId": "run:parent:ordinal:2" },
+            }),
+        );
+        states.insert("child".to_owned(), named);
+        assert_eq!(
+            visible_item_count("child", &states, &mut HashSet::new()),
+            8,
+            "a source run outside fork_run_ids_json is not counted"
+        );
+    }
+
+    fn row(active_run_status: Option<&str>) -> ShellThreadRow {
+        ShellThreadRow {
+            thread_id: "thread".to_owned(),
+            payload_json: "{}".to_owned(),
+            fork_run_ids_json: None,
+            forked_from_run_source_thread_id: None,
+            latest_run_id: None,
+            latest_run_status: None,
+            latest_run_requested_at: None,
+            latest_run_started_at: None,
+            latest_run_completed_at: None,
+            latest_run_stop_requested: false,
+            latest_run_background_wake: false,
+            active_run_id: Some("run:thread:ordinal:1".to_owned()),
+            active_run_status: active_run_status.map(str::to_owned),
+            activity_run_status: None,
+            activity_run_started_at: None,
+            last_error: None,
+            terminal_failure_payload_json: None,
+            blocking_run_id: None,
+            blocking_run_requested_at: None,
+            blocking_run_started_at: None,
+            blocking_run_completed_at: None,
+            blocking_run_stop_requested: false,
+            blocking_run_background_wake: false,
+            blocking_failure_payload_json: None,
+            pending_request_payload_json: None,
+            pending_secret_request_payload_json: None,
+            pending_link_request_payload_json: None,
+            latest_user_message_at: None,
+            latest_user_authored_message_at: None,
+            has_actionable_proposed_plan: false,
+        }
+    }
+
+    fn wait_item(run_id: &str) -> PendingTurnItem {
+        PendingTurnItem {
+            payload: json!({
+                "runId": run_id,
+                "type": "dynamic_tool",
+                "status": "waiting",
+                "toolName": "t3_thread_wait",
+            }),
+            owning_provider_instance_id: None,
+            owed_delivery: false,
+        }
+    }
+
+    #[test]
+    fn a_preparing_active_run_does_not_block_on_thread_wait() {
+        let item = wait_item("run:thread:ordinal:1");
+        assert!(
+            blocked_on_thread_wait_for(&row(Some("running")), std::slice::from_ref(&item)),
+            "a running active run blocks"
+        );
+        assert!(
+            !blocked_on_thread_wait_for(&row(Some("preparing")), &[item]),
+            "a preparing active run does not block"
+        );
+    }
+
+    #[test]
+    fn the_newest_waiting_card_wins_even_when_it_was_created_first() {
+        let cards = [
+            json!({
+                "type": "secret_request",
+                "id": "item:older",
+                "nodeId": "node:1",
+                "startedAt": "2026-01-01T00:00:10.000Z",
+                "updatedAt": "2026-01-01T00:05:00.000Z",
+            }),
+            json!({
+                "type": "secret_request",
+                "id": "item:newer",
+                "nodeId": "node:2",
+                "startedAt": "2026-01-01T00:00:20.000Z",
+                "updatedAt": "2026-01-01T00:01:00.000Z",
+            }),
+        ];
+        assert_eq!(
+            waiting_card_fallback(None, &cards),
+            Some(json!({
+                "id": "item:older",
+                "kind": "user_input",
+                "createdAt": "2026-01-01T00:00:10.000Z",
+                "blocking": true,
+                "userOnly": true,
+            })),
+            "the card updated last is the one shown"
+        );
+        let current = json!({ "id": "request:later", "kind": "user_input", "createdAt": "2026-01-01T00:09:00.000Z" });
+        assert_eq!(
+            waiting_card_fallback(Some(&current), &cards),
+            Some(current),
+            "a newer user_input request wins over the card"
+        );
+    }
+
+    #[test]
+    fn iso_instants_round_trip_through_epoch_millis() {
+        assert_eq!(iso_to_epoch_millis("1970-01-01T00:00:00.000Z"), 0);
+        assert_eq!(
+            iso_to_epoch_millis("2026-01-01T00:04:30.000Z"),
+            1_767_225_870_000
+        );
+        assert_eq!(
+            format_iso_millis(1_767_225_870_000),
+            "2026-01-01T00:04:30.000Z"
+        );
+        assert_eq!(parse_iso_millis("2026-01-01"), None);
+        assert_eq!(parse_iso_millis("not a date"), None);
     }
 }

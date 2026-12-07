@@ -3,9 +3,11 @@
 
 use serde_json::Value;
 use t3_sqlite::queries::shell::{
-    ShellLocation, archived_shell_snapshot, latest_application_sequence, read_shell_snapshot,
-    subscribe_shell_snapshot,
+    ShellLocation, ShellSubscriberOptions, archived_shell_snapshot, latest_application_sequence,
+    read_shell_snapshot, subscribe_shell_snapshot,
 };
+
+const NOW: &str = "2026-01-01T00:04:30.000Z";
 
 fn fixture() -> Value {
     t3_parity_harness::load_golden_json("orchestration/shell_projection.json")
@@ -80,17 +82,55 @@ fn get_shell_snapshot_matches_the_fixture() {
 fn the_rpc_snapshots_match_the_fixture() {
     let fixture = fixture();
     let (_dir, conn) = open();
+    let mut checked = 0;
     let archived = archived_shell_snapshot(&conn).unwrap();
     check(
         &Value::Object(archived),
         &fixture["rpc"]["getArchivedShellSnapshot"],
         "rpc.getArchivedShellSnapshot",
     );
-    let subscribed = subscribe_shell_snapshot(&conn).unwrap();
+    let subscribed =
+        subscribe_shell_snapshot(&conn, ShellSubscriberOptions::default(), NOW).unwrap();
     check(
         &Value::Object(subscribed),
         &fixture["rpc"]["subscribeShellFirst"],
         "rpc.subscribeShellFirst",
+    );
+    let trimmed = subscribe_shell_snapshot(
+        &conn,
+        ShellSubscriberOptions {
+            omit_idle_subagents: true,
+            omit_older_settled: true,
+        },
+        NOW,
+    )
+    .unwrap();
+    check(
+        &Value::Object(trimmed.clone()),
+        &fixture["rpc"]["subscribeShellTrimmedFirst"],
+        "rpc.subscribeShellTrimmedFirst",
+    );
+    checked += 3;
+    let trimmed_keys: Vec<String> = trimmed["snapshot"]
+        .as_object()
+        .map(|object| object.keys().cloned().collect())
+        .unwrap_or_default();
+    assert_eq!(
+        trimmed_keys,
+        [
+            "schemaVersion",
+            "snapshotSequence",
+            "threads",
+            "archivedThreads",
+            "projects",
+            "olderSettled"
+        ],
+        "case rpc.subscribeShellTrimmedFirst key order"
+    );
+    assert_eq!(checked, 3, "case every rpc snapshot was checked");
+    assert!(
+        trimmed.get("resolvedRepositoryIdentityRoots").is_none(),
+        "case rpc.subscribeShellTrimmedFirst has no resolvedRepositoryIdentityRoots"
     );
     let sequence = latest_application_sequence(&conn).unwrap();
     assert_eq!(
