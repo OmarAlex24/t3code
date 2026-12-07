@@ -142,6 +142,28 @@ async fn assert_golden_provider_sequence(pool: &Arc<SqlitePool>) {
     );
 
     let stored = provider_events(pool).await;
+    let acp_registry = golden["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|run| run["name"] == json!("turn_interrupt/acpRegistry"))
+        .unwrap();
+    let acp_capabilities = acp_registry["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["event"]["type"] == json!("provider-session.attached"))
+        .map(|event| &event["event"]["payload"]["capabilities"])
+        .unwrap();
+    let attached = stored
+        .iter()
+        .find(|(kind, _)| kind == "provider-session.attached")
+        .map(|(_, payload)| &payload["capabilities"])
+        .expect("an attached session");
+    assert_eq!(
+        attached, acp_capabilities,
+        "the session reports the TS acpRegistry capabilities"
+    );
     assert_eq!(
         stored.len(),
         expected.len(),
@@ -167,7 +189,40 @@ async fn assert_golden_provider_sequence(pool: &Arc<SqlitePool>) {
                 .collect::<Vec<_>>(),
             "event {position} ({kind}) payload keys diverge from the golden sequence"
         );
+        // pi records a conversation head after a turn; acpRegistry keeps it null (see the
+        // `acp_elicitation/acpRegistry` golden), so only that pi-specific subtree is exempt.
+        let mut golden_paths = key_paths(&event["payload"]);
+        golden_paths.retain(|path| !path.starts_with(".nativeConversationHeadRef."));
+        assert_eq!(
+            key_paths(payload),
+            golden_paths,
+            "event {position} ({kind}) nested payload keys diverge from the golden sequence"
+        );
     }
+}
+
+/// Every object key path in `value`, arrays descended as `[]`: nested shapes must match TS.
+fn key_paths(value: &Value) -> std::collections::BTreeSet<String> {
+    fn walk(value: &Value, prefix: &str, out: &mut std::collections::BTreeSet<String>) {
+        match value {
+            Value::Object(map) => {
+                for (key, child) in map {
+                    let path = format!("{prefix}.{key}");
+                    out.insert(path.clone());
+                    walk(child, &path, out);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    walk(item, &format!("{prefix}[]"), out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = std::collections::BTreeSet::new();
+    walk(value, "", &mut out);
+    out
 }
 
 /// Decides `command` against the thread's projection, commits it through the sink and returns

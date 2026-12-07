@@ -385,6 +385,8 @@ impl TurnProjector {
                 self.native_ref(native_thread_id, "strong"),
             );
             thread.insert("updatedAt".into(), Value::from(now.clone()));
+            // Later updates start from the attached thread, so its native ref carries forward.
+            self.provider_thread = Some(thread.clone());
             events.push(self.envelope(
                 Envelope::Session,
                 "provider-thread.updated",
@@ -450,7 +452,7 @@ impl TurnProjector {
                 None => Value::Null,
             },
         );
-        session.insert("capabilities".into(), json!({}));
+        session.insert("capabilities".into(), acp_registry_capabilities());
         session.insert("extensionStatuses".into(), json!([]));
         session.insert("createdAt".into(), Value::from(now.clone()));
         session.insert("updatedAt".into(), Value::from(now));
@@ -859,12 +861,7 @@ impl TurnProjector {
         if let Some(provider_thread) = self.provider_thread.clone() {
             let mut thread = provider_thread;
             thread.insert("status".into(), Value::from("active"));
-            if let Some(native_thread_id) = self.native_thread_id.clone() {
-                thread.insert(
-                    "nativeConversationHeadRef".into(),
-                    self.native_ref(&native_thread_id, "strong"),
-                );
-            }
+            // acpRegistry has no conversation head: TS keeps `nativeConversationHeadRef` null.
             thread.insert("updatedAt".into(), Value::from(now.clone()));
             events.push(self.envelope(
                 Envelope::Turn,
@@ -1019,4 +1016,103 @@ fn find_object(
         .find(|record| predicate(record))
         .and_then(Value::as_object)
         .cloned()
+}
+
+/// The session capabilities TS reports for the `acpRegistry` driver, as recorded in the
+/// `turn_interrupt/acpRegistry` golden run.
+fn acp_registry_capabilities() -> Value {
+    json!({
+        "sessions": {
+            "supportsMultipleProviderThreadsPerSession": false,
+            "supportsModelSwitchInSession": true,
+            "supportsProviderSwitchingViaHandoff": true,
+            "supportsRuntimeModeSwitchInSession": false,
+            "pendingRequestsSurviveRestart": false
+        },
+        "threads": {
+            "canCreateEmptyThread": true,
+            "canReadThreadSnapshot": true,
+            "canRollbackThread": true,
+            "canForkThread": false,
+            "canForkFromTurn": false,
+            "canForkFromSubagentThread": false,
+            "exposesNativeThreadId": true
+        },
+        "turns": {
+            "exposesNativeTurnId": false,
+            "emitsTurnStarted": true,
+            "emitsTurnCompleted": true,
+            "supportsInterrupt": true,
+            "supportsNativeResume": false,
+            "supportsActiveSteering": false,
+            "supportsSteeringByInterruptRestart": true,
+            "supportsQueuedMessages": true,
+            "terminalStatusQuality": "strong"
+        },
+        "streaming": {
+            "streamsAssistantText": true,
+            "streamsReasoning": true,
+            "streamsToolOutput": true,
+            "streamsPlanText": false,
+            "emitsMessageCompleted": true
+        },
+        "tools": {
+            "exposesToolItemIds": true,
+            "emitsToolStarted": true,
+            "emitsToolCompleted": true,
+            "emitsToolOutput": true,
+            "supportsMcpTools": true,
+            "supportsDynamicToolCallbacks": false
+        },
+        "approvals": {
+            "supportsCommandApproval": true,
+            "supportsFileReadApproval": true,
+            "supportsFileChangeApproval": true,
+            "supportsApplyPatchApproval": false,
+            "approvalsHaveNativeRequestIds": false,
+            "approvalCallbacksAreLiveOnly": true,
+            "approvalsCanOriginateFromSubagents": false
+        },
+        "planning": {
+            "emitsPlanUpdated": true,
+            "emitsTodoList": true,
+            "emitsProposedPlan": false,
+            "supportsStructuredQuestions": true,
+            "planDeltasHaveItemIds": false
+        },
+        "subagents": {
+            "supportsSubagents": false,
+            "exposesSubagentThreadIds": false,
+            "emitsSubagentLifecycle": false,
+            "canWaitForSubagents": false,
+            "canCloseSubagents": false,
+            "canForkSubagentThread": false
+        },
+        "context": {
+            "acceptsSystemContext": false,
+            "acceptsDeveloperContext": false,
+            "acceptsSyntheticUserContext": true,
+            "canGenerateSummaries": true,
+            "canConsumeHandoffSummaries": true,
+            "supportsDeltaHandoff": true,
+            "supportsFullThreadHandoff": true,
+            "maxRecommendedHandoffChars": null
+        },
+        "checkpointing": {
+            "appCanCheckpointFilesystem": true,
+            "supportsNestedCheckpointScopes": true,
+            "providerCanRollbackConversation": false,
+            "providerRollbackReturnsSnapshot": true,
+            "providerCanReadConversationSnapshot": true
+        },
+        "identity": {
+            "nativeThreadIds": "strong",
+            "nativeTurnIds": "weak",
+            "nativeItemIds": "weak",
+            "nativeRequestIds": "weak"
+        },
+        "runtimePolicy": {
+            "enforcement": "client-boundary"
+        }
+    })
 }
