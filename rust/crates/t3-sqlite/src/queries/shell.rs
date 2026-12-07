@@ -93,7 +93,7 @@ fn presented_shell_run_id(thread_id_sql: &str) -> String {
             WHERE earlier.thread_id = candidate.thread_id
               AND earlier.ordinal < candidate.ordinal
               AND earlier.status <> 'queued'
-              AND {earlier_silent}
+              AND NOT {earlier_silent}
               AND (
                 earlier.completed_at IS NULL
                 OR julianday(earlier.completed_at) >= julianday(candidate.completed_at)
