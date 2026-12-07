@@ -868,10 +868,12 @@
     })[0];
     if (head && !head.at) head.at = updatedAt;
     var now = currentWave || currentPhase;
-    if (now && now.status !== "done")
+    // A done wave whose review is still open is the current step, as on the roadmap.
+    var reviewOpen = !!(now && now.review && now.review.status !== "done");
+    if (now && (now.status !== "done" || reviewOpen))
       log.unshift({
         kind: "now",
-        status: now.status,
+        status: reviewOpen ? "in_progress" : now.status,
         phase: currentPhase,
         wave: currentWave,
         commits: [],

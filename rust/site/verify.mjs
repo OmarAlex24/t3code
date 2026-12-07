@@ -489,9 +489,12 @@ try {
         (!needleTag || (await needleTag.textContent()).trim() === total),
       `ledger formula${needleTag ? " and loupe needle" : ""} match the hero`,
     );
+    // The renderer zooms so the needle sits in the loupe's right half (render.js gauge()).
+    const overall = expected ? expected.ported / expected.units : 1;
+    const zoom = Math.round(1 / ([0.05, 0.1, 0.2, 0.5].find((r) => overall <= r * 0.75) || 1));
     check(
-      !needleTag || (await page.textContent(".rule-k.is-loupe")).includes("×20"),
-      `loupe magnifies ×20 (${needleTag ? (await page.textContent(".rule-k.is-loupe")).trim() : "no loupe"})`,
+      !needleTag || (await page.textContent(".rule-k.is-loupe")).includes(`×${zoom}`),
+      `loupe magnifies ×${zoom} (${needleTag ? (await page.textContent(".rule-k.is-loupe")).trim() : "no loupe"})`,
     );
     const shown = await page.$$eval("[data-surface].sc, [data-surface].chip", (els) =>
       els.map((e) => ({
