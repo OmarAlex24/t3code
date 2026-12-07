@@ -1,457 +1,543 @@
-//! OrchestrationV2 events (Wave 1B lane F1-06).
+//! The 50 members of the `OrchestrationV2DomainEvent` union.
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::base::TrimmedNonEmptyString;
 use crate::datetime::DateTimeUtc;
 use crate::forward_compat::TaggedUnion;
-use crate::ids::{EventId, NodeId, RawEventId, RunId, ThreadId};
+use crate::ids::{
+    CheckpointId, ContextHandoffId, EventId, NodeId, ProviderDriverKind, ProviderInstanceId,
+    ProviderSessionId, ProviderThreadId, ProviderTurnId, RawEventId, RunId, ThreadId,
+};
 
 use super::projections::{
-    OrchestrationV2AppThread, OrchestrationV2ConversationMessage, OrchestrationV2ProviderTurn,
-    OrchestrationV2Run, OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId,
+    OrchestrationV2AppThread, OrchestrationV2ConversationMessage,
+    OrchestrationV2ProviderSessionStatus, OrchestrationV2ProviderThreadStatus,
+    OrchestrationV2ProviderTurn, OrchestrationV2Run,
 };
 use super::snapshots::OrchestrationV2Checkpoint;
+use super::turn_items::OrchestrationV2TurnItem;
 
-/// The `thread.created` member of `OrchestrationV2DomainEvent`.
+/// The `OrchestrationV2EventBase` envelope shared by every domain event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ThreadCreatedEvent {
+pub struct DomainEventEnvelope {
     /// The event id.
     pub id: EventId,
-    /// The thread that holds the event.
+    /// The thread that emitted the event.
     pub thread_id: ThreadId,
-    /// The run the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub run_id: Option<Option<RunId>>,
-    /// The node the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub node_id: Option<Option<NodeId>>,
+    /// The run that emitted the event, when any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<RunId>,
+    /// The node that emitted the event, when any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<NodeId>,
     /// The provider driver kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub driver: Option<Option<ProviderDriverKind>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<ProviderDriverKind>,
     /// The provider instance id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_instance_id: Option<Option<ProviderInstanceId>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_instance_id: Option<ProviderInstanceId>,
     /// The raw event id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub raw_event_id: Option<Option<RawEventId>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_event_id: Option<RawEventId>,
     /// The instant the event occurred.
     pub occurred_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: ThreadCreatedTag,
-    /// The created thread.
-    pub payload: OrchestrationV2AppThread,
 }
 
-/// The `thread.archived` member of `OrchestrationV2DomainEvent`.
+/// One entry of a provider session's `extensionStatuses`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ThreadArchivedEvent {
-    /// The event id.
-    pub id: EventId,
-    /// The thread that holds the event.
-    pub thread_id: ThreadId,
-    /// The run the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub run_id: Option<Option<RunId>>,
-    /// The node the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub node_id: Option<Option<NodeId>>,
-    /// The provider driver kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub driver: Option<Option<ProviderDriverKind>>,
-    /// The provider instance id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_instance_id: Option<Option<ProviderInstanceId>>,
-    /// The raw event id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub raw_event_id: Option<Option<RawEventId>>,
-    /// The instant the event occurred.
-    pub occurred_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: ThreadArchivedTag,
-    /// The archived thread.
-    pub payload: OrchestrationV2AppThread,
+pub struct OrchestrationV2ExtensionStatus {
+    /// The extension key.
+    pub key: String,
+    /// The extension text.
+    pub text: TrimmedNonEmptyString,
 }
 
-/// The `run.created` member of `OrchestrationV2DomainEvent`.
+/// The `OrchestrationV2ProviderSession` payload of `provider-session.attached` and
+/// `provider-session.updated`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RunCreatedEvent {
-    /// The event id.
-    pub id: EventId,
-    /// The thread that holds the event.
-    pub thread_id: ThreadId,
-    /// The run the event belongs to, when any.
+pub struct OrchestrationV2ProviderSession {
+    /// The provider session id.
+    pub id: ProviderSessionId,
+    /// The provider driver kind.
+    pub driver: ProviderDriverKind,
+    /// The provider instance id.
+    pub provider_instance_id: ProviderInstanceId,
+    /// The session status.
+    pub status: OrchestrationV2ProviderSessionStatus,
+    /// The session working directory.
+    pub cwd: TrimmedNonEmptyString,
+    /// The session model, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub model: Option<TrimmedNonEmptyString>,
+    /// The provider capabilities, kept opaque.
+    pub capabilities: Map<String, Value>,
+    /// The extension statuses; absent reads as empty.
+    #[serde(default)]
+    pub extension_statuses: Vec<OrchestrationV2ExtensionStatus>,
+    /// The startup phase, when any.
     #[serde(
         default,
-        with = "crate::forward_compat::optional_nullable",
+        with = "crate::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub run_id: Option<Option<RunId>>,
-    /// The node the event belongs to, when any.
+    pub startup_phase: Option<TrimmedNonEmptyString>,
+    /// The startup-phase thread id, when any.
     #[serde(
         default,
-        with = "crate::forward_compat::optional_nullable",
+        with = "crate::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub node_id: Option<Option<NodeId>>,
-    /// The provider driver kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub driver: Option<Option<ProviderDriverKind>>,
-    /// The provider instance id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_instance_id: Option<Option<ProviderInstanceId>>,
-    /// The raw event id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub raw_event_id: Option<Option<RawEventId>>,
-    /// The instant the event occurred.
-    pub occurred_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: RunCreatedTag,
-    /// The created run.
-    pub payload: OrchestrationV2Run,
+    pub startup_phase_thread_id: Option<ThreadId>,
+    /// The creation instant.
+    pub created_at: DateTimeUtc,
+    /// The last update instant.
+    pub updated_at: DateTimeUtc,
+    /// The last error text, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub last_error: Option<String>,
 }
 
-/// The `run.updated` member of `OrchestrationV2DomainEvent`.
+/// The `forkedFrom` record of an `OrchestrationV2ProviderThread`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RunUpdatedEvent {
-    /// The event id.
-    pub id: EventId,
-    /// The thread that holds the event.
-    pub thread_id: ThreadId,
-    /// The run the event belongs to, when any.
+pub struct OrchestrationV2ProviderThreadForkedFrom {
+    /// The provider thread forked from.
+    pub provider_thread_id: ProviderThreadId,
+    /// The provider turn forked from, when any.
     #[serde(
         default,
-        with = "crate::forward_compat::optional_nullable",
+        with = "crate::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub run_id: Option<Option<RunId>>,
-    /// The node the event belongs to, when any.
+    pub provider_turn_id: Option<ProviderTurnId>,
+    /// The checkpoint forked from, when any.
     #[serde(
         default,
-        with = "crate::forward_compat::optional_nullable",
+        with = "crate::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
-    pub node_id: Option<Option<NodeId>>,
-    /// The provider driver kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub driver: Option<Option<ProviderDriverKind>>,
-    /// The provider instance id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_instance_id: Option<Option<ProviderInstanceId>>,
-    /// The raw event id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub raw_event_id: Option<Option<RawEventId>>,
-    /// The instant the event occurred.
-    pub occurred_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: RunUpdatedTag,
-    /// The updated run.
-    pub payload: OrchestrationV2Run,
+    pub checkpoint_id: Option<CheckpointId>,
 }
 
-/// The `message.updated` member of `OrchestrationV2DomainEvent`.
+/// The `OrchestrationV2ProviderThread` payload of `provider-thread.updated`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MessageUpdatedEvent {
-    /// The event id.
-    pub id: EventId,
-    /// The thread that holds the event.
-    pub thread_id: ThreadId,
-    /// The run the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub run_id: Option<Option<RunId>>,
-    /// The node the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub node_id: Option<Option<NodeId>>,
-    /// The provider driver kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub driver: Option<Option<ProviderDriverKind>>,
-    /// The provider instance id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_instance_id: Option<Option<ProviderInstanceId>>,
-    /// The raw event id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub raw_event_id: Option<Option<RawEventId>>,
-    /// The instant the event occurred.
-    pub occurred_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: MessageUpdatedTag,
-    /// The updated message.
-    pub payload: OrchestrationV2ConversationMessage,
+pub struct OrchestrationV2ProviderThread {
+    /// The provider thread id.
+    pub id: ProviderThreadId,
+    /// The provider driver kind.
+    pub driver: ProviderDriverKind,
+    /// The provider instance id.
+    pub provider_instance_id: ProviderInstanceId,
+    /// The provider session id, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub provider_session_id: Option<ProviderSessionId>,
+    /// The app thread id, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub app_thread_id: Option<ThreadId>,
+    /// The owner node id, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub owner_node_id: Option<NodeId>,
+    /// The native thread ref, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub native_thread_ref: Option<Map<String, Value>>,
+    /// The native conversation head ref, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub native_conversation_head_ref: Option<Map<String, Value>>,
+    /// The provider thread status.
+    pub status: OrchestrationV2ProviderThreadStatus,
+    /// The first run ordinal, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub first_run_ordinal: Option<crate::base::PositiveInt>,
+    /// The last run ordinal, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub last_run_ordinal: Option<crate::base::PositiveInt>,
+    /// The context handoff ids.
+    pub handoff_ids: Vec<ContextHandoffId>,
+    /// The fork origin, when any.
+    #[serde(with = "crate::forward_compat::required_nullable")]
+    pub forked_from: Option<OrchestrationV2ProviderThreadForkedFrom>,
+    /// The pending background tasks; absent reads as empty.
+    #[serde(default)]
+    pub pending_background_tasks: Vec<Value>,
+    /// The context usage snapshot, when any; absent reads as `null`.
+    #[serde(default)]
+    pub context_usage: Option<Value>,
+    /// The native metadata, when any; absent reads as `null`.
+    #[serde(default)]
+    pub native_metadata: Option<Value>,
+    /// The goal, when any; absent reads as `null`.
+    #[serde(default)]
+    pub goal: Option<Value>,
+    /// The creation instant.
+    pub created_at: DateTimeUtc,
+    /// The last update instant.
+    pub updated_at: DateTimeUtc,
 }
 
-/// The `provider-turn.updated` member of `OrchestrationV2DomainEvent`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderTurnUpdatedEvent {
-    /// The event id.
-    pub id: EventId,
-    /// The thread that holds the event.
-    pub thread_id: ThreadId,
-    /// The run the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub run_id: Option<Option<RunId>>,
-    /// The node the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub node_id: Option<Option<NodeId>>,
-    /// The provider driver kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub driver: Option<Option<ProviderDriverKind>>,
-    /// The provider instance id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_instance_id: Option<Option<ProviderInstanceId>>,
-    /// The raw event id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub raw_event_id: Option<Option<RawEventId>>,
-    /// The instant the event occurred.
-    pub occurred_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: ProviderTurnUpdatedTag,
-    /// The updated provider turn.
-    pub payload: OrchestrationV2ProviderTurn,
-}
+/// Declares one `OrchestrationV2DomainEvent` member: envelope, tag, and payload.
+macro_rules! domain_event_member {
+    ($name:ident, $tag:literal, $tag_enum:ident, $payload:ty) => {
+        #[doc = concat!("The `", $tag, "` member of `OrchestrationV2DomainEvent`.")]
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct $name {
+            /// The event envelope.
+            #[serde(flatten)]
+            pub envelope: DomainEventEnvelope,
+            /// The member tag.
+            #[serde(rename = "type")]
+            pub kind: $tag_enum,
+            /// The event payload.
+            pub payload: $payload,
+        }
 
-/// The `turn-item.updated` member of `OrchestrationV2DomainEvent`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TurnItemUpdatedEvent {
-    /// The event id.
-    pub id: EventId,
-    /// The thread that holds the event.
-    pub thread_id: ThreadId,
-    /// The run the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub run_id: Option<Option<RunId>>,
-    /// The node the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub node_id: Option<Option<NodeId>>,
-    /// The provider driver kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub driver: Option<Option<ProviderDriverKind>>,
-    /// The provider instance id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_instance_id: Option<Option<ProviderInstanceId>>,
-    /// The raw event id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub raw_event_id: Option<Option<RawEventId>>,
-    /// The instant the event occurred.
-    pub occurred_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: TurnItemUpdatedTag,
-    /// The updated turn item.
-    pub payload: OrchestrationV2TurnItem,
-}
+        /// The member tag.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub struct $tag_enum;
 
-/// The `checkpoint.captured` member of `OrchestrationV2DomainEvent`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CheckpointCapturedEvent {
-    /// The event id.
-    pub id: EventId,
-    /// The thread that holds the event.
-    pub thread_id: ThreadId,
-    /// The run the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub run_id: Option<Option<RunId>>,
-    /// The node the event belongs to, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub node_id: Option<Option<NodeId>>,
-    /// The provider driver kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub driver: Option<Option<ProviderDriverKind>>,
-    /// The provider instance id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_instance_id: Option<Option<ProviderInstanceId>>,
-    /// The raw event id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub raw_event_id: Option<Option<RawEventId>>,
-    /// The instant the event occurred.
-    pub occurred_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: CheckpointCapturedTag,
-    /// The captured checkpoint.
-    pub payload: OrchestrationV2Checkpoint,
-}
+        impl serde::ser::Serialize for $tag_enum {
+            fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+            where
+                S: serde::Serializer,
+            {
+                serializer.serialize_str($tag)
+            }
+        }
 
-macro_rules! event_tag {
-    ($name:ident, $tag:literal) => {
-        #[doc = concat!("The `", $tag, "` member tag; only that literal decodes.")]
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-        pub enum $name {
-            /// The single member tag.
-            #[serde(rename = $tag)]
-            Tag,
+        impl<'de> serde::de::Deserialize<'de> for $tag_enum {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                use serde::de::Error as _;
+                let tag = <String as serde::Deserialize>::deserialize(deserializer)?;
+                if tag != $tag {
+                    return Err(D::Error::custom("expected member tag"));
+                }
+                Ok(Self)
+            }
+        }
+
+        impl TaggedUnion for $name {
+            const TAG_KEY: &'static str = "type";
+
+            fn is_known_tag(tag: &str) -> bool {
+                tag == $tag
+            }
         }
     };
 }
 
-event_tag!(ThreadCreatedTag, "thread.created");
-event_tag!(ThreadArchivedTag, "thread.archived");
-event_tag!(RunCreatedTag, "run.created");
-event_tag!(RunUpdatedTag, "run.updated");
-event_tag!(MessageUpdatedTag, "message.updated");
-event_tag!(ProviderTurnUpdatedTag, "provider-turn.updated");
-event_tag!(TurnItemUpdatedTag, "turn-item.updated");
-event_tag!(CheckpointCapturedTag, "checkpoint.captured");
+domain_event_member!(
+    ThreadCreatedEvent,
+    "thread.created",
+    ThreadCreatedTag,
+    OrchestrationV2AppThread
+);
 
-/// Every `type` tag of `OrchestrationV2DomainEvent` in TS declaration order.
-pub const DOMAIN_EVENT_TAGS: &[&str] = &[
+domain_event_member!(
+    ThreadArchivedEvent,
+    "thread.archived",
+    ThreadArchivedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadUnarchivedEvent,
+    "thread.unarchived",
+    ThreadUnarchivedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadDeletedEvent,
+    "thread.deleted",
+    ThreadDeletedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadSettledEvent,
+    "thread.settled",
+    ThreadSettledTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadUnsettledEvent,
+    "thread.unsettled",
+    ThreadUnsettledTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadSnoozedEvent,
+    "thread.snoozed",
+    ThreadSnoozedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadUnsnoozedEvent,
+    "thread.unsnoozed",
+    ThreadUnsnoozedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadPinnedEvent,
+    "thread.pinned",
+    ThreadPinnedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadAutoSettleSetEvent,
+    "thread.auto-settle-set",
+    ThreadAutoSettleSetTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadUnpinnedEvent,
+    "thread.unpinned",
+    ThreadUnpinnedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadPinReorderedEvent,
+    "thread.pin-reordered",
+    ThreadPinReorderedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadActiveReorderedEvent,
+    "thread.active-reordered",
+    ThreadActiveReorderedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadTagsUpdatedEvent,
+    "thread.tags-updated",
+    ThreadTagsUpdatedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadToolOverridesUpdatedEvent,
+    "thread.tool-overrides-updated",
+    ThreadToolOverridesUpdatedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadVisitedEvent,
+    "thread.visited",
+    ThreadVisitedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadMarkedUnreadEvent,
+    "thread.marked-unread",
+    ThreadMarkedUnreadTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadMetadataUpdatedEvent,
+    "thread.metadata-updated",
+    ThreadMetadataUpdatedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadPullRequestSyncedEvent,
+    "thread.pull-request-synced",
+    ThreadPullRequestSyncedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadIssueSyncedEvent,
+    "thread.issue-synced",
+    ThreadIssueSyncedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadRuntimeModeUpdatedEvent,
+    "thread.runtime-mode-updated",
+    ThreadRuntimeModeUpdatedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadInteractionModeUpdatedEvent,
+    "thread.interaction-mode-updated",
+    ThreadInteractionModeUpdatedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadModelSelectionUpdatedEvent,
+    "thread.model-selection-updated",
+    ThreadModelSelectionUpdatedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadProviderSwitchedEvent,
+    "thread.provider-switched",
+    ThreadProviderSwitchedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadGuestShareUpdatedEvent,
+    "thread.guest-share-updated",
+    ThreadGuestShareUpdatedTag,
+    OrchestrationV2AppThread
+);
+
+domain_event_member!(
+    ThreadPullRequestLinkUpdatedEvent, "thread.pull-request-link-updated", ThreadPullRequestLinkUpdatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    ThreadVisitRecordedEvent, "thread.visit-recorded", ThreadVisitRecordedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    RunCreatedEvent,
+    "run.created",
+    RunCreatedTag,
+    OrchestrationV2Run
+);
+
+domain_event_member!(
+    RunUpdatedEvent,
+    "run.updated",
+    RunUpdatedTag,
+    OrchestrationV2Run
+);
+
+domain_event_member!(
+    RunBackgroundWorkCancelledEvent, "run.background-work-cancelled", RunBackgroundWorkCancelledTag, Map<String, Value>
+);
+
+domain_event_member!(
+    RunOutputSubmittedEvent, "run.output-submitted", RunOutputSubmittedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    RunAttemptCreatedEvent, "run-attempt.created", RunAttemptCreatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    RunAttemptUpdatedEvent, "run-attempt.updated", RunAttemptUpdatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    NodeUpdatedEvent, "node.updated", NodeUpdatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    SubagentUpdatedEvent, "subagent.updated", SubagentUpdatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    ProviderSessionAttachedEvent,
+    "provider-session.attached",
+    ProviderSessionAttachedTag,
+    OrchestrationV2ProviderSession
+);
+
+domain_event_member!(
+    ProviderSessionUpdatedEvent,
+    "provider-session.updated",
+    ProviderSessionUpdatedTag,
+    OrchestrationV2ProviderSession
+);
+
+domain_event_member!(
+    ProviderSessionDetachedEvent, "provider-session.detached", ProviderSessionDetachedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    ProviderThreadUpdatedEvent,
+    "provider-thread.updated",
+    ProviderThreadUpdatedTag,
+    OrchestrationV2ProviderThread
+);
+
+domain_event_member!(
+    ProviderTurnUpdatedEvent,
+    "provider-turn.updated",
+    ProviderTurnUpdatedTag,
+    OrchestrationV2ProviderTurn
+);
+
+domain_event_member!(
+    RuntimeRequestUpdatedEvent, "runtime-request.updated", RuntimeRequestUpdatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    MessageUpdatedEvent,
+    "message.updated",
+    MessageUpdatedTag,
+    OrchestrationV2ConversationMessage
+);
+
+domain_event_member!(
+    TurnItemUpdatedEvent,
+    "turn-item.updated",
+    TurnItemUpdatedTag,
+    OrchestrationV2TurnItem
+);
+
+domain_event_member!(
+    PlanUpdatedEvent, "plan.updated", PlanUpdatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    CheckpointScopeCreatedEvent, "checkpoint-scope.created", CheckpointScopeCreatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    CheckpointCapturedEvent,
+    "checkpoint.captured",
+    CheckpointCapturedTag,
+    OrchestrationV2Checkpoint
+);
+
+domain_event_member!(
+    CheckpointRollbackRequestedEvent, "checkpoint.rollback-requested", CheckpointRollbackRequestedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    ContextHandoffUpdatedEvent, "context-handoff.updated", ContextHandoffUpdatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    ContextTransferCreatedEvent, "context-transfer.created", ContextTransferCreatedTag, Map<String, Value>
+);
+
+domain_event_member!(
+    ContextTransferUpdatedEvent, "context-transfer.updated", ContextTransferUpdatedTag, Map<String, Value>
+);
+
+/// The member tags of `OrchestrationV2DomainEvent`, in TS declaration order.
+pub const DOMAIN_EVENT_TAGS: [&str; 50] = [
     "thread.created",
     "thread.archived",
     "thread.unarchived",
@@ -504,52 +590,176 @@ pub const DOMAIN_EVENT_TAGS: &[&str] = &[
     "context-transfer.updated",
 ];
 
-/// `OrchestrationV2DomainEvent`: the typed members plus every other listed tag kept opaque.
+/// `OrchestrationV2DomainEvent`: every listed tag typed, unknown tags fail.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OrchestrationV2DomainEvent {
     /// The `thread.created` member.
     ThreadCreated(ThreadCreatedEvent),
     /// The `thread.archived` member.
     ThreadArchived(ThreadArchivedEvent),
+    /// The `thread.unarchived` member.
+    ThreadUnarchived(ThreadUnarchivedEvent),
+    /// The `thread.deleted` member.
+    ThreadDeleted(ThreadDeletedEvent),
+    /// The `thread.settled` member.
+    ThreadSettled(ThreadSettledEvent),
+    /// The `thread.unsettled` member.
+    ThreadUnsettled(ThreadUnsettledEvent),
+    /// The `thread.snoozed` member.
+    ThreadSnoozed(ThreadSnoozedEvent),
+    /// The `thread.unsnoozed` member.
+    ThreadUnsnoozed(ThreadUnsnoozedEvent),
+    /// The `thread.pinned` member.
+    ThreadPinned(ThreadPinnedEvent),
+    /// The `thread.auto-settle-set` member.
+    ThreadAutoSettleSet(ThreadAutoSettleSetEvent),
+    /// The `thread.unpinned` member.
+    ThreadUnpinned(ThreadUnpinnedEvent),
+    /// The `thread.pin-reordered` member.
+    ThreadPinReordered(ThreadPinReorderedEvent),
+    /// The `thread.active-reordered` member.
+    ThreadActiveReordered(ThreadActiveReorderedEvent),
+    /// The `thread.tags-updated` member.
+    ThreadTagsUpdated(ThreadTagsUpdatedEvent),
+    /// The `thread.tool-overrides-updated` member.
+    ThreadToolOverridesUpdated(ThreadToolOverridesUpdatedEvent),
+    /// The `thread.visited` member.
+    ThreadVisited(ThreadVisitedEvent),
+    /// The `thread.marked-unread` member.
+    ThreadMarkedUnread(ThreadMarkedUnreadEvent),
+    /// The `thread.metadata-updated` member.
+    ThreadMetadataUpdated(ThreadMetadataUpdatedEvent),
+    /// The `thread.pull-request-synced` member.
+    ThreadPullRequestSynced(ThreadPullRequestSyncedEvent),
+    /// The `thread.issue-synced` member.
+    ThreadIssueSynced(ThreadIssueSyncedEvent),
+    /// The `thread.runtime-mode-updated` member.
+    ThreadRuntimeModeUpdated(ThreadRuntimeModeUpdatedEvent),
+    /// The `thread.interaction-mode-updated` member.
+    ThreadInteractionModeUpdated(ThreadInteractionModeUpdatedEvent),
+    /// The `thread.model-selection-updated` member.
+    ThreadModelSelectionUpdated(ThreadModelSelectionUpdatedEvent),
+    /// The `thread.provider-switched` member.
+    ThreadProviderSwitched(ThreadProviderSwitchedEvent),
+    /// The `thread.guest-share-updated` member.
+    ThreadGuestShareUpdated(ThreadGuestShareUpdatedEvent),
+    /// The `thread.pull-request-link-updated` member.
+    ThreadPullRequestLinkUpdated(ThreadPullRequestLinkUpdatedEvent),
+    /// The `thread.visit-recorded` member.
+    ThreadVisitRecorded(ThreadVisitRecordedEvent),
     /// The `run.created` member.
     RunCreated(RunCreatedEvent),
     /// The `run.updated` member.
     RunUpdated(RunUpdatedEvent),
-    /// The `message.updated` member.
-    MessageUpdated(MessageUpdatedEvent),
+    /// The `run.background-work-cancelled` member.
+    RunBackgroundWorkCancelled(RunBackgroundWorkCancelledEvent),
+    /// The `run.output-submitted` member.
+    RunOutputSubmitted(RunOutputSubmittedEvent),
+    /// The `run-attempt.created` member.
+    RunAttemptCreated(RunAttemptCreatedEvent),
+    /// The `run-attempt.updated` member.
+    RunAttemptUpdated(RunAttemptUpdatedEvent),
+    /// The `node.updated` member.
+    NodeUpdated(NodeUpdatedEvent),
+    /// The `subagent.updated` member.
+    SubagentUpdated(SubagentUpdatedEvent),
+    /// The `provider-session.attached` member.
+    ProviderSessionAttached(ProviderSessionAttachedEvent),
+    /// The `provider-session.updated` member.
+    ProviderSessionUpdated(ProviderSessionUpdatedEvent),
+    /// The `provider-session.detached` member.
+    ProviderSessionDetached(ProviderSessionDetachedEvent),
+    /// The `provider-thread.updated` member.
+    ProviderThreadUpdated(ProviderThreadUpdatedEvent),
     /// The `provider-turn.updated` member.
     ProviderTurnUpdated(ProviderTurnUpdatedEvent),
+    /// The `runtime-request.updated` member.
+    RuntimeRequestUpdated(RuntimeRequestUpdatedEvent),
+    /// The `message.updated` member.
+    MessageUpdated(MessageUpdatedEvent),
     /// The `turn-item.updated` member.
     TurnItemUpdated(TurnItemUpdatedEvent),
+    /// The `plan.updated` member.
+    PlanUpdated(PlanUpdatedEvent),
+    /// The `checkpoint-scope.created` member.
+    CheckpointScopeCreated(CheckpointScopeCreatedEvent),
     /// The `checkpoint.captured` member.
     CheckpointCaptured(CheckpointCapturedEvent),
-    /// A known tag this build does not type, kept as the raw object.
-    Other(Map<String, Value>),
+    /// The `checkpoint.rollback-requested` member.
+    CheckpointRollbackRequested(CheckpointRollbackRequestedEvent),
+    /// The `context-handoff.updated` member.
+    ContextHandoffUpdated(ContextHandoffUpdatedEvent),
+    /// The `context-transfer.created` member.
+    ContextTransferCreated(ContextTransferCreatedEvent),
+    /// The `context-transfer.updated` member.
+    ContextTransferUpdated(ContextTransferUpdatedEvent),
 }
 
-impl Serialize for OrchestrationV2DomainEvent {
+impl serde::ser::Serialize for OrchestrationV2DomainEvent {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        S: Serializer,
+        S: serde::Serializer,
     {
         match self {
             Self::ThreadCreated(item) => item.serialize(serializer),
             Self::ThreadArchived(item) => item.serialize(serializer),
+            Self::ThreadUnarchived(item) => item.serialize(serializer),
+            Self::ThreadDeleted(item) => item.serialize(serializer),
+            Self::ThreadSettled(item) => item.serialize(serializer),
+            Self::ThreadUnsettled(item) => item.serialize(serializer),
+            Self::ThreadSnoozed(item) => item.serialize(serializer),
+            Self::ThreadUnsnoozed(item) => item.serialize(serializer),
+            Self::ThreadPinned(item) => item.serialize(serializer),
+            Self::ThreadAutoSettleSet(item) => item.serialize(serializer),
+            Self::ThreadUnpinned(item) => item.serialize(serializer),
+            Self::ThreadPinReordered(item) => item.serialize(serializer),
+            Self::ThreadActiveReordered(item) => item.serialize(serializer),
+            Self::ThreadTagsUpdated(item) => item.serialize(serializer),
+            Self::ThreadToolOverridesUpdated(item) => item.serialize(serializer),
+            Self::ThreadVisited(item) => item.serialize(serializer),
+            Self::ThreadMarkedUnread(item) => item.serialize(serializer),
+            Self::ThreadMetadataUpdated(item) => item.serialize(serializer),
+            Self::ThreadPullRequestSynced(item) => item.serialize(serializer),
+            Self::ThreadIssueSynced(item) => item.serialize(serializer),
+            Self::ThreadRuntimeModeUpdated(item) => item.serialize(serializer),
+            Self::ThreadInteractionModeUpdated(item) => item.serialize(serializer),
+            Self::ThreadModelSelectionUpdated(item) => item.serialize(serializer),
+            Self::ThreadProviderSwitched(item) => item.serialize(serializer),
+            Self::ThreadGuestShareUpdated(item) => item.serialize(serializer),
+            Self::ThreadPullRequestLinkUpdated(item) => item.serialize(serializer),
+            Self::ThreadVisitRecorded(item) => item.serialize(serializer),
             Self::RunCreated(item) => item.serialize(serializer),
             Self::RunUpdated(item) => item.serialize(serializer),
-            Self::MessageUpdated(item) => item.serialize(serializer),
+            Self::RunBackgroundWorkCancelled(item) => item.serialize(serializer),
+            Self::RunOutputSubmitted(item) => item.serialize(serializer),
+            Self::RunAttemptCreated(item) => item.serialize(serializer),
+            Self::RunAttemptUpdated(item) => item.serialize(serializer),
+            Self::NodeUpdated(item) => item.serialize(serializer),
+            Self::SubagentUpdated(item) => item.serialize(serializer),
+            Self::ProviderSessionAttached(item) => item.serialize(serializer),
+            Self::ProviderSessionUpdated(item) => item.serialize(serializer),
+            Self::ProviderSessionDetached(item) => item.serialize(serializer),
+            Self::ProviderThreadUpdated(item) => item.serialize(serializer),
             Self::ProviderTurnUpdated(item) => item.serialize(serializer),
+            Self::RuntimeRequestUpdated(item) => item.serialize(serializer),
+            Self::MessageUpdated(item) => item.serialize(serializer),
             Self::TurnItemUpdated(item) => item.serialize(serializer),
+            Self::PlanUpdated(item) => item.serialize(serializer),
+            Self::CheckpointScopeCreated(item) => item.serialize(serializer),
             Self::CheckpointCaptured(item) => item.serialize(serializer),
-            Self::Other(map) => map.serialize(serializer),
+            Self::CheckpointRollbackRequested(item) => item.serialize(serializer),
+            Self::ContextHandoffUpdated(item) => item.serialize(serializer),
+            Self::ContextTransferCreated(item) => item.serialize(serializer),
+            Self::ContextTransferUpdated(item) => item.serialize(serializer),
         }
     }
 }
 
-impl<'de> Deserialize<'de> for OrchestrationV2DomainEvent {
+#[allow(clippy::too_many_lines)] // one arm per member; mirrors the TS union size.
+impl<'de> serde::Deserialize<'de> for OrchestrationV2DomainEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
-        D: Deserializer<'de>,
+        D: serde::Deserializer<'de>,
     {
         use serde::de::Error as _;
         let Value::Object(map) = Value::deserialize(deserializer)? else {
@@ -558,14 +768,88 @@ impl<'de> Deserialize<'de> for OrchestrationV2DomainEvent {
         let tag = map
             .get("type")
             .and_then(Value::as_str)
-            .ok_or_else(|| D::Error::custom("expected a string `type`"))?
-            .to_string();
-        match tag.as_str() {
+            .ok_or_else(|| D::Error::custom("expected a string `type`"))?;
+        match tag {
             "thread.created" => serde_json::from_value(Value::Object(map))
                 .map(Self::ThreadCreated)
                 .map_err(D::Error::custom),
             "thread.archived" => serde_json::from_value(Value::Object(map))
                 .map(Self::ThreadArchived)
+                .map_err(D::Error::custom),
+            "thread.unarchived" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadUnarchived)
+                .map_err(D::Error::custom),
+            "thread.deleted" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadDeleted)
+                .map_err(D::Error::custom),
+            "thread.settled" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadSettled)
+                .map_err(D::Error::custom),
+            "thread.unsettled" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadUnsettled)
+                .map_err(D::Error::custom),
+            "thread.snoozed" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadSnoozed)
+                .map_err(D::Error::custom),
+            "thread.unsnoozed" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadUnsnoozed)
+                .map_err(D::Error::custom),
+            "thread.pinned" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadPinned)
+                .map_err(D::Error::custom),
+            "thread.auto-settle-set" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadAutoSettleSet)
+                .map_err(D::Error::custom),
+            "thread.unpinned" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadUnpinned)
+                .map_err(D::Error::custom),
+            "thread.pin-reordered" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadPinReordered)
+                .map_err(D::Error::custom),
+            "thread.active-reordered" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadActiveReordered)
+                .map_err(D::Error::custom),
+            "thread.tags-updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadTagsUpdated)
+                .map_err(D::Error::custom),
+            "thread.tool-overrides-updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadToolOverridesUpdated)
+                .map_err(D::Error::custom),
+            "thread.visited" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadVisited)
+                .map_err(D::Error::custom),
+            "thread.marked-unread" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadMarkedUnread)
+                .map_err(D::Error::custom),
+            "thread.metadata-updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadMetadataUpdated)
+                .map_err(D::Error::custom),
+            "thread.pull-request-synced" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadPullRequestSynced)
+                .map_err(D::Error::custom),
+            "thread.issue-synced" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadIssueSynced)
+                .map_err(D::Error::custom),
+            "thread.runtime-mode-updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadRuntimeModeUpdated)
+                .map_err(D::Error::custom),
+            "thread.interaction-mode-updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadInteractionModeUpdated)
+                .map_err(D::Error::custom),
+            "thread.model-selection-updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadModelSelectionUpdated)
+                .map_err(D::Error::custom),
+            "thread.provider-switched" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadProviderSwitched)
+                .map_err(D::Error::custom),
+            "thread.guest-share-updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadGuestShareUpdated)
+                .map_err(D::Error::custom),
+            "thread.pull-request-link-updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadPullRequestLinkUpdated)
+                .map_err(D::Error::custom),
+            "thread.visit-recorded" => serde_json::from_value(Value::Object(map))
+                .map(Self::ThreadVisitRecorded)
                 .map_err(D::Error::custom),
             "run.created" => serde_json::from_value(Value::Object(map))
                 .map(Self::RunCreated)
@@ -573,19 +857,69 @@ impl<'de> Deserialize<'de> for OrchestrationV2DomainEvent {
             "run.updated" => serde_json::from_value(Value::Object(map))
                 .map(Self::RunUpdated)
                 .map_err(D::Error::custom),
-            "message.updated" => serde_json::from_value(Value::Object(map))
-                .map(Self::MessageUpdated)
+            "run.background-work-cancelled" => serde_json::from_value(Value::Object(map))
+                .map(Self::RunBackgroundWorkCancelled)
+                .map_err(D::Error::custom),
+            "run.output-submitted" => serde_json::from_value(Value::Object(map))
+                .map(Self::RunOutputSubmitted)
+                .map_err(D::Error::custom),
+            "run-attempt.created" => serde_json::from_value(Value::Object(map))
+                .map(Self::RunAttemptCreated)
+                .map_err(D::Error::custom),
+            "run-attempt.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::RunAttemptUpdated)
+                .map_err(D::Error::custom),
+            "node.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::NodeUpdated)
+                .map_err(D::Error::custom),
+            "subagent.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::SubagentUpdated)
+                .map_err(D::Error::custom),
+            "provider-session.attached" => serde_json::from_value(Value::Object(map))
+                .map(Self::ProviderSessionAttached)
+                .map_err(D::Error::custom),
+            "provider-session.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ProviderSessionUpdated)
+                .map_err(D::Error::custom),
+            "provider-session.detached" => serde_json::from_value(Value::Object(map))
+                .map(Self::ProviderSessionDetached)
+                .map_err(D::Error::custom),
+            "provider-thread.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ProviderThreadUpdated)
                 .map_err(D::Error::custom),
             "provider-turn.updated" => serde_json::from_value(Value::Object(map))
                 .map(Self::ProviderTurnUpdated)
                 .map_err(D::Error::custom),
+            "runtime-request.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::RuntimeRequestUpdated)
+                .map_err(D::Error::custom),
+            "message.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::MessageUpdated)
+                .map_err(D::Error::custom),
             "turn-item.updated" => serde_json::from_value(Value::Object(map))
                 .map(Self::TurnItemUpdated)
+                .map_err(D::Error::custom),
+            "plan.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::PlanUpdated)
+                .map_err(D::Error::custom),
+            "checkpoint-scope.created" => serde_json::from_value(Value::Object(map))
+                .map(Self::CheckpointScopeCreated)
                 .map_err(D::Error::custom),
             "checkpoint.captured" => serde_json::from_value(Value::Object(map))
                 .map(Self::CheckpointCaptured)
                 .map_err(D::Error::custom),
-            _ if DOMAIN_EVENT_TAGS.contains(&tag.as_str()) => Ok(Self::Other(map)),
+            "checkpoint.rollback-requested" => serde_json::from_value(Value::Object(map))
+                .map(Self::CheckpointRollbackRequested)
+                .map_err(D::Error::custom),
+            "context-handoff.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ContextHandoffUpdated)
+                .map_err(D::Error::custom),
+            "context-transfer.created" => serde_json::from_value(Value::Object(map))
+                .map(Self::ContextTransferCreated)
+                .map_err(D::Error::custom),
+            "context-transfer.updated" => serde_json::from_value(Value::Object(map))
+                .map(Self::ContextTransferUpdated)
+                .map_err(D::Error::custom),
             _ => Err(D::Error::custom(format!("unknown union member {tag:?}"))),
         }
     }

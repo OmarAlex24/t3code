@@ -1,15 +1,14 @@
 //! OrchestrationV2 projections (Wave 1B lane F1-06).
 
 use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::base::{GitRefName, NonNegativeInt, PositiveInt, TrimmedNonEmptyString};
 use crate::datetime::DateTimeUtc;
-use crate::forward_compat::TaggedUnion;
 use crate::ids::{
-    CheckpointId, CheckpointScopeId, CommandId, MessageId, NodeId, ProjectId, ProviderThreadId,
-    ProviderTurnId, RunAttemptId, RunId, ScheduledTaskId, ThreadId, TurnItemId,
+    CheckpointId, CommandId, MessageId, NodeId, ProjectId, ProviderThreadId, ProviderTurnId,
+    RunAttemptId, RunId, ScheduledTaskId, ThreadId,
 };
 
 /// `Schema.Literals(["user", "agent", "system"])`.
@@ -368,6 +367,405 @@ pub enum OrchestrationV2LiteralAsync {
     /// The `async` literal.
     #[serde(rename = "async")]
     Async,
+}
+
+/// `ProviderRequestKind` from `packages/contracts/src/providerPolicy.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2ProviderRequestKind {
+    /// The `command` literal.
+    #[serde(rename = "command")]
+    Command,
+    /// The `file-read` literal.
+    #[serde(rename = "file-read")]
+    FileRead,
+    /// The `file-change` literal.
+    #[serde(rename = "file-change")]
+    FileChange,
+    /// The `mcp-elicitation` literal.
+    #[serde(rename = "mcp-elicitation")]
+    McpElicitation,
+    /// The `permission` literal.
+    #[serde(rename = "permission")]
+    Permission,
+}
+
+/// `ProviderApprovalFullAccessOverride` from `packages/contracts/src/providerPolicy.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2ApprovalFullAccessOverride {
+    /// The `ask_rule` literal.
+    #[serde(rename = "ask_rule")]
+    AskRule,
+    /// The `provider_check` literal.
+    #[serde(rename = "provider_check")]
+    ProviderCheck,
+}
+
+/// `ProviderApprovalDecision` from `packages/contracts/src/providerPolicy.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2ApprovalDecision {
+    /// The `accept` literal.
+    #[serde(rename = "accept")]
+    Accept,
+    /// The `acceptForSession` literal.
+    #[serde(rename = "acceptForSession")]
+    AcceptForSession,
+    /// The `acceptAlways` literal.
+    #[serde(rename = "acceptAlways")]
+    AcceptAlways,
+    /// The `decline` literal.
+    #[serde(rename = "decline")]
+    Decline,
+    /// The `cancel` literal.
+    #[serde(rename = "cancel")]
+    Cancel,
+}
+
+/// `OrchestrationV2NotificationOutcome` from `packages/contracts/src/orchestrationV2.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2NotificationOutcome {
+    /// The `completed` literal.
+    #[serde(rename = "completed")]
+    Completed,
+    /// The `failed` literal.
+    #[serde(rename = "failed")]
+    Failed,
+    /// The `cancelled` literal.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    /// The `updated` literal.
+    #[serde(rename = "updated")]
+    Updated,
+    /// The `unknown` literal.
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+
+/// `OrchestrationV2SystemNoticeLevel` from `packages/contracts/src/orchestrationV2.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2SystemNoticeLevel {
+    /// The `info` literal.
+    #[serde(rename = "info")]
+    Info,
+    /// The `warning` literal.
+    #[serde(rename = "warning")]
+    Warning,
+    /// The `error` literal.
+    #[serde(rename = "error")]
+    Error,
+}
+
+/// `OrchestrationV2SecretRequestStatus` from `packages/contracts/src/orchestrationV2.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2SecretRequestStatus {
+    /// The `pending` literal.
+    #[serde(rename = "pending")]
+    Pending,
+    /// The `saved` literal.
+    #[serde(rename = "saved")]
+    Saved,
+    /// The `declined` literal.
+    #[serde(rename = "declined")]
+    Declined,
+    /// The `cancelled` literal.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+
+/// `OrchestrationV2SecretRequestDelivery` from `packages/contracts/src/orchestrationV2.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2SecretRequestDelivery {
+    /// The `file` literal.
+    #[serde(rename = "file")]
+    File,
+}
+
+/// `OrchestrationV2LinkRequestStatus` from `packages/contracts/src/orchestrationV2.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2LinkRequestStatus {
+    /// The `pending` literal.
+    #[serde(rename = "pending")]
+    Pending,
+    /// The `linked` literal.
+    #[serde(rename = "linked")]
+    Linked,
+    /// The `declined` literal.
+    #[serde(rename = "declined")]
+    Declined,
+    /// The `cancelled` literal.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    /// The `failed` literal.
+    #[serde(rename = "failed")]
+    Failed,
+}
+
+/// `OrchestrationV2HandoffRequestStatus` from `packages/contracts/src/orchestrationV2.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2HandoffRequestStatus {
+    /// The `pending` literal.
+    #[serde(rename = "pending")]
+    Pending,
+    /// The `accepted` literal.
+    #[serde(rename = "accepted")]
+    Accepted,
+    /// The `declined` literal.
+    #[serde(rename = "declined")]
+    Declined,
+    /// The `cancelled` literal.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+
+/// `AgentFeedbackRequestStatus` from `packages/contracts/src/agentFeedback.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2AgentFeedbackRequestStatus {
+    /// The `pending` literal.
+    #[serde(rename = "pending")]
+    Pending,
+    /// The `sent` literal.
+    #[serde(rename = "sent")]
+    Sent,
+    /// The `declined` literal.
+    #[serde(rename = "declined")]
+    Declined,
+    /// The `cancelled` literal.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+
+/// The `strategy` literal set of the `handoff` turn item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2HandoffStrategy {
+    /// The `delta_since_target_last_seen` literal.
+    #[serde(rename = "delta_since_target_last_seen")]
+    DeltaSinceTargetLastSeen,
+    /// The `fork_delta_summary` literal.
+    #[serde(rename = "fork_delta_summary")]
+    ForkDeltaSummary,
+    /// The `full_thread_summary` literal.
+    #[serde(rename = "full_thread_summary")]
+    FullThreadSummary,
+    /// The `checkpoint_summary` literal.
+    #[serde(rename = "checkpoint_summary")]
+    CheckpointSummary,
+    /// The `manual_context` literal.
+    #[serde(rename = "manual_context")]
+    ManualContext,
+}
+
+/// `Schema.Literals(["always", "settled_only"])` of the delegated-task completion wake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2CompletionWake {
+    /// The `always` literal.
+    #[serde(rename = "always")]
+    Always,
+    /// The `settled_only` literal.
+    SettledOnly,
+}
+
+/// The `origin` literal set of the `subagent` turn item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2SubagentOrigin {
+    /// The `provider_native` literal.
+    #[serde(rename = "provider_native")]
+    ProviderNative,
+    /// The `app_owned` literal.
+    #[serde(rename = "app_owned")]
+    AppOwned,
+}
+
+/// The optional `responseMode` literal of the `user_input_request` turn item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2UserInputResponseMode {
+    /// The `message` literal.
+    #[serde(rename = "message")]
+    Message,
+}
+
+/// `Schema.Literal("always")` of the `command_execution` completion wake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2LiteralAlways {
+    /// The `always` literal.
+    #[serde(rename = "always")]
+    Always,
+}
+
+/// `ThreadPullRequestLinkSource` from `packages/contracts/src/threadPullRequest.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2ThreadPullRequestLinkSource {
+    /// The `manual` literal.
+    #[serde(rename = "manual")]
+    Manual,
+    /// The `created` literal.
+    #[serde(rename = "created")]
+    Created,
+    /// The `agent` literal.
+    #[serde(rename = "agent")]
+    Agent,
+    /// The `stack` literal.
+    #[serde(rename = "stack")]
+    Stack,
+    /// The `stack-dismissed` literal.
+    #[serde(rename = "stack-dismissed")]
+    StackDismissed,
+}
+
+/// `ThreadIssueLinkSource` from `packages/contracts/src/issue.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2ThreadIssueLinkSource {
+    /// The `manual` literal.
+    #[serde(rename = "manual")]
+    Manual,
+    /// The `agent` literal.
+    #[serde(rename = "agent")]
+    Agent,
+}
+
+/// `PullRequestWatchUntil` from `packages/contracts/src/threadPullRequest.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2PullRequestWatchUntil {
+    /// The `checks` literal.
+    #[serde(rename = "checks")]
+    Checks,
+    /// The `merged` literal.
+    #[serde(rename = "merged")]
+    Merged,
+}
+
+/// The `phase` literal set of `prepared-run.progress`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2PreparedRunPhase {
+    /// The `worktree` literal.
+    #[serde(rename = "worktree")]
+    Worktree,
+    /// The `setup` literal.
+    #[serde(rename = "setup")]
+    Setup,
+}
+
+/// The `status` literal set of `OrchestrationV2ProviderSession`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2ProviderSessionStatus {
+    /// The `starting` literal.
+    #[serde(rename = "starting")]
+    Starting,
+    /// The `ready` literal.
+    #[serde(rename = "ready")]
+    Ready,
+    /// The `running` literal.
+    #[serde(rename = "running")]
+    Running,
+    /// The `waiting` literal.
+    #[serde(rename = "waiting")]
+    Waiting,
+    /// The `stopped` literal.
+    #[serde(rename = "stopped")]
+    Stopped,
+    /// The `error` literal.
+    #[serde(rename = "error")]
+    Error,
+}
+
+/// The `status` literal set of `OrchestrationV2ProviderThread`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2ProviderThreadStatus {
+    /// The `not_loaded` literal.
+    #[serde(rename = "not_loaded")]
+    NotLoaded,
+    /// The `idle` literal.
+    #[serde(rename = "idle")]
+    Idle,
+    /// The `active` literal.
+    #[serde(rename = "active")]
+    Active,
+    /// The `archived` literal.
+    #[serde(rename = "archived")]
+    Archived,
+    /// The `closed` literal.
+    #[serde(rename = "closed")]
+    Closed,
+    /// The `error` literal.
+    #[serde(rename = "error")]
+    Error,
+}
+
+/// The `reason` literal of `thread.unsettle` and `thread.unsnooze`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrchestrationV2UserReason {
+    /// The `user` literal.
+    #[serde(rename = "user")]
+    User,
+}
+
+/// `IssueTrackerKind` from `packages/contracts/src/issue.ts`: a trimmed non-empty string of at
+/// most 64 JS characters matching `^[a-z][a-z0-9-]*$`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct IssueTrackerKind(String);
+
+impl IssueTrackerKind {
+    /// The wrapped, trimmed tracker kind.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for IssueTrackerKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        let trimmed = crate::js::js_trim(&raw);
+        if trimmed.is_empty() || crate::js::js_length(trimmed) > 64 {
+            return Err(serde::de::Error::custom(
+                "expected a non-blank issue tracker kind of at most 64 characters",
+            ));
+        }
+        let mut chars = trimmed.chars();
+        let valid = chars.next().is_some_and(|first| first.is_ascii_lowercase())
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !valid {
+            return Err(serde::de::Error::custom(
+                "expected an issue tracker kind matching /^[a-z][a-z0-9-]*$/",
+            ));
+        }
+        Ok(Self(trimmed.to_string()))
+    }
+}
+
+/// `ThreadTag` from `packages/contracts/src/threadTags.ts`: a trimmed non-empty string of at
+/// most 64 JS characters with no control characters.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct ThreadTag(String);
+
+impl ThreadTag {
+    /// The wrapped, trimmed tag.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for ThreadTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        let trimmed = crate::js::js_trim(&raw);
+        if trimmed.is_empty() || crate::js::js_length(trimmed) > 64 {
+            return Err(serde::de::Error::custom(
+                "expected a non-blank thread tag of at most 64 characters",
+            ));
+        }
+        if trimmed.chars().any(char::is_control) {
+            return Err(serde::de::Error::custom(
+                "expected a thread tag that is a single line of text",
+            ));
+        }
+        Ok(Self(trimmed.to_string()))
+    }
 }
 
 pub use crate::ids::{ProviderDriverKind, ProviderInstanceId};
@@ -1647,685 +2045,11 @@ pub struct OrchestrationV2ThreadShell {
     pub deleted_at: Option<DateTimeUtc>,
 }
 
-/// The `user_message` member of `OrchestrationV2TurnItem`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UserMessageItem {
-    /// Wire-only cursor for collapsed work; persisted items keep their complete history.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub deferred_work: Option<Map<String, Value>>,
-    /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_non_execution_kind: Option<Option<String>>,
-    /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_surface: Option<Option<OrchestrationV2ToolActivitySurface>>,
-    /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_icon: Option<Option<Map<String, Value>>>,
-    /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_source: Option<Option<Map<String, Value>>>,
-    /// The turn item id.
-    pub id: TurnItemId,
-    /// The thread that holds the item.
-    pub thread_id: ThreadId,
-    /// The run that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub run_id: Option<RunId>,
-    /// The node that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub node_id: Option<NodeId>,
-    /// The provider thread that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    /// The provider turn that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    /// The native item reference, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub native_item_ref: Option<Map<String, Value>>,
-    /// The parent item id, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub parent_item_id: Option<TurnItemId>,
-    /// The item ordinal within the node.
-    pub ordinal: NonNegativeInt,
-    /// The item status.
-    pub status: OrchestrationV2TurnItemStatus,
-    /// The item title, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub title: Option<String>,
-    /// The item start instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub started_at: Option<DateTimeUtc>,
-    /// The item completion instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub completed_at: Option<DateTimeUtc>,
-    /// The last update instant.
-    pub updated_at: DateTimeUtc,
-    /// The actor that authored the message.
-    pub created_by: OrchestrationV2Actor,
-    /// The surface that authored the message.
-    pub creation_source: OrchestrationV2CreationSource,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: UserMessageTag,
-    /// The message id.
-    pub message_id: MessageId,
-    /// The scheduled task that produced the message.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub scheduled_task_id: Option<Option<ScheduledTaskId>>,
-    /// The thread that sent this message on behalf of the user.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub sender_thread_id: Option<Option<ThreadId>>,
-    /// The linked sender identity, when known.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub linked_sender: Option<Option<Map<String, Value>>>,
-    /// The idle compaction that produced the message.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub idle_compaction: Option<Option<OrchestrationV2IdleCompaction>>,
-    /// The message is the script a provider-native workflow run executes, not prose.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub workflow_script: Option<Option<bool>>,
-    /// Starts a new provider conversation without the thread's earlier context.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub fresh_context: Option<Option<bool>>,
-    /// The input intent of the message.
-    pub input_intent: OrchestrationV2UserMessageInputIntent,
-    /// The message text.
-    pub text: String,
-    /// Same as the text of message `messageId`.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub text_omitted: Option<OrchestrationV2LiteralTrue>,
-    /// The message context.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub context: Option<Option<Map<String, Value>>>,
-    /// The message attachments.
-    pub attachments: Vec<Value>,
-    /// The model switch, when this message switched models.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub model_switch: Option<Option<Map<String, Value>>>,
-}
-
-/// The `assistant_message` member of `OrchestrationV2TurnItem`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AssistantMessageItem {
-    /// Wire-only cursor for collapsed work; persisted items keep their complete history.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub deferred_work: Option<Map<String, Value>>,
-    /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_non_execution_kind: Option<Option<String>>,
-    /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_surface: Option<Option<OrchestrationV2ToolActivitySurface>>,
-    /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_icon: Option<Option<Map<String, Value>>>,
-    /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_source: Option<Option<Map<String, Value>>>,
-    /// The turn item id.
-    pub id: TurnItemId,
-    /// The thread that holds the item.
-    pub thread_id: ThreadId,
-    /// The run that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub run_id: Option<RunId>,
-    /// The node that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub node_id: Option<NodeId>,
-    /// The provider thread that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    /// The provider turn that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    /// The native item reference, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub native_item_ref: Option<Map<String, Value>>,
-    /// The parent item id, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub parent_item_id: Option<TurnItemId>,
-    /// The item ordinal within the node.
-    pub ordinal: NonNegativeInt,
-    /// The item status.
-    pub status: OrchestrationV2TurnItemStatus,
-    /// The item title, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub title: Option<String>,
-    /// The item start instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub started_at: Option<DateTimeUtc>,
-    /// The item completion instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub completed_at: Option<DateTimeUtc>,
-    /// The last update instant.
-    pub updated_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: AssistantMessageTag,
-    /// The assistant message phase.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub phase: Option<Option<OrchestrationV2AssistantMessagePhase>>,
-    /// The provider sent this mid-turn, apart from the turn's answer.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub delivery: Option<Option<OrchestrationV2LiteralAsync>>,
-    /// The message id.
-    pub message_id: MessageId,
-    /// The message text.
-    pub text: String,
-    /// Same as the text of message `messageId`.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub text_omitted: Option<OrchestrationV2LiteralTrue>,
-    /// The message attachments.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub attachments: Option<Option<Vec<Value>>>,
-    /// Whether the message is still streaming.
-    pub streaming: bool,
-}
-
-/// The `reasoning` member of `OrchestrationV2TurnItem`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReasoningItem {
-    /// Wire-only cursor for collapsed work; persisted items keep their complete history.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub deferred_work: Option<Map<String, Value>>,
-    /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_non_execution_kind: Option<Option<String>>,
-    /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_surface: Option<Option<OrchestrationV2ToolActivitySurface>>,
-    /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_icon: Option<Option<Map<String, Value>>>,
-    /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_source: Option<Option<Map<String, Value>>>,
-    /// The turn item id.
-    pub id: TurnItemId,
-    /// The thread that holds the item.
-    pub thread_id: ThreadId,
-    /// The run that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub run_id: Option<RunId>,
-    /// The node that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub node_id: Option<NodeId>,
-    /// The provider thread that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    /// The provider turn that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    /// The native item reference, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub native_item_ref: Option<Map<String, Value>>,
-    /// The parent item id, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub parent_item_id: Option<TurnItemId>,
-    /// The item ordinal within the node.
-    pub ordinal: NonNegativeInt,
-    /// The item status.
-    pub status: OrchestrationV2TurnItemStatus,
-    /// The item title, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub title: Option<String>,
-    /// The item start instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub started_at: Option<DateTimeUtc>,
-    /// The item completion instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub completed_at: Option<DateTimeUtc>,
-    /// The last update instant.
-    pub updated_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: ReasoningTag,
-    /// The reasoning text.
-    pub text: String,
-    /// Whether the reasoning is still streaming.
-    pub streaming: bool,
-}
-
-/// The `checkpoint` member of `OrchestrationV2TurnItem`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CheckpointItem {
-    /// Wire-only cursor for collapsed work; persisted items keep their complete history.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub deferred_work: Option<Map<String, Value>>,
-    /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_non_execution_kind: Option<Option<String>>,
-    /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_surface: Option<Option<OrchestrationV2ToolActivitySurface>>,
-    /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_icon: Option<Option<Map<String, Value>>>,
-    /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_source: Option<Option<Map<String, Value>>>,
-    /// The turn item id.
-    pub id: TurnItemId,
-    /// The thread that holds the item.
-    pub thread_id: ThreadId,
-    /// The run that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub run_id: Option<RunId>,
-    /// The node that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub node_id: Option<NodeId>,
-    /// The provider thread that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    /// The provider turn that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    /// The native item reference, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub native_item_ref: Option<Map<String, Value>>,
-    /// The parent item id, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub parent_item_id: Option<TurnItemId>,
-    /// The item ordinal within the node.
-    pub ordinal: NonNegativeInt,
-    /// The item status.
-    pub status: OrchestrationV2TurnItemStatus,
-    /// The item title, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub title: Option<String>,
-    /// The item start instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub started_at: Option<DateTimeUtc>,
-    /// The item completion instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub completed_at: Option<DateTimeUtc>,
-    /// The last update instant.
-    pub updated_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: CheckpointTag,
-    /// The checkpoint id.
-    pub checkpoint_id: CheckpointId,
-    /// The checkpoint scope id.
-    pub scope_id: CheckpointScopeId,
-    /// The checkpoint files.
-    pub files: Vec<super::snapshots::OrchestrationV2CheckpointFileSummary>,
-    /// Sent only when the wire carries a prefix of `files`; the totals cover the full list.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub files_total: Option<Map<String, Value>>,
-    /// Same as the files of checkpoint `checkpointId`.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub files_omitted: Option<OrchestrationV2LiteralTrue>,
-}
-
-/// The `error` member of `OrchestrationV2TurnItem`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ErrorItem {
-    /// Wire-only cursor for collapsed work; persisted items keep their complete history.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub deferred_work: Option<Map<String, Value>>,
-    /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_non_execution_kind: Option<Option<String>>,
-    /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_surface: Option<Option<OrchestrationV2ToolActivitySurface>>,
-    /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_icon: Option<Option<Map<String, Value>>>,
-    /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub tool_source: Option<Option<Map<String, Value>>>,
-    /// The turn item id.
-    pub id: TurnItemId,
-    /// The thread that holds the item.
-    pub thread_id: ThreadId,
-    /// The run that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub run_id: Option<RunId>,
-    /// The node that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub node_id: Option<NodeId>,
-    /// The provider thread that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    /// The provider turn that produced the item, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    /// The native item reference, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub native_item_ref: Option<Map<String, Value>>,
-    /// The parent item id, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub parent_item_id: Option<TurnItemId>,
-    /// The item ordinal within the node.
-    pub ordinal: NonNegativeInt,
-    /// The item status.
-    pub status: OrchestrationV2TurnItemStatus,
-    /// The item title, when any.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub title: Option<String>,
-    /// The item start instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub started_at: Option<DateTimeUtc>,
-    /// The item completion instant.
-    #[serde(with = "crate::forward_compat::required_nullable")]
-    pub completed_at: Option<DateTimeUtc>,
-    /// The last update instant.
-    pub updated_at: DateTimeUtc,
-    /// The member tag.
-    #[serde(rename = "type")]
-    pub kind: ErrorTag,
-    /// The provider failure record.
-    pub failure: Map<String, Value>,
-    /// The retry record, when the error is retryable.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub retry: Option<Option<Map<String, Value>>>,
-}
-
-macro_rules! union_tag {
-    ($name:ident, $tag:literal) => {
-        #[doc = concat!("The `", $tag, "` member tag; only that literal decodes.")]
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-        pub enum $name {
-            /// The single member tag.
-            #[serde(rename = $tag)]
-            Tag,
-        }
-    };
-}
-
-union_tag!(UserMessageTag, "user_message");
-union_tag!(AssistantMessageTag, "assistant_message");
-union_tag!(ReasoningTag, "reasoning");
-union_tag!(CheckpointTag, "checkpoint");
-union_tag!(ErrorTag, "error");
-
-/// Every `type` tag of `OrchestrationV2TurnItem` in TS declaration order.
-pub const TURN_ITEM_TAGS: &[&str] = &[
-    "notification",
-    "user_message",
-    "assistant_message",
-    "reasoning",
-    "proposed_plan",
-    "todo_list",
-    "user_input_request",
-    "file_change",
-    "command_execution",
-    "file_search",
-    "web_search",
-    "approval_request",
-    "checkpoint",
-    "run_interrupt_request",
-    "run_interrupt_result",
-    "system_notice",
-    "error",
-    "compaction",
-    "handoff",
-    "fork",
-    "thread_created",
-    "secret_request",
-    "link_request",
-    "feedback_request",
-    "handoff_request",
-    "subagent",
-    "dynamic_tool",
-];
-
-/// `OrchestrationV2TurnItem`: the typed members plus every other listed tag kept opaque.
-#[derive(Debug, Clone, PartialEq)]
-pub enum OrchestrationV2TurnItem {
-    /// The `user_message` member.
-    UserMessage(UserMessageItem),
-    /// The `assistant_message` member.
-    AssistantMessage(AssistantMessageItem),
-    /// The `reasoning` member.
-    Reasoning(ReasoningItem),
-    /// The `checkpoint` member.
-    Checkpoint(CheckpointItem),
-    /// The `error` member.
-    Error(ErrorItem),
-    /// A known tag this build does not type, kept as the raw object.
-    Other(Map<String, Value>),
-}
-
-impl Serialize for OrchestrationV2TurnItem {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match self {
-            Self::UserMessage(item) => item.serialize(serializer),
-            Self::AssistantMessage(item) => item.serialize(serializer),
-            Self::Reasoning(item) => item.serialize(serializer),
-            Self::Checkpoint(item) => item.serialize(serializer),
-            Self::Error(item) => item.serialize(serializer),
-            Self::Other(map) => map.serialize(serializer),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for OrchestrationV2TurnItem {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let Value::Object(map) = Value::deserialize(deserializer)? else {
-            return Err(D::Error::custom("expected an object with a string `type`"));
-        };
-        let tag = map
-            .get("type")
-            .and_then(Value::as_str)
-            .ok_or_else(|| D::Error::custom("expected a string `type`"))?
-            .to_string();
-        match tag.as_str() {
-            "user_message" => serde_json::from_value(Value::Object(map))
-                .map(Self::UserMessage)
-                .map_err(D::Error::custom),
-            "assistant_message" => serde_json::from_value(Value::Object(map))
-                .map(Self::AssistantMessage)
-                .map_err(D::Error::custom),
-            "reasoning" => serde_json::from_value(Value::Object(map))
-                .map(Self::Reasoning)
-                .map_err(D::Error::custom),
-            "checkpoint" => serde_json::from_value(Value::Object(map))
-                .map(Self::Checkpoint)
-                .map_err(D::Error::custom),
-            "error" => serde_json::from_value(Value::Object(map))
-                .map(Self::Error)
-                .map_err(D::Error::custom),
-            _ if TURN_ITEM_TAGS.contains(&tag.as_str()) => Ok(Self::Other(map)),
-            _ => Err(D::Error::custom(format!("unknown union member {tag:?}"))),
-        }
-    }
-}
-
-impl TaggedUnion for OrchestrationV2TurnItem {
-    const TAG_KEY: &'static str = "type";
-
-    fn is_known_tag(tag: &str) -> bool {
-        TURN_ITEM_TAGS.contains(&tag)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{
-        OrchestrationV2ThreadOpenPick, OrchestrationV2ThreadOpens, OrchestrationV2TurnItem,
-    };
+    use super::{OrchestrationV2ThreadOpenPick, OrchestrationV2ThreadOpens};
     use crate::orchestration_v2::snapshots::OrchestrationV2ThreadProjection;
 
     /// Probe applying the same lenient codec as the thread `opens` fields.
@@ -2434,12 +2158,12 @@ mod tests {
             known,
             "unknown-tag item dropped while the {known} known items decode"
         );
-        assert!(
-            projection
-                .turn_items
-                .iter()
-                .all(|item| !matches!(item, OrchestrationV2TurnItem::Other(map)
-                if map.get("type").and_then(Value::as_str) == Some("future_item")))
-        );
+        assert!(projection.turn_items.iter().all(|item| {
+            serde_json::to_value(item)
+                .expect("item encodes")
+                .get("type")
+                .and_then(Value::as_str)
+                != Some("future_item")
+        }));
     }
 }
