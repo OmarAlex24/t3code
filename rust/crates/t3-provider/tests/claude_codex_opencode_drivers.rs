@@ -30,21 +30,12 @@ fn mock_agent() -> PathBuf {
 /// The drivers prepend their real binary's subcommand/flags (`claude -p ...`, `codex app-server`)
 /// before `config.args`, so the tests spawn a tiny wrapper that execs the mock with the original
 /// arguments; the mock skips everything before its mode argument.
-fn mock_wrapper(dir: &Path) -> PathBuf {
-    let wrapper = dir.join("mock_wrapper.sh");
-    std::fs::write(
-        &wrapper,
-        format!(
-            "#!/bin/sh\nexec node \"{}\" \"$@\"\n",
-            mock_agent().to_string_lossy()
-        ),
-    )
-    .expect("wrapper writes");
-    let _ = std::fs::set_permissions(
-        &wrapper,
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    );
-    wrapper
+/// The committed `support/claude_codex_mock.sh` launcher for the node mock.
+fn mock_wrapper(_dir: &Path) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("support")
+        .join("claude_codex_mock.sh")
 }
 
 fn fixture(scenario: &str, file: &str) -> PathBuf {

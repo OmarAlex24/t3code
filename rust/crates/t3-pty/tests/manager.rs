@@ -447,11 +447,13 @@ impl Drop for PidGuard {
     }
 }
 
-/// The number a `LABEL123` line carries, read from the first line whose suffix is all digits.
-/// The typed line echoes the label with a `$` in it, so a suffix search would miss the real one.
+/// The number a `LABEL123` line carries, read from the first line whose last label is followed
+/// by digits only. The typed line echoes the label with a `$` after it, and output that lands
+/// after a redrawn prompt shares its line, so neither a prefix nor the first label is enough.
 fn job_pid(history: &str, label: &str) -> Option<i64> {
     history.lines().find_map(|line| {
-        let digits = line.trim().strip_prefix(label)?;
+        let line = line.trim();
+        let digits = &line[line.rfind(label)? + label.len()..];
         if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
             return None;
         }

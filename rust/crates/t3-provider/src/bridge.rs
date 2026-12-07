@@ -129,6 +129,8 @@ impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
         if let Ok(mut tasks) = self.tasks.lock() {
             tasks.abort_all();
         }
+        // An aborted task drops its interrupt guard only when the runtime next polls it.
+        recover(self.interrupts.lock()).clear();
     }
 
     /// Delays the replay driver's chunks, so interrupt tests can land mid-stream.
