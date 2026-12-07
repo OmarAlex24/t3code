@@ -119,6 +119,7 @@ mod tests {
             config: crate::handlers::build_server_config(&inputs).expect("server config"),
             paths: crate::bootstrap::derive_server_paths(dir.path()),
             desktop_readiness_secret: secret.map(str::to_owned),
+            shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
         })
     }
 

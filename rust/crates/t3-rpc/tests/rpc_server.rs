@@ -730,12 +730,12 @@ async fn unknown_tag_and_unserved_method_die() {
 
     send_text(
         &mut ws,
-        "{\"_tag\":\"Request\",\"id\":\"2\",\"tag\":\"projects.mutate\",\"payload\":{},\"headers\":[]}",
+        "{\"_tag\":\"Request\",\"id\":\"2\",\"tag\":\"assets.createUrl\",\"payload\":{},\"headers\":[]}",
     )
     .await;
     assert_eq!(
         recv_json(&mut ws).await,
-        json!({"_tag": "Exit", "requestId": "2", "exit": {"_tag": "Failure", "cause": [{"_tag": "Die", "defect": "RPC method projects.mutate is not served by this server yet."}]}}),
+        json!({"_tag": "Exit", "requestId": "2", "exit": {"_tag": "Failure", "cause": [{"_tag": "Die", "defect": "RPC method assets.createUrl is not served by this server yet."}]}}),
         "payload-dependent method"
     );
 }

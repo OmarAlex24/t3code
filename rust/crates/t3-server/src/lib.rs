@@ -1,14 +1,16 @@
 //! The `t3-server` binary's library: startup, bootstrap, HTTP routes and live RPC handlers.
 
+pub mod auth;
 pub mod bootstrap;
 pub mod handlers;
 pub mod http;
+pub mod shell_bus;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use t3_contracts::desktop_bootstrap::DesktopBackendBootstrapMode;
-use t3_rpc::auth::{AuthConfig, AuthStore};
+use t3_rpc::auth::AuthConfig;
 use t3_rpc::ws::RpcState;
 use t3_sqlite::error::SqliteError;
 use t3_sqlite::pool::SqlitePool;
@@ -125,18 +127,22 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
         desktop_readiness_secret: envelope
             .as_ref()
             .and_then(|envelope| envelope.desktop_readiness_secret.clone()),
+        shell_bus: Arc::new(shell_bus::ShellBus::new()),
     });
     let rpc = RpcState {
         auth: Arc::new(
-            AuthStore::new(AuthConfig {
-                desktop_bootstrap_token: envelope
-                    .as_ref()
-                    .map(|envelope| envelope.desktop_bootstrap_token.clone()),
-                desktop_bootstrap_secret: envelope
-                    .as_ref()
-                    .and_then(|envelope| envelope.desktop_bootstrap_secret.clone()),
-            })
-            .map_err(|cause| startup("create the auth store", cause))?,
+            auth::open_auth_store(
+                &ctx.paths,
+                AuthConfig {
+                    desktop_bootstrap_token: envelope
+                        .as_ref()
+                        .map(|envelope| envelope.desktop_bootstrap_token.clone()),
+                    desktop_bootstrap_secret: envelope
+                        .as_ref()
+                        .and_then(|envelope| envelope.desktop_bootstrap_secret.clone()),
+                },
+            )
+            .map_err(|cause| startup("open the auth store", cause))?,
         ),
         router: Arc::new(rpc_router(&ctx)),
     };

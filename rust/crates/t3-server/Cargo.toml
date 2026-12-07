@@ -15,6 +15,7 @@ t3-contracts.workspace = true
 t3-shared.workspace = true
 t3-sqlite.workspace = true
 t3-rpc.workspace = true
+t3-orchestrator.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

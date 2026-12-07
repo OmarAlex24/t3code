@@ -13,12 +13,14 @@ t3-sqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+# The EffectWorker loop sleeps between claims and awaits its async executor.
+tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
 rusqlite.workspace = true
 regex.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "time", "macros", "test-util"] }
 t3-parity-harness.workspace = true
 tempfile.workspace = true
 

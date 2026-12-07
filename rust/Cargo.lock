@@ -1309,6 +1309,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "t3-git"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "hex",
+ "serde_json",
+ "sha2",
+ "t3-parity-harness",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "t3-orchestrator"
 version = "0.0.0"
 dependencies = [
@@ -1372,6 +1385,7 @@ dependencies = [
  "serde",
  "serde_json",
  "t3-contracts",
+ "t3-orchestrator",
  "t3-rpc",
  "t3-shared",
  "t3-sqlite",

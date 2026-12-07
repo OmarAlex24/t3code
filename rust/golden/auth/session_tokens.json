@@ -1,0 +1,147 @@
+{
+  "generatedBy": "rust/scripts/export-wave2b-goldens.ts",
+  "sources": {
+    "apps/server/src/auth/PayloadSigner.ts": "b6aef32482635278cc15e0b92f3ab9ad3f308f4489962f0cae9fa69a4dffa03b",
+    "apps/server/src/auth/SessionStore.ts": "ae577588bc3f894b5eae4f79693b34125a2dfae80a59c041c371c168c081eb6a",
+    "apps/server/src/auth/ServerSecretStore.ts": "c25b6d8bb46d55321eb8b79e09aa4a857596d3c6e36ea749bd8647dc4d05a884"
+  },
+  "notes": [
+    "secretHex is the 32-byte server-signing-key. signatures and verify come from the real PayloadSigner.fromSecret (HMAC-SHA256, unpadded base64url).",
+    "sessionTokens / webSocketTokens are `${base64url(JSON.stringify(claims))}.${sign(payload)}`, the format SessionStore.signClaims and issueWebSocketToken produce; claims keep the SessionClaims / WebSocketClaims field order (v, kind, sid, sub, scopes, method, jkt, rtc, plk, rnw, iat, exp)."
+  ],
+  "secretHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "signatures": [
+    {
+      "payload": "",
+      "signature": "04tCCW2A9F-Ca0Sp1WB95ySWpBXT9KGoyI47udqNwcs"
+    },
+    {
+      "payload": "hello",
+      "signature": "U8QCcqcMFcpO4K9N8fFV_WxB4AziMH2Jh-zUuzan6ZA"
+    },
+    {
+      "payload": "eyJ2IjoxfQ",
+      "signature": "A4tPmmA-ByyRns--MUYCN7rJfx2uefdw7PvtZ8pXKZs"
+    },
+    {
+      "payload": "ünïcödé ✓",
+      "signature": "Df0cTOjAuw9jlu0zgt33iOpmNTK9mfmDA8UdLVl3AyQ"
+    },
+    {
+      "payload": "a.b.c",
+      "signature": "fUe0P4mEmsGfESkbw9lX5DGqV7XpKvcrgWi58k4L4gw"
+    }
+  ],
+  "verify": [
+    {
+      "payload": "hello",
+      "signature": "U8QCcqcMFcpO4K9N8fFV_WxB4AziMH2Jh-zUuzan6ZA",
+      "valid": true
+    },
+    {
+      "payload": "hello!",
+      "signature": "U8QCcqcMFcpO4K9N8fFV_WxB4AziMH2Jh-zUuzan6ZA",
+      "valid": false
+    },
+    {
+      "payload": "hello",
+      "signature": "U8QCcqcMFcpO4K9N8fFV_WxB4AziMH2Jh-zUuzan6Z",
+      "valid": false
+    },
+    {
+      "payload": "hello",
+      "signature": "U8QCcqcMFcpO4K9N8fFV_WxB4AziMH2Jh-zUuzan6ZA=",
+      "valid": true
+    },
+    {
+      "payload": "hello",
+      "signature": "!!!",
+      "valid": false
+    },
+    {
+      "payload": "hello",
+      "signature": "",
+      "valid": false
+    }
+  ],
+  "sessionTokens": [
+    {
+      "name": "bearer desktop bootstrap",
+      "claims": {
+        "v": 1,
+        "kind": "session",
+        "sid": "11111111-1111-4111-8111-111111111111",
+        "sub": "desktop-bootstrap",
+        "scopes": [
+          "orchestration:read",
+          "orchestration:operate"
+        ],
+        "method": "bearer-access-token",
+        "iat": 1767225600000,
+        "exp": 1769817600000
+      },
+      "token": "eyJ2IjoxLCJraW5kIjoic2Vzc2lvbiIsInNpZCI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsInN1YiI6ImRlc2t0b3AtYm9vdHN0cmFwIiwic2NvcGVzIjpbIm9yY2hlc3RyYXRpb246cmVhZCIsIm9yY2hlc3RyYXRpb246b3BlcmF0ZSJdLCJtZXRob2QiOiJiZWFyZXItYWNjZXNzLXRva2VuIiwiaWF0IjoxNzY3MjI1NjAwMDAwLCJleHAiOjE3Njk4MTc2MDAwMDB9.vL6V6tH9MF54enLhO9uC9hSER6DrhL4R82GaR_Ni-ks"
+    },
+    {
+      "name": "browser cookie with every optional claim",
+      "claims": {
+        "v": 2,
+        "kind": "session",
+        "sid": "22222222-2222-4222-8222-222222222222",
+        "sub": "browser",
+        "scopes": [
+          "orchestration:read"
+        ],
+        "method": "browser-session-cookie",
+        "jkt": "thumbprint-abc",
+        "rtc": "approval-required",
+        "plk": 1,
+        "rnw": 1,
+        "iat": 1767225600000,
+        "exp": 1767312000000
+      },
+      "token": "eyJ2IjoyLCJraW5kIjoic2Vzc2lvbiIsInNpZCI6IjIyMjIyMjIyLTIyMjItNDIyMi04MjIyLTIyMjIyMjIyMjIyMiIsInN1YiI6ImJyb3dzZXIiLCJzY29wZXMiOlsib3JjaGVzdHJhdGlvbjpyZWFkIl0sIm1ldGhvZCI6ImJyb3dzZXItc2Vzc2lvbi1jb29raWUiLCJqa3QiOiJ0aHVtYnByaW50LWFiYyIsInJ0YyI6ImFwcHJvdmFsLXJlcXVpcmVkIiwicGxrIjoxLCJybnciOjEsImlhdCI6MTc2NzIyNTYwMDAwMCwiZXhwIjoxNzY3MzEyMDAwMDAwfQ.bsd1AZekH2zwH6AS9_8zwkeNDYbwpTJC55zMnAkbuxw"
+    },
+    {
+      "name": "dpop token, unicode subject",
+      "claims": {
+        "v": 1,
+        "kind": "session",
+        "sid": "33333333-3333-4333-8333-333333333333",
+        "sub": "Pareja ✓ iPhone",
+        "scopes": [],
+        "method": "dpop-access-token",
+        "jkt": "dpop-thumb",
+        "iat": 1767225600000,
+        "exp": 1767225601000
+      },
+      "token": "eyJ2IjoxLCJraW5kIjoic2Vzc2lvbiIsInNpZCI6IjMzMzMzMzMzLTMzMzMtNDMzMy04MzMzLTMzMzMzMzMzMzMzMyIsInN1YiI6IlBhcmVqYSDinJMgaVBob25lIiwic2NvcGVzIjpbXSwibWV0aG9kIjoiZHBvcC1hY2Nlc3MtdG9rZW4iLCJqa3QiOiJkcG9wLXRodW1iIiwiaWF0IjoxNzY3MjI1NjAwMDAwLCJleHAiOjE3NjcyMjU2MDEwMDB9.SFzDJIAUzGHiYGoDMXZykTcMj1Y6BsjgOGlPJ7iYtns"
+    }
+  ],
+  "webSocketTokens": [
+    {
+      "name": "websocket ticket",
+      "claims": {
+        "v": 1,
+        "kind": "websocket",
+        "sid": "11111111-1111-4111-8111-111111111111",
+        "iat": 1767225600000,
+        "exp": 1767225900000
+      },
+      "token": "eyJ2IjoxLCJraW5kIjoid2Vic29ja2V0Iiwic2lkIjoiMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExIiwiaWF0IjoxNzY3MjI1NjAwMDAwLCJleHAiOjE3NjcyMjU5MDAwMDB9.BKj_KuZhsrP7Yn2vpBVlffxgZv8YiuZuwhRgiwYq70U"
+    },
+    {
+      "name": "websocket ticket for a use",
+      "claims": {
+        "v": 1,
+        "kind": "websocket",
+        "sid": "22222222-2222-4222-8222-222222222222",
+        "aud": "terminal",
+        "jkt": "thumbprint-abc",
+        "iat": 1767225600000,
+        "exp": 1767225900000
+      },
+      "token": "eyJ2IjoxLCJraW5kIjoid2Vic29ja2V0Iiwic2lkIjoiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiYXVkIjoidGVybWluYWwiLCJqa3QiOiJ0aHVtYnByaW50LWFiYyIsImlhdCI6MTc2NzIyNTYwMDAwMCwiZXhwIjoxNzY3MjI1OTAwMDAwfQ.WmytDGmbbdxvlLrQaZ39FWqztizqJ2c0_BeW_PtrRZA"
+    }
+  ]
+}

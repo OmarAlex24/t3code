@@ -37,6 +37,8 @@ pub struct ServerContext {
     pub paths: ServerPaths,
     /// The desktop readiness secret; `None` when the launch carried no desktop bootstrap.
     pub desktop_readiness_secret: Option<String>,
+    /// Live shell deltas for open `orchestration.subscribeShell` streams.
+    pub shell_bus: Arc<crate::shell_bus::ShellBus>,
 }
 
 /// The pieces of a [`ServerConfig`] that are not derived from the state database.
@@ -602,6 +604,7 @@ mod tests {
             config,
             paths: crate::bootstrap::derive_server_paths(dir.path()),
             desktop_readiness_secret: Some("secret".to_owned()),
+            shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
         });
         (dir, ctx)
     }
@@ -912,6 +915,7 @@ mod shell_tests {
             config,
             paths: crate::bootstrap::derive_server_paths(dir.path()),
             desktop_readiness_secret: Some("secret".to_owned()),
+            shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
         });
         (dir, ctx)
     }

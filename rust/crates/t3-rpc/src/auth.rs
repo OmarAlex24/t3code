@@ -380,6 +380,9 @@ pub fn required_scopes_for_call(
     method: &str,
     payload: &Value,
 ) -> Result<Vec<AuthEnvironmentScope>, AuthorizationError> {
+    if let Some(scopes) = payload_dependent_scopes(method, payload)? {
+        return Ok(scopes);
+    }
     if PAYLOAD_DEPENDENT_RPC_METHODS
         .binary_search_by(|entry| (*entry).cmp(method))
         .is_ok()
@@ -397,6 +400,93 @@ pub fn required_scopes_for_call(
         .ok()
         .filter(|scopes| !scopes.is_empty())
         .ok_or_else(|| AuthorizationError::UnknownMethod(method.to_owned()))
+}
+
+/// The payload-dependent rules of TS `requiredScopesForRpcCall` this server serves; `None` for
+/// every other method.
+fn payload_dependent_scopes(
+    method: &str,
+    payload: &Value,
+) -> Result<Option<Vec<AuthEnvironmentScope>>, AuthorizationError> {
+    let invalid = || AuthorizationError::InvalidPayload(format!("invalid input for {method}"));
+    match method {
+        "orchestration.dispatchCommand" => {
+            let command = payload.as_object().ok_or_else(invalid)?;
+            let kind = command
+                .get("type")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid)?;
+            let guarded = client_rpc_required_scopes(method, Some(payload))
+                .map_err(|error| AuthorizationError::InvalidPayload(error.to_string()))?;
+            let mut scopes = if guarded.is_empty() {
+                vec![AuthEnvironmentScope::OrchestrationOperate]
+            } else {
+                guarded
+            };
+            let text = |key: &str| command.get(key).and_then(Value::as_str);
+            let no_attachments = |key: &str| {
+                command
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+            };
+            let signs_out = match kind {
+                "message.dispatch" | "queued-run.edit" => {
+                    no_attachments("attachments") && text("text").is_some_and(is_sign_out_prompt)
+                }
+                "delegated_task.request" => text("task").is_some_and(is_sign_out_prompt),
+                _ => false,
+            };
+            if signs_out {
+                scopes.push(AuthEnvironmentScope::ProvidersManage);
+            }
+            Ok(Some(scopes))
+        }
+        "projects.mutate" => {
+            let mutation = payload.as_object().ok_or_else(invalid)?;
+            let kind = mutation
+                .get("type")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid)?;
+            if !matches!(kind, "project.create" | "project.update" | "project.delete") {
+                return Err(invalid());
+            }
+            let scripts = mutation.get("scripts");
+            if kind == "project.delete" || scripts.is_none() {
+                return Ok(Some(vec![AuthEnvironmentScope::OrchestrationOperate]));
+            }
+            // TS requiredScopesForServerSettingsPatch({ defaultProjectScripts }), deduped behind
+            // orchestration:operate.
+            let mut scopes = vec![
+                AuthEnvironmentScope::OrchestrationOperate,
+                AuthEnvironmentScope::SettingsWrite,
+            ];
+            if scripts.is_some_and(contains_secret_reference) {
+                scopes.push(AuthEnvironmentScope::ProvidersManage);
+            }
+            Ok(Some(scopes))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// TS `isProviderSignOutPrompt` text check: `/logout`, trimmed, any case.
+fn is_sign_out_prompt(text: &str) -> bool {
+    t3_contracts::js::js_trim(text).to_lowercase() == "/logout"
+}
+
+/// TS `containsSecretReference`, matching a `SecretReference` by shape (string `provider` and
+/// `reference`). Stricter TS brands could reject some; asking for more scope is the safe side.
+fn contains_secret_reference(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => {
+            (map.get("provider").is_some_and(Value::is_string)
+                && map.get("reference").is_some_and(Value::is_string))
+                || map.values().any(contains_secret_reference)
+        }
+        Value::Array(items) => items.iter().any(contains_secret_reference),
+        _ => false,
+    }
 }
 
 /// The `EnvironmentAuthorizationError` payload the server sends for a denied call.
@@ -669,8 +759,14 @@ mod tests {
         );
         assert_eq!(
             required_scopes_for_call("projects.mutate", &json!({})),
+            Err(AuthorizationError::InvalidPayload(
+                "invalid input for projects.mutate".to_owned()
+            ))
+        );
+        assert_eq!(
+            required_scopes_for_call("assets.createUrl", &json!({})),
             Err(AuthorizationError::Unsupported(
-                "projects.mutate".to_owned()
+                "assets.createUrl".to_owned()
             ))
         );
         assert_eq!(
@@ -679,6 +775,84 @@ mod tests {
         );
         assert!(matches!(
             required_scopes_for_call("git.preparePullRequestThread", &json!(null)),
+            Err(AuthorizationError::InvalidPayload(_))
+        ));
+    }
+
+    #[test]
+    fn dispatch_and_project_mutation_scopes_follow_their_payloads() {
+        use AuthEnvironmentScope::{OrchestrationOperate, ProvidersManage, SettingsWrite};
+        let scopes = |method: &str, payload: Value| {
+            required_scopes_for_call(method, &payload).expect("scopes")
+        };
+        let dispatch = |text: &str, attachments: Value| json!({ "type": "message.dispatch", "text": text, "attachments": attachments });
+        let method = "orchestration.dispatchCommand";
+        assert_eq!(
+            scopes(method, dispatch("hi", json!([]))),
+            [OrchestrationOperate]
+        );
+        assert_eq!(
+            scopes(method, dispatch("  /LOGOUT ", json!([]))),
+            [OrchestrationOperate, ProvidersManage]
+        );
+        assert_eq!(
+            scopes(method, dispatch("/logout", json!([{ "type": "image" }]))),
+            [OrchestrationOperate]
+        );
+        assert_eq!(
+            scopes(
+                method,
+                json!({ "type": "queued-run.edit", "text": "/logout" })
+            ),
+            [OrchestrationOperate]
+        );
+        assert_eq!(
+            scopes(
+                method,
+                json!({ "type": "queued-run.edit", "text": "/logout", "attachments": [] })
+            ),
+            [OrchestrationOperate, ProvidersManage]
+        );
+        assert_eq!(
+            scopes(
+                method,
+                json!({ "type": "delegated_task.request", "task": "/logout" })
+            ),
+            [OrchestrationOperate, ProvidersManage]
+        );
+        assert_eq!(
+            scopes(method, json!({ "type": "thread.archive" })),
+            [OrchestrationOperate]
+        );
+        assert!(matches!(
+            required_scopes_for_call(method, &json!({ "text": "no type" })),
+            Err(AuthorizationError::InvalidPayload(_))
+        ));
+        let mutate = "projects.mutate";
+        assert_eq!(
+            scopes(
+                mutate,
+                json!({ "type": "project.update", "projectId": "p" })
+            ),
+            [OrchestrationOperate]
+        );
+        assert_eq!(
+            scopes(mutate, json!({ "type": "project.delete", "scripts": [] })),
+            [OrchestrationOperate]
+        );
+        assert_eq!(
+            scopes(mutate, json!({ "type": "project.create", "scripts": [] })),
+            [OrchestrationOperate, SettingsWrite]
+        );
+        assert_eq!(
+            scopes(
+                mutate,
+                json!({ "type": "project.update", "scripts": [{ "env": { "provider": "op", "reference": "x" } }] })
+            ),
+            [OrchestrationOperate, SettingsWrite, ProvidersManage]
+        );
+        assert!(matches!(
+            required_scopes_for_call(mutate, &json!({ "type": "project.rename" })),
             Err(AuthorizationError::InvalidPayload(_))
         ));
     }
