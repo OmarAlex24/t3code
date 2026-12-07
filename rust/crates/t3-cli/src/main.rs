@@ -2,6 +2,7 @@
 
 mod args;
 mod auth_cli;
+mod pair;
 
 use args::{ArgsError, Invocation};
 
@@ -10,7 +11,12 @@ fn main() {
     match args::parse(args) {
         Ok(Invocation::Serve(server_args)) => serve(server_args),
         Ok(Invocation::Version) => println!("{}", t3_server::SERVER_VERSION),
-        Ok(Invocation::Pair(pair_args)) => run_auth(auth_cli::pair(&pair_args)),
+        Ok(Invocation::Pair(pair_args)) => {
+            if let Err(error) = pair::pair(&pair_args) {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
         Ok(Invocation::AuthSessionIssue(session_args)) => {
             run_auth(auth_cli::session_issue(&session_args));
         }

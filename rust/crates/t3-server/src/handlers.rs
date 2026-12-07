@@ -122,6 +122,9 @@ pub fn build_server_config(inputs: &ConfigInputs) -> Result<ServerConfig, Server
         },
         capabilities: capabilities()?,
     };
+    let keybindings_wire = crate::keybindings::state_wire(&crate::keybindings::read_state(
+        &inputs.keybindings_config_path,
+    ));
     Ok(ServerConfig {
         environment: descriptor,
         auth: auth_descriptor(&inputs.host, inputs.desktop)?,
@@ -131,8 +134,8 @@ pub fn build_server_config(inputs: &ConfigInputs) -> Result<ServerConfig, Server
             "the keybindings config path",
             &inputs.keybindings_config_path.display().to_string(),
         )?,
-        keybindings: Vec::new(),
-        issues: Vec::new(),
+        keybindings: keybindings_wire.0,
+        issues: keybindings_wire.1,
         providers: dev_replay_providers(),
         available_editors: Vec::new(),
         remote_open_targets: None,
@@ -2020,10 +2023,14 @@ mod tests {
                 "server.getConfig",
                 "server.getHostResources",
                 "server.getSettings",
+                "server.listTextGeneratorModels",
                 "server.probe",
                 "server.refreshProviders",
+                "server.removeKeybinding",
                 "server.reportClientActivity",
+                "server.updateProvider",
                 "server.updateSettings",
+                "server.upsertKeybinding",
                 "subscribeDeviceState",
                 "subscribeServerConfig",
                 "subscribeServerLifecycle",

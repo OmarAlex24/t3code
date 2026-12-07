@@ -13,7 +13,7 @@ use t3_server::auth::open_auth_store;
 use t3_server::bootstrap::derive_server_paths;
 
 use crate::args::{
-    ArgsError, PairArgs, PairingCreateArgs, PairingListArgs, PairingRevokeArgs, SessionIssueArgs,
+    ArgsError, PairingCreateArgs, PairingListArgs, PairingRevokeArgs, SessionIssueArgs,
     parse_ttl_ms,
 };
 
@@ -70,39 +70,12 @@ impl AuthCliError {
         }
     }
 
-    fn issuance(message: impl Into<String>, source: t3_rpc::auth::AuthError) -> Self {
+    pub(crate) fn issuance(message: impl Into<String>, source: t3_rpc::auth::AuthError) -> Self {
         Self::Issuance {
             message: message.into(),
             source,
         }
     }
-}
-
-/// `t3 pair`: issues a pairing credential and prints it, TS `cli/pair.ts`'s local issuance.
-///
-/// # Errors
-/// [`AuthCliError`] when the store cannot be opened or the credential minted.
-pub fn pair(args: &PairArgs) -> Result<(), AuthCliError> {
-    let ttl_ms = match &args.ttl {
-        Some(raw) => parse_ttl_ms(raw)?,
-        None => PAIRING_CREDENTIAL_TTL_MS,
-    };
-    with_store(&args.t3_home, |store| {
-        let link = store
-            .issue_pairing_credential(
-                AUTH_STANDARD_CLIENT_SCOPES,
-                ttl_ms,
-                args.label.clone(),
-                ONE_TIME_TOKEN_SUBJECT,
-                now_ms(),
-            )
-            .map_err(|source| AuthCliError::issuance("issue the pairing credential", source))?;
-        print!(
-            "{}",
-            format_issued_pairing(&link, args.base_url.as_deref(), false)?
-        );
-        Ok(())
-    })
 }
 
 /// `t3 auth session issue`: mints a bearer session and prints it, TS `sessionIssueCommand`.
@@ -215,7 +188,7 @@ pub fn pairing_revoke(args: &PairingRevokeArgs) -> Result<(), AuthCliError> {
 }
 
 /// Runs `action` against the auth store of `t3_home`, migrations first.
-fn with_store<T>(
+pub(crate) fn with_store<T>(
     t3_home: &Path,
     action: impl FnOnce(AuthStore) -> Result<T, AuthCliError>,
 ) -> Result<T, AuthCliError> {
@@ -242,7 +215,7 @@ fn with_store<T>(
     action(opened)
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| {
@@ -250,7 +223,7 @@ fn now_ms() -> i64 {
         })
 }
 
-fn iso(epoch_millis: i64) -> String {
+pub(crate) fn iso(epoch_millis: i64) -> String {
     DateTimeUtc::from_epoch_millis(epoch_millis)
         .map(DateTimeUtc::to_iso_string)
         .unwrap_or_default()
@@ -269,7 +242,15 @@ fn scope_texts(scopes: &[AuthEnvironmentScope]) -> Vec<String> {
 }
 
 /// The pair link for a credential, TS `buildPairingUrl`: `<base>/pair#token=<credential>`.
-fn build_pair_url(base_url: &str, credential: &str) -> Result<String, AuthCliError> {
+pub(crate) fn build_pair_url(base_url: &str, credential: &str) -> Result<String, AuthCliError> {
+    Ok(format!(
+        "{}/pair#token={credential}",
+        base_origin(base_url)?
+    ))
+}
+
+/// The scheme and authority of `base_url`, without any path, TS `new URL(..).origin`'s pair half.
+pub(crate) fn base_origin(base_url: &str) -> Result<String, AuthCliError> {
     let (scheme, rest) = base_url
         .split_once("://")
         .filter(|(scheme, _)| matches!(*scheme, "http" | "https"))
@@ -279,7 +260,7 @@ fn build_pair_url(base_url: &str, credential: &str) -> Result<String, AuthCliErr
         .next()
         .filter(|authority| !authority.is_empty())
         .ok_or_else(|| AuthCliError::BaseUrl(base_url.to_owned()))?;
-    Ok(format!("{scheme}://{authority}/pair#token={credential}"))
+    Ok(format!("{scheme}://{authority}"))
 }
 
 /// Formats an issued credential, TS `formatIssuedPairingCredential`.
