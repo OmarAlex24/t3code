@@ -20,6 +20,10 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 /// How long the driver waits for the `get_state` response before failing the turn.
 const GET_STATE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long the driver waits for `agent_end` after sending `abort` before killing the process
+/// group (`ClaudeDriver`/`CodexDriver` use the same grace idea for their CLI interrupts).
+const INTERRUPT_GRACE: Duration = Duration::from_secs(2);
+
 /// How the turn ended on the Pi side.
 enum TurnOutcome {
     /// `agent_end` arrived; `aborted` records whether the client interrupted.
@@ -29,6 +33,8 @@ enum TurnOutcome {
     },
     /// The stream ended before `agent_end`.
     Eof,
+    /// The interrupt grace period ran out; the process group was killed.
+    Interrupted,
 }
 
 /// How to launch and talk to the provider.
@@ -187,6 +193,27 @@ impl PiDriver {
         &self.approvals
     }
 
+    /// Rejects launch inputs that would be parsed as Pi CLI flags (or that carry no value).
+    fn validate_launch_inputs(request: &ProviderTurnRequest) -> Result<(), ProviderError> {
+        for (name, value) in [
+            ("model", request.model.as_deref()),
+            ("resume", request.resume.as_deref()),
+        ] {
+            let Some(value) = value else { continue };
+            if value.is_empty() {
+                return Err(ProviderError::InvalidRequest(format!(
+                    "the Pi turn request carries an empty {name}"
+                )));
+            }
+            if value.starts_with('-') {
+                return Err(ProviderError::InvalidRequest(format!(
+                    "the Pi turn request {name} {value:?} looks like a CLI flag"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn resolve_program(&self) -> String {
         if self.config.program.trim().is_empty() {
             DEFAULT_PROGRAM.to_owned()
@@ -207,6 +234,9 @@ impl ProviderDriver for PiDriver {
         events: mpsc::UnboundedSender<ProviderRuntimeEvent>,
         interrupt: watch::Receiver<bool>,
     ) -> Result<(), ProviderError> {
+        // A `-`-prefixed or empty model/session would be parsed as a Pi flag, so reject before
+        // anything is spawned.
+        Self::validate_launch_inputs(&request)?;
         let args = self.config.launch_args(request.resume.as_deref());
         let (mut process, mut lines) = match NdjsonProcess::spawn(
             &self.resolve_program(),
@@ -252,6 +282,8 @@ impl PiDriver {
         let mut state = TurnState::new();
         state.next_request_id = 1;
         let mut interrupt_watch = interrupt.clone();
+        let mut interrupt_open = true;
+        let mut interrupt_deadline: Option<tokio::time::Instant> = None;
         let deadline = tokio::time::sleep(GET_STATE_TIMEOUT);
         tokio::pin!(deadline);
         let outcome = loop {
@@ -260,14 +292,26 @@ impl PiDriver {
                 .ui_request
                 .as_ref()
                 .map(|ui_request| Arc::clone(&ui_request.notify));
+            let tick_deadline = interrupt_deadline;
+            let next_tick = async {
+                match tick_deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending::<()>().await,
+                }
+            };
             let ui_wait = async move {
                 match ui_notify {
                     Some(notify) => notify.notified().await,
                     None => std::future::pending::<()>().await,
                 }
             };
-            if !state.aborted && state.session_announced && *interrupt_watch.borrow() {
-                self.abort_turn(process, &mut state).await?;
+            if interrupt_open
+                && !state.aborted
+                && state.session_announced
+                && *interrupt_watch.borrow()
+                && self.abort_turn(process, &mut state).await?
+            {
+                interrupt_deadline = Some(tokio::time::Instant::now() + INTERRUPT_GRACE);
             }
             tokio::select! {
                 line = lines.recv() => {
@@ -288,8 +332,23 @@ impl PiDriver {
                         }
                     }
                 }
-                _ = interrupt_watch.changed(), if !state.aborted => {
-                    self.abort_turn(process, &mut state).await?;
+                changed = interrupt_watch.changed(), if !state.aborted && interrupt_open => {
+                    if changed.is_err() {
+                        // The sender is gone: no further interrupt, and certainly no cancel.
+                        interrupt_open = false;
+                        continue;
+                    }
+                    if !*interrupt_watch.borrow_and_update() {
+                        continue;
+                    }
+                    if self.abort_turn(process, &mut state).await? {
+                        interrupt_deadline = Some(tokio::time::Instant::now() + INTERRUPT_GRACE);
+                    }
+                }
+                () = next_tick, if tick_deadline.is_some() => {
+                    // Pi never answered the abort; kill the whole process group and end the turn.
+                    process.signal_group(nix::sys::signal::Signal::SIGKILL);
+                    break TurnOutcome::Interrupted;
                 }
                 () = &mut deadline, if !state.session_announced => {
                     let _ = emit(
@@ -351,6 +410,10 @@ impl PiDriver {
                     )
                 }
             }
+            TurnOutcome::Eof if state.aborted => {
+                emit(events, ProviderRuntimeEvent::TurnInterrupted)
+            }
+            TurnOutcome::Interrupted => emit(events, ProviderRuntimeEvent::TurnInterrupted),
             TurnOutcome::Eof => {
                 let tail = process.stderr_tail().join("\n");
                 let message = if tail.trim().is_empty() {
@@ -450,14 +513,15 @@ impl PiDriver {
             .await
     }
 
-    /// Sends `abort` and cancels any pending UI request.
+    /// Sends `abort` and cancels any pending UI request; returns `true` when `abort` went out,
+    /// so the caller can arm the interrupt grace deadline.
     async fn abort_turn(
         &self,
         process: &mut NdjsonProcess,
         state: &mut TurnState,
-    ) -> Result<(), ProviderError> {
+    ) -> Result<bool, ProviderError> {
         if state.aborted {
-            return Ok(());
+            return Ok(false);
         }
         state.aborted = true;
         let abort_id = state.take_request_id();
@@ -474,7 +538,7 @@ impl PiDriver {
                 .await;
             self.approvals.forget(&ui_request.request_id);
         }
-        Ok(())
+        Ok(true)
     }
 
     fn map_message_update(
@@ -572,14 +636,11 @@ impl PiDriver {
                     },
                 );
             }
-            "tool_execution_update" => {}
-            _ => {
+            "tool_execution_end" => {
                 state.close_items();
+                // Pi omits `isError` on success, so only an explicit `true` means failure.
+                let success = frame.get("isError").and_then(Value::as_bool) != Some(true);
                 let output = frame.get("result").cloned().unwrap_or(Value::Null);
-                let success = frame
-                    .get("isError")
-                    .and_then(Value::as_bool)
-                    .is_some_and(|is_error| !is_error);
                 let _ = emit(
                     events,
                     ProviderRuntimeEvent::ToolCallCompleted {
@@ -589,6 +650,8 @@ impl PiDriver {
                     },
                 );
             }
+            // `tool_execution_update` carries no T3 event yet.
+            _ => {}
         }
     }
 

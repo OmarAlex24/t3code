@@ -379,10 +379,12 @@ impl AcpDriver {
             .and_then(Value::as_str)
             == Some("full-access");
         let mut interrupt_watch = interrupt.clone();
+        // A dropped `watch::Sender` makes `changed()` resolve with `Err`; that is not an interrupt.
+        let mut interrupt_open = true;
         let mut terminal: Option<Terminal> = None;
 
         while terminal.is_none() {
-            if !state.interrupted && *interrupt.borrow() {
+            if interrupt_open && !state.interrupted && *interrupt.borrow() {
                 self.interrupt_turn(events, session, &mut state).await?;
                 terminal = Some(
                     self.wait_after_cancel(events, session, &mut prompt, incoming, &mut state)
@@ -435,7 +437,15 @@ impl AcpDriver {
                         self.handle_incoming(events, session, message, &mut state).await?;
                     }
                 }
-                _ = interrupt_watch.changed() => {
+                changed = interrupt_watch.changed(), if interrupt_open => {
+                    if changed.is_err() {
+                        // The sender is gone: no further interrupt, and certainly no cancel.
+                        interrupt_open = false;
+                        continue;
+                    }
+                    if !*interrupt_watch.borrow_and_update() {
+                        continue;
+                    }
                     self.interrupt_turn(events, session, &mut state).await?;
                     terminal = Some(
                         self.wait_after_cancel(events, session, &mut prompt, incoming, &mut state)
