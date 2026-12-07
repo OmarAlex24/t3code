@@ -126,6 +126,16 @@ fn env_entries(entries: Option<&BTreeMap<String, String>>) -> Result<(), Protoco
     Ok(())
 }
 
+/// Decodes a key that may be absent (`None`), `null` (`Some(None)`) or a value, like TS
+/// `Schema.optional(Schema.NullOr(..))`.
+fn deserialize_nullable<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 /// Decodes a key that may be absent but never an explicit `null`, like TS `Schema.optionalKey`.
 fn deserialize_present<'de, T, D>(deserializer: D) -> Result<Option<T>, D::Error>
 where
@@ -323,7 +333,7 @@ struct TerminalOpenInputRaw {
     thread_id: String,
     terminal_id: String,
     cwd: String,
-    #[serde(default, deserialize_with = "deserialize_present")]
+    #[serde(default, deserialize_with = "deserialize_nullable")]
     worktree_path: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_present")]
     cols: Option<i64>,
@@ -404,7 +414,7 @@ struct TerminalAttachInputRaw {
     supports_snapshot_sequence_state: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_present")]
     cwd: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_present")]
+    #[serde(default, deserialize_with = "deserialize_nullable")]
     worktree_path: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_present")]
     cols: Option<i64>,
@@ -1287,6 +1297,31 @@ mod tests {
 
     fn open(payload: serde_json::Value) -> Result<TerminalOpenInput, serde_json::Error> {
         serde_json::from_value::<TerminalOpenInput>(payload)
+    }
+
+    #[test]
+    fn worktree_path_may_be_null_absent_or_a_path() {
+        // apps/web sends `worktreePath: null` for a thread without a worktree.
+        let attach = |worktree: serde_json::Value| {
+            serde_json::from_value::<TerminalAttachInput>(json!({
+                "threadId": "t1", "terminalId": "term-1", "worktreePath": worktree,
+            }))
+            .map(|input| input.worktree_path)
+        };
+        assert_eq!(attach(json!(null)).expect("null decodes"), Some(None));
+        assert_eq!(
+            attach(json!("/w")).expect("a path decodes"),
+            Some(Some("/w".to_owned()))
+        );
+        assert!(attach(json!("  ")).is_err(), "case a blank path is refused");
+        let opened = open(json!({
+            "threadId": "t1", "terminalId": "term-1", "cwd": "/tmp", "worktreePath": null,
+        }))
+        .expect("open with a null worktreePath decodes");
+        assert_eq!(opened.worktree_path, Some(None));
+        let absent = open(json!({ "threadId": "t1", "terminalId": "term-1", "cwd": "/tmp" }))
+            .expect("open without worktreePath decodes");
+        assert_eq!(absent.worktree_path, None);
     }
 
     #[test]

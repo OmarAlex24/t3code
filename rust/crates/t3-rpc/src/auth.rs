@@ -1910,6 +1910,8 @@ fn payload_dependent_scopes(
             }
             Ok(Some(scopes))
         }
+        "orchestration.launchThread" => launch_thread_scopes(payload).map(Some).ok_or_else(invalid),
+        "server.listTextGeneratorModels" => text_generator_scopes(method, payload).map(Some),
         "projects.mutate" => {
             let mutation = payload.as_object().ok_or_else(invalid)?;
             let kind = mutation
@@ -1936,6 +1938,51 @@ fn payload_dependent_scopes(
         }
         _ => Ok(None),
     }
+}
+
+/// `orchestration.launchThread`: `orchestration:operate`, plus `providers:manage` when the first
+/// message is a provider sign-out prompt (TS `sendsProviderSignOutPrompt`); `None` for a non-object.
+fn launch_thread_scopes(payload: &Value) -> Option<Vec<AuthEnvironmentScope>> {
+    let input = payload.as_object()?;
+    let mut scopes = vec![AuthEnvironmentScope::OrchestrationOperate];
+    let signs_out = input
+        .get("initialMessage")
+        .and_then(Value::as_object)
+        .is_some_and(|message| {
+            message
+                .get("attachments")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+                && message
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_sign_out_prompt)
+        });
+    if signs_out {
+        scopes.push(AuthEnvironmentScope::ProvidersManage);
+    }
+    Some(scopes)
+}
+
+/// `server.listTextGeneratorModels` sends the credential it is given to a URL the caller names,
+/// so a secret reference also needs what saving it would (TS `containsSecretReference`).
+fn text_generator_scopes(
+    method: &str,
+    payload: &Value,
+) -> Result<Vec<AuthEnvironmentScope>, AuthorizationError> {
+    if !payload.is_object() {
+        return Err(AuthorizationError::InvalidPayload(format!(
+            "invalid input for {method}"
+        )));
+    }
+    if contains_secret_reference(payload) {
+        return Ok(vec![
+            AuthEnvironmentScope::SettingsWrite,
+            AuthEnvironmentScope::ProvidersManage,
+        ]);
+    }
+    client_rpc_required_scopes(method, Some(payload))
+        .map_err(|error| AuthorizationError::InvalidPayload(error.to_string()))
 }
 
 /// TS `isProviderSignOutPrompt` text check: `/logout`, trimmed, any case.

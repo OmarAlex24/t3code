@@ -166,6 +166,34 @@ pub fn build_server_config(inputs: &ConfigInputs) -> Result<ServerConfig, Server
 
 /// The providers `server.getConfig` advertises: the `Replay (dev)` instance
 /// (`ProviderInstanceRegistryHydration.ts`), ready and installed without a live registry.
+/// The scenarios `apps/server/scripts/dev-replay-agent.ts` lists as `availableModels`; TS learns
+/// them from the agent's `session/new`, this port does not probe it.
+const DEV_REPLAY_SCENARIOS: [(&str, &str); 8] = [
+    ("showcase", "Showcase"),
+    ("todo-list", "Plan and reads"),
+    ("approval", "Write approval"),
+    ("question", "Question"),
+    ("multi-turn", "Multi turn"),
+    ("command-output", "Command output"),
+    ("bench-heavy", "Heavy turn"),
+    ("bench-stream", "Long stream"),
+];
+
+fn dev_replay_models() -> Vec<Value> {
+    DEV_REPLAY_SCENARIOS
+        .iter()
+        .enumerate()
+        .map(|(index, (slug, name))| {
+            let mut model =
+                json!({ "slug": slug, "name": name, "isCustom": false, "capabilities": null });
+            if index == 0 {
+                model["isDefault"] = Value::Bool(true);
+            }
+            model
+        })
+        .collect()
+}
+
 pub(crate) fn dev_replay_providers() -> Vec<Value> {
     let checked_at = now_iso().unwrap_or_else(|_| "1970-01-01T00:00:00.000Z".to_owned());
     vec![json!({
@@ -178,7 +206,7 @@ pub(crate) fn dev_replay_providers() -> Vec<Value> {
         "status": "ready",
         "auth": { "status": "unknown" },
         "checkedAt": checked_at,
-        "models": [],
+        "models": dev_replay_models(),
         "slashCommands": [],
         "skills": [],
     })]
@@ -331,7 +359,7 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
             move |_context, _payload: EmptyPayload| {
                 let ctx = Arc::clone(&config_context);
                 async move {
-                    match config_value(&ctx) {
+                    match config_value(ctx).await {
                         Ok(value) => Ok(value),
                         Err(error) => Err(rpc_defect(&error)),
                     }
@@ -407,6 +435,9 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let router = crate::handlers_terminal::register(router, ctx);
     let router = crate::handlers_vcs::register(router, ctx);
     let router = crate::handlers_settings::register(router, ctx);
+    let router = crate::handlers_lifecycle::register(router, ctx);
+    let router = crate::handlers_launch::register(router, ctx);
+    let router = crate::handlers_thread_stream::register(router, ctx);
     crate::handlers_projects_fs::register(router, ctx)
 }
 
@@ -716,8 +747,19 @@ fn shell_snapshot_failure(error: &SqliteError) -> RpcFailure {
 /// `ws.ts`'s `getOrchestrationV2ArchivedShellSnapshot` error message.
 const ARCHIVED_SNAPSHOT_ERROR_MESSAGE: &str = "Failed to load archived thread snapshot";
 
-fn config_value(ctx: &ServerContext) -> Result<Value, ServerError> {
-    serde_json::to_value(&ctx.config).map_err(ServerError::from)
+/// The config with the live `settings.json` overlaid, like TS's settings-backed `getConfig`;
+/// an unreadable file keeps the startup settings.
+async fn config_value(ctx: Arc<ServerContext>) -> Result<Value, ServerError> {
+    let mut value = serde_json::to_value(&ctx.config).map_err(ServerError::from)?;
+    let settings_ctx = Arc::clone(&ctx);
+    let settings = tokio::task::spawn_blocking(move || {
+        crate::handlers_settings::current_settings(&settings_ctx)
+    })
+    .await;
+    if let (Ok(Ok(settings)), Some(config)) = (settings, value.as_object_mut()) {
+        config.insert("settings".to_owned(), Value::Object(settings));
+    }
+    Ok(value)
 }
 
 /// `subscribeServerConfig`: the `snapshot` event, then a stream that stays open (this server has
@@ -726,7 +768,9 @@ fn subscribe_server_config(
     ctx: Arc<ServerContext>,
 ) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send {
     let snapshot = futures_util::stream::once(async move {
-        let config = config_value(&ctx).map_err(|error| rpc_defect(&error))?;
+        let config = config_value(ctx)
+            .await
+            .map_err(|error| rpc_defect(&error))?;
         Ok(json!({ "version": 1, "type": "snapshot", "config": config }))
     });
     snapshot.chain(futures_util::stream::pending())
@@ -1234,7 +1278,10 @@ fn plan_project_command(
 
 /// `ws.ts`'s `dispatchCommand`: plan under the dispatch lock, commit through the sink, then publish
 /// the affected thread's shell delta to every open `subscribeShell` stream.
-async fn dispatch_command(ctx: &ServerContext, command: &Value) -> Result<Value, RpcFailure> {
+pub(crate) async fn dispatch_command(
+    ctx: &ServerContext,
+    command: &Value,
+) -> Result<Value, RpcFailure> {
     // One command at a time, so two commits never interleave their sequences.
     let _dispatch = ctx.shell_bus.dispatch().await;
     let command_id = required_string(command, "commandId").map_err(|error| rpc_defect(&error))?;
@@ -1704,6 +1751,28 @@ async fn get_thread_projection(
         .ok_or_else(|| thread_projection_failure(&thread_id, &projection_missing()))
 }
 
+/// The thread projection of `thread_id`, failing like `orchestration.getThreadProjection`.
+pub(crate) async fn load_projection(
+    ctx: &ServerContext,
+    thread_id: &str,
+) -> Result<Value, RpcFailure> {
+    let owned = thread_id.to_owned();
+    let projection = ctx
+        .pool
+        .read(move |conn| {
+            t3_sqlite::queries::thread_detail::load_thread_projection(
+                conn,
+                &owned,
+                t3_sqlite::queries::thread_detail::MissingForkSource::Fail,
+            )
+        })
+        .await
+        .map_err(|error| thread_projection_failure(thread_id, &error))?;
+    projection
+        .map(Value::Object)
+        .ok_or_else(|| thread_projection_failure(thread_id, &projection_missing()))
+}
+
 /// The `OrchestrationV2GetThreadProjectionError` of a thread this server holds no projection for.
 fn thread_projection_failure(thread_id: &str, error: &SqliteError) -> RpcFailure {
     RpcFailure::Fail(json!({
@@ -1750,7 +1819,7 @@ fn thread_titles_failure(error: &SqliteError) -> RpcFailure {
 }
 
 /// An unexpected handler failure: the transport encodes it as a `Die` cause.
-fn rpc_defect(error: &ServerError) -> RpcFailure {
+pub(crate) fn rpc_defect(error: &ServerError) -> RpcFailure {
     RpcFailure::Die(json!({ "message": error.to_string() }))
 }
 
@@ -1938,7 +2007,9 @@ mod tests {
                 "orchestration.getArchivedShellSnapshot",
                 "orchestration.getThreadProjection",
                 "orchestration.getThreadTitles",
+                "orchestration.launchThread",
                 "orchestration.subscribeShell",
+                "orchestration.subscribeThread",
                 "projects.listEntries",
                 "projects.listIgnoredFiles",
                 "projects.mutate",
@@ -1951,8 +2022,11 @@ mod tests {
                 "server.getSettings",
                 "server.probe",
                 "server.refreshProviders",
+                "server.reportClientActivity",
                 "server.updateSettings",
+                "subscribeDeviceState",
                 "subscribeServerConfig",
+                "subscribeServerLifecycle",
                 "terminal.attach",
                 "terminal.clear",
                 "terminal.close",

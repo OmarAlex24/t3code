@@ -134,7 +134,7 @@ fn settings_path(ctx: &ServerContext) -> PathBuf {
 ///
 /// A missing or unreadable file answers the defaults, like `serverSettings.ts`'s
 /// "failed to parse settings.json, using defaults".
-fn current_settings(ctx: &ServerContext) -> Result<Map<String, Value>, SettingsError> {
+pub(crate) fn current_settings(ctx: &ServerContext) -> Result<Map<String, Value>, SettingsError> {
     let path = settings_path(ctx);
     let mut settings = settings_object(&default_server_settings().map_err(|cause| {
         SettingsError::SettingsIo {
@@ -1863,10 +1863,30 @@ mod tests {
             "status": "ready",
             "auth": { "status": "unknown" },
             "checkedAt": provider["checkedAt"],
-            "models": [],
+            "models": provider["models"],
             "slashCommands": [],
             "skills": [],
         }]);
+        let slugs: Vec<&str> = provider["models"]
+            .as_array()
+            .expect("models")
+            .iter()
+            .filter_map(|model| model["slug"].as_str())
+            .collect();
+        assert_eq!(
+            slugs,
+            [
+                "showcase",
+                "todo-list",
+                "approval",
+                "question",
+                "multi-turn",
+                "command-output",
+                "bench-heavy",
+                "bench-stream"
+            ],
+            "case the replay scenarios are the models"
+        );
         assert!(
             provider["checkedAt"].is_string(),
             "case the provider carries a checkedAt timestamp"
