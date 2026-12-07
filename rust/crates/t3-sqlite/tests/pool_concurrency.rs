@@ -8,7 +8,7 @@ use std::time::Duration;
 use t3_sqlite::error::SqliteError;
 use t3_sqlite::pool::{OpenOptions, READER_POOL_SIZE, SqlitePool, SqliteWorker};
 use t3_sqlite::queries::projects::list_project_shells;
-use t3_sqlite::queries::threads::read_shell_thread_index;
+use t3_sqlite::queries::shell::{ShellLocation, read_shell_snapshot};
 
 fn copy_wave1b(dir: &std::path::Path) -> PathBuf {
     let source = t3_parity_harness::golden_path("sqlite/wave1b_queries.sqlite");
@@ -274,11 +274,11 @@ async fn shell_thread_reads_never_tear_across_write_commits() {
     assert!(pool.reader_count() > 0, "the pool has readers");
 
     let baseline = pool
-        .read(|conn| read_shell_thread_index(conn))
+        .read(|conn| read_shell_snapshot(conn, ShellLocation::All))
         .await
         .unwrap();
-    let base_seq = baseline.snapshot_sequence;
-    let base_threads = baseline.threads.len() + baseline.archived_threads.len();
+    let base_seq = baseline["snapshotSequence"].as_i64().unwrap();
+    let base_threads = shell_count(&baseline);
 
     // One commit per event+thread pair, so a read that straddles a commit sees them disagree.
     let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -322,12 +322,12 @@ async fn shell_thread_reads_never_tear_across_write_commits() {
             let mut checked = 0usize;
             while !read_done.load(std::sync::atomic::Ordering::SeqCst) {
                 let index = read_pool
-                    .read(|conn| read_shell_thread_index(conn))
+                    .read(|conn| read_shell_snapshot(conn, ShellLocation::All))
                     .await
                     .unwrap();
-                let seen_threads = index.threads.len() + index.archived_threads.len();
+                let seen_threads = shell_count(&index);
                 assert_eq!(
-                    index.snapshot_sequence - base_seq,
+                    index["snapshotSequence"].as_i64().unwrap() - base_seq,
                     i64::try_from(seen_threads - base_threads).unwrap(),
                     "reader {reader} read {checked}: sequence and thread rows came from different versions"
                 );
@@ -349,12 +349,17 @@ async fn shell_thread_reads_never_tear_across_write_commits() {
     assert!(run > 0, "concurrent reads were checked");
 
     let last = pool
-        .read(|conn| read_shell_thread_index(conn))
+        .read(|conn| read_shell_snapshot(conn, ShellLocation::All))
         .await
         .unwrap();
     assert_eq!(
-        last.snapshot_sequence,
+        last["snapshotSequence"].as_i64().unwrap(),
         base_seq + WRITES,
         "every commit is visible"
     );
+}
+
+fn shell_count(snapshot: &serde_json::Map<String, serde_json::Value>) -> usize {
+    let count = |key: &str| snapshot[key].as_array().unwrap_or(&Vec::new()).len();
+    count("threads") + count("archivedThreads")
 }

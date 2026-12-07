@@ -3,9 +3,10 @@
 
 use std::path::PathBuf;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use t3_sqlite::error::SqliteError;
 use t3_sqlite::queries::projects::{self, ProjectRow};
+use t3_sqlite::queries::shell::{self, ShellLocation};
 use t3_sqlite::queries::threads::{self, ThreadRow};
 
 fn fixture() -> serde_json::Value {
@@ -126,37 +127,35 @@ fn a_non_bit_boolean_column_is_rejected() {
 }
 
 #[test]
-fn shell_thread_index_matches_the_snapshot_output() {
+fn shell_snapshot_matches_the_output() {
     let fixture = fixture();
     let dir = tempfile::tempdir().unwrap();
     let conn = rusqlite::Connection::open(database(dir.path())).unwrap();
 
-    let index = threads::read_shell_thread_index(&conn).unwrap();
+    let snapshot = shell::read_shell_snapshot(&conn, ShellLocation::All).unwrap();
     let output = &fixture["shellSnapshot"]["output"];
     assert_eq!(
-        index.snapshot_sequence,
-        output["snapshotSequence"].as_i64().unwrap(),
+        snapshot["snapshotSequence"], output["snapshotSequence"],
         "snapshotSequence"
     );
-    for (key, entries) in [
-        ("threads", &index.threads),
-        ("archivedThreads", &index.archived_threads),
-    ] {
+    for key in ["threads", "archivedThreads"] {
         let expected = output[key].as_array().unwrap();
+        let actual = snapshot[key].as_array().unwrap();
         assert!(!expected.is_empty(), "{key} is empty");
-        assert_eq!(entries.len(), expected.len(), "{key} entry count");
-        for (entry, shell) in entries.iter().zip(expected.iter()) {
-            assert_eq!(json!(entry.payload["id"]), shell["id"], "{key} shell id");
-            assert_eq!(
-                json!(entry.project_id),
-                shell["projectId"],
-                "{key} projectId"
-            );
-            for field in ["title", "createdAt", "updatedAt", "archivedAt"] {
+        assert_eq!(actual.len(), expected.len(), "{key} entry count");
+        for (shell, entry) in actual.iter().zip(expected.iter()) {
+            for field in [
+                "id",
+                "projectId",
+                "title",
+                "createdAt",
+                "updatedAt",
+                "archivedAt",
+            ] {
                 assert_eq!(
-                    entry.payload[field], shell[field],
-                    "{key} shell {} of {}",
-                    field, entry.thread_id
+                    shell[field], entry[field],
+                    "{key} shell {field} of {}",
+                    shell["id"]
                 );
             }
         }

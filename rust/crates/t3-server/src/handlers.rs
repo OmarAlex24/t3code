@@ -1,5 +1,5 @@
 //! The live RPC handlers of the `t3-server` binary: `server.getConfig`, `server.probe`,
-//! `orchestration.getArchivedShellSnapshot` and `orchestration.subscribeShell` (lane F1-09B).
+//! `orchestration.getArchivedShellSnapshot` and `orchestration.subscribeShell` (lane F2-01).
 
 use std::sync::Arc;
 
@@ -19,6 +19,7 @@ use t3_contracts::js::js_trim;
 use t3_contracts::server::{ServerConfig, ServerObservability, default_server_settings};
 use t3_contracts::{DateTimeUtc, EnvironmentId};
 use t3_rpc::server::{RpcFailure, RpcRouter};
+use t3_sqlite::error::SqliteError;
 use t3_sqlite::pool::SqlitePool;
 
 use crate::bootstrap::{ServerPaths, hostname_label};
@@ -273,12 +274,14 @@ struct SubscribeServerConfigPayload {
     model_capability_profiles: Option<bool>,
 }
 
-/// The handlers the RPC transport serves. The shell snapshot RPCs stay unserved until the
-/// shell-thread projection is ported; the transport fails them closed.
+/// The handlers the RPC transport serves: both `server.*` RPCs and the shell snapshot RPCs,
+/// which read the projected thread shell state through the SQLite pool.
 #[must_use]
 pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let config_context = Arc::clone(ctx);
     let stream_context = Arc::clone(ctx);
+    let unary_shell_context = Arc::clone(ctx);
+    let stream_shell_context = Arc::clone(ctx);
     RpcRouter::new()
         .typed_unary(
             "server.getConfig",
@@ -307,6 +310,103 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
                 subscribe_server_config(Arc::clone(&stream_context))
             },
         )
+        .typed_unary(
+            ORCHESTRATION_GET_ARCHIVED_SHELL_SNAPSHOT,
+            move |_context, _payload: EmptyPayload| {
+                let ctx = Arc::clone(&unary_shell_context);
+                async move {
+                    match archived_shell_snapshot_value(&ctx).await {
+                        Ok(value) => Ok(value),
+                        Err(error) => Err(shell_snapshot_failure(&error)),
+                    }
+                }
+            },
+        )
+        .typed_stream(
+            ORCHESTRATION_SUBSCRIBE_SHELL,
+            move |_context, payload: SubscribeShellPayload| {
+                subscribe_shell(Arc::clone(&stream_shell_context), &payload)
+            },
+        )
+}
+
+/// `orchestration.getArchivedShellSnapshot`.
+pub const ORCHESTRATION_GET_ARCHIVED_SHELL_SNAPSHOT: &str =
+    "orchestration.getArchivedShellSnapshot";
+
+/// `orchestration.subscribeShell`.
+pub const ORCHESTRATION_SUBSCRIBE_SHELL: &str = "orchestration.subscribeShell";
+
+/// The `orchestration.subscribeShell` payload: `OrchestrationV2SubscribeShellInput`, where every
+/// key is optional.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct SubscribeShellPayload {
+    /// Resume after a cursor; a gap the server cannot replay needs `httpSnapshotFallback`.
+    after_sequence: Option<i64>,
+    /// Answer a missing replay with `snapshot-required` instead of a socket snapshot.
+    http_snapshot_fallback: Option<bool>,
+    /// The project identities the client already has.
+    known_project_identities: Option<String>,
+    /// Ask for the request completion marker after the snapshot.
+    request_completion_marker: Option<bool>,
+    /// Omit idle subagent children.
+    omit_idle_subagents: Option<bool>,
+    /// Omit older settled threads.
+    omit_older_settled: Option<bool>,
+}
+
+/// The archived shell snapshot success value, or the typed error the transport fails the call with.
+async fn archived_shell_snapshot_value(ctx: &ServerContext) -> Result<Value, SqliteError> {
+    ctx.pool
+        .read(|conn| t3_sqlite::queries::shell::archived_shell_snapshot(conn))
+        .await
+        .map(Value::Object)
+}
+
+/// The `OrchestrationV2GetShellSnapshotError` the transport sends when the projection read fails.
+fn shell_snapshot_failure(error: &SqliteError) -> RpcFailure {
+    RpcFailure::Fail(json!({
+        "_tag": "OrchestrationV2GetShellSnapshotError",
+        "message": ARCHIVED_SNAPSHOT_ERROR_MESSAGE,
+        "cause": { "message": error.to_string() },
+    }))
+}
+
+/// `ws.ts`'s `getOrchestrationV2ArchivedShellSnapshot` error message.
+const ARCHIVED_SNAPSHOT_ERROR_MESSAGE: &str = "Failed to load archived thread snapshot";
+
+/// `subscribeOrchestrationV2Shell`: the active snapshot, the completion marker when asked for,
+/// then a stream that stays open until the client drops it.
+fn subscribe_shell(
+    ctx: Arc<ServerContext>,
+    payload: &SubscribeShellPayload,
+) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send + use<> {
+    let after_sequence = payload.after_sequence;
+    let http_snapshot_fallback = payload.http_snapshot_fallback == Some(true);
+    let events = futures_util::stream::once(async move {
+        let snapshot = ctx
+            .pool
+            .read(|conn| t3_sqlite::queries::shell::subscribe_shell_snapshot(conn))
+            .await
+            .map(Value::Object)
+            .map_err(|error| shell_snapshot_failure(&error))?;
+        match after_sequence {
+            // This server replays nothing, so every resume needs a fresh HTTP snapshot download.
+            Some(_) if http_snapshot_fallback => Ok(json!({ "kind": "snapshot-required" })),
+            _ => Ok(snapshot),
+        }
+    });
+    // The completion marker is only sent when the client asked for it.
+    let marker: Vec<Result<Value, RpcFailure>> = if payload.request_completion_marker == Some(true)
+    {
+        vec![Ok(json!({ "kind": "synchronized" }))]
+    } else {
+        Vec::new()
+    };
+    events
+        .chain(futures_util::stream::iter(marker))
+        .chain(futures_util::stream::pending())
 }
 
 fn config_value(ctx: &ServerContext) -> Result<Value, ServerError> {
@@ -526,7 +626,13 @@ mod tests {
         );
         assert_eq!(
             router.methods(),
-            vec!["server.getConfig", "server.probe", "subscribeServerConfig"],
+            vec![
+                "orchestration.getArchivedShellSnapshot",
+                "orchestration.subscribeShell",
+                "server.getConfig",
+                "server.probe",
+                "subscribeServerConfig",
+            ],
             "case the registered tags"
         );
     }
@@ -661,5 +767,167 @@ mod tests {
             expected,
             "case the built server version"
         );
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::*;
+
+    /// Golden fixtures live in `rust/golden`, relative to this crate.
+    fn golden_path(relative: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../golden")
+            .join(relative)
+    }
+
+    fn fixture() -> Value {
+        let path = golden_path("orchestration/shell_projection.json");
+        let raw = std::fs::read_to_string(&path).expect("read shell fixture");
+        serde_json::from_str(&raw).expect("parse shell fixture")
+    }
+
+    fn context_with_shell_database() -> (tempfile::TempDir, Arc<ServerContext>) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::copy(
+            golden_path("orchestration/shell_reference.sqlite"),
+            dir.path().join("statev2.sqlite"),
+        )
+        .expect("copy golden shell database");
+        let pool = Arc::new(
+            SqlitePool::open(dir.path().join("statev2.sqlite"), 2).expect("open golden pool"),
+        );
+        let config = build_server_config(&ConfigInputs {
+            environment_id: EnvironmentId::decode("env-1").expect("environment id"),
+            host: "127.0.0.1".to_owned(),
+            desktop: true,
+            cwd: "/tmp/t3".to_owned(),
+            keybindings_config_path: dir.path().join("keybindings.json"),
+            logs_dir: dir.path().join("logs"),
+            database_migration: Some(131),
+        })
+        .expect("server config");
+        let ctx = Arc::new(ServerContext {
+            pool,
+            config,
+            paths: crate::bootstrap::derive_server_paths(dir.path()),
+            desktop_readiness_secret: Some("secret".to_owned()),
+        });
+        (dir, ctx)
+    }
+
+    fn request_context(payload: Value) -> t3_rpc::server::RpcRequestContext {
+        t3_rpc::server::RpcRequestContext {
+            session: Arc::new(t3_rpc::auth::AuthSession {
+                session_id: "session-1".to_owned(),
+                subject: "desktop-bootstrap".to_owned(),
+                scopes: Vec::new(),
+                expires_at_ms: 0,
+            }),
+            payload,
+            headers: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_archived_shell_snapshot_rpc_reads_the_projection() {
+        let fixture = fixture();
+        let (_dir, ctx) = context_with_shell_database();
+        let router = rpc_router(&ctx);
+        let handler = match router
+            .get(ORCHESTRATION_GET_ARCHIVED_SHELL_SNAPSHOT)
+            .expect("handler")
+        {
+            t3_rpc::server::RpcHandler::Unary(handler) => Arc::clone(handler),
+            t3_rpc::server::RpcHandler::Stream(_) => panic!("case the snapshot RPC is unary"),
+        };
+        let value = handler(request_context(json!({})))
+            .await
+            .expect("archived snapshot");
+        assert_eq!(
+            value, fixture["rpc"]["getArchivedShellSnapshot"],
+            "case rpc.getArchivedShellSnapshot"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_shell_stream_starts_with_a_snapshot() {
+        let fixture = fixture();
+        let (_dir, ctx) = context_with_shell_database();
+        let router = rpc_router(&ctx);
+        let handler = match router.get(ORCHESTRATION_SUBSCRIBE_SHELL).expect("handler") {
+            t3_rpc::server::RpcHandler::Stream(handler) => handler,
+            t3_rpc::server::RpcHandler::Unary(_) => panic!("case subscribeShell is a stream"),
+        };
+        let mut events = handler(request_context(json!({ "requestCompletionMarker": true })));
+        let first = tokio::time::timeout(std::time::Duration::from_secs(10), events.next())
+            .await
+            .expect("first event arrives")
+            .expect("first event")
+            .expect("first event is a value");
+        assert_eq!(
+            first, fixture["rpc"]["subscribeShellFirst"],
+            "case rpc.subscribeShellFirst"
+        );
+        let second = tokio::time::timeout(std::time::Duration::from_secs(10), events.next())
+            .await
+            .expect("marker arrives")
+            .expect("marker")
+            .expect("marker is a value");
+        assert_eq!(
+            second,
+            json!({ "kind": "synchronized" }),
+            "case the marker event"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_resume_without_replay_answers_snapshot_required() {
+        let (_dir, ctx) = context_with_shell_database();
+        let router = rpc_router(&ctx);
+        let handler = match router.get(ORCHESTRATION_SUBSCRIBE_SHELL).expect("handler") {
+            t3_rpc::server::RpcHandler::Stream(handler) => handler,
+            t3_rpc::server::RpcHandler::Unary(_) => panic!("case subscribeShell is a stream"),
+        };
+        let mut events = handler(request_context(
+            json!({ "afterSequence": 1, "httpSnapshotFallback": true }),
+        ));
+        let first = tokio::time::timeout(std::time::Duration::from_secs(10), events.next())
+            .await
+            .expect("first event arrives")
+            .expect("first event")
+            .expect("first event is a value");
+        assert_eq!(
+            first,
+            json!({ "kind": "snapshot-required" }),
+            "case an unplayable cursor asks for the HTTP snapshot"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_non_object_payload_is_rejected() {
+        let (_dir, ctx) = context_with_shell_database();
+        let router = rpc_router(&ctx);
+        let handler = match router.get(ORCHESTRATION_SUBSCRIBE_SHELL).expect("handler") {
+            t3_rpc::server::RpcHandler::Stream(handler) => handler,
+            t3_rpc::server::RpcHandler::Unary(_) => panic!("case subscribeShell is a stream"),
+        };
+        let mut events = handler(request_context(json!({ "afterSequence": "not-a-cursor" })));
+        let first = events
+            .next()
+            .await
+            .expect("an event")
+            .expect_err("the payload is rejected");
+        match first {
+            RpcFailure::Die(cause) => assert!(
+                cause
+                    .as_str()
+                    .is_some_and(|reason| reason.contains("Invalid payload")),
+                "case the reason names the bad payload: {cause}"
+            ),
+            RpcFailure::Fail(cause) => {
+                panic!("case the transport rejects the payload with a failure: {cause}")
+            }
+        }
     }
 }
