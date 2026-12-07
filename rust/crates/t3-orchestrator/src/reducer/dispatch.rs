@@ -394,6 +394,97 @@ pub(crate) fn message_dispatch(
     plan.enqueue(command_id, thread_id, start)
 }
 
+/// Plans the start of `run` after an active run settled: `startNextQueuedRun`'s write half.
+///
+/// Emits `run.updated` (`starting`, no queue position), the run's `user_message` turn item and the
+/// `provider-turn.start` effect `command:system:start-queued:<runId>` enqueues.
+pub(crate) fn start_queued_run(
+    plan: &mut Plan<'_>,
+    projection: &Map<String, Value>,
+    thread_id: &str,
+    run: &Map<String, Value>,
+) -> Result<(), OrchestratorError> {
+    let run_id = str_field(run, "id")?.to_owned();
+    let root_node_id = str_field(run, "rootNodeId")?.to_owned();
+    let instance_id = str_field(run, "providerInstanceId")?.to_owned();
+    let provider_thread_id = run
+        .get("providerThreadId")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            OrchestratorError::InvalidInput(format!("run {run_id} has no provider thread"))
+        })?;
+    let message_id = str_field(run, "userMessageId")?.to_owned();
+    let ordinal = run
+        .get("ordinal")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| OrchestratorError::InvalidInput(format!("run {run_id} has no ordinal")))?;
+    let now = plan.now().to_owned();
+    let envelope = Envelope {
+        thread_id,
+        run_id: Some(&run_id),
+        node_id: Some(&root_node_id),
+        provider_instance_id: Some(&instance_id),
+        ..Envelope::default()
+    };
+
+    let mut starting = run.clone();
+    starting.insert("status".into(), "starting".into());
+    starting.insert("queuePosition".into(), Value::Null);
+    plan.emit(&envelope, "run.updated", Value::Object(starting))?;
+
+    let message = array_field(projection, "messages")?
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|message| message.get("id").and_then(Value::as_str) == Some(message_id.as_str()))
+        .ok_or_else(|| {
+            OrchestratorError::InvalidInput(format!("run {run_id} has no message {message_id}"))
+        })?;
+    let mut item = Map::new();
+    item.insert(
+        "id".into(),
+        join_id("turn-item", &["message", &message_id]).into(),
+    );
+    item.insert("threadId".into(), thread_id.into());
+    item.insert("runId".into(), run_id.clone().into());
+    item.insert("nodeId".into(), root_node_id.clone().into());
+    item.insert("providerThreadId".into(), provider_thread_id.into());
+    for key in ["providerTurnId", "nativeItemRef", "parentItemId"] {
+        item.insert(key.into(), Value::Null);
+    }
+    item.insert(
+        "ordinal".into(),
+        (ordinal * RUN_ITEM_ORDINAL_STRIDE + 1).into(),
+    );
+    item.insert("status".into(), "completed".into());
+    item.insert("title".into(), Value::Null);
+    for key in ["startedAt", "completedAt", "updatedAt"] {
+        item.insert(key.into(), now.clone().into());
+    }
+    for key in ["createdBy", "creationSource"] {
+        item.insert(key.into(), message.get(key).cloned().unwrap_or(Value::Null));
+    }
+    item.insert("type".into(), "user_message".into());
+    item.insert("messageId".into(), message_id.clone().into());
+    item.insert("inputIntent".into(), "turn_start".into());
+    item.insert(
+        "text".into(),
+        message.get("text").cloned().unwrap_or(Value::Null),
+    );
+    item.insert(
+        "attachments".into(),
+        message.get("attachments").cloned().unwrap_or(Value::Null),
+    );
+    plan.emit(&envelope, "turn-item.updated", Value::Object(item))?;
+
+    let mut start = Map::new();
+    start.insert("type".into(), "provider-turn.start".into());
+    start.insert("runId".into(), run_id.clone().into());
+    let command_id = format!("command:system:start-queued:{run_id}");
+    plan.enqueue(&command_id, thread_id, start)?;
+    Ok(())
+}
+
 pub(crate) fn queued_run_cancel(
     plan: &mut Plan<'_>,
     projection: &Map<String, Value>,

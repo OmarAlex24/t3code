@@ -471,6 +471,26 @@ async fn provider_events(pool: &Arc<SqlitePool>) -> Vec<(String, Value)> {
     .unwrap()
 }
 
+/// Waits until the single run of `pool` reaches one of `statuses` (the turn outlives its effect).
+async fn wait_for_run_status(pool: &Arc<SqlitePool>, statuses: &[&str]) -> Value {
+    for _ in 0..500 {
+        let projection = pool
+            .read(|conn| load_thread_projection(conn, THREAD_ID, MissingForkSource::LocalOnly))
+            .await
+            .unwrap()
+            .unwrap();
+        let status = projection["runs"][0]["status"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        if statuses.contains(&status.as_str()) {
+            return Value::Object(projection);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the run never reached {statuses:?}")
+}
+
 /// The end-to-end replay turn: the stored commandId-null events match the `simple/pi` golden
 /// sequence 10..=32 by type and payload key order, and the projection ends completed/idle.
 #[tokio::test]
@@ -505,6 +525,9 @@ async fn a_replay_turn_commits_the_golden_provider_sequence() {
     let sink = Arc::new(SqliteRuntimeEventSink::new(pool.clone(), fixed_clock()));
     let executor = ProviderEffectExecutor::new(pool.clone(), sink, fixed_clock());
     executor.execute(&outbox(start), false).await.unwrap();
+
+    let projection = wait_for_run_status(&pool, &["completed"]).await;
+    assert_eq!(projection["runs"][0]["status"], json!("completed"));
 
     assert_golden_provider_sequence(&pool).await;
 
@@ -578,20 +601,15 @@ async fn an_interrupted_replay_turn_ends_interrupted() {
 
     let interrupt_executor = executor.clone();
     let start_effect = outbox(start);
-    let start_task = tokio::spawn(async move { executor.execute(&start_effect, false).await });
+    executor.execute(&start_effect, false).await.unwrap();
     // The first chunk sleeps 200ms; the interrupt lands before the second chunk's check.
     tokio::time::sleep(Duration::from_millis(60)).await;
     interrupt_executor
         .execute(&interrupt_effect, false)
         .await
         .expect("an active turn accepts the interrupt");
-    start_task.await.unwrap().unwrap();
 
-    let projection = pool
-        .read(|conn| load_thread_projection(conn, THREAD_ID, MissingForkSource::LocalOnly))
-        .await
-        .unwrap()
-        .unwrap();
+    let projection = wait_for_run_status(&pool, &["interrupted"]).await;
     assert_eq!(
         projection["runs"][0]["status"],
         json!("interrupted"),
@@ -684,7 +702,7 @@ async fn the_sink_rejects_malformed_events() {
     );
 }
 
-/// A worker that stops mid-turn drops the turn's future: its driver and interrupt go with it.
+/// A server shutdown aborts the turn task: its driver and interrupt go with it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_dropped_turn_leaves_no_active_turn_behind() {
     let dir = tempfile::tempdir().unwrap();
@@ -718,11 +736,9 @@ async fn a_dropped_turn_leaves_no_active_turn_behind() {
     );
 
     let start_effect = outbox(start);
-    let running = executor.clone();
-    let turn = tokio::spawn(async move { running.execute(&start_effect, false).await });
+    executor.execute(&start_effect, false).await.unwrap();
     tokio::time::sleep(Duration::from_millis(60)).await;
-    turn.abort();
-    assert!(turn.await.unwrap_err().is_cancelled());
+    executor.shutdown();
     let committed = provider_events(&pool).await.len();
 
     let answer = executor.execute(&interrupt, false).await;

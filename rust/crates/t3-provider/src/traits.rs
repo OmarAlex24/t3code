@@ -131,4 +131,9 @@ pub trait RuntimeEventSink: Send + Sync {
         thread_id: &str,
         events: Vec<Value>,
     ) -> impl Future<Output = Result<(), ProviderError>> + Send;
+
+    /// The turn of `thread_id` settled: the sink may start the next queued run.
+    fn turn_settled(&self, _thread_id: &str) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
+    }
 }

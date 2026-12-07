@@ -246,3 +246,71 @@ async fn shutdown_kills_the_process_group() {
     }
     assert!(gone, "the grandchild {pid} outlived the shutdown");
 }
+
+/// A request issued after the agent closed its stdout fails with `Closed` instead of hanging.
+#[tokio::test]
+async fn a_request_after_stdout_eof_fails_closed() {
+    // The agent closes fd 1 but keeps stdin open, so the reader sees EOF while the process lives.
+    let (mut connection, _incoming) = AcpConnection::spawn(
+        "sh",
+        &["-c".to_owned(), "exec 1>&-; sleep 5".to_owned()],
+        None,
+        &[],
+    )
+    .expect("the agent spawns");
+    // Give the reader time to reach the EOF drain before the request is issued.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let pending = connection.request("test/after-eof", json!({}));
+    let error = tokio::time::timeout(Duration::from_secs(2), pending)
+        .await
+        .expect("the request resolves instead of hanging")
+        .expect_err("the closed connection fails the request");
+    assert!(
+        matches!(error, AcpError::Closed),
+        "case the request after EOF: {error:?}"
+    );
+    connection.shutdown().await;
+}
+
+/// An invalid UTF-8 line neither ends the reader nor the connection: the next valid answer wins.
+#[tokio::test]
+async fn invalid_utf8_does_not_end_the_reader() {
+    let script = "printf 'bad\\xff\\n'; \
+                  read -r request; \
+                  printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}'";
+    let (mut connection, _incoming) =
+        AcpConnection::spawn("sh", &["-c".to_owned(), script.to_owned()], None, &[])
+            .expect("the agent spawns");
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        connection.request("test/x", json!({})),
+    )
+    .await
+    .expect("the request answers despite the invalid line")
+    .expect("the response arrives");
+    assert_eq!(
+        result,
+        json!({ "ok": true }),
+        "case the response after invalid UTF-8"
+    );
+    connection.shutdown().await;
+}
+
+/// After `shutdown` the connection owns no pid, so dropping it signals nothing.
+#[tokio::test]
+async fn shutdown_clears_the_pid_so_drop_signals_nothing() {
+    require_node!();
+    let (mut connection, _incoming) = spawn_agent();
+    let pid = connection.pid().expect("the spawned agent has a pid");
+    connection.shutdown().await;
+    assert_eq!(connection.pid(), None, "case the pid after shutdown");
+    drop(connection);
+    assert!(
+        nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(i32::try_from(pid).expect("pid")),
+            None
+        )
+        .is_err(),
+        "case the reaped pid {pid} is gone"
+    );
+}

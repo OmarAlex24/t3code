@@ -189,6 +189,68 @@ pub fn decide(
     plan.finish()
 }
 
+/// Runs that hold the thread while one is live: nothing queued starts beside them.
+const ACTIVE_RUN_STATUSES: &[&str] = &["preparing", "starting", "running", "waiting"];
+
+/// Plans the start of the thread's next queued run (`Orchestrator.startNextQueuedRun`), called
+/// when a run settles.
+///
+/// `Ok(None)` when the thread is missing, archived, deleted, holds an active run or has no run
+/// queued without a hold.
+pub fn start_next_queued_run(
+    state: &ThreadState,
+    ctx: &ReducerContext,
+) -> Result<Option<Decision>, OrchestratorError> {
+    let Some(projection) = state.thread.as_ref() else {
+        return Ok(None);
+    };
+    let Some(thread) = projection.get("thread").and_then(Value::as_object) else {
+        return Ok(None);
+    };
+    let held = |key: &str| thread.get(key).is_some_and(|value| !value.is_null());
+    if held("archivedAt") || held("deletedAt") {
+        return Ok(None);
+    }
+    let runs: Vec<&Map<String, Value>> = projection
+        .get("runs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .collect();
+    if runs.iter().any(|run| {
+        run.get("status")
+            .and_then(Value::as_str)
+            .is_some_and(|status| ACTIVE_RUN_STATUSES.contains(&status))
+    }) {
+        return Ok(None);
+    }
+    // The lowest queue position starts first; a tie keeps the lower ordinal.
+    let Some(run) = runs
+        .iter()
+        .filter(|run| run.get("status").and_then(Value::as_str) == Some("queued"))
+        .filter(|run| run.get("queueHeld").and_then(Value::as_bool) != Some(true))
+        .min_by_key(|run| {
+            (
+                run.get("queuePosition")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MAX),
+                run.get("ordinal")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MAX),
+            )
+        })
+    else {
+        return Ok(None);
+    };
+    let Some(thread_id) = thread.get("id").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let mut plan = Plan::new(ctx);
+    dispatch::start_queued_run(&mut plan, projection, thread_id, run)?;
+    plan.finish().map(Some)
+}
+
 /// Events and effects under construction, plus the id cursors they consume.
 pub(crate) struct Plan<'a> {
     pub(crate) ctx: &'a ReducerContext,
@@ -399,7 +461,139 @@ pub(crate) fn epoch_millis(iso: &str) -> Result<i64, OrchestratorError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode_uri_component, iso_minus_millis, join_id};
+    use serde_json::json;
+
+    use super::{Decision, encode_uri_component, iso_minus_millis, join_id, start_next_queued_run};
+    use crate::reducer::{ReducerContext, ThreadState};
+
+    fn queue_context() -> ReducerContext {
+        ReducerContext {
+            now: "2026-01-01T00:01:00.000Z".to_owned(),
+            event_ids: vec!["event:1".to_owned(), "event:2".to_owned()],
+            effect_ids: vec!["effect:1".to_owned()],
+            provider_drivers: std::collections::BTreeMap::default(),
+            workspace_cwd: Some("/workspace".to_owned()),
+        }
+    }
+
+    fn run(id: &str, ordinal: i64, status: &str, position: Option<i64>) -> serde_json::Value {
+        json!({
+            "id": id,
+            "threadId": "t1",
+            "ordinal": ordinal,
+            "providerInstanceId": "devReplay",
+            "modelSelection": { "instanceId": "devReplay", "model": "m" },
+            "providerThreadId": format!("provider-thread:{id}"),
+            "userMessageId": format!("message:{id}"),
+            "rootNodeId": format!("node:run:{id}:root"),
+            "activeAttemptId": format!("run-attempt:{id}"),
+            "status": status,
+            "queuePosition": position,
+        })
+    }
+
+    fn queue_state(runs: &serde_json::Value) -> ThreadState {
+        let projection = json!({
+            "thread": { "id": "t1", "archivedAt": null, "deletedAt": null },
+            "runs": runs,
+            "messages": [
+                {
+                    "id": "message:r1",
+                    "threadId": "t1",
+                    "role": "user",
+                    "text": "first",
+                    "attachments": [],
+                    "createdBy": "user",
+                    "creationSource": "web",
+                },
+                {
+                    "id": "message:r3",
+                    "threadId": "t1",
+                    "role": "user",
+                    "text": "second",
+                    "attachments": [],
+                    "createdBy": "user",
+                    "creationSource": "web",
+                },
+                {
+                    "id": "message:r2",
+                    "threadId": "t1",
+                    "role": "user",
+                    "text": "second",
+                    "attachments": [],
+                    "createdBy": "user",
+                    "creationSource": "web",
+                },
+            ],
+            "attempts": [],
+            "nodes": [],
+            "turnItems": [],
+        });
+        ThreadState {
+            thread: projection.as_object().cloned(),
+        }
+    }
+
+    #[test]
+    fn a_live_run_starts_nothing_queued() {
+        assert_eq!(
+            start_next_queued_run(&queue_state(&json!([])), &queue_context(),)
+                .expect("an empty queue plans nothing"),
+            None
+        );
+        let running = queue_state(&json!([run("r1", 1, "running", None)]));
+        assert_eq!(
+            start_next_queued_run(&running, &queue_context()).expect("an active run plans nothing"),
+            None
+        );
+        let missing = ThreadState::default();
+        assert_eq!(
+            start_next_queued_run(&missing, &queue_context()).expect("no thread plans nothing"),
+            None
+        );
+        let held = queue_state(&json!([
+            run("r1", 1, "completed", None),
+            { "id": "r2", "status": "queued", "queueHeld": true, "ordinal": 2, "queuePosition": 1 },
+        ]));
+        assert_eq!(
+            start_next_queued_run(&held, &queue_context()).expect("a held run plans nothing"),
+            None
+        );
+    }
+
+    #[test]
+    fn the_lowest_queue_position_starts_next() {
+        let state = queue_state(&json!([
+            run("r1", 1, "completed", None),
+            run("r2", 2, "queued", Some(2)),
+            run("r3", 3, "queued", Some(1)),
+        ]));
+        let decision: Decision = start_next_queued_run(&state, &queue_context())
+            .expect("the queued run starts")
+            .expect("a decision");
+        assert_eq!(decision.events.len(), 2, "case {decision:?}");
+        assert_eq!(decision.effects.len(), 1, "case {decision:?}");
+        assert_eq!(decision.events[0]["type"], json!("run.updated"));
+        assert_eq!(decision.events[0]["payload"]["id"], json!("r3"));
+        assert_eq!(decision.events[0]["payload"]["status"], json!("starting"));
+        assert_eq!(decision.events[0]["payload"]["queuePosition"], json!(null));
+        assert_eq!(
+            decision.events[1]["payload"]["id"],
+            json!(join_id("turn-item", &["message", "message:r3"])),
+            "case {decision:?}"
+        );
+        assert_eq!(decision.events[1]["payload"]["type"], json!("user_message"));
+        assert_eq!(decision.events[1]["payload"]["ordinal"], json!(3_000_001));
+        assert_eq!(decision.effects[0]["id"], json!("effect:1"));
+        assert_eq!(
+            decision.effects[0]["commandId"],
+            json!("command:system:start-queued:r3")
+        );
+        assert_eq!(
+            decision.effects[0]["request"],
+            json!({ "type": "provider-turn.start", "runId": "r3" })
+        );
+    }
 
     #[test]
     fn join_id_encodes_each_part() {
