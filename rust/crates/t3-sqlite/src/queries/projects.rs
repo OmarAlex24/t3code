@@ -518,8 +518,8 @@ fn append_project_event(
             text_field(event, "type")?,
             text_field(event, "occurredAt")?,
             command_id,
-            json_text(event.get("causationEventId"))?,
-            json_text(event.get("correlationId"))?,
+            event.get("causationEventId").and_then(Value::as_str),
+            event.get("correlationId").and_then(Value::as_str),
             actor_kind(command_id),
             json_text(Some(payload))?,
             json_text(Some(&metadata))?,
@@ -830,4 +830,70 @@ fn upsert_project_row(
         ],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+// reason: a fixture read is allowed to fail loudly; a broken golden is a test failure, not a panic.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    /// A migrated empty database.
+    fn migrated() -> (tempfile::TempDir, rusqlite::Connection) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("state.sqlite");
+        let mut conn = rusqlite::Connection::open(&path).expect("open a fresh database");
+        crate::migrations::run_all(&mut conn).expect("migrate the database");
+        (dir, conn)
+    }
+
+    /// A `project.created` event: `causationEventId` absent, `correlationId` set.
+    fn created_event(command_id: &str) -> Value {
+        json!({
+            "eventId": "event-1",
+            "aggregateKind": "project",
+            "aggregateId": "project-1",
+            "occurredAt": "2026-01-01T00:00:00.000Z",
+            "commandId": command_id,
+            "causationEventId": null,
+            "correlationId": "cmd-1",
+            "metadata": {},
+            "type": "project.created",
+            "payload": {
+                "projectId": "project-1",
+                "title": "First title",
+                "workspaceRoot": "/tmp/project-1",
+                "scripts": [],
+                "createdAt": "2026-01-01T00:00:00.000Z",
+                "updatedAt": "2026-01-01T00:00:00.000Z",
+            },
+        })
+    }
+
+    #[test]
+    fn a_project_event_stores_its_correlation_id_as_plain_text_and_null() {
+        let (_dir, mut conn) = migrated();
+        let commit = commit_project_event(&mut conn, &created_event("command-1")).expect("commit");
+        assert!(commit.committed, "case a fresh command id commits");
+        let row: (Option<String>, Option<String>, String) = conn
+            .query_row(
+                "SELECT correlation_id, causation_event_id, typeof(causation_event_id) \
+                 FROM orchestration_events WHERE event_id = 'event-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read the stored columns");
+        assert_eq!(
+            row.0.as_deref(),
+            Some("cmd-1"),
+            "case the correlation id travels as raw text, got {:?}",
+            row.0
+        );
+        assert_eq!(row.1, None, "case an absent causation id stores SQL NULL");
+        assert_eq!(
+            row.2, "null",
+            "case the causation column is SQL NULL, got {0}",
+            row.2
+        );
+    }
 }

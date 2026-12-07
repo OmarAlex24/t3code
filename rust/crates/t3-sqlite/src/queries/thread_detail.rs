@@ -38,6 +38,47 @@ pub const PROJECTION_KEYS: &[&str] = &[
 /// One `payload_json` column of a projection table.
 const TURN_ITEMS: &str = "orchestration_v2_projection_turn_items";
 
+/// The provider-thread SELECT: every rowid the thread owns, its nodes own, or its subagents name,
+/// resolved through indexes so the table itself is never scanned.
+const PROVIDER_THREADS_SQL: &str = "SELECT payload_json FROM orchestration_v2_projection_provider_threads \
+     WHERE rowid IN ( \
+       SELECT rowid FROM orchestration_v2_projection_provider_threads WHERE thread_id = ?1 \
+       UNION \
+       SELECT rowid FROM orchestration_v2_projection_provider_threads \
+         INDEXED BY orchestration_v2_projection_provider_threads_owner_idx \
+         WHERE owner_node_id IN ( \
+           SELECT owner.node_id \
+           FROM orchestration_v2_projection_provider_threads AS owned \
+             INDEXED BY orchestration_v2_projection_provider_threads_owner_idx \
+           CROSS JOIN orchestration_v2_projection_nodes AS owner \
+             ON owner.node_id = owned.owner_node_id \
+           WHERE owned.owner_node_id IS NOT NULL AND owner.thread_id = ?1 \
+         ) \
+       UNION \
+       SELECT rowid FROM orchestration_v2_projection_provider_threads \
+         WHERE provider_thread_id IN ( \
+           SELECT provider_thread_id FROM orchestration_v2_projection_subagents \
+           WHERE thread_id = ?1 AND provider_thread_id IS NOT NULL \
+         ) \
+     ) \
+     ORDER BY COALESCE(first_run_ordinal, 0), provider_thread_id ASC";
+
+/// `ProjectionStore.getForkSourceRunIds`: the fork's stored run ids, or every source run at or
+/// before the fork run that was not rolled back before the fork was made.
+const FORK_SOURCE_RUN_IDS_SQL: &str = "SELECT COALESCE(fork.fork_run_ids_json, ( \
+     SELECT json_group_array(run.run_id) \
+     FROM orchestration_v2_projection_runs AS run \
+     WHERE run.thread_id = json_extract(fork.payload_json, '$.forkedFrom.threadId') \
+       AND run.ordinal <= ( \
+         SELECT ordinal FROM orchestration_v2_projection_runs \
+         WHERE run_id = json_extract(fork.payload_json, '$.forkedFrom.runId') \
+       ) \
+       AND NOT COALESCE( \
+         run.status = 'rolled_back' AND julianday(run.completed_at) < julianday(fork.created_at), 0 \
+       ) \
+     )) AS run_ids \
+     FROM orchestration_v2_projection_threads AS fork WHERE fork.thread_id = ?1";
+
 /// `PayloadRow[]` for one thread, each row decoded to its JSON value.
 fn payloads(
     conn: &rusqlite::Connection,
@@ -73,7 +114,7 @@ pub fn load_thread_projection(
     } else {
         None
     };
-    let result = read_thread_projection(conn, thread_id);
+    let result = read_thread_projection(conn, thread_id, &HashSet::new());
     match result {
         Ok(projection) => {
             if let Some(transaction) = transaction {
@@ -91,6 +132,7 @@ pub fn load_thread_projection(
 fn read_thread_projection(
     conn: &rusqlite::Connection,
     thread_id: &str,
+    seen: &HashSet<String>,
 ) -> Result<Option<Map<String, Value>>, SqliteError> {
     let thread: Option<Value> = match conn.query_row(
         "SELECT payload_json FROM orchestration_v2_projection_threads \
@@ -151,21 +193,7 @@ fn read_thread_projection(
     // A thread reads the provider threads it owns, the ones its nodes own, and its subagents'.
     let provider_threads = payloads(
         conn,
-        "SELECT payload_json FROM orchestration_v2_projection_provider_threads \
-         WHERE (thread_id = ?1 \
-           OR owner_node_id IN (\
-             SELECT owner.node_id \
-             FROM orchestration_v2_projection_provider_threads AS owned \
-               INDEXED BY orchestration_v2_projection_provider_threads_owner_idx \
-             CROSS JOIN orchestration_v2_projection_nodes AS owner \
-               ON owner.node_id = owned.owner_node_id \
-             WHERE owned.owner_node_id IS NOT NULL AND owner.thread_id = ?1\
-           ) \
-           OR provider_thread_id IN (\
-             SELECT provider_thread_id FROM orchestration_v2_projection_subagents \
-             WHERE thread_id = ?1 AND provider_thread_id IS NOT NULL\
-           )) \
-         ORDER BY COALESCE(first_run_ordinal, 0), provider_thread_id ASC",
+        PROVIDER_THREADS_SQL,
         thread_id,
         "orchestration_v2_projection_provider_threads",
     )?;
@@ -238,7 +266,15 @@ fn read_thread_projection(
     // A message's turn item fixes its place in the conversation.
     let ordinals = message_ordinals(&turn_items);
     messages.sort_by(|left, right| compare_messages(left, right, &ordinals));
-    let visible_turn_items = visible_turn_items(&runs, &attempts, &turn_items);
+    let visible_turn_items = build_visible_turn_items(
+        conn,
+        thread_id,
+        &thread,
+        &runs,
+        &attempts,
+        &turn_items,
+        seen,
+    )?;
 
     let collections: [(&str, Vec<Value>); 15] = [
         ("runs", runs),
@@ -344,9 +380,13 @@ fn compare_messages<'a>(
         .then_with(|| id_of(left).cmp(id_of(right)))
 }
 
-/// `ProjectionStore.activeLocalTurnItems`: the items a rolled-back, queued or superseded run
-/// leaves out of the transcript, with their positions and their `local` visibility.
-fn visible_turn_items(runs: &[Value], attempts: &[Value], turn_items: &[Value]) -> Vec<Value> {
+/// `ProjectionStore.activeLocalTurnItems`'s filter: the items a rolled-back, queued or superseded
+/// run leaves out of the transcript, in their stored order.
+fn visible_items<'a>(
+    runs: &[Value],
+    attempts: &[Value],
+    turn_items: &'a [Value],
+) -> Vec<&'a Value> {
     // A run's last state wins: a rolled-back or held run hides its items, any other run shows them.
     let mut statuses: HashMap<&str, &str> = HashMap::new();
     for run in runs {
@@ -380,11 +420,7 @@ fn visible_turn_items(runs: &[Value], attempts: &[Value], turn_items: &[Value]) 
             .insert(root_node_id);
     }
     if statuses.is_empty() && superseded_roots.is_empty() {
-        return turn_items
-            .iter()
-            .enumerate()
-            .map(|(position, item)| projected_item(position, item))
-            .collect();
+        return turn_items.iter().collect();
     }
     let mut interrupt_runs: HashSet<&str> = HashSet::new();
     if !superseded_roots.is_empty() {
@@ -399,10 +435,9 @@ fn visible_turn_items(runs: &[Value], attempts: &[Value], turn_items: &[Value]) 
     }
     let mut out = Vec::new();
     for item in turn_items {
-        if !is_visible_item(item, &statuses, &superseded_roots, &interrupt_runs) {
-            continue;
+        if is_visible_item(item, &statuses, &superseded_roots, &interrupt_runs) {
+            out.push(item);
         }
-        out.push(projected_item(out.len(), item));
     }
     out
 }
@@ -448,21 +483,271 @@ fn is_visible_item(
         }))
 }
 
-/// `OrchestrationV2ProjectedTurnItem` of one local item, in contract key order.
-fn projected_item(position: usize, item: &Value) -> Value {
-    let mut row = Map::new();
-    row.insert("position".to_owned(), Value::from(position));
-    row.insert("visibility".to_owned(), Value::from("local"));
-    row.insert(
-        "sourceThreadId".to_owned(),
-        item.get("threadId").cloned().unwrap_or(Value::Null),
+/// `ProjectionStore.buildVisibleTurnItems`: the inherited rows of a run fork, its fork marker and
+/// the thread's own local rows, renumbered from zero.
+fn build_visible_turn_items(
+    conn: &rusqlite::Connection,
+    thread_id: &str,
+    thread: &Value,
+    runs: &[Value],
+    attempts: &[Value],
+    turn_items: &[Value],
+    seen: &HashSet<String>,
+) -> Result<Vec<Value>, SqliteError> {
+    let fork = inherited_run_fork(thread);
+    let source = match fork.as_ref() {
+        Some((source_thread_id, _)) if !seen.contains(source_thread_id) => {
+            // The source is read with this thread marked seen, so a fork cycle stops here.
+            let mut seen_with_self = HashSet::with_capacity(seen.len() + 1);
+            seen_with_self.insert(thread_id.to_owned());
+            seen_with_self.extend(seen.iter().cloned());
+            read_thread_projection(conn, source_thread_id, &seen_with_self)?
+        }
+        _ => None,
+    };
+    let mut rows: Vec<VisibleRow> = Vec::new();
+    if let (Some((source_thread_id, source_run_id)), Some(source)) = (fork, source) {
+        let inherited_run_ids = fork_source_run_ids(conn, thread_id)?;
+        rows.extend(inherited_rows(
+            &source,
+            &source_thread_id,
+            &source_run_id,
+            &inherited_run_ids,
+        ));
+        rows.push(fork_marker_row(thread, &source_thread_id, &source_run_id));
+    }
+    for item in visible_items(runs, attempts, turn_items) {
+        rows.push(local_row(item));
+    }
+    Ok(rows
+        .into_iter()
+        .enumerate()
+        .map(|(position, row)| row.with_position(position))
+        .collect())
+}
+
+/// One `OrchestrationV2ProjectedTurnItem` row before its position is assigned.
+struct VisibleRow {
+    /// `"local"`, `"inherited"` or `"synthetic"`.
+    visibility: &'static str,
+    /// The thread the item lives in.
+    source_thread_id: Value,
+    /// The item's id in that thread.
+    source_item_id: Value,
+    /// The turn item itself.
+    item: Value,
+}
+
+impl VisibleRow {
+    /// The same row under another visibility label.
+    fn with_visibility(self, visibility: &'static str) -> Self {
+        Self { visibility, ..self }
+    }
+
+    /// The wire row with its `position` first, in contract key order.
+    fn with_position(self, position: usize) -> Value {
+        let mut row = Map::new();
+        row.insert("position".to_owned(), Value::from(position));
+        row.insert("visibility".to_owned(), Value::from(self.visibility));
+        row.insert("sourceThreadId".to_owned(), self.source_thread_id);
+        row.insert("sourceItemId".to_owned(), self.source_item_id);
+        row.insert("item".to_owned(), self.item);
+        Value::Object(row)
+    }
+}
+
+/// One of the thread's own rows: its `local` visibility and its stored ids.
+fn local_row(item: &Value) -> VisibleRow {
+    VisibleRow {
+        visibility: "local",
+        source_thread_id: item.get("threadId").cloned().unwrap_or(Value::Null),
+        source_item_id: item.get("id").cloned().unwrap_or(Value::Null),
+        item: item.clone(),
+    }
+}
+
+/// `ProjectionStore.inheritedRunFork`: the run fork a thread inherits history from, if any.
+fn inherited_run_fork(thread: &Value) -> Option<(String, String)> {
+    let forked = thread.get("forkedFrom")?;
+    if forked.get("type").and_then(Value::as_str) != Some("run") {
+        return None;
+    }
+    if thread
+        .get("lineage")
+        .and_then(|lineage| lineage.get("sideChat"))
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return None;
+    }
+    let source_thread_id = forked.get("threadId").and_then(Value::as_str)?.to_owned();
+    let source_run_id = forked.get("runId").and_then(Value::as_str)?.to_owned();
+    Some((source_thread_id, source_run_id))
+}
+
+/// `ProjectionStore.getForkSourceRunIds`: the forked thread's inherited run ids.
+fn fork_source_run_ids(
+    conn: &rusqlite::Connection,
+    thread_id: &str,
+) -> Result<Vec<String>, SqliteError> {
+    let ids = conn
+        .query_row(FORK_SOURCE_RUN_IDS_SQL, [thread_id], |row| {
+            row.get::<_, Option<String>>(0)
+        })
+        .map(Some)
+        .or_else(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(SqliteError::Sqlite(other)),
+        })?
+        .flatten()
+        .unwrap_or_else(|| "[]".to_owned());
+    serde_json::from_str(&ids).map_err(|source| SqliteError::InvalidJson {
+        column: "fork_run_ids_json".to_owned(),
+        source,
+    })
+}
+
+/// `ProjectionStore.visibleTurnItemsThroughRun`: the source's inherited and local prefixes up to
+/// the fork run, as rows without positions.
+fn inherited_rows(
+    source: &Map<String, Value>,
+    source_thread_id: &str,
+    source_run_id: &str,
+    inherited_run_ids: &[String],
+) -> Vec<VisibleRow> {
+    let array = |key: &str| -> Vec<Value> {
+        source
+            .get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let source_runs = array("runs");
+    let Some(source_run) = source_runs
+        .iter()
+        .find(|run| run.get("id").and_then(Value::as_str) == Some(source_run_id))
+    else {
+        return Vec::new();
+    };
+    let mut rows: Vec<VisibleRow> = Vec::new();
+    // `inheritedPrefix`: the source's own transcript rows that belong to another thread or are
+    // themselves a fork marker.
+    for row in array("visibleTurnItems") {
+        let item = row.get("item").cloned().unwrap_or(Value::Null);
+        let foreign = item.get("threadId").and_then(Value::as_str) != Some(source_thread_id);
+        let is_fork = item.get("type").and_then(Value::as_str) == Some("fork");
+        if foreign || is_fork {
+            rows.push(VisibleRow {
+                visibility: "inherited",
+                source_thread_id: row.get("sourceThreadId").cloned().unwrap_or(Value::Null),
+                source_item_id: row.get("sourceItemId").cloned().unwrap_or(Value::Null),
+                item,
+            });
+        }
+    }
+    // `localPrefix`: the source's own items visible under the inherited visibility rules that sit
+    // at or before the fork run.
+    let membership: HashSet<&str> = inherited_run_ids.iter().map(String::as_str).collect();
+    let fork_ordinal = source_run.get("ordinal").and_then(Value::as_i64);
+    let v1_import = source
+        .get("thread")
+        .and_then(|thread| thread.get("historyOrigin"))
+        .and_then(Value::as_str)
+        == Some("v1_import");
+    let attempts = source
+        .get("attempts")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let adjusted = inherited_visibility_runs(&source_runs, &attempts);
+    let source_items = array("turnItems");
+    for item in visible_items(&adjusted, &attempts, &source_items) {
+        let keep = match item.get("runId").and_then(Value::as_str) {
+            None => v1_import,
+            Some(run_id) => {
+                membership.contains(run_id)
+                    && fork_ordinal.is_some_and(|fork_ordinal| {
+                        source_runs
+                            .iter()
+                            .find_map(|run| {
+                                (run.get("id").and_then(Value::as_str) == Some(run_id))
+                                    .then(|| run.get("ordinal").and_then(Value::as_i64))?
+                            })
+                            .is_some_and(|ordinal| ordinal <= fork_ordinal)
+                    })
+            }
+        };
+        if keep {
+            rows.push(local_row(item).with_visibility("inherited"));
+        }
+    }
+    rows
+}
+
+/// `ProjectionStore.createInheritedTurnItemVisibility`'s run list: a rolled-back run stays as a
+/// cancelled run when an attempt of it was cancelled, and leaves the list otherwise.
+fn inherited_visibility_runs(runs: &[Value], attempts: &[Value]) -> Vec<Value> {
+    let cancelled: HashSet<&str> = attempts
+        .iter()
+        .filter(|attempt| attempt.get("status").and_then(Value::as_str) == Some("cancelled"))
+        .filter_map(|attempt| attempt.get("runId").and_then(Value::as_str))
+        .collect();
+    runs.iter()
+        .filter_map(|run| match run.get("status").and_then(Value::as_str) {
+            Some("rolled_back") => {
+                let id = run.get("id").and_then(Value::as_str)?;
+                if !cancelled.contains(id) {
+                    return None;
+                }
+                let mut adjusted = run.clone();
+                adjusted
+                    .as_object_mut()?
+                    .insert("status".to_owned(), Value::from("cancelled"));
+                Some(adjusted)
+            }
+            _ => Some(run.clone()),
+        })
+        .collect()
+}
+
+/// `ProjectionStore.makeForkMarkerTurnItem`: the synthetic fork row, in contract key order.
+fn fork_marker_row(thread: &Value, source_thread_id: &str, source_run_id: &str) -> VisibleRow {
+    let thread_id = thread.get("id").and_then(Value::as_str).unwrap_or_default();
+    let created_at = thread.get("createdAt").cloned().unwrap_or(Value::Null);
+    let marker_id = format!("turn-item:fork:{thread_id}");
+    let mut item = Map::new();
+    item.insert("id".to_owned(), Value::String(marker_id.clone()));
+    item.insert("threadId".to_owned(), Value::String(thread_id.to_owned()));
+    item.insert("runId".to_owned(), Value::Null);
+    item.insert("nodeId".to_owned(), Value::Null);
+    item.insert("providerTurnId".to_owned(), Value::Null);
+    item.insert("nativeItemRef".to_owned(), Value::Null);
+    item.insert("parentItemId".to_owned(), Value::Null);
+    item.insert("ordinal".to_owned(), Value::from(0));
+    item.insert("status".to_owned(), Value::from("completed"));
+    item.insert("title".to_owned(), Value::from("Forked from conversation"));
+    item.insert("startedAt".to_owned(), Value::Null);
+    item.insert("completedAt".to_owned(), created_at.clone());
+    item.insert("updatedAt".to_owned(), created_at);
+    item.insert("type".to_owned(), Value::from("fork"));
+    let mut source = Map::new();
+    source.insert("type".to_owned(), Value::from("run"));
+    source.insert(
+        "threadId".to_owned(),
+        Value::String(source_thread_id.to_owned()),
     );
-    row.insert(
-        "sourceItemId".to_owned(),
-        item.get("id").cloned().unwrap_or(Value::Null),
+    source.insert("runId".to_owned(), Value::String(source_run_id.to_owned()));
+    item.insert("source".to_owned(), Value::Object(source));
+    item.insert(
+        "targetThreadId".to_owned(),
+        Value::String(thread_id.to_owned()),
     );
-    row.insert("item".to_owned(), item.clone());
-    Value::Object(row)
+    VisibleRow {
+        visibility: "synthetic",
+        source_thread_id: Value::String(source_thread_id.to_owned()),
+        source_item_id: Value::String(marker_id),
+        item: Value::Object(item),
+    }
 }
 
 /// `ThreadManagementService.getThreadTitles`: the titles of the threads that exist and are not
@@ -684,6 +969,286 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, ids.len(), "case every thread was read");
+    }
+
+    /// A migrated empty database, for the fork and query-plan cases.
+    fn migrated() -> (tempfile::TempDir, rusqlite::Connection) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("state.sqlite");
+        let mut conn = rusqlite::Connection::open(&path).expect("open a fresh database");
+        crate::migrations::run_all(&mut conn).expect("migrate the database");
+        (dir, conn)
+    }
+
+    /// One `orchestration_v2_projection_threads` row.
+    fn insert_thread(conn: &rusqlite::Connection, thread_id: &str, payload: &Value) {
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_threads (
+               thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+               created_at, updated_at, payload_json
+             ) VALUES (?1, 'project-1', 'Thread', 'codex', 'approval-required', 'default',
+               '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ?2)",
+            rusqlite::params![thread_id, payload.to_string()],
+        )
+        .expect("insert the thread");
+    }
+
+    /// One `orchestration_v2_projection_runs` row.
+    fn insert_run(conn: &rusqlite::Connection, thread_id: &str, run_id: &str, ordinal: i64) {
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_runs (
+               run_id, thread_id, ordinal, provider, status, requested_at, payload_json
+             ) VALUES (?1, ?2, ?3, 'codex', 'completed', '2026-01-01T00:00:00.000Z', ?4)",
+            rusqlite::params![
+                run_id,
+                thread_id,
+                ordinal,
+                json!({ "id": run_id, "threadId": thread_id, "ordinal": ordinal, "status": "completed" }).to_string(),
+            ],
+        )
+        .expect("insert the run");
+    }
+
+    /// One `orchestration_v2_projection_turn_items` row.
+    fn insert_item(
+        conn: &rusqlite::Connection,
+        thread_id: &str,
+        item_id: &str,
+        run_id: Option<&str>,
+        ordinal: i64,
+    ) {
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_turn_items (
+               turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json
+             ) VALUES (?1, ?2, ?3, ?4, 'assistant_message', 'completed',
+               '2026-01-01T00:00:00.000Z', ?5)",
+            rusqlite::params![
+                item_id,
+                thread_id,
+                run_id,
+                ordinal,
+                json!({
+                    "id": item_id,
+                    "threadId": thread_id,
+                    "runId": run_id,
+                    "ordinal": ordinal,
+                    "type": "assistant_message",
+                    "status": "completed",
+                })
+                .to_string(),
+            ],
+        )
+        .expect("insert the turn item");
+    }
+
+    /// A forked thread's payload: `forkedFrom` names the source run, `side_chat` opts out.
+    fn fork_thread_payload(
+        thread_id: &str,
+        source_thread_id: &str,
+        source_run_id: &str,
+        side_chat: bool,
+    ) -> Value {
+        json!({
+            "id": thread_id,
+            "createdAt": "2026-01-02T00:00:00.000Z",
+            "updatedAt": "2026-01-02T00:00:00.000Z",
+            "forkedFrom": { "type": "run", "threadId": source_thread_id, "runId": source_run_id },
+            "lineage": { "sideChat": side_chat },
+        })
+    }
+
+    /// The fork marker row the reducer-side builder must produce, in contract key order.
+    fn expected_fork_marker() -> Value {
+        json!({
+            "id": "turn-item:fork:thread-fork",
+            "threadId": "thread-fork",
+            "runId": null,
+            "nodeId": null,
+            "providerTurnId": null,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": 0,
+            "status": "completed",
+            "title": "Forked from conversation",
+            "startedAt": null,
+            "completedAt": "2026-01-02T00:00:00.000Z",
+            "updatedAt": "2026-01-02T00:00:00.000Z",
+            "type": "fork",
+            "source": { "type": "run", "threadId": "thread-src", "runId": "run-1" },
+            "targetThreadId": "thread-fork",
+        })
+    }
+
+    #[test]
+    fn a_run_fork_inherits_the_source_items_up_to_the_fork_run() {
+        let (_dir, conn) = migrated();
+        insert_thread(
+            &conn,
+            "thread-src",
+            &json!({ "id": "thread-src", "createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z" }),
+        );
+        insert_run(&conn, "thread-src", "run-1", 1);
+        insert_run(&conn, "thread-src", "run-2", 2);
+        insert_item(&conn, "thread-src", "item-1", Some("run-1"), 1);
+        insert_item(&conn, "thread-src", "item-2", Some("run-2"), 2);
+        insert_thread(
+            &conn,
+            "thread-fork",
+            &fork_thread_payload("thread-fork", "thread-src", "run-1", false),
+        );
+        insert_item(&conn, "thread-fork", "item-3", None, 1);
+
+        let projection = load_thread_projection(&conn, "thread-fork")
+            .expect("read")
+            .expect("the fork has a projection");
+        let visible = projection["visibleTurnItems"]
+            .as_array()
+            .expect("visible turn items");
+        assert_eq!(
+            visible.len(),
+            3,
+            "case inherited + marker + local: {visible:?}"
+        );
+        assert_eq!(
+            visible[0]["position"],
+            json!(0),
+            "case the inherited row opens"
+        );
+        assert_eq!(
+            visible[0]["visibility"],
+            json!("inherited"),
+            "case the source item is inherited: {visible:?}"
+        );
+        assert_eq!(
+            visible[0]["sourceItemId"],
+            json!("item-1"),
+            "case run 1's item is the inherited one: {visible:?}"
+        );
+        assert_eq!(
+            visible[0]["sourceThreadId"],
+            json!("thread-src"),
+            "case the inherited row names its source thread"
+        );
+        assert!(
+            visible
+                .iter()
+                .all(|row| row["sourceItemId"] != json!("item-2")),
+            "case run 2 sits after the fork run and stays out: {visible:?}"
+        );
+        assert_eq!(
+            visible[1]["visibility"],
+            json!("synthetic"),
+            "case the marker row: {visible:?}"
+        );
+        assert_eq!(
+            visible[1]["sourceThreadId"],
+            json!("thread-src"),
+            "case the marker names the source thread"
+        );
+        assert_eq!(
+            visible[1]["sourceItemId"],
+            json!("turn-item:fork:thread-fork"),
+            "case the marker's source item id"
+        );
+        assert_eq!(
+            &visible[1]["item"],
+            &expected_fork_marker(),
+            "case the marker item's exact shape"
+        );
+        assert_eq!(
+            visible[2]["visibility"],
+            json!("local"),
+            "case the fork's own item is local: {visible:?}"
+        );
+        assert_eq!(
+            visible[2]["sourceItemId"],
+            json!("item-3"),
+            "case the local row is the fork's own item"
+        );
+        let positions: Vec<i64> = visible
+            .iter()
+            .map(|row| row["position"].as_i64().expect("position"))
+            .collect();
+        assert_eq!(positions, vec![0, 1, 2], "case the rows renumber from zero");
+    }
+
+    #[test]
+    fn a_side_chat_fork_and_a_missing_source_stay_local_only() {
+        let (_dir, conn) = migrated();
+        insert_thread(
+            &conn,
+            "thread-src",
+            &json!({ "id": "thread-src", "createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z" }),
+        );
+        insert_run(&conn, "thread-src", "run-1", 1);
+        insert_item(&conn, "thread-src", "item-1", Some("run-1"), 1);
+        // A side chat shows only its own rows.
+        insert_thread(
+            &conn,
+            "thread-side",
+            &fork_thread_payload("thread-side", "thread-src", "run-1", true),
+        );
+        insert_item(&conn, "thread-side", "item-side", None, 1);
+        let side = load_thread_projection(&conn, "thread-side")
+            .expect("read")
+            .expect("the side chat has a projection");
+        let visible = side["visibleTurnItems"].as_array().expect("visible");
+        assert_eq!(
+            visible.len(),
+            1,
+            "case the side chat keeps only its own item: {visible:?}"
+        );
+        assert_eq!(
+            visible[0]["visibility"],
+            json!("local"),
+            "case local visibility"
+        );
+        assert_eq!(
+            visible[0]["sourceItemId"],
+            json!("item-side"),
+            "case the side chat's own item"
+        );
+        // A fork whose source has no projection stays local, with no marker.
+        insert_thread(
+            &conn,
+            "thread-orphan",
+            &fork_thread_payload("thread-orphan", "thread-gone", "run-gone", false),
+        );
+        insert_item(&conn, "thread-orphan", "item-orphan", None, 1);
+        let orphan = load_thread_projection(&conn, "thread-orphan")
+            .expect("read")
+            .expect("the orphan fork has a projection");
+        let visible = orphan["visibleTurnItems"].as_array().expect("visible");
+        assert_eq!(
+            visible.len(),
+            1,
+            "case a missing source inherits nothing: {visible:?}"
+        );
+        assert_eq!(
+            visible[0]["visibility"],
+            json!("local"),
+            "case no marker row appears"
+        );
+    }
+
+    #[test]
+    fn the_provider_thread_read_never_scans_the_provider_threads_table() {
+        let (_dir, conn) = migrated();
+        let mut stmt = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {PROVIDER_THREADS_SQL}"))
+            .expect("the query plan");
+        let details: Vec<String> = stmt
+            .query_map(["thread-1"], |row| row.get(3))
+            .expect("plan rows")
+            .collect::<rusqlite::Result<Vec<String>>>()
+            .expect("plan rows");
+        assert!(!details.is_empty(), "case the planner answered");
+        for detail in &details {
+            assert!(
+                !detail.starts_with("SCAN orchestration_v2_projection_provider_threads"),
+                "case the provider_threads table is never scanned, got {detail}"
+            );
+        }
     }
 
     #[test]

@@ -16,7 +16,7 @@ use t3_contracts::environment::{
     ExecutionEnvironmentPlatformArch, ExecutionEnvironmentPlatformOs,
     ORCHESTRATION_PROTOCOL_VERSION,
 };
-use t3_contracts::forward_compat::{LiteralTrue, optional_key};
+use t3_contracts::forward_compat::{LiteralTrue, optional_key, optional_nullable};
 use t3_contracts::js::js_trim;
 use t3_contracts::orchestration_v2::commands::OrchestrationV2Command;
 use t3_contracts::server::{ServerConfig, ServerObservability, default_server_settings};
@@ -507,7 +507,8 @@ async fn subscribe_shell_snapshot(
 }
 
 /// `subscribeOrchestrationV2Shell`: the snapshot or the resume answer, then every live delta the
-/// bus publishes, until the client drops the stream (or ends at once for `snapshot-required`).
+/// bus publishes above the high-water mark, until the client drops the stream (or ends at once for
+/// `snapshot-required`).
 fn subscribe_shell(
     ctx: Arc<ServerContext>,
     payload: &SubscribeShellPayload,
@@ -521,6 +522,7 @@ fn subscribe_shell(
         omit_older_settled: payload.omit_older_settled == Some(true),
     };
     let bus = Arc::clone(&ctx.shell_bus);
+    let live_context = Arc::clone(&ctx);
     futures_util::stream::once(async move {
         // Subscribing first means a delta committed while the snapshot is read still arrives.
         let (buffered, receiver, coverage) = bus.subscribe(cursor.unwrap_or(0)).await;
@@ -537,9 +539,17 @@ fn subscribe_shell(
         let stream: futures_util::stream::BoxStream<'static, Result<Value, RpcFailure>> = match plan
         {
             Ok(plan) => {
+                let high_water = shell_stream_high_water(&plan, cursor.unwrap_or(0));
                 let items = futures_util::stream::iter(plan.items);
                 if plan.stays_open {
-                    Box::pin(items.chain(live_shell_items(receiver)))
+                    Box::pin(items.chain(live_shell_items(LiveShellState {
+                        receiver,
+                        high_water,
+                        snapshot_fallback: http_snapshot_fallback,
+                        ctx: live_context,
+                        options,
+                        ended: false,
+                    })))
                 } else {
                     Box::pin(items)
                 }
@@ -549,6 +559,91 @@ fn subscribe_shell(
         stream
     })
     .flatten()
+}
+
+/// The sequence a live stream must exceed: the snapshot's `snapshotSequence` when the plan sent a
+/// snapshot, else the last replayed delta's sequence, else the resume cursor.
+fn shell_stream_high_water(plan: &ShellStreamPlan, cursor: i64) -> i64 {
+    let mut last_sequence = cursor;
+    let mut snapshot_sequence = None;
+    for item in &plan.items {
+        let Ok(item) = item else {
+            continue;
+        };
+        if let Some(sequence) = item.get("sequence").and_then(Value::as_i64) {
+            last_sequence = last_sequence.max(sequence);
+        }
+        if item.get("kind").and_then(Value::as_str) == Some("snapshot") {
+            snapshot_sequence = item
+                .get("snapshot")
+                .and_then(|snapshot| snapshot.get("snapshotSequence"))
+                .and_then(Value::as_i64);
+        }
+    }
+    snapshot_sequence.unwrap_or(last_sequence)
+}
+
+/// The live-delta half of one `subscribeShell` stream: the subscriber's channel, the high-water
+/// mark, and what a lagged answer does.
+struct LiveShellState {
+    /// The bus channel the stream reads from.
+    receiver: tokio::sync::broadcast::Receiver<Value>,
+    /// The greatest sequence already covered; deltas at or below it duplicate the snapshot.
+    high_water: i64,
+    /// A lagged subscriber with this flag set ends with `snapshot-required` instead.
+    snapshot_fallback: bool,
+    /// The context a lag resnapshot reads through.
+    ctx: Arc<ServerContext>,
+    /// The snapshot trim options a lag resnapshot reuses.
+    options: ShellSubscriberOptions,
+    /// Set once the stream has yielded its final item.
+    ended: bool,
+}
+
+/// The deltas a subscriber's channel carries above the high-water mark; a lagged subscriber reads
+/// a fresh snapshot, or with the HTTP fallback set ends with `snapshot-required`.
+fn live_shell_items(
+    state: LiveShellState,
+) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send + use<> {
+    futures_util::stream::unfold(state, |mut state| async move {
+        if state.ended {
+            return None;
+        }
+        loop {
+            match state.receiver.recv().await {
+                Ok(item) => {
+                    // Deltas committed while the snapshot was read duplicate the snapshot.
+                    if let Some(sequence) = item.get("sequence").and_then(Value::as_i64) {
+                        if sequence <= state.high_water {
+                            continue;
+                        }
+                        state.high_water = sequence;
+                    }
+                    return Some((Ok(item), state));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if state.snapshot_fallback {
+                        state.ended = true;
+                        return Some((Ok(json!({ "kind": "snapshot-required" })), state));
+                    }
+                    match subscribe_shell_snapshot(&state.ctx, state.options).await {
+                        Ok(snapshot) => {
+                            if let Some(sequence) = snapshot
+                                .get("snapshot")
+                                .and_then(|snapshot| snapshot.get("snapshotSequence"))
+                                .and_then(Value::as_i64)
+                            {
+                                state.high_water = sequence;
+                            }
+                            return Some((Ok(snapshot), state));
+                        }
+                        Err(failure) => return Some((Err(failure), state)),
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    })
 }
 
 /// The deltas to replay for a resuming stream: `None` when the gap needs a snapshot instead.
@@ -569,19 +664,6 @@ async fn replay_window(
         .await
         .ok()?;
     (head >= projected).then(|| buffered.to_vec())
-}
-
-/// The deltas a subscriber's channel carries; a subscriber that fell behind ends its stream, so the
-/// client resyncs from a snapshot.
-fn live_shell_items(
-    receiver: tokio::sync::broadcast::Receiver<Value>,
-) -> impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Send + use<> {
-    // A closed sender ends the stream, and so does a subscriber that fell behind: its deltas are
-    // gone, so the client has to resync from a snapshot.
-    futures_util::stream::unfold(receiver, |mut receiver| async move {
-        let item = receiver.recv().await.ok()?;
-        Some((Ok(item), receiver))
-    })
 }
 
 /// The archived shell snapshot success value, or the typed error the transport fails the call with.
@@ -659,9 +741,9 @@ pub const PROJECTS_MUTATE: &str = "projects.mutate";
 
 /// How many id allocations one command's planning may need before the handler gives up.
 ///
-/// The reducer counts the events it plans, so the caller cannot know the count up front; no command
-/// of the contracts plans more than this.
-const MAX_PLANNED_IDS: usize = 8;
+/// The reducer reports one missing id at a time, so a command with many events or effects needs
+/// one attempt per id; no command of the contracts needs more than this.
+const MAX_PLANNED_IDS: usize = 64;
 
 /// `orchestration.getThreadProjection`'s payload: `OrchestrationV2GetThreadProjectionInput`.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
@@ -728,9 +810,9 @@ struct ProjectUpdatePayload {
     /// The project's icon override.
     #[serde(default, deserialize_with = "optional_key::deserialize")]
     project_icon: Option<Value>,
-    /// The project's favicon path.
-    #[serde(default, deserialize_with = "optional_key::deserialize")]
-    favicon_path: Option<TrimmedNonEmptyString>,
+    /// The project's favicon path; `null` clears the stored one.
+    #[serde(default, deserialize_with = "optional_nullable::deserialize")]
+    favicon_path: Option<Option<TrimmedNonEmptyString>>,
     /// The env mode new threads start with.
     #[serde(default, deserialize_with = "optional_key::deserialize")]
     default_thread_env_mode: Option<Value>,
@@ -801,11 +883,17 @@ impl ProjectMutationPayload {
         }
     }
 
-    /// The checkout root a `project.create` names, if it names one.
+    /// The checkout root the command names, if it names one: a `project.create` always does, an
+    /// update does when the client moves the project, and `read_project_state` loads the root's
+    /// active owner so the reducer rejects a move onto another project's root.
     fn workspace_root(&self) -> Option<&str> {
         match self {
             Self::Create(payload) => Some(payload.workspace_root.as_str()),
-            Self::Update(_) | Self::Delete(_) => None,
+            Self::Update(payload) => payload
+                .workspace_root
+                .as_ref()
+                .map(TrimmedNonEmptyString::as_str),
+            Self::Delete(_) => None,
         }
     }
 
@@ -867,11 +955,16 @@ impl ProjectMutationPayload {
                 );
                 optional_field(&mut command, "autoPull", payload.auto_pull.map(Value::Bool));
                 optional_field(&mut command, "projectIcon", payload.project_icon.clone());
-                optional_field(
-                    &mut command,
-                    "faviconPath",
-                    payload.favicon_path.as_ref().map(string_field),
-                );
+                // A `null` favicon path clears the stored one, so it travels as an explicit null.
+                match payload.favicon_path.as_ref() {
+                    Some(Some(value)) => {
+                        command.insert("faviconPath".to_owned(), string_field(value));
+                    }
+                    Some(None) => {
+                        command.insert("faviconPath".to_owned(), Value::Null);
+                    }
+                    None => {}
+                }
                 optional_field(
                     &mut command,
                     "defaultThreadEnvMode",
@@ -949,8 +1042,8 @@ fn missing_command_field(key: &str) -> ServerError {
     }
 }
 
-/// Plans one command, allocating one event id and one effect id per attempt: the reducer decides how
-/// many ids a command needs, so the handler grows the batch until the plan succeeds.
+/// Plans one command, allocating each id the reducer reports missing: a command whose event count
+/// differs from its effect count only plans once both batches reach the counts it emits.
 fn plan_command(
     state: &ThreadState,
     command: &Value,
@@ -958,9 +1051,7 @@ fn plan_command(
 ) -> Result<Decision, OrchestratorError> {
     let mut event_ids = Vec::new();
     let mut effect_ids = Vec::new();
-    for attempt in 0..MAX_PLANNED_IDS {
-        event_ids.push(planned_id()?);
-        effect_ids.push(planned_id()?);
+    for _attempt in 0..MAX_PLANNED_IDS {
         let context = ReducerContext {
             now: now.to_owned(),
             event_ids: event_ids.clone(),
@@ -970,9 +1061,16 @@ fn plan_command(
         };
         match decide(state, command, &context) {
             Ok(decision) => return Ok(decision),
-            // Only a short id batch reads this way; every other failure is the command's own.
-            Err(OrchestratorError::MissingContext(detail))
-                if detail.contains(" id #") && attempt + 1 < MAX_PLANNED_IDS => {}
+            // Only the two id shapes read this way; every other failure is the command's own.
+            Err(OrchestratorError::MissingContext(detail)) => {
+                if detail.starts_with("event id #") {
+                    event_ids.push(planned_id()?);
+                } else if detail.starts_with("effect id #") {
+                    effect_ids.push(planned_id()?);
+                } else {
+                    return Err(OrchestratorError::MissingContext(detail));
+                }
+            }
             Err(error) => return Err(error),
         }
     }
@@ -1286,13 +1384,63 @@ async fn mutate_project(
         }
     };
     let project_id = project_id.clone();
-    ctx.pool
+    let committed = ctx
+        .pool
         .write(move |conn| {
-            t3_sqlite::queries::projects::commit_project_event(conn, &planned)?;
-            committed_project_value(conn, &project_id)
+            // Read the high-water before appending, so the bus knows which sequences are new.
+            let committed_after = t3_sqlite::queries::shell::latest_application_sequence(conn)?;
+            let commit = t3_sqlite::queries::projects::commit_project_event(conn, &planned)?;
+            let value = committed_project_value(conn, &project_id)?;
+            // A replayed command already published its delta, so it publishes nothing again.
+            let items = if commit.committed {
+                vec![project_shell_item(
+                    conn,
+                    &planned,
+                    &project_id,
+                    commit.sequence,
+                )?]
+            } else {
+                Vec::new()
+            };
+            Ok((value, committed_after, items))
         })
         .await
-        .map_err(|error: SqliteError| project_mutation_failure(&command_id, &error))
+        .map_err(|error: SqliteError| project_mutation_failure(&command_id, &error))?;
+    let (value, committed_after, items) = committed;
+    ctx.shell_bus
+        .publish_after(Some(committed_after), &items)
+        .await;
+    Ok(value)
+}
+
+/// `ws.ts`'s `projectItem`: a committed project's shell delta, or its removal when the project is
+/// gone from the shell list.
+fn project_shell_item(
+    conn: &rusqlite::Connection,
+    event: &Value,
+    project_id: &str,
+    sequence: i64,
+) -> Result<Value, SqliteError> {
+    let removed = || {
+        json!({
+            "kind": "project.removed",
+            "sequence": sequence,
+            "projectId": project_id,
+        })
+    };
+    if event.get("type").and_then(Value::as_str) == Some("project.deleted") {
+        return Ok(removed());
+    }
+    let shell = t3_sqlite::queries::projects::list_project_shells(conn)?
+        .into_iter()
+        .find(|shell| shell.get("id").and_then(Value::as_str) == Some(project_id));
+    Ok(shell.map_or_else(removed, |shell| {
+        json!({
+            "kind": "project.updated",
+            "sequence": sequence,
+            "project": shell,
+        })
+    }))
 }
 
 /// Reads one project row and builds the `Project` wire object.
@@ -2793,6 +2941,430 @@ mod dispatch_tests {
     }
 
     #[tokio::test]
+    async fn a_created_thread_deletes_once_the_planner_allocates_ids_per_request() {
+        let (_dir, ctx) = context_from(None);
+        call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            create_command("command-1", "thread-1", "First"),
+        )
+        .await
+        .expect("the create command commits");
+        // `thread.delete` plans one event and four effects, so the planner has to allocate each id
+        // the reducer asks for instead of a fixed batch per attempt.
+        let deleted = call(
+            &ctx,
+            ORCHESTRATION_DISPATCH_COMMAND,
+            json!({
+                "type": "thread.delete",
+                "commandId": "command-2",
+                "threadId": "thread-1",
+            }),
+        )
+        .await
+        .expect("the delete command commits");
+        assert!(
+            deleted["sequence"]
+                .as_i64()
+                .is_some_and(|sequence| sequence > 0),
+            "case the delete sequence: {deleted}"
+        );
+        let projection = call(
+            &ctx,
+            ORCHESTRATION_GET_THREAD_PROJECTION,
+            json!({ "threadId": "thread-1" }),
+        )
+        .await
+        .expect("the projection");
+        assert!(
+            projection["thread"]["deletedAt"].is_string(),
+            "case the thread is deleted: {projection}"
+        );
+    }
+
+    /// Reads the next delta of an open shell stream, failing with `case` when none arrives.
+    async fn next_delta(
+        stream: &mut (impl futures_util::Stream<Item = Result<Value, RpcFailure>> + Unpin),
+        case: &str,
+    ) -> Value {
+        stream
+            .next()
+            .await
+            .unwrap_or_else(|| panic!("case {case} arrives"))
+            .expect("the delta is no failure")
+    }
+
+    /// A `project.create` mutation payload.
+    fn create_project_payload(
+        command_id: &str,
+        project_id: &str,
+        title: &str,
+        root: &str,
+    ) -> Value {
+        json!({
+            "type": "project.create",
+            "commandId": command_id,
+            "projectId": project_id,
+            "title": title,
+            "workspaceRoot": root,
+        })
+    }
+
+    #[tokio::test]
+    async fn project_mutations_publish_updated_then_removed_shell_deltas() {
+        let (_dir, ctx) = context_from(None);
+        let mut stream = shell_stream(&ctx, json!({}));
+        let snapshot = stream
+            .next()
+            .await
+            .expect("the snapshot")
+            .expect("the snapshot is no failure");
+        assert_eq!(
+            snapshot["kind"], "snapshot",
+            "case the stream opens: {snapshot}"
+        );
+        let created = call(
+            &ctx,
+            PROJECTS_MUTATE,
+            create_project_payload(
+                "project-command-1",
+                "project-1",
+                "First title",
+                "/tmp/t3/project-1",
+            ),
+        )
+        .await
+        .expect("the project is created");
+        assert_eq!(
+            created["id"], "project-1",
+            "case the created project: {created}"
+        );
+        let first = next_delta(&mut stream, "the create delta").await;
+        assert_eq!(
+            first["kind"], "project.updated",
+            "case the create delta updates the shell: {first}"
+        );
+        assert_eq!(
+            first["project"]["id"], "project-1",
+            "case the delta carries the shell: {first}"
+        );
+        assert_eq!(
+            first["project"]["title"], "First title",
+            "case the shell holds the title: {first}"
+        );
+        let updated = call(
+            &ctx,
+            PROJECTS_MUTATE,
+            json!({
+                "type": "project.update",
+                "commandId": "project-command-2",
+                "projectId": "project-1",
+                "title": "Renamed project",
+            }),
+        )
+        .await
+        .expect("the rename commits");
+        assert_eq!(
+            updated["title"], "Renamed project",
+            "case the renamed project: {updated}"
+        );
+        let second = next_delta(&mut stream, "the rename delta").await;
+        assert_eq!(
+            second["kind"], "project.updated",
+            "case the rename delta updates the shell: {second}"
+        );
+        assert_eq!(
+            second["project"]["title"], "Renamed project",
+            "case the shell holds the rename: {second}"
+        );
+        call(
+            &ctx,
+            PROJECTS_MUTATE,
+            json!({
+                "type": "project.delete",
+                "commandId": "project-command-3",
+                "projectId": "project-1",
+            }),
+        )
+        .await
+        .expect("the delete commits");
+        let third = next_delta(&mut stream, "the delete delta").await;
+        assert_eq!(
+            third["kind"], "project.removed",
+            "case the delete delta removes the shell: {third}"
+        );
+        assert_eq!(
+            third["projectId"], "project-1",
+            "case the removal names the project: {third}"
+        );
+        assert!(
+            third.get("project").is_none(),
+            "case the removal carries no shell: {third}"
+        );
+        let first_sequence = first["sequence"].as_i64().expect("the first sequence");
+        let second_sequence = second["sequence"].as_i64().expect("the second sequence");
+        let third_sequence = third["sequence"].as_i64().expect("the third sequence");
+        assert!(
+            first_sequence < second_sequence && second_sequence < third_sequence,
+            "case the committed sequences increase: {first_sequence}, {second_sequence}, {third_sequence}"
+        );
+    }
+
+    #[test]
+    fn the_high_water_follows_the_snapshot_then_the_last_replayed_delta() {
+        let snapshot = ShellStreamPlan {
+            items: vec![Ok(json!({
+                "kind": "snapshot",
+                "snapshot": { "snapshotSequence": 7 },
+            }))],
+            stays_open: true,
+        };
+        assert_eq!(
+            shell_stream_high_water(&snapshot, 0),
+            7,
+            "case the snapshot's sequence wins"
+        );
+        let replay = ShellStreamPlan {
+            items: vec![
+                Ok(json!({ "kind": "thread.updated", "sequence": 9 })),
+                Ok(json!({ "kind": "thread.removed", "sequence": 11 })),
+            ],
+            stays_open: true,
+        };
+        assert_eq!(
+            shell_stream_high_water(&replay, 5),
+            11,
+            "case the last replayed delta wins"
+        );
+        let empty = ShellStreamPlan {
+            items: Vec::new(),
+            stays_open: true,
+        };
+        assert_eq!(
+            shell_stream_high_water(&empty, 6),
+            6,
+            "case the resume cursor stands in"
+        );
+    }
+
+    /// The snapshot trim options a lag resnapshot reuses.
+    fn subscriber_options() -> ShellSubscriberOptions {
+        ShellSubscriberOptions {
+            omit_idle_subagents: false,
+            omit_older_settled: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_live_stream_drops_duplicates_and_recovers_from_lag() {
+        let (_dir, ctx) = context_from(None);
+        // Deltas at or below the high-water mark duplicate the snapshot and never reach the wire.
+        let (buffered, receiver, _coverage) = ctx.shell_bus.subscribe(0).await;
+        assert!(buffered.is_empty(), "case a fresh bus buffers nothing");
+        let items: Vec<Value> = (1..=3)
+            .map(|sequence| json!({ "kind": "thread.updated", "sequence": sequence }))
+            .collect();
+        assert_eq!(
+            ctx.shell_bus.publish(&items).await,
+            items.len(),
+            "case every delta reached the subscriber"
+        );
+        let mut live = Box::pin(live_shell_items(LiveShellState {
+            receiver,
+            high_water: 2,
+            snapshot_fallback: false,
+            ctx: Arc::clone(&ctx),
+            options: subscriber_options(),
+            ended: false,
+        }));
+        let item = live
+            .next()
+            .await
+            .expect("the delta")
+            .expect("the delta is no failure");
+        assert_eq!(
+            item["sequence"],
+            json!(3),
+            "case only the delta above the high-water mark: {item}"
+        );
+        drop(live);
+        // A subscriber that fell behind its channel either ends with `snapshot-required` or reads a
+        // fresh snapshot.
+        let capacity = i64::try_from(crate::shell_bus::REPLAY_CAPACITY).expect("the capacity");
+        let junk: Vec<Value> = (1..=capacity + 1)
+            .map(|sequence| json!({ "kind": "thread.updated", "sequence": sequence }))
+            .collect();
+        let (buffered, receiver, _coverage) = ctx.shell_bus.subscribe(0).await;
+        drop(buffered);
+        assert_eq!(
+            ctx.shell_bus.publish(&junk).await,
+            junk.len(),
+            "case the bus still sends to the subscriber"
+        );
+        let mut fallback = Box::pin(live_shell_items(LiveShellState {
+            receiver,
+            high_water: 0,
+            snapshot_fallback: true,
+            ctx: Arc::clone(&ctx),
+            options: subscriber_options(),
+            ended: false,
+        }));
+        let item = fallback
+            .next()
+            .await
+            .expect("the answer")
+            .expect("the answer is no failure");
+        assert_eq!(
+            item,
+            json!({ "kind": "snapshot-required" }),
+            "case the fallback ends the stream: {item}"
+        );
+        assert!(
+            fallback.next().await.is_none(),
+            "case the stream ends after the fallback"
+        );
+        let (buffered, receiver, _coverage) = ctx.shell_bus.subscribe(0).await;
+        drop(buffered);
+        assert_eq!(
+            ctx.shell_bus.publish(&junk).await,
+            junk.len(),
+            "case the bus still sends to the second subscriber"
+        );
+        let mut resnapshot = Box::pin(live_shell_items(LiveShellState {
+            receiver,
+            high_water: 0,
+            snapshot_fallback: false,
+            ctx: Arc::clone(&ctx),
+            options: subscriber_options(),
+            ended: false,
+        }));
+        let item = resnapshot
+            .next()
+            .await
+            .expect("the snapshot")
+            .expect("the snapshot is no failure");
+        assert_eq!(
+            item["kind"], "snapshot",
+            "case the lagged subscriber reads a fresh snapshot: {item}"
+        );
+        drop(resnapshot);
+    }
+
+    #[test]
+    fn a_null_favicon_path_deserializes_as_an_explicit_clear() {
+        let cleared: ProjectUpdatePayload = serde_json::from_value(json!({
+            "commandId": "command-1",
+            "projectId": "project-1",
+            "faviconPath": null,
+        }))
+        .expect("the payload");
+        assert_eq!(
+            cleared.favicon_path,
+            Some(None),
+            "case an explicit null is a present clear"
+        );
+        let absent: ProjectUpdatePayload = serde_json::from_value(json!({
+            "commandId": "command-1",
+            "projectId": "project-1",
+        }))
+        .expect("the payload");
+        assert_eq!(absent.favicon_path, None, "case an absent key stays absent");
+        let value: ProjectUpdatePayload = serde_json::from_value(json!({
+            "commandId": "command-1",
+            "projectId": "project-1",
+            "faviconPath": "/tmp/favicon.png",
+        }))
+        .expect("the payload");
+        assert_eq!(
+            value.favicon_path,
+            Some(Some(
+                TrimmedNonEmptyString::decode("/tmp/favicon.png").expect("the path")
+            )),
+            "case the path decodes"
+        );
+        let command = ProjectMutationPayload::Update(Box::new(value)).command();
+        assert_eq!(
+            command["faviconPath"],
+            json!("/tmp/favicon.png"),
+            "case the path travels as text: {command}"
+        );
+        let command = ProjectMutationPayload::Update(Box::new(cleared)).command();
+        assert_eq!(
+            command["faviconPath"],
+            Value::Null,
+            "case the clear travels as an explicit null: {command}"
+        );
+        let command = ProjectMutationPayload::Update(Box::new(absent)).command();
+        assert!(
+            command.get("faviconPath").is_none(),
+            "case an absent key stays out of the command: {command}"
+        );
+    }
+
+    #[tokio::test]
+    async fn moving_a_project_onto_another_projects_root_is_rejected() {
+        let (_dir, ctx) = context_from(None);
+        for (command_id, project_id, root) in [
+            ("project-command-1", "project-1", "/tmp/ws-one"),
+            ("project-command-2", "project-2", "/tmp/ws-two"),
+        ] {
+            call(
+                &ctx,
+                PROJECTS_MUTATE,
+                json!({
+                    "type": "project.create",
+                    "commandId": command_id,
+                    "projectId": project_id,
+                    "title": project_id,
+                    "workspaceRoot": root,
+                }),
+            )
+            .await
+            .expect("the project is created");
+        }
+        let failure = call(
+            &ctx,
+            PROJECTS_MUTATE,
+            json!({
+                "type": "project.update",
+                "commandId": "project-command-3",
+                "projectId": "project-2",
+                "workspaceRoot": "/tmp/ws-one",
+            }),
+        )
+        .await
+        .expect_err("the conflicting move fails");
+        let RpcFailure::Fail(value) = failure else {
+            panic!("case a failure is a Fail, got {failure:?}");
+        };
+        assert_eq!(
+            value["_tag"], "ProjectMutationError",
+            "case the project error tag: {value}"
+        );
+        assert!(
+            value["message"].as_str().is_some_and(|message| {
+                message.contains(
+                    "Active project 'project-1' already exists for workspace root '/tmp/ws-one'.",
+                )
+            }),
+            "case the conflict names the owner and the root: {value}"
+        );
+        // The rejected move leaves the project on its own root.
+        let snapshot = call(&ctx, ORCHESTRATION_GET_ARCHIVED_SHELL_SNAPSHOT, json!({}))
+            .await
+            .expect("the archived snapshot");
+        let projects = snapshot["projects"].as_array().expect("the project list");
+        let project = projects
+            .iter()
+            .find(|project| project["id"] == "project-2")
+            .expect("project-2");
+        assert_eq!(
+            project["workspaceRoot"], "/tmp/ws-two",
+            "case the rejected move changed nothing: {projects:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_replayed_project_mutation_answers_the_project_it_committed() {
         let (_dir, ctx) = context_from(None);
         let payload = json!({
@@ -2802,15 +3374,41 @@ mod dispatch_tests {
             "title": "First title",
             "workspaceRoot": "/tmp/t3/project-1",
         });
+        // An open stream listens for the deltas a replay must not publish again.
+        let mut stream = shell_stream(&ctx, json!({}));
+        let snapshot = stream
+            .next()
+            .await
+            .expect("the snapshot")
+            .expect("the snapshot is no failure");
+        assert_eq!(
+            snapshot["kind"], "snapshot",
+            "case the stream opens: {snapshot}"
+        );
         let first = call(&ctx, PROJECTS_MUTATE, payload.clone())
             .await
             .expect("the create commits");
+        let delta = stream
+            .next()
+            .await
+            .expect("the delta")
+            .expect("the delta is no failure");
+        assert_eq!(
+            delta["kind"], "project.updated",
+            "case the create publishes one delta: {delta}"
+        );
         let again = call(&ctx, PROJECTS_MUTATE, payload)
             .await
             .expect("the replayed create answers");
         assert_eq!(
             again, first,
             "case the replay answers the same project: {again} vs {first}"
+        );
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), stream.next())
+                .await
+                .is_err(),
+            "case the replay publishes no delta"
         );
     }
 }
