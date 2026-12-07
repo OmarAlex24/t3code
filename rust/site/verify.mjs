@@ -772,8 +772,21 @@ try {
     const emptyFilter = ["in_progress", "pending"][[counts[2], counts[3]].indexOf(0)];
     if (emptyFilter) {
       await page.click(`[data-action="filter-status"][data-value="${emptyFilter}"]`);
-      check(await page.isVisible(".plan .empty"), `empty filter (${emptyFilter}) shows a way out`);
-      await page.click('[data-action="clear-filters"]');
+      // An open phase with no open step stays listed as context, so no empty state renders.
+      if (await page.isVisible(".plan .empty")) {
+        check(true, `empty filter (${emptyFilter}) shows a way out`);
+        await page.click('[data-action="clear-filters"]');
+      } else {
+        const matching = await page.$$eval(
+          ".ck-list .ck-row:not(.is-context)",
+          (els) => els.length,
+        );
+        check(
+          matching === 0,
+          `empty filter (${emptyFilter}) lists only context rows (${matching})`,
+        );
+        await page.click('[data-action="filter-status"][data-value="all"]');
+      }
     } else {
       await page.click('[data-action="filter-status"][data-value="all"]');
     }
