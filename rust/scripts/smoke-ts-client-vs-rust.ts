@@ -3307,6 +3307,9 @@ try {
     }),
   );
 
+  // Each bootstrap exchange replaces the previous desktop session, so mint a live one for /mcp.
+  const liveUser = await exchangeToken(fourthPort);
+  const liveUserState = await sessionState(fourthPort, liveUser.access_token);
   // --- /mcp: only mcp-client sessions (minted by `t3-cli auth session issue --subject mcp-client`).
   const mcpToken = NodeChildProcess.execFileSync(
     cliBin,
@@ -3327,13 +3330,14 @@ try {
     });
   };
   const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } } };
-  const userBearer = await mcpPost(full3b.access_token, initialize);
+  const userBearer = await mcpPost(liveUser.access_token, initialize);
   const noBearer = await mcpPost(undefined, initialize);
   const withOrigin = await mcpPost(mcpToken, initialize, { origin: "http://evil.example" });
   record(
     "/mcp refuses non-MCP credentials",
-    "an ordinary user Bearer and a missing token get 401 invalid_mcp_credential with no-store; a browser Origin gets 403",
-    userBearer.status === 401 &&
+    "a live ordinary user Bearer (authenticated at /api/auth/session) and a missing token get 401 invalid_mcp_credential with no-store; a browser Origin gets 403",
+    liveUserState.state.authenticated === true &&
+      userBearer.status === 401 &&
       userBearer.headers["cache-control"] === "no-store" &&
       JSON.parse(userBearer.body).error === "invalid_mcp_credential" &&
       noBearer.status === 401 &&
@@ -3370,6 +3374,30 @@ try {
       scopedOutResult?.isError === true,
     `init=${mcpInit.status} session=${mcpSession} initialized=${initialized.status} tools=${JSON.stringify(toolNames)} call=${threadList.status} ${threadList.body.slice(0, 200)}`,
   );
+  const callTool = async (id: number, name: string, args: Json) => {
+    const response = await mcpPost(
+      mcpToken,
+      { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } },
+      sessionHeaders,
+    );
+    return response.status === 200 ? JSON.parse(response.body).result : { status: response.status, body: response.body };
+  };
+  const projectList = await callTool(6, "t3_project_list", {});
+  const threadRead = await callTool(7, "t3_thread_read", { threadId: "thread-acp-replay-e2e" });
+  const missingThread = await callTool(8, "t3_thread_read", { threadId: "thread-does-not-exist" });
+  const capabilities = await callTool(9, "orchestrator_capabilities", {});
+  record(
+    "/mcp tools/call t3_project_list, t3_thread_read, orchestrator_capabilities",
+    "the remaining read-only tools answer from the live state database: the ACP project, the ACP thread (an unknown thread is a tool failure), and capabilities naming devReplay",
+    projectList?.isError !== true &&
+      JSON.stringify(projectList).includes("project-acp-e2e") &&
+      threadRead?.isError !== true &&
+      JSON.stringify(threadRead).includes("thread-acp-replay-e2e") &&
+      missingThread?.isError === true &&
+      capabilities?.isError !== true &&
+      JSON.stringify(capabilities).includes("devReplay"),
+    `projects=${JSON.stringify(projectList).slice(0, 160)} read=${JSON.stringify(threadRead).slice(0, 160)} missing=${JSON.stringify(missingThread).slice(0, 120)} caps=${JSON.stringify(capabilities).slice(0, 160)}`,
+  );
   const mcpDelete = await httpRequest("DELETE", `${baseUrl(fourthPort)}/mcp`, {
     headers: { authorization: `Bearer ${mcpToken}`, ...sessionHeaders },
   });
@@ -3379,6 +3407,47 @@ try {
     "DELETE /mcp with the session id succeeds; the id is unknown afterwards (404)",
     mcpDelete.status >= 200 && mcpDelete.status < 300 && afterDelete.status === 404,
     `delete=${mcpDelete.status} after=${afterDelete.status}`,
+  );
+  const pairingTokenBody = JSON.stringify({ label: "smoke pairing" });
+  const pairingToken = await httpRequest("POST", `${baseUrl(fourthPort)}/api/auth/pairing-token`, {
+    headers: {
+      authorization: `Bearer ${liveUser.access_token}`,
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(pairingTokenBody)),
+    },
+    body: pairingTokenBody,
+  });
+  const issuedPairing = pairingToken.status === 200
+    ? Schema.decodeUnknownSync(Schema.toCodecJson(authContracts.AuthPairingCredentialResult))(JSON.parse(pairingToken.body))
+    : undefined;
+  const revokeBody = JSON.stringify({ id: issuedPairing?.id ?? "missing" });
+  const revokePairing = await httpRequest("POST", `${baseUrl(fourthPort)}/api/auth/pairing-links/revoke`, {
+    headers: {
+      authorization: `Bearer ${liveUser.access_token}`,
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(revokeBody)),
+    },
+    body: revokeBody,
+  });
+  const revokedExchangeBody = JSON.stringify({ credential: issuedPairing?.credential ?? "missing" });
+  const revokedExchange = await httpRequest("POST", `${baseUrl(fourthPort)}/api/auth/browser-session`, {
+    headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(revokedExchangeBody)) },
+    body: revokedExchangeBody,
+  });
+  const unauthenticatedPairing = await httpRequest("POST", `${baseUrl(fourthPort)}/api/auth/pairing-token`, {
+    headers: { "content-type": "application/json", "content-length": "2" },
+    body: "{}",
+  });
+  record(
+    "POST /api/auth/pairing-token and POST /api/auth/pairing-links/revoke",
+    "an admin bearer mints an AuthPairingCredentialResult (no-store); revoking the link makes its credential fail at /api/auth/browser-session; no credential is 401",
+    issuedPairing?.label === "smoke pairing" &&
+      pairingToken.headers["cache-control"] === "no-store" &&
+      revokePairing.status === 200 &&
+      JSON.parse(revokePairing.body).revoked === true &&
+      revokedExchange.status === 401 &&
+      unauthenticatedPairing.status === 401,
+    `token=${pairingToken.status} ${pairingToken.body.replace(/"credential":"[^"]+"/, '"credential":"<redacted>"').slice(0, 160)} revoke=${revokePairing.status} ${revokePairing.body} exchange=${revokedExchange.status} anon=${unauthenticatedPairing.status}`,
   );
   process.kill(fourthServer.pid!, "SIGTERM");
   await waitExit(fourthServer, 15_000);
@@ -3391,6 +3460,12 @@ try {
   NodeFS.writeFileSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-secret.txt"), "secret");
   const pairOutput = NodeChildProcess.execFileSync(cliBin, ["pair", "--t3-home", t3Home], { encoding: "utf8" });
   const credential = /Token: (\S+)/.exec(pairOutput)?.[1] ?? "";
+  const cliJson = (...cliArgs: string[]) =>
+    JSON.parse(NodeChildProcess.execFileSync(cliBin, [...cliArgs, "--t3-home", t3Home], { encoding: "utf8" }));
+  const createdLink = cliJson("auth", "pairing", "create", "--label", "cli smoke", "--json");
+  const listedBefore = cliJson("auth", "pairing", "list", "--json");
+  NodeChildProcess.execFileSync(cliBin, ["auth", "pairing", "revoke", createdLink.id, "--t3-home", t3Home]);
+  const listedAfter = cliJson("auth", "pairing", "list", "--json");
   const cliPort = await freePort();
   const cliServer = NodeChildProcess.spawn(
     cliBin,
@@ -3426,6 +3501,20 @@ try {
       browserSession.headers["cache-control"] === "no-store" &&
       replayed.status === 401,
     `pair=${JSON.stringify(pairOutput).slice(0, 120)} status=${browserSession.status} cookie=${setCookie[0]?.replace(/=[^;]+/, "=<token>")} replay=${replayed.status}`,
+  );
+  const cliRevokedBody = JSON.stringify({ credential: createdLink.credential });
+  const cliRevokedExchange = await httpRequest("POST", `${baseUrl(cliPort)}/api/auth/browser-session`, {
+    headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(cliRevokedBody)) },
+    body: cliRevokedBody,
+  });
+  record(
+    "t3-cli auth pairing create / list / revoke",
+    "create prints a JSON pairing link, list shows it, revoke removes it, and the served /api/auth/browser-session refuses its credential",
+    typeof createdLink.credential === "string" &&
+      (listedBefore as any[]).some((link) => link.id === createdLink.id) &&
+      !(listedAfter as any[]).some((link) => link.id === createdLink.id) &&
+      cliRevokedExchange.status === 401,
+    `created=${createdLink.id} before=${(listedBefore as any[]).length} after=${(listedAfter as any[]).length} exchange=${cliRevokedExchange.status}`,
   );
   const cookieSession = await httpRequest("GET", `${baseUrl(cliPort)}/api/auth/session`, { headers: { cookie } });
   const cookieState = Schema.decodeUnknownSync(sessionStateCodec)(JSON.parse(cookieSession.body));
