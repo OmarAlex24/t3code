@@ -227,6 +227,7 @@ impl ProviderDriver for CodexDriver {
         let mut interrupt_watch_closed = false;
         let mut interrupt_deadline: Option<tokio::time::Instant> = None;
         let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<ServerReply>();
+        let mut pending_approvals: Vec<(String, tokio::task::JoinHandle<()>)> = Vec::new();
 
         let initialize_id = next_id;
         next_id += 1;
@@ -268,7 +269,11 @@ impl ProviderDriver for CodexDriver {
                             } else {
                                 tail
                             };
-                            emit(&events, ProviderRuntimeEvent::TurnFailed { message })?;
+                            if interrupted {
+                                emit(&events, ProviderRuntimeEvent::TurnInterrupted)?;
+                            } else {
+                                emit(&events, ProviderRuntimeEvent::TurnFailed { message })?;
+                            }
                             break;
                         }
                         Some(NdjsonLine::Json(value)) => {
@@ -293,15 +298,17 @@ impl ProviderDriver for CodexDriver {
                                         let reply_tx = reply_tx.clone();
                                         let reply_id = id.clone();
                                         let reply_request_id = approval.request_id.clone();
-                                        tokio::spawn(async move {
+                                        let waiter_id = reply_request_id.clone();
+                                        let handle = tokio::spawn(async move {
                                             let decision = receiver.await.unwrap_or(ApprovalDecision::Cancel);
                                             let frame = approval.decision_frame(&reply_id, decision);
                                             let _ = reply_tx.send(ServerReply {
-                                                request_id: reply_request_id,
+                                                request_id: waiter_id,
                                                 decision,
                                                 frame,
                                             });
                                         });
+                                        pending_approvals.push((reply_request_id, handle));
                                     } else {
                                         let frame = json!({
                                             "id": id,
@@ -517,6 +524,7 @@ impl ProviderDriver for CodexDriver {
                 }
                 reply = reply_rx.recv() => {
                     if let Some(reply) = reply {
+                        pending_approvals.retain(|(id, _)| *id != reply.request_id);
                         let _ = process.send(&reply.frame).await;
                         emit(&events, ProviderRuntimeEvent::ApprovalResolved {
                             request_id: reply.request_id,
@@ -544,12 +552,15 @@ impl ProviderDriver for CodexDriver {
                         });
                         next_id += 1;
                         expected_id = Some(json!(next_id - 1));
-                        interrupt_deadline = Some(tokio::time::Instant::now() + INTERRUPT_GRACE);
                         phase = Phase::Interrupting;
                         if process.send(&frame).await.is_err() {
                             emit(&events, ProviderRuntimeEvent::TurnInterrupted)?;
                             break;
                         }
+                    }
+                    // The handshake counts too: without a deadline an uninterruptible phase hangs.
+                    if interrupt_deadline.is_none() {
+                        interrupt_deadline = Some(tokio::time::Instant::now() + INTERRUPT_GRACE);
                     }
                 }
                 () = next_tick, if interrupt_deadline.is_some() => {
@@ -560,8 +571,27 @@ impl ProviderDriver for CodexDriver {
             }
         }
         process.shutdown(RESULT_EXIT_GRACE).await;
+        for (request_id, handle) in pending_approvals {
+            self.approvals.forget(&request_id);
+            handle.abort();
+        }
         Ok(())
     }
+}
+
+/// The output one completed item carries: the item type's own field, else `aggregatedOutput`.
+fn item_output(item: &Value) -> Value {
+    let field = match item.get("type").and_then(Value::as_str) {
+        Some("fileChange") => Some("changes"),
+        Some("mcpToolCall") => Some("result"),
+        _ => None,
+    };
+    field
+        .and_then(|field| item.get(field))
+        .filter(|value| !value.is_null())
+        .or_else(|| item.get("aggregatedOutput"))
+        .cloned()
+        .unwrap_or(Value::Null)
 }
 
 impl CodexDriver {
@@ -659,10 +689,7 @@ impl CodexDriver {
                             events,
                             ProviderRuntimeEvent::ToolCallCompleted {
                                 item_key,
-                                output: item
-                                    .get("aggregatedOutput")
-                                    .cloned()
-                                    .unwrap_or(Value::Null),
+                                output: item_output(&item),
                                 success: !matches!(status, "failed" | "declined"),
                             },
                         )?;

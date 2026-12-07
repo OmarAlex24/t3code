@@ -71,7 +71,9 @@ impl ClaudeDriver {
     }
 
     /// The CLI arguments for this request, in the order the driver passes them.
-    fn build_args(&self, request: &ProviderTurnRequest) -> Vec<String> {
+    ///
+    /// Rejects a model or resume id that begins with `-`, which would be smuggled in as a flag.
+    fn build_args(&self, request: &ProviderTurnRequest) -> Result<Vec<String>, ProviderError> {
         let mut args = vec![
             "-p".to_owned(),
             "--output-format".to_owned(),
@@ -81,15 +83,17 @@ impl ClaudeDriver {
             "--verbose".to_owned(),
         ];
         if let Some(model) = request.model.as_deref() {
+            check_argv_value("model", model)?;
             args.push("--model".to_owned());
             args.push(model.to_owned());
         }
         if let Some(resume) = request.resume.as_deref() {
+            check_argv_value("resume", resume)?;
             args.push("--resume".to_owned());
             args.push(resume.to_owned());
         }
         args.extend(self.config.args.iter().cloned());
-        args
+        Ok(args)
     }
 
     /// The `control_response` frame answering a `can_use_tool` request with `decision`.
@@ -168,6 +172,7 @@ impl ClaudeDriver {
                             .and_then(Value::as_str)
                             .map(str::to_owned);
                         state.stream_message_id.clone_from(&message_id);
+                        state.saw_stream_text = false;
                         Self::start_turn(events, state, message_id.as_deref())?;
                         Ok(false)
                     }
@@ -215,17 +220,26 @@ impl ClaudeDriver {
             }
             "assistant" => {
                 Self::start_turn(events, state, None)?;
-                let Some(content) = value.pointer("/message/content").and_then(Value::as_array)
-                else {
-                    return Ok(false);
-                };
                 let message_id = value
                     .pointer("/message/id")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
+                // A message this stream never announced is a new item; its text was not streamed.
+                if message_id
+                    .as_deref()
+                    .is_some_and(|id| state.stream_message_id.as_deref() != Some(id))
+                {
+                    state.saw_stream_text = false;
+                }
+                let Some(content) = value.pointer("/message/content").and_then(Value::as_array)
+                else {
+                    return Ok(false);
+                };
                 for block in content {
                     match block.get("type").and_then(Value::as_str) {
                         Some("tool_use") => {
+                            // A tool turn begins; the text after it is a new assistant message.
+                            state.saw_stream_text = false;
                             emit(
                                 events,
                                 ProviderRuntimeEvent::ToolCallStarted {
@@ -351,16 +365,18 @@ impl ClaudeDriver {
                 )?;
                 let receiver = self.approvals.register(&request_id);
                 let reply_tx = reply_tx.clone();
-                tokio::spawn(async move {
+                let waiter_id = request_id.clone();
+                let handle = tokio::spawn(async move {
                     let decision = receiver.await.unwrap_or(ApprovalDecision::Cancel);
                     let frame =
-                        ClaudeDriver::control_reply(&request_id, decision, tool_use_id.as_deref());
+                        ClaudeDriver::control_reply(&waiter_id, decision, tool_use_id.as_deref());
                     let _ = reply_tx.send(ControlReply {
-                        request_id,
+                        request_id: waiter_id,
                         decision,
                         frame,
                     });
                 });
+                state.pending_approvals.push((request_id, handle));
                 Ok(false)
             }
             _ => Ok(false),
@@ -383,6 +399,14 @@ impl ClaudeDriver {
             .unwrap_or_else(|| "turn".to_owned());
         emit(events, ProviderRuntimeEvent::TurnStarted { native_turn_id })
     }
+
+    /// Drops every pending approval: the broker forgets the request and its waiter is aborted.
+    fn forget_approvals(&self, state: &mut TurnState) {
+        for (request_id, handle) in state.pending_approvals.drain(..) {
+            self.approvals.forget(&request_id);
+            handle.abort();
+        }
+    }
 }
 
 /// The mutable state one Claude turn walks through.
@@ -393,6 +417,17 @@ struct TurnState {
     saw_stream_text: bool,
     stream_message_id: Option<String>,
     last_assistant_key: Option<String>,
+    pending_approvals: Vec<(String, tokio::task::JoinHandle<()>)>,
+}
+
+/// Rejects a request-controlled argv value that a CLI would read as another flag.
+fn check_argv_value(field: &str, value: &str) -> Result<(), ProviderError> {
+    if value.starts_with('-') {
+        return Err(ProviderError::InvalidRequest(format!(
+            "the claude {field} {value:?} must not begin with '-'"
+        )));
+    }
+    Ok(())
 }
 
 /// A `control_response` frame the approval task built and the main loop must write.
@@ -400,6 +435,47 @@ struct ControlReply {
     request_id: String,
     decision: ApprovalDecision,
     frame: Value,
+}
+
+/// Writes the opening user message; returns `false` (after emitting the failure) when the
+/// process is already gone.
+async fn send_user_message(
+    process: &mut NdjsonProcess,
+    user_message: &Value,
+    fallback: &str,
+    events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
+) -> Result<bool, ProviderError> {
+    if process.send(user_message).await.is_ok() {
+        return Ok(true);
+    }
+    let tail = process.stderr_tail().join("\n");
+    let message = if tail.is_empty() {
+        fallback.to_owned()
+    } else {
+        tail
+    };
+    emit(events, ProviderRuntimeEvent::TurnFailed { message })?;
+    process.shutdown(Duration::ZERO).await;
+    Ok(false)
+}
+
+/// Emits the outcome when the CLI's stdout closed: an interruption, else the failure carrying the
+/// stderr tail.
+fn emit_exit_outcome(
+    process: &NdjsonProcess,
+    events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
+    interrupted: bool,
+) -> Result<(), ProviderError> {
+    let tail = process.stderr_tail().join("\n");
+    if interrupted {
+        return emit(events, ProviderRuntimeEvent::TurnInterrupted);
+    }
+    let message = if tail.is_empty() {
+        "the claude process exited before the turn settled".to_owned()
+    } else {
+        tail
+    };
+    emit(events, ProviderRuntimeEvent::TurnFailed { message })
 }
 
 impl ProviderDriver for ClaudeDriver {
@@ -413,9 +489,10 @@ impl ProviderDriver for ClaudeDriver {
         events: mpsc::UnboundedSender<ProviderRuntimeEvent>,
         mut interrupt: watch::Receiver<bool>,
     ) -> Result<(), ProviderError> {
+        let args = self.build_args(&request)?;
         let (mut process, mut lines) = NdjsonProcess::spawn(
             &self.config.program,
-            &self.build_args(&request),
+            &args,
             request.cwd.as_deref().map(Path::new),
             &self.config.env,
         )?;
@@ -426,15 +503,14 @@ impl ProviderDriver for ClaudeDriver {
                 "content": [{"type": "text", "text": request.input_text}],
             }
         });
-        if let Err(error) = process.send(&user_message).await {
-            let tail = process.stderr_tail().join("\n");
-            let message = if tail.is_empty() {
-                error.to_string()
-            } else {
-                tail
-            };
-            emit(&events, ProviderRuntimeEvent::TurnFailed { message })?;
-            process.shutdown(Duration::ZERO).await;
+        if !send_user_message(
+            &mut process,
+            &user_message,
+            "the claude process exited before the turn settled",
+            &events,
+        )
+        .await?
+        {
             return Ok(());
         }
         let mut state = TurnState::default();
@@ -454,13 +530,7 @@ impl ProviderDriver for ClaudeDriver {
                 line = lines.recv() => {
                     match line {
                         None => {
-                            let tail = process.stderr_tail().join("\n");
-                            let message = if tail.is_empty() {
-                                "the claude process exited before the turn settled".to_owned()
-                            } else {
-                                tail
-                            };
-                            emit(&events, ProviderRuntimeEvent::TurnFailed { message })?;
+                            emit_exit_outcome(&process, &events, interrupted)?;
                             break;
                         }
                         Some(NdjsonLine::Json(value)) => {
@@ -475,6 +545,9 @@ impl ProviderDriver for ClaudeDriver {
                 }
                 reply = reply_rx.recv() => {
                     if let Some(reply) = reply {
+                        state
+                            .pending_approvals
+                            .retain(|(id, _)| *id != reply.request_id);
                         let _ = process.send(&reply.frame).await;
                         emit(&events, ProviderRuntimeEvent::ApprovalResolved {
                             request_id: reply.request_id,
@@ -510,6 +583,7 @@ impl ProviderDriver for ClaudeDriver {
             }
         }
         process.shutdown(RESULT_EXIT_GRACE).await;
+        self.forget_approvals(&mut state);
         Ok(())
     }
 }
@@ -531,10 +605,11 @@ fn normalize_claude_usage(usage: &Value) -> Value {
         .pointer("/output_tokens_details/thinking_tokens")
         .and_then(count);
     let mut out = Map::new();
-    if let (Some(uncached), Some(cached), Some(creation)) = (uncached, cached, creation) {
+    // An absent cache counter contributes 0, like `ClaudeTurnTokenUsage.ts`.
+    if let Some(uncached) = uncached {
         out.insert(
             "inputTokens".to_owned(),
-            json!(uncached + cached + creation),
+            json!(uncached + cached.unwrap_or(0.0) + creation.unwrap_or(0.0)),
         );
     }
     if let Some(output) = output {
@@ -579,6 +654,43 @@ mod tests {
     }
 
     #[test]
+    fn absent_cache_counters_count_as_zero() {
+        let usage = json!({"input_tokens": 42, "output_tokens": 10});
+        assert_eq!(
+            normalize_claude_usage(&usage),
+            json!({"inputTokens": 42.0, "outputTokens": 10.0})
+        );
+    }
+
+    #[test]
+    fn a_flag_shaped_model_or_resume_is_rejected() {
+        let driver = ClaudeDriver::new(ClaudeDriverConfig::default(), ApprovalBroker::new());
+        let mut request = ProviderTurnRequest {
+            thread_id: "t".to_owned(),
+            run_id: "r".to_owned(),
+            provider_instance_id: "i".to_owned(),
+            driver: "claudeAgent".to_owned(),
+            cwd: None,
+            input_text: "hi".to_owned(),
+            model: Some("--dangerously-skip-permissions".to_owned()),
+            projection: Map::new(),
+            resume: None,
+        };
+        assert!(
+            driver.build_args(&request).is_err(),
+            "a flag-shaped model is rejected"
+        );
+        request.model = Some("claude-sonnet-4-6".to_owned());
+        request.resume = Some("--system-prompt=exfil".to_owned());
+        assert!(
+            driver.build_args(&request).is_err(),
+            "a flag-shaped resume is rejected"
+        );
+        request.resume = Some("sess-1".to_owned());
+        assert!(driver.build_args(&request).is_ok());
+    }
+
+    #[test]
     fn args_follow_the_ticket_order() {
         let driver = ClaudeDriver::new(
             ClaudeDriverConfig {
@@ -600,7 +712,7 @@ mod tests {
             resume: Some("sess-1".to_owned()),
         };
         assert_eq!(
-            driver.build_args(&request),
+            driver.build_args(&request).expect("valid args"),
             vec![
                 "-p",
                 "--output-format",

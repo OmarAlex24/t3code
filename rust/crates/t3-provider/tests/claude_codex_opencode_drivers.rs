@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use tokio::sync::{mpsc, watch};
 
 use t3_provider::drivers::claude_driver::{ClaudeDriver, ClaudeDriverConfig};
@@ -932,7 +934,7 @@ async fn codex_replays_provider_thread_resume() {
 // OpenCode: local axum mock server
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct OcMockState {
     sessions: Arc<Mutex<Vec<Value>>>,
     prompts: Arc<Mutex<Vec<Value>>>,
@@ -941,6 +943,28 @@ struct OcMockState {
     sse_bodies: Arc<Mutex<VecDeque<String>>>,
     sse_connections: Arc<AtomicUsize>,
     hold_second_stream: Arc<AtomicBool>,
+    session_response: Arc<Mutex<Value>>,
+    session_status: Arc<AtomicUsize>,
+    event_status: Arc<AtomicUsize>,
+    sse_headers: Arc<Mutex<Vec<Option<String>>>>,
+}
+
+impl Default for OcMockState {
+    fn default() -> Self {
+        Self {
+            sessions: Arc::default(),
+            prompts: Arc::default(),
+            aborts: Arc::default(),
+            permissions: Arc::default(),
+            sse_bodies: Arc::default(),
+            sse_connections: Arc::new(AtomicUsize::new(0)),
+            hold_second_stream: Arc::new(AtomicBool::new(false)),
+            session_response: Arc::new(Mutex::new(json!({"id": "ses_1"}))),
+            session_status: Arc::new(AtomicUsize::new(0)),
+            event_status: Arc::new(AtomicUsize::new(0)),
+            sse_headers: Arc::default(),
+        }
+    }
 }
 
 impl OcMockState {
@@ -969,7 +993,28 @@ async fn start_opencode_mock(state: OcMockState) -> String {
                     let state = state.clone();
                     async move {
                         state.sessions.lock().expect("sessions").push(body);
-                        Json(json!({"id": "ses_1"}))
+                        let response = state
+                            .session_response
+                            .lock()
+                            .expect("session response")
+                            .clone();
+                        let status = state.session_status.load(Ordering::SeqCst);
+                        if status != 0 {
+                            let code = axum::http::StatusCode::try_from(
+                                u16::try_from(status).expect("a small status"),
+                            )
+                            .expect("a valid status code");
+                            return (
+                                code,
+                                [("content-type", "application/json")],
+                                json!({"error": "boom"}).to_string(),
+                            );
+                        }
+                        (
+                            StatusCode::OK,
+                            [("content-type", "application/json")],
+                            response.to_string(),
+                        )
                     }
                 }
             }),
@@ -978,10 +1023,24 @@ async fn start_opencode_mock(state: OcMockState) -> String {
             "/event",
             get({
                 let state = state.clone();
-                move || {
+                move |headers: axum::http::HeaderMap| {
                     let state = state.clone();
                     async move {
                         let connections = state.sse_connections.fetch_add(1, Ordering::SeqCst) + 1;
+                        state.sse_headers.lock().expect("sse headers").push(
+                            headers
+                                .get("last-event-id")
+                                .and_then(|value| value.to_str().ok())
+                                .map(str::to_owned),
+                        );
+                        let status = state.event_status.load(Ordering::SeqCst);
+                        if status != 0 {
+                            let code = axum::http::StatusCode::try_from(
+                                u16::try_from(status).expect("a small status"),
+                            )
+                            .expect("a valid status code");
+                            return (code, [("content-type", "text/plain")], String::new());
+                        }
                         let body = state
                             .sse_bodies
                             .lock()
@@ -1068,6 +1127,23 @@ async fn start_opencode_mock(state: OcMockState) -> String {
     });
     format!("http://{addr}")
 }
+
+fn fixture_path(parts: &[&str]) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(parts[0])
+        .join(parts[1])
+}
+
+/// The recorded session of `opencode2_simple`.
+const OPENCODE2_SESSION: &str = "ses_f148cdfa1ffeIFwbC0FCx0fKpk";
+
+/// The assistant text the recorded `opencode2_simple` turn produced.
+const OPENCODE2_TEXT: &str = "√391 ≈ 19.8, so I need to test primes 2, 3, 5, 7, 11, 13, 17, 19: it's odd, digits sum to 13, doesn't end in 0/5, and 7×55=385, 11×35=385, 13×30=390 leave remainders — but 17×23 = 391 exactly, so the search stops there.\n\n391 is not prime: it's the product 17 × 23.";
+
+/// The reasoning text the recorded `opencode2_simple` turn produced.
+const OPENCODE2_REASONING: &str = "Check divisibility up to sqrt(391) ≈ 19.77.";
 
 fn opencode_driver(base_url: &str, broker: ApprovalBroker) -> OpenCodeDriver {
     OpenCodeDriver::new(
@@ -1253,4 +1329,607 @@ async fn opencode_fails_after_the_second_stream_drop() {
         }),
         "the double drop produced {events:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// OpenCode: v2 SSE wire, session filtering, HTTP failures and cleanup
+// ---------------------------------------------------------------------------
+
+/// Interrupts `delay` after the turn starts, then collects events until the terminal one.
+async fn run_interrupted(
+    driver: impl ProviderDriver + 'static,
+    request: ProviderTurnRequest,
+    delay: Duration,
+) -> Vec<ProviderRuntimeEvent> {
+    let (events_tx, mut events_rx) = mpsc::unbounded_channel::<ProviderRuntimeEvent>();
+    let (interrupt_tx, interrupt_rx) = watch::channel(false);
+    let handle =
+        tokio::spawn(async move { driver.run_turn(request, events_tx, interrupt_rx).await });
+    tokio::time::sleep(delay).await;
+    interrupt_tx.send(true).expect("interrupt sends");
+    drop(interrupt_tx);
+    let mut events = Vec::new();
+    let deadline = tokio::time::sleep(Duration::from_secs(30));
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            event = events_rx.recv() => {
+                let Some(event) = event else { break };
+                let terminal = matches!(
+                    event,
+                    ProviderRuntimeEvent::TurnCompleted { .. }
+                        | ProviderRuntimeEvent::TurnInterrupted
+                        | ProviderRuntimeEvent::TurnFailed { .. }
+                );
+                events.push(event);
+                if terminal {
+                    break;
+                }
+            }
+            () = &mut deadline => panic!("the interrupted turn did not settle within 30s"),
+        }
+    }
+    let result = tokio::time::timeout(Duration::from_secs(5), handle)
+        .await
+        .expect("run_turn finishes within 5s")
+        .expect("the task joins");
+    assert!(result.is_ok(), "run_turn returns Ok, got {result:?}");
+    events
+}
+
+fn sse_body(events: &[Value]) -> String {
+    events
+        .iter()
+        .map(|event| {
+            let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
+            format!("id: {id}\ndata: {event}\n\n")
+        })
+        .fold(String::new(), |mut body, frame| {
+            body.push_str(&frame);
+            body
+        })
+}
+
+#[tokio::test]
+async fn opencode_replays_the_recorded_v2_transcript() {
+    let fixture = fixture_path(&["opencode2", "opencode2_simple_events.ndjson"]);
+    assert!(
+        fixture.exists(),
+        "the v2 fixture is missing at {}",
+        fixture.display()
+    );
+    let events: Vec<Value> = std::fs::read_to_string(&fixture)
+        .expect("fixture reads")
+        .lines()
+        .filter(|line| !line.is_empty())
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert!(!events.is_empty(), "the v2 fixture holds no events");
+    let state = OcMockState::default();
+    *state.session_response.lock().expect("session response") = json!({"id": OPENCODE2_SESSION});
+    state.queue_sse(&[&sse_body(&events)]);
+    let base_url = start_opencode_mock(state.clone()).await;
+    let broker = ApprovalBroker::new();
+    let driver = OpenCodeDriver::new(
+        OpenCodeDriverConfig {
+            program: "opencode".to_owned(),
+            args: Vec::new(),
+            env: Vec::new(),
+            base_url: Some(base_url),
+        },
+        broker.clone(),
+    );
+    let mut request = request("is 391 prime?");
+    request.model = Some("opencode/space-bunny-free".to_owned());
+    let events = run_case(driver, &broker, request, false, None).await;
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ProviderRuntimeEvent::SessionReady { native_thread_id }
+                if native_thread_id == OPENCODE2_SESSION
+        )),
+        "the v2 session id: {events:?}"
+    );
+    let reasoning: String = events
+        .iter()
+        .filter_map(|event| match event {
+            ProviderRuntimeEvent::ReasoningDelta { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        reasoning.starts_with(OPENCODE2_REASONING),
+        "the v2 reasoning deltas: {reasoning}"
+    );
+    assert!(
+        reasoning.ends_with("So 391 is composite."),
+        "the v2 reasoning deltas: {reasoning}"
+    );
+    assert_eq!(
+        assistant_text(&events),
+        OPENCODE2_TEXT,
+        "the v2 text deltas"
+    );
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ProviderRuntimeEvent::TurnCompleted { stop_reason } if stop_reason == "completed"
+        )),
+        "the v2 turn did not complete: {events:?}"
+    );
+    let prompts = state.prompts.lock().expect("prompts");
+    assert_eq!(
+        prompts[0].pointer("/model"),
+        Some(&json!({"providerID": "opencode", "modelID": "space-bunny-free"})),
+        "the model slug split"
+    );
+}
+
+#[tokio::test]
+async fn opencode_ignores_events_from_other_sessions() {
+    let state = OcMockState::default();
+    state.queue_sse(&[
+        "data: {\"type\":\"session.text.delta\",\"data\":{\"sessionID\":\"ses_other\",\"assistantMessageID\":\"msg_x\",\"delta\":\"nope\"}}\n\n\
+         data: {\"type\":\"session.idle\",\"properties\":{\"sessionID\":\"ses_other\"}}\n\n\
+         data: {\"type\":\"message.part.delta\",\"properties\":{\"sessionID\":\"ses_1\",\"partID\":\"part_1\",\"delta\":\"kept\"}}\n\n\
+         data: {\"type\":\"session.error\",\"properties\":{\"sessionID\":\"ses_other\",\"error\":{\"message\":\"other session\"}}}\n\n\
+         data: {\"type\":\"session.idle\",\"properties\":{\"sessionID\":\"ses_1\"}}\n\n",
+    ]);
+    let base_url = start_opencode_mock(state.clone()).await;
+    let broker = ApprovalBroker::new();
+    let driver = opencode_driver(&base_url, broker.clone());
+    let events = run_case(driver, &broker, request("mine"), false, None).await;
+    assert_eq!(
+        assistant_text(&events),
+        "kept",
+        "only our session's text: {events:?}"
+    );
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ProviderRuntimeEvent::TurnCompleted { stop_reason } if stop_reason == "idle"
+        )),
+        "our own idle settled the turn: {events:?}"
+    );
+}
+
+/// Runs one turn to completion, keeping the runtime events.
+async fn run_turn(
+    driver: impl ProviderDriver + 'static,
+    request: ProviderTurnRequest,
+) -> Result<(), t3_provider::traits::ProviderError> {
+    let (events_tx, _events_rx) = mpsc::unbounded_channel::<ProviderRuntimeEvent>();
+    let (_interrupt_tx, interrupt_rx) = watch::channel(false);
+    driver.run_turn(request, events_tx, interrupt_rx).await
+}
+
+#[tokio::test]
+async fn opencode_fails_when_the_session_route_returns_500() {
+    let state = OcMockState::default();
+    state.session_status.store(500, Ordering::SeqCst);
+    let base_url = start_opencode_mock(state.clone()).await;
+    let broker = ApprovalBroker::new();
+    let driver = opencode_driver(&base_url, broker);
+    let error = run_turn(driver, request("hi"))
+        .await
+        .expect_err("the 500 is a typed error");
+    assert!(
+        format!("{error:?}").contains("500"),
+        "the 500 produced {error:?}"
+    );
+}
+
+#[tokio::test]
+async fn opencode_fails_when_the_event_route_returns_500() {
+    let state = OcMockState::default();
+    state.event_status.store(503, Ordering::SeqCst);
+    state.queue_sse(&["data: {\"type\":\"session.idle\"}\n\n"]);
+    let base_url = start_opencode_mock(state.clone()).await;
+    let broker = ApprovalBroker::new();
+    let driver = opencode_driver(&base_url, broker);
+    let error = run_turn(driver, request("hi"))
+        .await
+        .expect_err("the 503 is a typed error");
+    assert!(
+        format!("{error:?}").contains("503"),
+        "the 503 produced {error:?}"
+    );
+}
+
+#[tokio::test]
+async fn opencode_reconnect_sends_the_last_event_id() {
+    let state = OcMockState::default();
+    state.queue_sse(&[
+        "id: evt_last\ndata: {\"type\":\"server.connected\",\"properties\":{}}\n\n",
+        "data: {\"type\":\"session.idle\",\"properties\":{\"sessionID\":\"ses_1\"}}\n\n",
+    ]);
+    let base_url = start_opencode_mock(state.clone()).await;
+    let broker = ApprovalBroker::new();
+    let driver = opencode_driver(&base_url, broker.clone());
+    let events = run_case(driver, &broker, request("ping"), false, None).await;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, ProviderRuntimeEvent::TurnCompleted { .. })),
+        "the reconnecting turn ended with {events:?}"
+    );
+    let headers = state.sse_headers.lock().expect("sse headers");
+    assert_eq!(
+        headers.as_slice(),
+        &[None, Some("evt_last".to_owned())][..],
+        "the reconnect carried Last-Event-ID"
+    );
+}
+
+#[tokio::test]
+async fn opencode_maps_accept_for_session_to_always() {
+    let state = OcMockState::default();
+    state.queue_sse(&[
+        "data: {\"type\":\"permission.asked\",\"properties\":{\"id\":\"perm_2\",\"sessionID\":\"ses_1\",\"permission\":\"shell\",\"title\":\"run ls\"}}\n\n\
+         data: {\"type\":\"session.idle\",\"properties\":{\"sessionID\":\"ses_1\"}}\n\n",
+    ]);
+    let base_url = start_opencode_mock(state.clone()).await;
+    let broker = ApprovalBroker::new();
+    let driver = opencode_driver(&base_url, broker.clone());
+    let events = run_case(
+        driver,
+        &broker,
+        request("list files"),
+        false,
+        Some(("perm_2", ApprovalDecision::AcceptForSession)),
+    )
+    .await;
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ProviderRuntimeEvent::ApprovalResolved { request_id, decision }
+                if request_id == "perm_2" && *decision == ApprovalDecision::AcceptForSession
+        )),
+        "the approval resolved: {events:?}"
+    );
+    let permissions = state.permissions.lock().expect("permissions");
+    assert_eq!(
+        permissions.last().map(|entry| entry.1.clone()),
+        Some(json!({"response": "always"})),
+        "AcceptForSession maps to always"
+    );
+}
+
+#[tokio::test]
+async fn opencode_keeps_text_after_a_reasoning_part() {
+    let state = OcMockState::default();
+    state.queue_sse(&[
+        "data: {\"type\":\"message.part.updated\",\"properties\":{\"sessionID\":\"ses_1\",\"part\":{\"id\":\"part_r\",\"type\":\"reasoning\",\"text\":\"thinking\"}}}\n\n\
+         data: {\"type\":\"message.part.updated\",\"properties\":{\"sessionID\":\"ses_1\",\"part\":{\"id\":\"part_t\",\"type\":\"text\",\"text\":\"answer\"}}}\n\n\
+         data: {\"type\":\"session.idle\",\"properties\":{\"sessionID\":\"ses_1\"}}\n\n",
+    ]);
+    let base_url = start_opencode_mock(state.clone()).await;
+    let broker = ApprovalBroker::new();
+    let driver = opencode_driver(&base_url, broker.clone());
+    let events = run_case(driver, &broker, request("why"), false, None).await;
+    assert_eq!(
+        assistant_text(&events),
+        "answer",
+        "the text part survived: {events:?}"
+    );
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ProviderRuntimeEvent::ReasoningDelta { text, .. } if text == "thinking"
+        )),
+        "the reasoning part: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn opencode_forwards_the_configured_serve_args() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log = dir.path().join("serve_args.log");
+    let program = dir.path().join("fake_opencode.sh");
+    std::fs::write(&program, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$OC_LOG\"\n").expect("write");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let broker = ApprovalBroker::new();
+    let driver = OpenCodeDriver::new(
+        OpenCodeDriverConfig {
+            program: program.display().to_string(),
+            args: vec!["--hostname".to_owned(), "127.0.0.1".to_owned()],
+            env: vec![("OC_LOG".to_owned(), log.display().to_string())],
+            base_url: None,
+        },
+        broker,
+    );
+    // The fake server never prints a listening line, so the turn fails; the argv still landed.
+    run_turn(driver, request("hi")).await.ok();
+    let recorded = std::fs::read_to_string(&log).expect("the argv was recorded");
+    let argv: Vec<&str> = recorded.lines().collect();
+    assert!(
+        argv.contains(&"serve") && argv.contains(&"--hostname") && argv.contains(&"127.0.0.1"),
+        "the configured args reached the child: {argv:?}"
+    );
+}
+
+#[tokio::test]
+async fn opencode_forgets_pending_approvals_when_the_turn_ends() {
+    let state = OcMockState::default();
+    // The stream drops twice: the pending permission is abandoned with the turn.
+    state.queue_sse(&[
+        "data: {\"type\":\"permission.asked\",\"properties\":{\"id\":\"perm_3\",\"sessionID\":\"ses_1\",\"permission\":\"shell\",\"title\":\"run\"}}\n\n",
+        "",
+    ]);
+    let base_url = start_opencode_mock(state.clone()).await;
+    let broker = ApprovalBroker::new();
+    let driver = opencode_driver(&base_url, broker.clone());
+    let events = run_case(driver, &broker, request("run"), false, None).await;
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ProviderRuntimeEvent::ApprovalRequested { request_id, .. } if request_id == "perm_3"
+        )),
+        "the approval was asked: {events:?}"
+    );
+    assert!(
+        broker.pending_ids().is_empty(),
+        "no approval is left pending: {:?}",
+        broker.pending_ids()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Claude: parity fixes and cleanup
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn claude_emits_a_later_non_streamed_assistant_message() {
+    require_node!();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script_entries = vec![json!({
+        "on": "stdin",
+        "match": "\"type\":\"user\"",
+        "emit": [
+            {"type": "system", "subtype": "init", "session_id": "sess-claude-5"},
+            {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_1"}}},
+            {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "streamed "}}},
+            {"type": "assistant", "message": {"id": "msg_2", "role": "assistant",
+                "content": [{"type": "text", "text": "later"}]}},
+            {"type": "result", "subtype": "success", "is_error": false, "session_id": "sess-claude-5",
+             "usage": {"input_tokens": 42, "output_tokens": 10}}
+        ]
+    })];
+    let (script, log) = write_script(
+        dir.path(),
+        "claude_later_message.jsonl",
+        &script_entries,
+        "claude_later_message.log",
+    );
+    let wrapper = mock_wrapper(dir.path());
+    let broker = ApprovalBroker::new();
+    let driver = claude_driver(&wrapper, &script, &log, broker.clone());
+    let events = run_case(driver, &broker, request("hi"), false, None).await;
+    assert_eq!(
+        assistant_text(&events),
+        "streamed later",
+        "the second message was dropped: {events:?}"
+    );
+    assert!(
+        events.iter().any(|event| match event {
+            ProviderRuntimeEvent::TokenUsage { usage } => {
+                usage.get("inputTokens").and_then(Value::as_f64) == Some(42.0)
+                    && usage.get("outputTokens").and_then(Value::as_f64) == Some(10.0)
+                    && usage.get("cachedInputTokens").is_none()
+            }
+            _ => false,
+        }),
+        "absent cache counters count as zero: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn claude_eof_after_an_interrupt_ends_interrupted() {
+    require_node!();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script_entries = vec![
+        json!({
+            "on": "stdin",
+            "match": "\"type\":\"user\"",
+            "emit": [
+                {"type": "system", "subtype": "init", "session_id": "sess-claude-6"},
+                {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_1"}}},
+                {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "working"}}}
+            ]
+        }),
+        json!({"on": "stdin", "match": "\"subtype\":\"interrupt\"", "exitAfter": true}),
+    ];
+    let (script, log) = write_script(
+        dir.path(),
+        "claude_eof_interrupt.jsonl",
+        &script_entries,
+        "claude_eof_interrupt.log",
+    );
+    let wrapper = mock_wrapper(dir.path());
+    let broker = ApprovalBroker::new();
+    let driver = claude_driver(&wrapper, &script, &log, broker.clone());
+    let events = run_interrupted(driver, request("keep working"), Duration::from_millis(300)).await;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, ProviderRuntimeEvent::TurnInterrupted)),
+        "the interrupted turn ended with {events:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ProviderRuntimeEvent::TurnFailed { .. })),
+        "an interrupt is not a failure: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn claude_forgets_pending_approvals_when_interrupted() {
+    require_node!();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script_entries = vec![
+        json!({
+            "on": "stdin",
+            "match": "\"type\":\"user\"",
+            "emit": [
+                {"type": "system", "subtype": "init", "session_id": "sess-claude-7"},
+                {"type": "control_request", "request_id": "req-tool-9",
+                 "request": {"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "tu_9",
+                              "input": {"command": "ls"}}}
+            ]
+        }),
+        json!({"on": "stdin", "match": "\"subtype\":\"interrupt\"", "exitAfter": true}),
+    ];
+    let (script, log) = write_script(
+        dir.path(),
+        "claude_approval_cleanup.jsonl",
+        &script_entries,
+        "claude_approval_cleanup.log",
+    );
+    let wrapper = mock_wrapper(dir.path());
+    let broker = ApprovalBroker::new();
+    let driver = claude_driver(&wrapper, &script, &log, broker.clone());
+    let events = run_interrupted(driver, request("run ls"), Duration::from_millis(300)).await;
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ProviderRuntimeEvent::ApprovalRequested { request_id, .. } if request_id == "req-tool-9"
+        )),
+        "the approval was asked: {events:?}"
+    );
+    assert!(
+        broker.pending_ids().is_empty(),
+        "the interrupted turn left {:?} pending",
+        broker.pending_ids()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Codex: handshake interrupt, item outputs and cleanup
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn codex_interrupt_during_the_handshake_ends_interrupted() {
+    require_node!();
+    let dir = tempfile::tempdir().expect("tempdir");
+    // The mock never answers anything: the driver must still interrupt under its grace deadline.
+    let entries = vec![json!({"on": "stdin", "match": "never-matches", "emit": []})];
+    let (script, log) = write_script(dir.path(), "codex_hang.jsonl", &entries, "codex_hang.log");
+    let wrapper = mock_wrapper(dir.path());
+    let broker = ApprovalBroker::new();
+    let driver = codex_driver(&wrapper, &script, &log, broker.clone());
+    let events = run_interrupted(driver, request("hi"), Duration::from_millis(100)).await;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, ProviderRuntimeEvent::TurnInterrupted)),
+        "the hung handshake ended with {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn codex_forgets_pending_approvals_when_interrupted() {
+    require_node!();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut entries = codex_handshake_entries();
+    entries.push(json!({
+        "on": "request",
+        "match": "turn/start",
+        "emit": [
+            {"id": "$reqId", "result": {"turn": {"id": "tn-2", "status": "inProgress"}}},
+            {"id": 0, "method": "item/commandExecution/requestApproval",
+             "params": {"threadId": "th-1", "turnId": "tn-2", "itemId": "exec-2", "command": "rm -rf /tmp/y"}}
+        ]
+    }));
+    // The server never answers `turn/interrupt`; the grace deadline settles the turn.
+    entries.push(json!({"on": "request", "match": "turn/interrupt", "emit": []}));
+    let (script, log) = write_script(
+        dir.path(),
+        "codex_approval_cleanup.jsonl",
+        &entries,
+        "codex_approval_cleanup.log",
+    );
+    let wrapper = mock_wrapper(dir.path());
+    let broker = ApprovalBroker::new();
+    let driver = codex_driver(&wrapper, &script, &log, broker.clone());
+    let events = run_interrupted(driver, request("clean up"), Duration::from_millis(300)).await;
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ProviderRuntimeEvent::ApprovalRequested { request_id, .. } if request_id == "0"
+        )),
+        "the approval was asked: {events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, ProviderRuntimeEvent::TurnInterrupted)),
+        "the interrupted turn ended with {events:?}"
+    );
+    assert!(
+        broker.pending_ids().is_empty(),
+        "the interrupted turn left {:?} pending",
+        broker.pending_ids()
+    );
+}
+
+#[tokio::test]
+async fn codex_completed_items_carry_their_own_output_field() {
+    require_node!();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut entries = codex_handshake_entries();
+    entries.push(json!({
+        "on": "request",
+        "match": "turn/start",
+        "emit": [
+            {"id": "$reqId", "result": {"turn": {"id": "tn-3", "status": "inProgress"}}},
+            {"method": "item/completed", "params": {"item": {
+                "type": "mcpToolCall", "id": "mcp-1", "status": "completed",
+                "result": {"content": [{"type": "text", "text": "mcp result"}]}}}},
+            {"method": "item/completed", "params": {"item": {
+                "type": "fileChange", "id": "fc-1", "status": "completed",
+                "aggregatedOutput": "ignored",
+                "changes": [{"path": "a.txt", "kind": "edit"}]}}},
+            {"method": "item/completed", "params": {"item": {
+                "type": "commandExecution", "id": "exec-3", "status": "completed",
+                "aggregatedOutput": "hi"}}},
+            {"method": "turn/completed", "params": {"threadId": "th-1", "turn": {"id": "tn-3", "status": "completed"}}}
+        ]
+    }));
+    let (script, log) = write_script(
+        dir.path(),
+        "codex_item_outputs.jsonl",
+        &entries,
+        "codex_item_outputs.log",
+    );
+    let wrapper = mock_wrapper(dir.path());
+    let broker = ApprovalBroker::new();
+    let driver = codex_driver(&wrapper, &script, &log, broker.clone());
+    let events = run_case(driver, &broker, request("do it"), false, None).await;
+    let outputs: Vec<(String, Value)> = events
+        .iter()
+        .filter_map(|event| match event {
+            ProviderRuntimeEvent::ToolCallCompleted {
+                item_key, output, ..
+            } => Some((item_key.clone(), output.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(outputs.len(), 3, "every completed item settled: {events:?}");
+    for (item_key, output) in &outputs {
+        match item_key.as_str() {
+            "mcp-1" => assert_eq!(
+                output,
+                &json!({"content": [{"type": "text", "text": "mcp result"}]}),
+                "mcpToolCall.result is the output"
+            ),
+            "fc-1" => assert_eq!(
+                output,
+                &json!([{"path": "a.txt", "kind": "edit"}]),
+                "fileChange.changes is the output"
+            ),
+            "exec-3" => assert_eq!(output, &json!("hi"), "aggregatedOutput is the output"),
+            other => panic!("unexpected completed item {other}"),
+        }
+    }
 }
