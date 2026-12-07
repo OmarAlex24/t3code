@@ -822,7 +822,7 @@ pub struct PullInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PullResult {
-    /// `fast-forwarded` or `up-to-date`.
+    /// `pulled` or `skipped_up_to_date` (`VcsPullResult`).
     pub status: String,
     /// The branch that was pulled.
     pub ref_name: String,
@@ -2005,8 +2005,8 @@ impl Vcs {
         }
         let after = self.head_sha(cwd);
         let status = match (&before, &after) {
-            (Some(before), Some(after)) if before == after => "up-to-date",
-            _ => "fast-forwarded",
+            (Some(before), Some(after)) if before == after => "skipped_up_to_date",
+            _ => "pulled",
         };
         Ok(PullResult {
             status: status.to_string(),

@@ -300,7 +300,7 @@ fn pull_fast_forwards_from_a_local_bare_remote() {
     let pulled = driver
         .pull(&first)
         .unwrap_or_else(|error| panic!("pull failed: {}", error.to_wire()));
-    assert_eq!(pulled.status, "fast-forwarded");
+    assert_eq!(pulled.status, "pulled");
     assert_eq!(pulled.ref_name, "main");
     assert_eq!(pulled.upstream_ref, "origin/main");
     assert!(second.join("second.txt").is_file());
