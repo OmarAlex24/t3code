@@ -134,7 +134,8 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
         return empty(StatusCode::FORBIDDEN);
     }
     let method = request.method().clone();
-    if method == Method::GET {
+    // SSE (`GET /mcp`) is not ported, so only POST and DELETE are served.
+    if method != Method::POST && method != Method::DELETE {
         let mut response = empty(StatusCode::METHOD_NOT_ALLOWED);
         response.headers_mut().insert(
             header::ALLOW,
@@ -142,9 +143,9 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
         );
         return response;
     }
-    if let Err(response) = authenticate(&state, request.headers()) {
-        return response;
-    }
+    let Ok(principal) = authenticate(&state, request.headers()) else {
+        return unauthorized();
+    };
     let (parts, body_stream) = request.into_parts();
     let Ok(body) = axum::body::to_bytes(body_stream, 4 * 1024 * 1024).await else {
         return json_error(&Value::Null, PARSE_ERROR, "Parse error");
@@ -152,7 +153,7 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
     let headers = parts.headers;
 
     if method == Method::DELETE {
-        return handle_delete(&state, &headers);
+        return handle_delete(&state, &principal, &headers);
     }
 
     let message: Value = match serde_json::from_slice::<Value>(&body) {
@@ -173,16 +174,20 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
             FALLBACK_PROTOCOL
         };
         let id = message.get("id").cloned().unwrap_or(Value::Null);
-        return handle_initialize(&state, &id, protocol);
+        return handle_initialize(&state, &principal, &id, protocol);
     }
 
     let Some(session_header) = session_id(&headers) else {
         return empty(StatusCode::BAD_REQUEST);
     };
-    if !state.sessions.contains(&session_header) {
+    // A foreign or unknown session id is indistinguishable from one that never existed.
+    if state
+        .sessions
+        .resolve(&session_header, &principal.session_id)
+        .is_err()
+    {
         return empty(StatusCode::NOT_FOUND);
     }
-    state.sessions.touch(&session_header);
 
     let id = message.get("id").cloned().unwrap_or(Value::Null);
     let is_notification = message.get("id").is_none();
@@ -197,7 +202,7 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
     }
     match method.as_str() {
         "tools/list" => json_result(&id, &json!({ "tools": tools::tool_descriptors() })),
-        "tools/call" => handle_tool_call(&state, &message, &id).await,
+        "tools/call" => handle_tool_call(&state, &principal, &message, &id).await,
         other => {
             let message = format!("Method not found: {other}");
             json_error(&id, METHOD_NOT_FOUND, &message)
@@ -205,8 +210,16 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
     }
 }
 
-fn handle_initialize(state: &McpState, id: &Value, protocol: &str) -> Response {
-    let Some(session) = state.sessions.issue(MCP_CLIENT_SUBJECT) else {
+fn handle_initialize(
+    state: &McpState,
+    principal: &crate::McpPrincipal,
+    id: &Value,
+    protocol: &str,
+) -> Response {
+    let Some(session) = state
+        .sessions
+        .issue(MCP_CLIENT_SUBJECT, &principal.session_id)
+    else {
         return json_error(
             id,
             INVALID_REQUEST_ERROR,
@@ -227,11 +240,19 @@ fn handle_initialize(state: &McpState, id: &Value, protocol: &str) -> Response {
     response
 }
 
-fn handle_delete(state: &McpState, headers: &HeaderMap) -> Response {
+fn handle_delete(
+    state: &McpState,
+    principal: &crate::McpPrincipal,
+    headers: &HeaderMap,
+) -> Response {
     let Some(session) = session_id(headers) else {
         return empty(StatusCode::BAD_REQUEST);
     };
-    if !state.sessions.revoke(&session) {
+    if state
+        .sessions
+        .revoke(&session, &principal.session_id)
+        .is_err()
+    {
         return empty(StatusCode::NOT_FOUND);
     }
     empty(StatusCode::OK)
@@ -239,6 +260,7 @@ fn handle_delete(state: &McpState, headers: &HeaderMap) -> Response {
 
 async fn handle_tool_call(
     state: &std::sync::Arc<McpState>,
+    principal: &crate::McpPrincipal,
     message: &Value,
     id: &Value,
 ) -> Response {
@@ -251,7 +273,7 @@ async fn handle_tool_call(
         return json_error(id, INVALID_PARAMS, "Invalid params: name is required.");
     };
     let arguments = params.get("arguments");
-    match tools::call_tool(&state.pool, &name, arguments).await {
+    match tools::call_tool(&state.pool, &name, arguments, &principal.scopes).await {
         Ok(result) => json_result(
             id,
             &json!({
@@ -285,9 +307,36 @@ mod tests {
     use super::*;
     use crate::McpAuthenticator;
 
+    /// The `mcp-client` token of auth session `session:1`, holding the scope the tools read with.
     struct FakeAuth;
 
     impl McpAuthenticator for FakeAuth {
+        fn authenticate(&self, bearer_token: &str) -> Option<crate::McpPrincipal> {
+            (bearer_token == "good-token").then(|| crate::McpPrincipal {
+                session_id: "session:1".to_owned(),
+                subject: crate::MCP_CLIENT_SUBJECT.to_owned(),
+                scopes: vec![tools::ORCHESTRATION_READ_SCOPE.to_owned()],
+            })
+        }
+    }
+
+    /// A second `mcp-client` token, owned by auth session `session:2`.
+    struct OtherSessionAuth;
+
+    impl McpAuthenticator for OtherSessionAuth {
+        fn authenticate(&self, bearer_token: &str) -> Option<crate::McpPrincipal> {
+            (bearer_token == "other-token").then(|| crate::McpPrincipal {
+                session_id: "session:2".to_owned(),
+                subject: crate::MCP_CLIENT_SUBJECT.to_owned(),
+                scopes: vec![tools::ORCHESTRATION_READ_SCOPE.to_owned()],
+            })
+        }
+    }
+
+    /// A token of auth session `session:1` that was granted no scope at all.
+    struct UnscopedAuth;
+
+    impl McpAuthenticator for UnscopedAuth {
         fn authenticate(&self, bearer_token: &str) -> Option<crate::McpPrincipal> {
             (bearer_token == "good-token").then(|| crate::McpPrincipal {
                 session_id: "session:1".to_owned(),
@@ -326,6 +375,13 @@ mod tests {
             std::sync::Arc::new(FakeAuth),
             "0.0.0-test",
         )
+    }
+
+    fn state_with(
+        pool: std::sync::Arc<SqlitePool>,
+        auth: std::sync::Arc<dyn McpAuthenticator>,
+    ) -> McpState {
+        McpState::new(pool, auth, "0.0.0-test")
     }
 
     async fn post(
@@ -600,5 +656,138 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "revoked sessions are gone");
+    }
+
+    #[tokio::test]
+    async fn a_foreign_session_id_is_not_found() {
+        let owner = state_with(
+            std::sync::Arc::new(test_pool().await),
+            std::sync::Arc::new(FakeAuth),
+        );
+        let (_, _, session) = post(
+            owner.clone(),
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+            vec![("authorization".to_owned(), "Bearer good-token".to_owned())],
+        )
+        .await;
+        let session = session.expect("session header");
+        // The same state and registry, a different bearer: only the principal changes.
+        let mut state = owner.clone();
+        state.auth = std::sync::Arc::new(OtherSessionAuth);
+
+        let (status, _, _) = post(
+            state.clone(),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            vec![
+                ("authorization".to_owned(), "Bearer other-token".to_owned()),
+                ("mcp-session-id".to_owned(), session.clone()),
+            ],
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "another principal cannot drive the session"
+        );
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method(Method::DELETE)
+                    .uri("/mcp")
+                    .header("authorization", "Bearer other-token")
+                    .header("mcp-session-id", session.clone())
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("router response");
+        assert_eq!(
+            response.status(),
+            StatusCode::NOT_FOUND,
+            "another principal cannot close the session"
+        );
+
+        let (status, _, _) = post(
+            owner,
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}),
+            vec![
+                ("authorization".to_owned(), "Bearer good-token".to_owned()),
+                ("mcp-session-id".to_owned(), session),
+            ],
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "case the owner still holds the session"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_post_and_delete_are_served() {
+        let pool = test_pool().await;
+        let response = router(state(pool))
+            .oneshot(
+                Request::builder()
+                    .method(Method::PUT)
+                    .uri("/mcp")
+                    .header("authorization", "Bearer good-token")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("router response");
+        assert_eq!(
+            response.status(),
+            StatusCode::METHOD_NOT_ALLOWED,
+            "PUT is 405"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("allow")
+                .and_then(|value| value.to_str().ok()),
+            Some("POST, DELETE"),
+            "405 names the served methods"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_token_without_the_scope_is_refused_a_tool() {
+        let pool = test_pool().await;
+        let state = state_with(std::sync::Arc::new(pool), std::sync::Arc::new(UnscopedAuth));
+        let (_, _, session) = post(
+            state.clone(),
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+            vec![("authorization".to_owned(), "Bearer good-token".to_owned())],
+        )
+        .await;
+        let session = session.expect("session header");
+        let (status, body, _) = post(
+            state,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "t3_thread_list", "arguments": {}}
+            }),
+            vec![
+                ("authorization".to_owned(), "Bearer good-token".to_owned()),
+                ("mcp-session-id".to_owned(), session),
+            ],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "the call answers as a result");
+        assert_eq!(
+            body["result"]["isError"],
+            json!(true),
+            "case the call is refused"
+        );
+        assert_eq!(
+            body["result"]["content"][0]["text"],
+            json!("The orchestration:read scope is required to call t3_thread_list."),
+            "case the refusal names the scope"
+        );
     }
 }

@@ -540,9 +540,9 @@ pub(crate) fn run_interrupt(
     if let Some(provider_turn) = active_provider_turn(projection, run, status) {
         return run_interrupt_started(plan, projection, command, run, provider_turn);
     }
-    if !matches!(status, "starting" | "preparing")
-        || !run.get("startedAt").is_none_or(Value::is_null)
-    {
+    // TS `dispatchRunInterrupt` takes this path for a preparing, starting or running run that
+    // has no provider turn yet, whatever its `startedAt` says.
+    if !matches!(status, "preparing" | "starting" | "running") {
         return Err(dispatch_error(
             command,
             format!("Run {run_id} is not interruptible."),
@@ -827,5 +827,103 @@ fn unsupported(detail: &str) -> OrchestratorError {
     OrchestratorError::Unsupported {
         command_type: "message.dispatch".into(),
         detail: detail.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::super::{OrchestratorError, ReducerContext, ThreadState, decide};
+
+    fn context() -> ReducerContext {
+        ReducerContext {
+            now: "2026-01-01T00:01:00.000Z".to_owned(),
+            event_ids: (1..=5).map(|index| format!("event:{index}")).collect(),
+            effect_ids: vec!["effect:1".to_owned()],
+            provider_drivers: std::collections::BTreeMap::default(),
+            workspace_cwd: Some("/workspace".to_owned()),
+        }
+    }
+
+    /// A projection whose run `status` has no provider turn of its active attempt.
+    fn projection(status: &str, started_at: Value) -> Value {
+        json!({
+            "thread": { "id": "t1", "archivedAt": null, "deletedAt": null },
+            "runs": [{
+                "id": "r1",
+                "threadId": "t1",
+                "ordinal": 1,
+                "providerInstanceId": "devReplay",
+                "providerThreadId": "provider-thread:r1",
+                "userMessageId": "message:r1",
+                "rootNodeId": "node:run:r1:root",
+                "activeAttemptId": "run-attempt:r1",
+                "status": status,
+                "startedAt": started_at,
+            }],
+            "attempts": [{ "id": "run-attempt:r1", "runId": "r1", "status": "running" }],
+            "nodes": [{ "id": "node:run:r1:root", "runId": "r1", "status": "running" }],
+            "providerThreads": [{
+                "id": "provider-thread:r1",
+                "providerSessionId": "provider-session:1"
+            }],
+            "providerTurns": [],
+            "turnItems": [{ "id": "item-1", "runId": "r1", "ordinal": 1_000_003 }],
+        })
+    }
+
+    fn interrupt(projection: &Value) -> Result<Vec<Value>, OrchestratorError> {
+        decide(
+            &ThreadState {
+                thread: projection.as_object().cloned(),
+            },
+            &json!({
+                "type": "run.interrupt",
+                "commandId": "cmd-stop",
+                "threadId": "t1",
+                "runId": "r1"
+            }),
+            &context(),
+        )
+        .map(|decision| decision.events)
+    }
+
+    fn cause(error: &OrchestratorError) -> String {
+        match error {
+            OrchestratorError::Dispatch { cause, .. } => cause.clone(),
+            other => other.receipt_error(),
+        }
+    }
+
+    #[test]
+    fn a_starting_run_with_started_at_interrupts_before_the_provider_turn() {
+        let events = interrupt(&projection("starting", json!("2026-01-01T00:00:30.000Z")))
+            .expect("case a starting run with startedAt interrupts");
+        assert_eq!(events.len(), 5, "case {events:?}");
+        assert_eq!(events[0]["payload"]["type"], json!("run_interrupt_request"));
+        assert_eq!(events[0]["payload"]["providerTurnId"], json!(null));
+        assert_eq!(events[1]["payload"]["type"], json!("run_interrupt_result"));
+        assert_eq!(
+            events[1]["payload"]["message"],
+            json!("Run interrupted before provider start")
+        );
+        assert_eq!(events[2]["payload"]["status"], json!("interrupted"));
+        assert_eq!(events[3]["payload"]["status"], json!("interrupted"));
+    }
+
+    #[test]
+    fn a_running_run_without_a_provider_turn_interrupts() {
+        let events = interrupt(&projection("running", json!(null)))
+            .expect("case a running run without a provider turn interrupts");
+        assert_eq!(events.len(), 5, "case {events:?}");
+        assert_eq!(events[1]["payload"]["type"], json!("run_interrupt_result"));
+    }
+
+    #[test]
+    fn a_settled_run_is_not_interruptible() {
+        let error = interrupt(&projection("completed", json!(null)))
+            .expect_err("case a settled run is refused");
+        assert_eq!(cause(&error), "Run r1 is not interruptible.");
     }
 }

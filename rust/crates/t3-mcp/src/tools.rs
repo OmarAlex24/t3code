@@ -40,6 +40,12 @@ pub enum ToolError {
         /// The name the caller asked for.
         name: String,
     },
+    /// The caller's token lacks the scope the tool reads with.
+    #[error("insufficient_scope: {message}")]
+    InsufficientScope {
+        /// The failure message clients see.
+        message: String,
+    },
 }
 
 impl ToolError {
@@ -51,6 +57,7 @@ impl ToolError {
             Self::ThreadNotFound { .. } => "thread_not_found",
             Self::Orchestration { .. } => "orchestration_error",
             Self::UnknownTool { .. } => "unknown_tool",
+            Self::InsufficientScope { .. } => "insufficient_scope",
         }
     }
 
@@ -60,7 +67,8 @@ impl ToolError {
         match self {
             Self::InvalidRequest { message }
             | Self::ThreadNotFound { message }
-            | Self::Orchestration { message } => message,
+            | Self::Orchestration { message }
+            | Self::InsufficientScope { message } => message,
             Self::UnknownTool { name } => name,
         }
     }
@@ -73,6 +81,9 @@ impl From<t3_sqlite::SqliteError> for ToolError {
         }
     }
 }
+
+/// The scope every tool of this endpoint reads its data with (`AuthOrchestrationReadScope`).
+pub const ORCHESTRATION_READ_SCOPE: &str = "orchestration:read";
 
 /// The default `t3_thread_read` page size (`DEFAULT_THREAD_READ_LIMIT`).
 const DEFAULT_THREAD_READ_LIMIT: u64 = 10;
@@ -114,6 +125,11 @@ fn clamped_limit(value: Option<Value>, default: u64, maximum: u64) -> Result<u64
         });
     }
     Ok(raw.min(maximum))
+}
+
+/// Whether a wire field carries a value: JSON `null` is absent, like `!= null` in TS.
+fn is_present(value: Option<&Value>) -> bool {
+    value.is_some_and(|value| !value.is_null())
 }
 
 fn parse_json_column(raw: Option<&str>) -> Value {
@@ -257,20 +273,27 @@ pub fn tool_descriptors() -> Vec<Value> {
     ]
 }
 
-/// Runs one `tools/call` and returns its `structuredContent`, or the [`ToolError`] the call fails
-/// with.
+/// Runs one `tools/call` with the caller's granted scopes and returns its `structuredContent`,
+/// or the [`ToolError`] the call fails with.
 ///
 /// # Errors
-/// Bad arguments, an unknown thread or tool, or a failed state-database read.
+/// Bad arguments, a missing scope, an unknown thread or tool, or a failed state-database read.
 pub async fn call_tool(
     pool: &SqlitePool,
     name: &str,
     arguments: Option<&Value>,
+    scopes: &[String],
 ) -> Result<Value, ToolError> {
     let arguments = arguments.unwrap_or(&Value::Null);
     if !arguments.is_object() {
         return Err(ToolError::InvalidRequest {
             message: "arguments must be a JSON object.".to_owned(),
+        });
+    }
+    // Every tool of this endpoint reads orchestration data, so all of them need this scope.
+    if !scopes.iter().any(|scope| scope == ORCHESTRATION_READ_SCOPE) {
+        return Err(ToolError::InsufficientScope {
+            message: format!("The {ORCHESTRATION_READ_SCOPE} scope is required to call {name}."),
         });
     }
     match name {
@@ -616,7 +639,10 @@ fn thread_list_lifecycle(shell: &Value) -> Map<String, Value> {
             Value::Null
         },
     );
-    out.insert("pinned".to_owned(), json!(shell.get("pinnedAt").is_some()));
+    out.insert(
+        "pinned".to_owned(),
+        json!(is_present(shell.get("pinnedAt"))),
+    );
     out.insert(
         "parentThreadId".to_owned(),
         lineage
@@ -971,7 +997,7 @@ fn thread_detail_lifecycle(thread: &Value) -> Map<String, Value> {
     out.insert("pendingRequestCount".to_owned(), json!(0));
     out.insert(
         "archived".to_owned(),
-        json!(thread.get("archivedAt").is_some()),
+        json!(is_present(thread.get("archivedAt"))),
     );
     out.insert("settled".to_owned(), json!(settled));
     out.insert(
@@ -994,7 +1020,10 @@ fn thread_detail_lifecycle(thread: &Value) -> Map<String, Value> {
             Value::Null
         },
     );
-    out.insert("pinned".to_owned(), json!(thread.get("pinnedAt").is_some()));
+    out.insert(
+        "pinned".to_owned(),
+        json!(is_present(thread.get("pinnedAt"))),
+    );
     out.insert(
         "blockedOnThreadWait".to_owned(),
         json!(thread.get("blockedOnThreadWait") == Some(&json!(true))),
@@ -1019,7 +1048,7 @@ fn timeline_item(row: &Value, filters: &ThreadReadFilters) -> (Value, bool) {
         .item_id
         .as_deref()
         .is_some_and(|id| row.get("sourceItemId").and_then(Value::as_str) == Some(id));
-    let (text, truncated) = match text {
+    let (text, truncated, end) = match text {
         Some(text) => {
             let start = if offset_applies {
                 utf16_slice_start(&text, filters.text_offset)
@@ -1027,22 +1056,19 @@ fn timeline_item(row: &Value, filters: &ThreadReadFilters) -> (Value, bool) {
                 0
             };
             let rest = utf16_slice_from(&text, start);
-            let (cut, truncated) = cut_utf16(rest, filters.max_chars);
-            (Some(cut), truncated || start > 0)
+            let (cut, _cut_off) = cut_utf16(rest, filters.max_chars);
+            // `timelineItem`: text was cut only when the page ends before the text does, so the
+            // last chunk reports `false` and a client loop terminates.
+            let end = start + u64::try_from(t3_contracts::js::js_length(&cut)).unwrap_or(u64::MAX);
+            (
+                Some(cut),
+                end < u64::try_from(t3_contracts::js::js_length(&text)).unwrap_or(u64::MAX),
+                end,
+            )
         }
-        None => (None, false),
+        None => (None, false, 0),
     };
-    let next_text_offset = if truncated {
-        Some(
-            u64::try_from(t3_contracts::js::js_length(
-                text.as_deref().unwrap_or_default(),
-            ))
-            .unwrap_or(0)
-                + filters.text_offset,
-        )
-    } else {
-        None
-    };
+    let next_text_offset = if truncated { Some(end) } else { None };
     let mut out = Map::new();
     out.insert(
         "position".to_owned(),
@@ -1103,6 +1129,7 @@ fn timeline_item(row: &Value, filters: &ThreadReadFilters) -> (Value, bool) {
 }
 
 /// The paginated item window of `t3_thread_read`.
+#[derive(Debug, Clone, PartialEq)]
 struct ThreadReadPage {
     items: Vec<Value>,
     has_more: bool,
@@ -1110,10 +1137,9 @@ struct ThreadReadPage {
     next_position: Option<u64>,
 }
 
-fn thread_read_page(rows: &[Value], filters: &ThreadReadFilters) -> ThreadReadPage {
-    let newest_first = filters.before_position.is_some() || filters.after_position.is_none();
-    let window: Vec<&Value> = rows
-        .iter()
+/// The page window: the items inside the `afterPosition`/`beforePosition` bounds, oldest first.
+fn thread_read_window<'a>(rows: &'a [Value], filters: &ThreadReadFilters) -> Vec<&'a Value> {
+    rows.iter()
         .filter(|row| {
             let position = row
                 .get("position")
@@ -1127,52 +1153,56 @@ fn thread_read_page(rows: &[Value], filters: &ThreadReadFilters) -> ThreadReadPa
                 .is_none_or(|before| position < before);
             after && before
         })
-        .collect();
+        .collect()
+}
+
+/// One page of the window, in ascending position order in both paging directions.
+///
+/// `earlierPosition` is the first position of the page and `nextPosition` the last, so walking
+/// pages either way never skips or repeats an item (`OrchestratorMcpService.readThread`).
+fn thread_read_page(rows: &[Value], filters: &ThreadReadFilters) -> ThreadReadPage {
+    let window = thread_read_window(rows, filters);
+    let newest_first = filters.before_position.is_some() || filters.after_position.is_none();
     let window_len = window.len();
+    let take = usize::try_from(filters.limit).unwrap_or(usize::MAX);
     let page: Vec<&Value> = if newest_first {
-        window
-            .into_iter()
-            .rev()
-            .take(usize::try_from(filters.limit).unwrap_or(usize::MAX))
-            .collect()
+        window.into_iter().rev().take(take).collect()
     } else {
-        window
-            .into_iter()
-            .take(usize::try_from(filters.limit).unwrap_or(usize::MAX))
-            .collect()
+        window.into_iter().take(take).collect()
     };
     let has_more = page.len() < window_len;
-    let earlier_position = if has_more && !page.is_empty() {
-        let boundary = if newest_first {
-            page.last()
-        } else {
-            page.first()
-        };
-        boundary
-            .and_then(|row| row.get("position").and_then(Value::as_u64))
-            .map(|position| position.saturating_sub(1))
-    } else {
-        None
-    };
-    let next_position = if newest_first {
-        earlier_position
-    } else if has_more && !page.is_empty() {
-        page.last()
-            .and_then(|row| row.get("position").and_then(Value::as_u64))
-            .map(|position| position + 1)
-    } else {
-        None
-    };
-    let items: Vec<Value> = page
-        .iter()
+    let mut items: Vec<Value> = page
+        .into_iter()
         .map(|row| timeline_item(row, filters).0)
         .collect();
+    // Both paging directions return the page chronologically.
+    items.sort_by_key(|item| {
+        item.get("position")
+            .and_then(Value::as_u64)
+            .unwrap_or_default()
+    });
+    // `timeline.hasEarlier`: an earlier page exists only when the thread holds items older than
+    // the first one this page returns.
+    let oldest = rows
+        .iter()
+        .filter_map(|row| row.get("position").and_then(Value::as_u64))
+        .min();
+    let earlier_position = match (position_of(items.first()), oldest) {
+        (Some(first), Some(oldest)) if first > oldest => Some(first),
+        _ => None,
+    };
+    let next_position = position_of(items.last());
     ThreadReadPage {
         items,
         has_more,
         earlier_position,
         next_position,
     }
+}
+
+/// The `position` of one timeline item, if it carries one.
+fn position_of(item: Option<&Value>) -> Option<u64> {
+    item.and_then(|item| item.get("position").and_then(Value::as_u64))
 }
 
 async fn thread_read(pool: &SqlitePool, arguments: &Value) -> Result<Value, ToolError> {
@@ -1273,8 +1303,8 @@ async fn thread_read(pool: &SqlitePool, arguments: &Value) -> Result<Value, Tool
 #[cfg(test)]
 mod tests {
     use super::{
-        ThreadReadFilters, capabilities, cut_utf16, thread_list_item, thread_read_page,
-        thread_run_value, tool_descriptors,
+        ThreadReadFilters, ThreadReadPage, capabilities, cut_utf16, thread_detail_lifecycle,
+        thread_list_item, thread_read_page, thread_run_value, timeline_item, tool_descriptors,
     };
     use serde_json::json;
 
@@ -1356,9 +1386,9 @@ mod tests {
         assert!(!truncated, "short text is not cut");
     }
 
-    #[test]
-    fn thread_read_page_walks_newest_first() {
-        let rows: Vec<serde_json::Value> = (0..5)
+    /// `message` rows at positions `0..count`.
+    fn message_rows(count: u64) -> Vec<serde_json::Value> {
+        (0..count)
             .map(|position| {
                 json!({
                     "position": position,
@@ -1368,31 +1398,228 @@ mod tests {
                     "item": { "type": "user_message", "text": format!("message {position}") }
                 })
             })
-            .collect();
-        let filters = ThreadReadFilters {
+            .collect()
+    }
+
+    fn read_filters(limit: u64) -> ThreadReadFilters {
+        ThreadReadFilters {
             view: "messages".to_owned(),
             run_limit: 10,
-            limit: 2,
+            limit,
             max_chars: 500,
             after_position: None,
             before_position: None,
             text_offset: 0,
             item_id: None,
-        };
-        let page = thread_read_page(&rows, &filters);
-        assert_eq!(page.items.len(), 2, "the page holds the limit");
-        assert_eq!(page.items[0]["position"], json!(4), "newest first");
-        assert!(page.has_more, "older items remain");
-        assert_eq!(page.earlier_position, Some(2), "the next page starts older");
+        }
+    }
 
-        let older = ThreadReadFilters {
-            before_position: Some(3),
-            ..filters.clone()
-        };
-        let page = thread_read_page(&rows, &older);
-        assert_eq!(page.items.len(), 2, "the older page holds the limit");
-        assert_eq!(page.items[0]["position"], json!(2), "older page walks down");
-        assert_eq!(page.earlier_position, Some(0), "and keeps walking down");
+    fn positions(page: &ThreadReadPage) -> Vec<u64> {
+        page.items
+            .iter()
+            .map(|item| item["position"].as_u64().expect("a position"))
+            .collect()
+    }
+
+    /// Seven `message` rows paged three at a time forward with `afterPosition`/`nextPosition`.
+    #[test]
+    fn thread_read_pages_walk_forward_over_every_item_once() {
+        let rows = message_rows(7);
+        let mut pages: Vec<Vec<u64>> = Vec::new();
+        let mut after = Some(-1_i64);
+        while let Some(position) = after {
+            let mut filters = read_filters(3);
+            filters.after_position = Some(position);
+            let page = thread_read_page(&rows, &filters);
+            assert!(
+                positions(&page).windows(2).is_sorted(),
+                "case the page is ascending: {page:?}"
+            );
+            let page_positions = positions(&page);
+            after = if page.has_more {
+                page.next_position
+                    .and_then(|position| i64::try_from(position).ok())
+            } else {
+                None
+            };
+            pages.push(page_positions);
+        }
+        assert_eq!(
+            pages,
+            vec![vec![0, 1, 2], vec![3, 4, 5], vec![6]],
+            "case three pages of three"
+        );
+        let walked: Vec<u64> = pages.concat();
+        assert_eq!(
+            walked,
+            (0..7).collect::<Vec<u64>>(),
+            "case every item exactly once"
+        );
+    }
+
+    /// The same seven rows paged three at a time backward with `beforePosition`/`earlierPosition`.
+    #[test]
+    fn thread_read_pages_walk_backward_over_every_item_once() {
+        let rows = message_rows(7);
+        let mut pages: Vec<Vec<u64>> = Vec::new();
+        let mut before = Some(7_u64);
+        while let Some(position) = before {
+            let mut filters = read_filters(3);
+            filters.before_position = Some(position);
+            let page = thread_read_page(&rows, &filters);
+            assert!(
+                positions(&page).windows(2).is_sorted(),
+                "case the backward page is chronological: {page:?}"
+            );
+            let page_positions = positions(&page);
+            before = page.earlier_position;
+            pages.push(page_positions);
+        }
+        // A backward page is chronological too, so the walk reads the newest page first.
+        assert_eq!(
+            pages,
+            vec![vec![4, 5, 6], vec![1, 2, 3], vec![0]],
+            "case three pages of three"
+        );
+        let walked: Vec<u64> = pages.concat();
+        let mut ascending = walked.clone();
+        ascending.sort_unstable();
+        assert_eq!(
+            ascending,
+            (0..7).collect::<Vec<u64>>(),
+            "case every item exactly once"
+        );
+    }
+
+    #[test]
+    fn thread_read_boundaries_are_exact_and_null_at_the_ends() {
+        let rows = message_rows(5);
+        let mut filters = read_filters(2);
+        filters.after_position = Some(-1);
+        let page = thread_read_page(&rows, &filters);
+        assert_eq!(positions(&page), vec![0, 1], "case the first page");
+        assert_eq!(
+            page.next_position,
+            Some(1),
+            "case nextPosition is the last position"
+        );
+        assert_eq!(page.earlier_position, None, "case nothing is older");
+
+        // The last item alone: four earlier items exist, so a backward walk may still start here.
+        filters.after_position = Some(3);
+        let page = thread_read_page(&rows, &filters);
+        assert_eq!(positions(&page), vec![4], "case the last item");
+        assert!(!page.has_more, "case the walk ends");
+        assert_eq!(
+            page.earlier_position,
+            Some(4),
+            "case earlierPosition is the first position of the page"
+        );
+        assert_eq!(
+            page.next_position,
+            Some(4),
+            "case nextPosition is the last position"
+        );
+
+        filters.after_position = None;
+        filters.before_position = Some(4);
+        let page = thread_read_page(&rows, &filters);
+        assert_eq!(positions(&page), vec![2, 3], "case the backward page");
+        assert_eq!(
+            page.earlier_position,
+            Some(2),
+            "case earlierPosition is the first position"
+        );
+        assert_eq!(
+            page.next_position,
+            Some(3),
+            "case nextPosition is the last position"
+        );
+
+        // The oldest item alone has nothing earlier to walk back to.
+        filters.before_position = Some(1);
+        let page = thread_read_page(&rows, &filters);
+        assert_eq!(positions(&page), vec![0], "case the oldest item");
+        assert_eq!(page.earlier_position, None, "case nothing is older");
+    }
+
+    #[test]
+    fn archived_and_pinned_read_json_null_as_false() {
+        let thread = json!({
+            "id": "thread:1",
+            "archivedAt": null,
+            "pinnedAt": null,
+            "settledOverride": null,
+            "createdAt": null,
+            "updatedAt": null
+        });
+        let detail = thread_detail_lifecycle(&thread);
+        assert_eq!(
+            detail["archived"],
+            json!(false),
+            "case a null archivedAt is false"
+        );
+        assert_eq!(
+            detail["pinned"],
+            json!(false),
+            "case a null pinnedAt is false"
+        );
+
+        let pinned = json!({ "pinnedAt": "2026-01-01T00:00:00.000Z" });
+        let item = thread_list_item(&pinned);
+        assert_eq!(
+            item["pinned"],
+            json!(true),
+            "case a stamped pinnedAt is true"
+        );
+        let archived = json!({ "archivedAt": "2026-01-01T00:00:00.000Z" });
+        assert!(
+            thread_detail_lifecycle(&archived)["archived"]
+                .as_bool()
+                .unwrap_or(false),
+            "case a stamped archivedAt is true"
+        );
+    }
+
+    #[test]
+    fn the_final_text_chunk_reports_no_truncation() {
+        let row = json!({
+            "position": 0,
+            "visibility": "local",
+            "sourceThreadId": "thread:1",
+            "sourceItemId": "item:0",
+            "item": { "type": "user_message", "text": "abcdefghij" }
+        });
+        let mut filters = read_filters(10);
+        filters.item_id = Some("item:0".to_owned());
+        filters.max_chars = 4;
+
+        let first = timeline_item(&row, &filters);
+        assert_eq!(first.0["text"], json!("abcd"), "case the first chunk");
+        assert_eq!(
+            first.0["textTruncated"],
+            json!(true),
+            "case the first chunk is cut"
+        );
+        assert_eq!(first.0["nextTextOffset"], json!(4), "case the next offset");
+
+        filters.text_offset = 4;
+        let second = timeline_item(&row, &filters);
+        assert_eq!(second.0["text"], json!("efgh"), "case the second chunk");
+
+        filters.text_offset = 8;
+        let last = timeline_item(&row, &filters);
+        assert_eq!(last.0["text"], json!("ij"), "case the last chunk");
+        assert_eq!(
+            last.0["textTruncated"],
+            json!(false),
+            "case the last chunk terminates the client loop"
+        );
+        assert_eq!(
+            last.0["nextTextOffset"],
+            json!(null),
+            "case there is no rest"
+        );
     }
 
     #[test]
