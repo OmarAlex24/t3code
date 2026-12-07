@@ -1681,6 +1681,214 @@ try {
       decodeWith(environmentHttp.AuthOtherClientSessionsRevokeResult, revokeOthers.body).revokedCount === 0,
     `status=${revokeOthers.status} body=${revokeOthers.body}`,
   );
+
+  // ---------------------------------------------------------------------------
+  // Wave 2B: live mutations. dispatchCommand commits through the Rust reducer and EventSink, and
+  // a subscribeShell stream opened before the dispatch receives the delta.
+  // ---------------------------------------------------------------------------
+  const LIVE_THREAD = "thread-live-e2e";
+  const LIVE_PROJECT = "project-live-e2e";
+  const decodeCommand = Schema.decodeUnknownSync(v2.OrchestrationV2Command);
+  const liveCommand = (fields: Record<string, Json>) => decodeCommand(fields);
+  const renameCommand = liveCommand({
+    type: "thread.metadata.update",
+    commandId: "cmd:live:rename",
+    threadId: LIVE_THREAD,
+    title: "Live E2E renamed",
+  });
+  const liveTicket = await mintTicket(restartPort, fullAfterRestart.access_token);
+  await withClient(restartPort, Redacted.value(liveTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const items: any[] = [];
+      const synced = yield* Deferred.make();
+      const shellFiber = yield* Effect.forkChild(
+        client["orchestration.subscribeShell"]({ requestCompletionMarker: true }).pipe(
+          Stream.runForEach((item: any) =>
+            Effect.sync(() => items.push(item)).pipe(
+              Effect.andThen(
+                item.kind === "synchronized" ? Deferred.succeed(synced, undefined) : Effect.void,
+              ),
+            ),
+          ),
+        ),
+      );
+      yield* Deferred.await(synced).pipe(Effect.timeout("10 seconds"));
+      const head: number = items.find((item) => item.kind === "snapshot")?.snapshot?.snapshotSequence ?? -1;
+      const waitFor = (predicate: (item: any) => boolean) =>
+        Effect.gen(function* () {
+          for (let tries = 0; tries < 100; tries++) {
+            const found = items.find(predicate);
+            if (found !== undefined) return found;
+            yield* Effect.sleep("50 millis");
+          }
+          return undefined;
+        });
+
+      const created = yield* client["orchestration.dispatchCommand"](
+        liveCommand({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: "cmd:live:create",
+          threadId: LIVE_THREAD,
+          projectId: PROJECT_IDS[0],
+          title: "Live E2E",
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        }),
+      );
+      record(
+        "orchestration.dispatchCommand thread.create",
+        "answers OrchestrationV2DispatchCommandResult { sequence } past the subscribed head",
+        typeof created.sequence === "number" && created.sequence > head && head >= 0,
+        `head=${head} result=${JSON.stringify(created)}`,
+      );
+      const createdDelta = yield* waitFor(
+        (item) => item.kind === "thread.updated" && item.thread.id === LIVE_THREAD,
+      );
+      record(
+        "live subscribeShell delta",
+        "the stream opened before the dispatch receives thread.updated (decoded by OrchestrationV2ShellStreamItem) at the dispatch's sequence",
+        createdDelta?.sequence === created.sequence &&
+          createdDelta.thread.title === "Live E2E" &&
+          createdDelta.thread.projectId === PROJECT_IDS[0],
+        `delta=${JSON.stringify(createdDelta)?.slice(0, 300)}`,
+      );
+
+      const renamed = yield* client["orchestration.dispatchCommand"](renameCommand);
+      const renameDelta = yield* waitFor(
+        (item) =>
+          item.kind === "thread.updated" &&
+          item.thread.id === LIVE_THREAD &&
+          item.thread.title === "Live E2E renamed",
+      );
+      record(
+        "live delta for thread.metadata.update",
+        "a rename streams thread.updated with the new title at the rename's sequence",
+        renamed.sequence > created.sequence && renameDelta?.sequence === renamed.sequence,
+        `renamed=${JSON.stringify(renamed)} delta=${JSON.stringify(renameDelta)?.slice(0, 200)}`,
+      );
+
+      const replayed = yield* client["orchestration.dispatchCommand"](renameCommand);
+      record(
+        "dispatchCommand replay is idempotent",
+        "re-sending a committed commandId answers its stored sequence",
+        replayed.sequence === renamed.sequence,
+        `replayed=${JSON.stringify(replayed)} renamed=${JSON.stringify(renamed)}`,
+      );
+
+      const projection = yield* client["orchestration.getThreadProjection"]({ threadId: LIVE_THREAD });
+      record(
+        "orchestration.getThreadProjection",
+        "decodes as OrchestrationV2ThreadProjection and reads the committed rename",
+        projection.thread.id === LIVE_THREAD && projection.thread.title === "Live E2E renamed",
+        `thread=${JSON.stringify(projection?.thread)?.slice(0, 200)}`,
+      );
+      const titles = yield* client["orchestration.getThreadTitles"]({
+        threadIds: [LIVE_THREAD, THREAD_IDS[0], "thread-missing"],
+      });
+      record(
+        "orchestration.getThreadTitles",
+        "OrchestrationV2ThreadTitles: the live thread's new title, unknown ids absent",
+        titles[LIVE_THREAD] === "Live E2E renamed" && !("thread-missing" in titles),
+        JSON.stringify(titles),
+      );
+
+      const rejected = yield* Effect.exit(
+        client["orchestration.dispatchCommand"](
+          liveCommand({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: "cmd:live:create-again",
+            threadId: LIVE_THREAD,
+            projectId: PROJECT_IDS[0],
+            title: "Duplicate",
+            modelSelection: { instanceId: "codex", model: "gpt-5" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          }),
+        ),
+      );
+      const rejectedError: any = Exit.isFailure(rejected) ? Cause.squash(rejected.cause) : null;
+      record(
+        "rejected command is a typed error",
+        "creating an existing thread fails with OrchestrationV2DispatchCommandError naming the command",
+        rejectedError?._tag === "OrchestrationV2DispatchCommandError" &&
+          rejectedError.commandId === "cmd:live:create-again" &&
+          rejectedError.commandType === "thread.create",
+        `exit=${Exit.isFailure(rejected) ? JSON.stringify(rejectedError) : "success"}`,
+      );
+
+      const archived = yield* client["orchestration.dispatchCommand"](
+        liveCommand({ type: "thread.archive", commandId: "cmd:live:archive", threadId: LIVE_THREAD }),
+      );
+      const removedDelta = yield* waitFor(
+        (item) => item.kind === "thread.removed" && item.threadId === LIVE_THREAD,
+      );
+      record(
+        "live thread.removed on archive",
+        "archiving streams thread.removed for the thread at the archive's sequence",
+        removedDelta?.sequence === archived.sequence,
+        `archived=${JSON.stringify(archived)} delta=${JSON.stringify(removedDelta)}`,
+      );
+
+      const project = yield* client["projects.mutate"]({
+        type: "project.create",
+        commandId: "cmd:live:project",
+        projectId: LIVE_PROJECT,
+        title: "Live project",
+        workspaceRoot: "/tmp/t3-live-project",
+      });
+      record(
+        "projects.mutate project.create",
+        "answers the Project (decoded by the TS Project schema)",
+        project.id === LIVE_PROJECT && project.title === "Live project",
+        JSON.stringify(project).slice(0, 300),
+      );
+      yield* Fiber.interrupt(shellFiber);
+    }),
+  );
+
+  // One more restart: the next server reads what the live dispatches committed.
+  process.kill(restartedServer.pid, "SIGTERM");
+  const restartedExit = await waitExit(restartedServer, 15_000);
+  const thirdPort = await freePort();
+  const thirdServer = await spawnServer(thirdPort);
+  await waitListening(thirdServer, thirdPort);
+  const thirdTicket = await mintTicket(thirdPort, fullAfterRestart.access_token);
+  await withClient(thirdPort, Redacted.value(thirdTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const archivedSnapshot = yield* client["orchestration.getArchivedShellSnapshot"]({});
+      const first: any = Array.from(
+        yield* Stream.runCollect(client["orchestration.subscribeShell"]({}).pipe(Stream.take(1))),
+      )[0];
+      const archivedLive = archivedSnapshot.threads.find((thread: any) => thread.id === LIVE_THREAD);
+      const projectIds = (first?.snapshot?.projects ?? []).map((project: any) => project.id);
+      record(
+        "live writes survive a restart",
+        "after SIGTERM and a new server: the archived live thread keeps its new title and the new project is in the shell snapshot",
+        restartedExit === 0 &&
+          archivedLive?.title === "Live E2E renamed" &&
+          projectIds.includes(LIVE_PROJECT),
+        `exit=${restartedExit} archived=${JSON.stringify(archivedLive)?.slice(0, 160)} projects=${projectIds.join(",")}`,
+      );
+    }),
+  );
+  const tsAfterRestart = await sessionState(thirdPort, tsSession.token);
+  record(
+    "revocation survives a restart",
+    "the revoked TS session is still unauthenticated on the next server",
+    tsAfterRestart.state.authenticated === false,
+    JSON.stringify(tsAfterRestart.state),
+  );
+  process.kill(thirdServer.pid, "SIGTERM");
+  await waitExit(thirdServer, 15_000);
 } catch (cause) {
   fail("e2e", cause instanceof Error ? (cause.stack ?? cause.message) : String(cause));
 } finally {

@@ -813,19 +813,29 @@ impl ProjectMutationPayload {
     /// command, every other mutation keeps its own type.
     fn command(&self) -> Value {
         match self {
-            Self::Create(payload) => json!({
-                "type": "project.create",
-                "commandId": payload.command_id.as_str(),
-                "projectId": payload.project_id.as_str(),
-                "title": payload.title.as_str(),
-                "workspaceRoot": payload.workspace_root.as_str(),
-                "createWorkspaceRootIfMissing": payload
-                    .create_workspace_root_if_missing
-                    .unwrap_or(false),
-                "defaultModelSelection": payload.default_model_selection.clone().unwrap_or(Value::Null),
-                "scripts": payload.scripts.clone().unwrap_or(Value::Null),
-                "trackedFolders": payload.tracked_folders.clone().unwrap_or(Value::Null),
-            }),
+            Self::Create(payload) => {
+                let mut command = json!({
+                    "type": "project.create",
+                    "commandId": payload.command_id.as_str(),
+                    "projectId": payload.project_id.as_str(),
+                    "title": payload.title.as_str(),
+                    "workspaceRoot": payload.workspace_root.as_str(),
+                    "createWorkspaceRootIfMissing": payload
+                        .create_workspace_root_if_missing
+                        .unwrap_or(false),
+                });
+                // Absent keys stay absent, so the planner applies the TS defaults (`scripts ?? []`).
+                for (key, value) in [
+                    ("defaultModelSelection", &payload.default_model_selection),
+                    ("scripts", &payload.scripts),
+                    ("trackedFolders", &payload.tracked_folders),
+                ] {
+                    if let (Some(value), Some(command)) = (value, command.as_object_mut()) {
+                        command.insert(key.to_owned(), value.clone());
+                    }
+                }
+                command
+            }
             Self::Update(payload) => {
                 let mut command = Map::new();
                 command.insert(
@@ -1146,26 +1156,52 @@ fn dispatch_command_error(
     command_type: &str,
     error: &OrchestratorError,
 ) -> Value {
+    // ws.ts wraps every cause in OrchestrationV2DispatchCommandError; userFacingDispatchErrorMessage
+    // picks the last non-generic message along the cause chain (a dispatch error's cause text).
+    let detail = match error {
+        OrchestratorError::Dispatch { cause, .. } => cause.trim().to_owned(),
+        other => other.message(),
+    };
+    let detail = Some(detail).filter(|text| {
+        !text.is_empty()
+            && !GENERIC_DISPATCH_PREFIXES
+                .iter()
+                .any(|prefix| text.starts_with(prefix))
+    });
     let mut failure = Map::new();
-    failure.insert("_tag".to_owned(), Value::String(error.tag().to_owned()));
+    failure.insert(
+        "_tag".to_owned(),
+        Value::String("OrchestrationV2DispatchCommandError".to_owned()),
+    );
     failure.insert("commandId".to_owned(), Value::String(command_id.to_owned()));
     failure.insert(
         "commandType".to_owned(),
         Value::String(command_type.to_owned()),
     );
-    failure.insert("message".to_owned(), Value::String(error.message()));
-    match error {
-        OrchestratorError::Dispatch { cause, .. }
-        | OrchestratorError::Unsupported { detail: cause, .. } => {
-            failure.insert("detail".to_owned(), Value::String(cause.clone()));
-        }
-        OrchestratorError::Projection { .. }
-        | OrchestratorError::ThreadAlreadyExists { .. }
-        | OrchestratorError::InvalidInput(_)
-        | OrchestratorError::MissingContext(_) => {}
+    failure.insert(
+        "message".to_owned(),
+        Value::String(
+            detail
+                .clone()
+                .unwrap_or_else(|| "Failed to dispatch orchestration V2 command".to_owned()),
+        ),
+    );
+    if let Some(detail) = detail {
+        failure.insert("detail".to_owned(), Value::String(detail));
     }
+    failure.insert(
+        "cause".to_owned(),
+        json!({ "_tag": error.tag(), "message": error.message() }),
+    );
     Value::Object(failure)
 }
+
+/// `UserFacingErrors.ts` `GENERIC_ERROR_PREFIXES`: messages that never become the detail.
+const GENERIC_DISPATCH_PREFIXES: [&str; 3] = [
+    "Failed to dispatch orchestration V2 command",
+    "Failed to dispatch orchestration command ",
+    "Provider adapter failed while dispatching orchestration command ",
+];
 
 /// A projection read failure the dispatch answers as its own typed error.
 fn dispatch_failure(error: &SqliteError) -> RpcFailure {
@@ -2572,8 +2608,12 @@ mod dispatch_tests {
             panic!("case a failure is a Fail, got {failure:?}");
         };
         assert_eq!(
-            value["_tag"], "OrchestratorReducerUnsupportedError",
-            "case the unsupported tag: {value}"
+            value["_tag"], "OrchestrationV2DispatchCommandError",
+            "case ws.ts wraps every dispatch failure: {value}"
+        );
+        assert_eq!(
+            value["cause"]["_tag"], "OrchestratorReducerUnsupportedError",
+            "case the cause keeps the reducer's tag: {value}"
         );
         assert_eq!(
             value["commandId"], "command-1",
@@ -2687,6 +2727,11 @@ mod dispatch_tests {
         assert_eq!(
             created["workspaceRoot"], "/tmp/t3/project-1",
             "case the created project's workspace: {created}"
+        );
+        assert_eq!(
+            created["scripts"],
+            json!([]),
+            "case an absent scripts list becomes the TS default []: {created}"
         );
         let updated = call(
             &ctx,
