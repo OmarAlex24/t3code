@@ -1,6 +1,6 @@
 //! The `projects.*` workspace listing, search and file RPCs, plus the `filesystem.*` RPCs.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -12,15 +12,19 @@ use crate::fs_ops::{
     BrowseResult, EntryKind, FILESYSTEM_BROWSE_PATH_MAX_LENGTH, FILESYSTEM_METADATA_BATCH_LIMIT,
     FILESYSTEM_METADATA_PATH_MAX_LENGTH, FsOpsError, PROJECT_FILE_PATH_MAX_LENGTH,
     PROJECT_SEARCH_CONTENTS_MAX_LIMIT, PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH,
-    PROJECT_SEARCH_ENTRIES_MAX_LIMIT, SearchContentsResult, home_directory, list_directory_entries,
-    list_ignored_files, list_workspace_entries, metadata_for_path, normalize_workspace_root,
-    read_file, search_contents, search_entries, write_file,
+    PROJECT_SEARCH_ENTRIES_MAX_LIMIT, SearchContentsResult, home_directory,
+    is_within_root_inclusive, list_directory_entries, list_ignored_files, list_workspace_entries,
+    metadata_for_path, normalize_workspace_root, read_file, search_contents, search_entries,
+    write_file,
 };
 use crate::handlers::ServerContext;
 
 /// Adds this module's methods to `router`.
 #[must_use]
-pub fn register(router: RpcRouter, _ctx: &Arc<ServerContext>) -> RpcRouter {
+pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
+    let file_context = Arc::clone(ctx);
+    let write_context = Arc::clone(ctx);
+    let metadata_context = Arc::clone(ctx);
     router
         .typed_unary("projects.listEntries", |_context, payload: ListEntriesPayload| async move {
             list_entries_rpc(payload).await
@@ -45,11 +49,17 @@ pub fn register(router: RpcRouter, _ctx: &Arc<ServerContext>) -> RpcRouter {
         )
         .typed_unary(
             "projects.readFile",
-            |_context, payload: ReadFilePayload| async move { read_file_rpc(payload).await },
+            move |_context, payload: ReadFilePayload| {
+                let ctx = Arc::clone(&file_context);
+                async move { read_file_rpc(&ctx, payload).await }
+            },
         )
         .typed_unary(
             "projects.writeFile",
-            |_context, payload: WriteFilePayload| async move { write_file_rpc(payload).await },
+            move |_context, payload: WriteFilePayload| {
+                let ctx = Arc::clone(&write_context);
+                async move { write_file_rpc(&ctx, payload).await }
+            },
         )
         .typed_unary(
             "filesystem.browse",
@@ -57,7 +67,10 @@ pub fn register(router: RpcRouter, _ctx: &Arc<ServerContext>) -> RpcRouter {
         )
         .typed_unary(
             "filesystem.getMetadata",
-            |_context, payload: MetadataPayload| async move { metadata_rpc(payload).await },
+            move |_context, payload: MetadataPayload| {
+                let ctx = Arc::clone(&metadata_context);
+                async move { metadata_rpc(&ctx, payload).await }
+            },
         )
 }
 
@@ -313,8 +326,13 @@ async fn list_entries_rpc(payload: ListEntriesPayload) -> Result<Value, RpcFailu
             if js_length(&directory_path) > PROJECT_FILE_PATH_MAX_LENGTH {
                 return Err(invalid_bound("directoryPath is too long"));
             }
-            let target = crate::fs_ops::resolve_relative_path_within_root(&root, &directory_path)
-                .map_err(|failure| list_entries_failure(&cwd, &failure))?;
+            // `directoryPath: ""` names the workspace root itself, whose children get listed.
+            let target = if directory_path.is_empty() {
+                crate::fs_ops::ResolvedPath::root(&root)
+            } else {
+                crate::fs_ops::resolve_relative_path_within_root(&root, &directory_path)
+                    .map_err(|failure| list_entries_failure(&cwd, &failure))?
+            };
             tokio::task::spawn_blocking(move || list_directory_entries(&root, &target))
                 .await
                 .map_err(join_defect)?
@@ -421,7 +439,10 @@ async fn list_ignored_files_rpc(payload: ListIgnoredFilesPayload) -> Result<Valu
 }
 
 /// `projects.readFile`.
-async fn read_file_rpc(payload: ReadFilePayload) -> Result<Value, RpcFailure> {
+async fn read_file_rpc(
+    ctx: &Arc<ServerContext>,
+    payload: ReadFilePayload,
+) -> Result<Value, RpcFailure> {
     let cwd = trimmed_cwd(&payload.cwd)?;
     let relative_path = js_trim(&payload.relative_path).to_owned();
     if relative_path.is_empty() {
@@ -446,9 +467,11 @@ async fn read_file_rpc(payload: ReadFilePayload) -> Result<Value, RpcFailure> {
             )
         })?;
     let read_path = relative_path.clone();
-    let read = tokio::task::spawn_blocking(move || read_file(&root, &read_path, allow_missing))
-        .await
-        .map_err(join_defect)?;
+    let internal = crate::fs_ops::InternalPaths::from_state_dir(&ctx.paths.state_dir);
+    let read =
+        tokio::task::spawn_blocking(move || read_file(&root, &read_path, allow_missing, &internal))
+            .await
+            .map_err(join_defect)?;
     let read = match read {
         Ok(read) => read,
         Err(failure) => {
@@ -472,7 +495,6 @@ async fn read_file_rpc(payload: ReadFilePayload) -> Result<Value, RpcFailure> {
             "contents": contents,
             "byteLength": byte_length,
             "truncated": truncated,
-            "exists": true,
         }),
         crate::fs_ops::ReadFileResult::Absent { relative_path } => json!({
             "relativePath": relative_path,
@@ -485,7 +507,10 @@ async fn read_file_rpc(payload: ReadFilePayload) -> Result<Value, RpcFailure> {
 }
 
 /// `projects.writeFile`.
-async fn write_file_rpc(payload: WriteFilePayload) -> Result<Value, RpcFailure> {
+async fn write_file_rpc(
+    ctx: &Arc<ServerContext>,
+    payload: WriteFilePayload,
+) -> Result<Value, RpcFailure> {
     let cwd = trimmed_cwd(&payload.cwd)?;
     let relative_path = js_trim(&payload.relative_path).to_owned();
     if relative_path.is_empty() {
@@ -494,6 +519,8 @@ async fn write_file_rpc(payload: WriteFilePayload) -> Result<Value, RpcFailure> 
     if js_length(&payload.relative_path) > PROJECT_FILE_PATH_MAX_LENGTH {
         return Err(invalid_bound("relativePath is too long"));
     }
+    // `KnownWorkspaces.assertContains` runs before the filesystem is touched at all.
+    assert_known_workspace(ctx, &cwd).await?;
     let contents = payload.contents;
     let home = home_directory();
     let root_cwd = cwd.clone();
@@ -589,8 +616,11 @@ async fn browse_rpc(payload: BrowsePayload) -> Result<Value, RpcFailure> {
     serde_json::to_value(result).map_err(|_| join_defect("the listing could not be encoded"))
 }
 
-/// `filesystem.getMetadata`; a missing, unreadable or unsupported path answers `null`.
-async fn metadata_rpc(payload: MetadataPayload) -> Result<Value, RpcFailure> {
+/// `filesystem.getMetadata`; a missing, unreadable, internal or unsupported path answers `null`.
+async fn metadata_rpc(
+    ctx: &Arc<ServerContext>,
+    payload: MetadataPayload,
+) -> Result<Value, RpcFailure> {
     if payload.paths.is_empty() || payload.paths.len() > FILESYSTEM_METADATA_BATCH_LIMIT {
         return Err(invalid_bound("paths is out of range"));
     }
@@ -603,11 +633,12 @@ async fn metadata_rpc(payload: MetadataPayload) -> Result<Value, RpcFailure> {
         }
     }
     let home = home_directory();
+    let internal = crate::fs_ops::InternalPaths::from_state_dir(&ctx.paths.state_dir);
     let paths: Vec<PathBuf> = payload.paths.iter().map(PathBuf::from).collect();
     let entries = tokio::task::spawn_blocking(move || {
         paths
             .iter()
-            .map(|path| metadata_for_path(&path.to_string_lossy(), &home))
+            .map(|path| metadata_for_path(&path.to_string_lossy(), &home, &internal))
             .collect::<Vec<_>>()
     })
     .await
@@ -626,6 +657,145 @@ async fn metadata_rpc(payload: MetadataPayload) -> Result<Value, RpcFailure> {
 /// A blocking task that could not be polled at all; the request cannot be answered.
 fn join_defect(error: impl std::fmt::Display) -> RpcFailure {
     RpcFailure::Die(json!({ "message": error.to_string() }))
+}
+
+/// `KnownWorkspaces.assertContains`: the write's `cwd` must name a known workspace.
+async fn assert_known_workspace(ctx: &Arc<ServerContext>, cwd: &str) -> Result<(), RpcFailure> {
+    let unknown = || RpcFailure::Fail(json!({ "_tag": "UnknownWorkspaceError", "cwd": cwd }));
+    let real_cwd = tokio::task::spawn_blocking({
+        let cwd = cwd.to_owned();
+        move || std::fs::canonicalize(cwd)
+    })
+    .await
+    .map_err(join_defect)?
+    .map_err(|_| unknown())?;
+    if is_known_workspace(ctx, &real_cwd).await {
+        Ok(())
+    } else {
+        Err(unknown())
+    }
+}
+
+/// `KnownWorkspaces.contains`: registered projects, managed worktrees, and thread worktrees.
+async fn is_known_workspace(ctx: &Arc<ServerContext>, real_cwd: &Path) -> bool {
+    let state_dir = ctx.paths.state_dir.clone();
+    let projects = ctx
+        .pool
+        .read(|conn| {
+            let rows = t3_sqlite::queries::projects::list_project_rows(conn)?;
+            Ok(rows
+                .into_iter()
+                .filter(|row| row.deleted_at.is_none())
+                .map(|row| (row.project_id, row.workspace_root))
+                .collect::<Vec<(String, String)>>())
+        })
+        .await
+        .unwrap_or_default();
+    let threads = ctx
+        .pool
+        .read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT json_extract(payload_json, '$.worktreePath') AS worktreePath, \
+                 project_id AS projectId \
+                 FROM orchestration_v2_projection_threads \
+                 WHERE deleted_at IS NULL AND json_extract(payload_json, '$.worktreePath') \
+                 IS NOT NULL",
+            )?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+        .await
+        .unwrap_or_default();
+    let real_cwd = real_cwd.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        known_workspace_contains(&state_dir, &real_cwd, &projects, &threads)
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// The synchronous half of `KnownWorkspaces.contains`.
+fn known_workspace_contains(
+    state_dir: &Path,
+    real_cwd: &Path,
+    projects: &[(String, String)],
+    threads: &[(String, String)],
+) -> bool {
+    // Client-supplied worktrees count under managed folders or when Git lists them for the project.
+    let managed = state_dir
+        .parent()
+        .map(|home| crate::fs_ops::canonicalize_or_lexical(&home.join("worktrees")));
+    if managed
+        .as_ref()
+        .is_some_and(|directory| is_within_root_inclusive(directory, real_cwd))
+    {
+        return true;
+    }
+    // Registered roots may be missing; a missing one cannot contain anything.
+    let project_roots: Vec<(&String, PathBuf)> = projects
+        .iter()
+        .filter_map(|(id, root)| std::fs::canonicalize(root).ok().map(|real| (id, real)))
+        .collect();
+    for (_, root) in &project_roots {
+        if is_within_root_inclusive(root, real_cwd) {
+            return true;
+        }
+    }
+    for (worktree_path, project_id) in threads {
+        // Relative paths use server cwd; managed paths still need resolution to reject symlinks.
+        if !worktree_path.starts_with('/') {
+            continue;
+        }
+        let Ok(real_worktree) = std::fs::canonicalize(worktree_path) else {
+            continue;
+        };
+        if !is_within_root_inclusive(&real_worktree, real_cwd) {
+            continue;
+        }
+        if managed
+            .as_ref()
+            .is_some_and(|directory| is_within_root_inclusive(directory, Path::new(worktree_path)))
+        {
+            return true;
+        }
+        let Some((_, project_root)) = project_roots
+            .iter()
+            .find(|(id, _)| id.as_str() == project_id.as_str())
+        else {
+            continue;
+        };
+        if is_within_root_inclusive(project_root, &real_worktree)
+            || git_lists_worktree(project_root, &real_worktree)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// `git worktree list --porcelain` of `project_root` lists `real_worktree`.
+fn git_lists_worktree(project_root: &Path, real_worktree: &Path) -> bool {
+    let Ok(output) = std::process::Command::new("git")
+        .args(["worktree", "list", "--porcelain"])
+        .current_dir(project_root)
+        .output()
+    else {
+        return false;
+    };
+    if !output.status.success() {
+        return false;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .any(|listed| {
+            std::fs::canonicalize(listed).is_ok_and(|real| real == real_worktree.to_path_buf())
+        })
 }
 #[cfg(test)]
 mod tests {
@@ -650,6 +820,26 @@ mod tests {
 
     fn router_for(ctx: &Arc<ServerContext>) -> RpcRouter {
         crate::handlers::rpc_router(ctx)
+    }
+
+    /// Registers `cwd` as a project, which `projects.writeFile` requires through
+    /// `KnownWorkspaces.assertContains`.
+    async fn create_project(router: &RpcRouter, cwd: &str) {
+        static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let id = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        test_support::call(
+            router,
+            "projects.mutate",
+            json!({
+                "type": "project.create",
+                "commandId": format!("cmd-project-{id}"),
+                "projectId": format!("project-fs-{id}"),
+                "title": "Fs",
+                "workspaceRoot": cwd,
+            }),
+        )
+        .await
+        .expect("the project is created");
     }
 
     #[tokio::test]
@@ -778,6 +968,7 @@ mod tests {
     async fn reads_and_writes_workspace_files_and_refuses_escapes() {
         let (_dir, ctx, cwd) = workspace(&[("nested/file.txt", "before")]);
         let router = router_for(&ctx);
+        create_project(&router, &cwd).await;
         let value = test_support::call(
             &router,
             "projects.writeFile",
@@ -798,7 +989,8 @@ mod tests {
         .await
         .expect("readFile");
         assert_eq!(value["contents"], json!("before"), "case read {value}");
-        assert_eq!(value["exists"], json!(true), "case exists {value}");
+        // The found result omits `exists`; only the absent result carries it.
+        assert!(value.get("exists").is_none(), "case exists {value}");
 
         let failure = test_support::call(
             &router,
@@ -815,6 +1007,152 @@ mod tests {
             ),
             RpcFailure::Die(value) => panic!("case escape answered a defect {value}"),
         }
+    }
+
+    #[tokio::test]
+    async fn write_file_requires_a_known_workspace() {
+        let (_dir, ctx, cwd) = workspace(&[("file.txt", "x")]);
+        let other = tempfile::tempdir().expect("other tempdir");
+        let other_cwd = other.path().display().to_string();
+        let router = router_for(&ctx);
+        let failure = test_support::call(
+            &router,
+            "projects.writeFile",
+            json!({ "cwd": other_cwd, "relativePath": "evil.txt", "contents": "x" }),
+        )
+        .await
+        .expect_err("the workspace is unknown");
+        match failure {
+            RpcFailure::Fail(value) => {
+                assert_eq!(
+                    value["_tag"],
+                    json!("UnknownWorkspaceError"),
+                    "case unknown {value}"
+                );
+                assert_eq!(value["cwd"], json!(other_cwd), "case unknown cwd {value}");
+            }
+            RpcFailure::Die(value) => panic!("case unknown answered a defect {value}"),
+        }
+        assert!(
+            !other.path().join("evil.txt").exists(),
+            "case unknown wrote through"
+        );
+        create_project(&router, &cwd).await;
+        let value = test_support::call(
+            &router,
+            "projects.writeFile",
+            json!({ "cwd": cwd, "relativePath": "new.txt", "contents": "x" }),
+        )
+        .await
+        .expect("writeFile in a known workspace");
+        assert_eq!(
+            value["relativePath"],
+            json!("new.txt"),
+            "case known {value}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_server_internal_paths() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ctx = test_support::test_context(dir.path());
+        // The workspace is the home itself, so the state dir sits inside it and a workspace
+        // symlink reaches the internal files without leaving the root.
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src")).expect("mkdir");
+        let state_dir = ctx.paths.state_dir.clone();
+        std::fs::create_dir_all(state_dir.join("secrets")).expect("mkdir");
+        std::fs::write(state_dir.join("statev2.sqlite"), "sqlite").expect("write");
+        std::fs::write(state_dir.join("secrets/token"), "hunter2").expect("write");
+        std::os::unix::fs::symlink("userdata/secrets/token", root.join("leak"))
+            .expect("symlink the secret");
+        let cwd = root.display().to_string();
+        let router = router_for(&ctx);
+        let value = test_support::call(
+            &router,
+            "filesystem.getMetadata",
+            json!({ "paths": [state_dir.join("statev2.sqlite").display().to_string()] }),
+        )
+        .await
+        .expect("getMetadata");
+        assert!(
+            value["entries"][0].is_null(),
+            "case internal metadata {value}"
+        );
+        let failure = test_support::call(
+            &router,
+            "projects.readFile",
+            json!({ "cwd": cwd, "relativePath": "leak" }),
+        )
+        .await
+        .expect_err("the internal path is refused");
+        match failure {
+            RpcFailure::Fail(value) => assert_eq!(
+                value["failure"],
+                json!("workspace_path_outside_root"),
+                "case internal read {value}"
+            ),
+            RpcFailure::Die(value) => panic!("case internal read answered a defect {value}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn read_file_reports_missing_and_dangling_symlinks() {
+        let (_dir, ctx, cwd) = workspace(&[("file.txt", "x")]);
+        std::os::unix::fs::symlink("nowhere", format!("{cwd}/dangling")).expect("symlink");
+        let router = router_for(&ctx);
+        let value = test_support::call(
+            &router,
+            "projects.readFile",
+            json!({ "cwd": cwd, "relativePath": "missing.txt", "allowMissing": true }),
+        )
+        .await
+        .expect("readFile of a missing file");
+        assert_eq!(value["exists"], json!(false), "case missing {value}");
+        let failure = test_support::call(
+            &router,
+            "projects.readFile",
+            json!({ "cwd": cwd, "relativePath": "dangling", "allowMissing": true }),
+        )
+        .await
+        .expect_err("the dangling symlink is not missing");
+        assert!(
+            matches!(failure, RpcFailure::Fail(_)),
+            "case dangling {failure:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn lists_root_children_with_an_empty_directory_path() {
+        let (_dir, ctx, cwd) =
+            workspace(&[("README.md", "readme"), ("src/main.rs", "fn main() {}")]);
+        let router = router_for(&ctx);
+        let value = test_support::call(
+            &router,
+            "projects.listEntries",
+            json!({ "cwd": cwd, "directoryPath": "" }),
+        )
+        .await
+        .expect("listEntries");
+        let paths: Vec<&str> = value["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .map(|entry| entry["path"].as_str().expect("path"))
+            .collect();
+        assert_eq!(
+            paths,
+            vec!["README.md", "src"],
+            "case empty directory {paths:?}"
+        );
+        assert!(
+            value["entries"]
+                .as_array()
+                .expect("entries")
+                .iter()
+                .all(|entry| entry.get("ignored").is_none()),
+            "case ignored omitted {value}"
+        );
     }
 
     #[tokio::test]
@@ -847,7 +1185,9 @@ mod tests {
 
     #[tokio::test]
     async fn browses_with_and_without_a_trailing_separator() {
-        let (_dir, ctx, cwd) = workspace(&[("alpha.txt", "a"), ("beta", "")]);
+        let (_dir, ctx, cwd) = workspace(&[("alpha.txt", "a")]);
+        std::fs::create_dir(format!("{cwd}/beta")).expect("mkdir beta");
+        std::fs::create_dir(format!("{cwd}/aldir")).expect("mkdir aldir");
         let router = router_for(&ctx);
         let value = test_support::call(
             &router,
@@ -861,9 +1201,10 @@ mod tests {
             json!(cwd),
             "case browse parent {value}"
         );
+        // Files are not browsable: only `aldir` matches the `al` prefix.
         assert_eq!(
             value["entries"][0]["name"],
-            json!("alpha.txt"),
+            json!("aldir"),
             "case browse {value}"
         );
         let value = test_support::call(
@@ -880,8 +1221,12 @@ mod tests {
             .map(|entry| entry["name"].as_str().expect("name"))
             .collect();
         assert!(
-            names.contains(&"alpha.txt") && names.contains(&"beta"),
+            names.contains(&"beta") && names.contains(&"aldir"),
             "case folder {names:?}"
+        );
+        assert!(
+            !names.contains(&"alpha.txt"),
+            "case folder lists a file {names:?}"
         );
     }
 

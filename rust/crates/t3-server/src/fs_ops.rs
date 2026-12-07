@@ -363,6 +363,56 @@ pub fn is_inside_root(root: &Path, child: &Path) -> bool {
     })
 }
 
+/// `isWithinRoot` from `KnownWorkspaces.ts`: `child` equal to `root` or living inside it.
+#[must_use]
+pub fn is_within_root_inclusive(root: &Path, child: &Path) -> bool {
+    path_relative(root, child).is_some_and(|relative| {
+        relative.is_empty()
+            || (relative != "."
+                && relative != ".."
+                && !relative.starts_with("../")
+                && !is_absolute(&relative))
+    })
+}
+
+/// The server's own state locations, which client file RPCs never serve.
+#[derive(Debug, Clone)]
+pub struct InternalPaths {
+    /// `<t3Home>/userdata`, canonical or lexical when it is missing.
+    pub state_dir: PathBuf,
+    /// `<state_dir>/secrets`, canonical or lexical when it is missing.
+    pub secrets_dir: PathBuf,
+}
+
+impl InternalPaths {
+    /// Builds the check for `state_dir`, resolving both directories like `serverInternalPaths.ts`.
+    #[must_use]
+    pub fn from_state_dir(state_dir: &Path) -> Self {
+        let state_dir = canonicalize_or_lexical(state_dir);
+        let secrets_dir = canonicalize_or_lexical(&state_dir.join("secrets"));
+        Self {
+            state_dir,
+            secrets_dir,
+        }
+    }
+}
+
+/// `serverInternalPaths.ts`: a canonical file path the client file RPCs must not serve.
+#[must_use]
+pub fn is_server_internal_path(real_file: &Path, internal: &InternalPaths) -> bool {
+    is_within_root_inclusive(&internal.secrets_dir, real_file)
+        || (real_file.parent() == Some(internal.state_dir.as_path())
+            && path_basename(real_file).contains(".sqlite"))
+        // macOS does not resolve `/dev/fd/N` to the open file's path.
+        || is_within_root_inclusive(Path::new("/dev/fd"), real_file)
+}
+
+/// `realPath` with the `path.resolve` fallback `serverInternalPaths.ts` uses for missing paths.
+#[must_use]
+pub fn canonicalize_or_lexical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| normalize_lexical(path))
+}
+
 /// `path.isAbsolute`.
 fn is_absolute(value: &str) -> bool {
     value.starts_with('/')
@@ -605,7 +655,26 @@ pub fn list_directory_entries(
     root: &Path,
     target: &ResolvedPath,
 ) -> Result<EntriesResult, FsOpsError> {
+    let real_root = canonical_root(root)?;
     let directory = std::fs::canonicalize(target.absolute_path())?;
+    // The target itself must stay inside the root and out of any git folder, whether the path
+    // names `.git` directly or reaches it through a symlink.
+    let listable = is_within_root_inclusive(&real_root, &directory)
+        && !path_relative(&real_root, &directory).is_some_and(|relative| {
+            relative
+                .split('/')
+                .any(|segment| segment.eq_ignore_ascii_case(".git"))
+        })
+        && !target
+            .relative_path()
+            .split('/')
+            .any(|segment| segment == ".git");
+    if !listable {
+        return Err(FsOpsError::PathOutsideRoot {
+            resolved_workspace_root: real_root.display().to_string(),
+            resolved_path: directory.display().to_string(),
+        });
+    }
     if !directory.is_dir() {
         return Err(FsOpsError::PathNotFile {
             resolved_path: directory.display().to_string(),
@@ -628,6 +697,14 @@ pub fn list_directory_entries(
                 else {
                     continue;
                 };
+                // A link that resolves into a git folder is not listed either.
+                if path_relative(root, &resolved).is_some_and(|relative| {
+                    relative
+                        .split('/')
+                        .any(|segment| segment.eq_ignore_ascii_case(".git"))
+                }) {
+                    continue;
+                }
                 match std::fs::metadata(&resolved) {
                     Ok(metadata) if metadata.is_dir() => EntryKind::Directory,
                     Ok(metadata) if metadata.is_file() => EntryKind::File,
@@ -653,7 +730,10 @@ pub fn list_directory_entries(
         entries: children
             .into_iter()
             .map(|(name, kind)| ProjectEntry {
-                ignored: Some(ignored.contains(&format!("{relative_prefix}{name}"))),
+                // TS only sets `ignored: true`; the key is omitted otherwise.
+                ignored: ignored
+                    .contains(&format!("{relative_prefix}{name}"))
+                    .then_some(true),
                 path: format!("{relative_prefix}{name}"),
                 kind,
             })
@@ -669,6 +749,15 @@ pub struct ResolvedPath {
 }
 
 impl ResolvedPath {
+    /// The workspace root itself, which `directoryPath: ""` names.
+    #[must_use]
+    pub fn root(root: &Path) -> Self {
+        Self {
+            absolute_path: root.to_path_buf(),
+            relative_path: String::new(),
+        }
+    }
+
     /// The absolute path of the target.
     #[must_use]
     pub fn absolute_path(&self) -> &Path {
@@ -782,7 +871,7 @@ fn resolve_within_real_root(
     Ok((target, candidate))
 }
 
-/// `WorkspaceFileSystem.readFile`, workspace-contained.
+/// `WorkspaceFileSystem.readFile`, workspace-contained and free of server state files.
 ///
 /// # Errors
 /// `FsOpsError` variants describing the refusal, or an I/O error from the read itself.
@@ -790,19 +879,38 @@ pub fn read_file(
     root: &Path,
     relative_path: &str,
     allow_missing: bool,
+    internal: &InternalPaths,
 ) -> Result<ReadFileResult, FsOpsError> {
-    let (target, real_target) = match resolve_within_real_root(root, relative_path) {
+    let target = resolve_relative_path_within_root(root, relative_path)?;
+    let real_root = canonical_root(root)?;
+    let real_target = match canonicalize_existing(target.absolute_path()) {
         Ok(resolved) => resolved,
-        Err(error) if allow_missing => {
-            if !matches!(error, FsOpsError::Io(_)) {
-                return Err(error);
+        Err(cause) => {
+            // Only a genuinely missing file is absent; a dangling symlink is a refusal, because
+            // writing through it would create its target wherever that is.
+            if allow_missing
+                && cause.kind() == std::io::ErrorKind::NotFound
+                && std::fs::symlink_metadata(target.absolute_path()).is_err()
+            {
+                return Ok(ReadFileResult::Absent {
+                    relative_path: target.relative_path.clone(),
+                });
             }
-            return Ok(ReadFileResult::Absent {
-                relative_path: target_relative_path(root, relative_path)?,
-            });
+            return Err(FsOpsError::Io(cause));
         }
-        Err(error) => return Err(error),
     };
+    if !is_inside_root(&real_root, &real_target) {
+        return Err(FsOpsError::PathOutsideRoot {
+            resolved_workspace_root: real_root.display().to_string(),
+            resolved_path: real_target.display().to_string(),
+        });
+    }
+    // Server state files answer like missing paths for metadata and are refused here.
+    if is_server_internal_path(&real_target, internal) {
+        return Err(FsOpsError::WorkspacePathOutsideRoot {
+            relative_path: relative_path.to_owned(),
+        });
+    }
     let metadata = match std::fs::metadata(&real_target) {
         Ok(metadata) => metadata,
         Err(cause) if allow_missing && cause.kind() == std::io::ErrorKind::NotFound => {
@@ -863,11 +971,6 @@ pub fn read_file(
     })
 }
 
-/// The relative path an absent read reports, without resolving anything.
-fn target_relative_path(root: &Path, relative_path: &str) -> Result<String, FsOpsError> {
-    Ok(resolve_relative_path_within_root(root, relative_path)?.relative_path)
-}
-
 /// A name Git keeps for its own metadata, which writes never touch.
 fn is_git_metadata_name(segment: &str) -> bool {
     let name = segment
@@ -897,6 +1000,24 @@ pub fn write_file(root: &Path, relative_path: &str, contents: &str) -> Result<St
             resolved_path: real_target.display().to_string(),
         });
     }
+    // The real target is checked too: a symlink inside the workspace can resolve into `.git`.
+    let real_root = canonical_root(root)?;
+    let real_relative =
+        path_relative(&real_root, &real_target).ok_or_else(|| FsOpsError::PathOutsideRoot {
+            resolved_workspace_root: real_root.display().to_string(),
+            resolved_path: real_target.display().to_string(),
+        })?;
+    let git_escape = || FsOpsError::PathOutsideRoot {
+        resolved_workspace_root: real_root.display().to_string(),
+        resolved_path: real_target.display().to_string(),
+    };
+    if real_relative.split('/').any(is_git_metadata_name) {
+        return Err(git_escape());
+    }
+    // The path as named is checked too: a `.git/config` symlink resolves away the `.git`.
+    if in_git_folder(&real_target)? || in_git_folder(&real_root.join(&relative))? {
+        return Err(git_escape());
+    }
     // A BOM the caller's editor dropped stays in the file, like an editor save in TS.
     let mut payload = contents.as_bytes().to_vec();
     if real_target.is_file()
@@ -912,6 +1033,65 @@ pub fn write_file(root: &Path, relative_path: &str, contents: &str) -> Result<St
     Ok(target.relative_path)
 }
 
+/// `isInGitFolder` from `WorkspaceFileSystem.ts`: a git metadata name, or a folder Git
+/// recognizes as a repository, sits on or above `path`.
+fn in_git_folder(path: &Path) -> Result<bool, FsOpsError> {
+    if path
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .any(|segment| is_git_metadata_name(&segment))
+    {
+        return Ok(true);
+    }
+    let mut folder = match path.parent() {
+        Some(parent) => parent.to_path_buf(),
+        None => path.to_path_buf(),
+    };
+    loop {
+        let head = lstat_exists(&folder.join("HEAD"))?;
+        let commondir = lstat_exists(&folder.join("commondir"))?;
+        let objects = lstat_exists(&folder.join("objects"))?;
+        let refs = lstat_exists(&folder.join("refs"))?;
+        let dot_git = lstat_exists(&folder.join(".git"))?;
+        // Git recognizes HEAD with commondir or objects/refs as a repository.
+        if head && (commondir || (objects && refs)) {
+            return Ok(true);
+        }
+        // A linked worktree's `.git` file, or the filesystem root, ends the walk.
+        let dot_git_is_file = dot_git
+            && std::fs::symlink_metadata(folder.join(".git"))
+                .is_ok_and(|metadata| metadata.is_file());
+        match folder.parent() {
+            Some(parent) if parent != folder.as_path() => {
+                if dot_git_is_file {
+                    return Ok(false);
+                }
+                folder = parent.to_path_buf();
+            }
+            _ => return Ok(false),
+        }
+    }
+}
+
+/// `lstat` presence: `false` for a missing entry, an error for anything else that fails.
+fn lstat_exists(path: &Path) -> Result<bool, FsOpsError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(cause)
+            if matches!(
+                cause.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(cause) => Err(FsOpsError::Io(cause)),
+    }
+}
+
 /// `true` when the file starts with a UTF-8 byte order mark.
 fn starts_with_utf8_bom(path: &Path) -> bool {
     use std::io::Read as _;
@@ -924,11 +1104,16 @@ fn starts_with_utf8_bom(path: &Path) -> bool {
     })
 }
 
-/// `WorkspaceFileSystem.getMetadata` for one path; `None` is a missing or unsupported entry.
+/// `WorkspaceFileSystem.getMetadata` for one path; `None` is a missing, internal or unsupported
+/// entry.
 ///
 /// # Errors
 /// An I/O error only when a stat or a header read fails outright.
-pub fn metadata_for_path(path: &str, home: &Path) -> Result<Option<EntryMetadata>, FsOpsError> {
+pub fn metadata_for_path(
+    path: &str,
+    home: &Path,
+    internal: &InternalPaths,
+) -> Result<Option<EntryMetadata>, FsOpsError> {
     let expanded = expand_home_path(path, home);
     if !is_absolute(&expanded) {
         return Ok(None);
@@ -936,6 +1121,11 @@ pub fn metadata_for_path(path: &str, home: &Path) -> Result<Option<EntryMetadata
     let Ok(metadata) = std::fs::metadata(&expanded) else {
         return Ok(None);
     };
+    // Server state files answer like missing paths, before any header is read.
+    let real = canonicalize_or_lexical(Path::new(&expanded));
+    if is_server_internal_path(&real, internal) {
+        return Ok(None);
+    }
     if metadata.is_dir() {
         return Ok(Some(EntryMetadata {
             kind: MetadataKind::Directory,
@@ -1180,6 +1370,19 @@ pub fn browse(
         {
             continue;
         }
+        // Only directories and symlinks whose target is a directory are browsable; files, file
+        // symlinks and broken links are left out.
+        let file_type = entry.file_type().ok();
+        let is_directory = match file_type {
+            Some(file_type) if file_type.is_dir() => true,
+            Some(file_type) if file_type.is_symlink() => {
+                std::fs::metadata(entry.path()).is_ok_and(|metadata| metadata.is_dir())
+            }
+            _ => false,
+        };
+        if !is_directory {
+            continue;
+        }
         let full_path = path_join(&parent_path, &name);
         entries.push(BrowseEntry {
             name: name.clone(),
@@ -1386,20 +1589,26 @@ pub fn search_entries(
     // fff reads `[` and `{` as glob syntax and has no escape for them.
     let query = query.replace(['[', '{'], "");
     let query = normalize_path_query(&query);
-    if query.is_empty() {
-        let listed = list_workspace_entries(root);
-        return truncate_entries(listed.entries, limit);
-    }
     let listed = list_workspace_entries(root);
+    // The kind and imageOnly filters apply with or without a query, exactly like the index search.
+    let keeps = |entry: &ProjectEntry| {
+        if image_only {
+            entry.kind == EntryKind::File && is_project_favicon_path(&entry.path)
+        } else {
+            kind.is_none_or(|wanted| entry.kind == wanted)
+        }
+    };
+    if query.is_empty() {
+        let entries: Vec<ProjectEntry> = listed
+            .entries
+            .into_iter()
+            .filter(|entry| keeps(entry))
+            .collect();
+        return truncate_entries(entries, limit);
+    }
     let mut ranked: Vec<(f64, ProjectEntry)> = Vec::new();
     for entry in listed.entries {
-        if image_only {
-            if !(entry.kind == EntryKind::File && is_project_favicon_path(&entry.path)) {
-                continue;
-            }
-        } else if let Some(wanted) = kind.filter(|wanted| *wanted != EntryKind::File)
-            && entry.kind != wanted
-        {
+        if !keeps(&entry) {
             continue;
         }
         let value = entry.path.to_lowercase();
@@ -1476,14 +1685,25 @@ pub fn search_contents(
         .filter(|entry| entry.kind == EntryKind::File)
         .map(|entry| entry.path)
         .collect();
+    let Some(real_root) = canonical_root(root).ok() else {
+        return SearchContentsResult {
+            matches: Vec::new(),
+            truncated: false,
+            regex_fallback_error,
+        };
+    };
     let mut matches: Vec<ContentMatch> = Vec::new();
     let mut matches_per_file: BTreeMap<String, usize> = BTreeMap::new();
     let mut file_capped = false;
     if let Some(regex) = regex {
         for path in files {
-            let Ok(contents) = std::fs::read(root.join(&path)) else {
+            let Some(contents) = read_search_candidate(&real_root, &root.join(&path)) else {
                 continue;
             };
+            // `git grep -I` leaves binary files out: a NUL byte marks the file as binary.
+            if contents.contains(&0) {
+                continue;
+            }
             // `git grep -I` leaves binary files out, so an undecodable file never matches.
             let Ok(contents) = std::str::from_utf8(&contents) else {
                 continue;
@@ -1495,17 +1715,19 @@ pub fn search_contents(
                 let line_length = line_content.chars().map(char::len_utf16).sum::<usize>();
                 let ranges: Vec<MatchRange> = regex
                     .find_iter(searched)
+                    // A match that reaches past the reported line is not reported, and a whole
+                    // word match that does not sit inside the line is dropped like TS's re-scan.
+                    // Boundaries are checked on the raw UTF-8 byte offsets the regex produced,
+                    // before anything converts them to UTF-16 units for the wire.
+                    .filter(|found| utf16_index_of(searched, found.end()) <= line_length)
+                    .filter(|found| {
+                        !whole_word || is_whole_word_range(searched, found.start(), found.end())
+                    })
                     .map(|found| MatchRange {
                         start: u64::try_from(utf16_index_of(searched, found.start()))
                             .unwrap_or(u64::MAX),
                         end: u64::try_from(utf16_index_of(searched, found.end()))
                             .unwrap_or(u64::MAX),
-                    })
-                    // A match that reaches past the reported line is not reported, and a whole word
-                    // match that does not sit inside the line is dropped like TS's re-scan does.
-                    .filter(|found| found.end <= u64::try_from(line_length).unwrap_or(u64::MAX))
-                    .filter(|found| {
-                        !whole_word || is_whole_word_range(raw_line, found.start, found.end)
                     })
                     .collect();
                 if ranges.is_empty() {
@@ -1539,6 +1761,32 @@ pub fn search_contents(
         truncated,
         regex_fallback_error,
     }
+}
+
+/// Reads one content-search candidate: a regular file inside the root, out of any git folder,
+/// and no larger than the read limit. `None` skips the file without ever opening a FIFO or a
+/// link that leaves the workspace.
+fn read_search_candidate(real_root: &Path, path: &Path) -> Option<Vec<u8>> {
+    std::fs::symlink_metadata(path).ok()?;
+    let real = std::fs::canonicalize(path).ok()?;
+    if !is_inside_root(real_root, &real) {
+        return None;
+    }
+    if path_relative(real_root, &real).is_some_and(|relative| {
+        relative
+            .split('/')
+            .any(|segment| segment.eq_ignore_ascii_case(".git"))
+    }) {
+        return None;
+    }
+    let metadata = std::fs::metadata(&real).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    if metadata.len() > PROJECT_READ_FILE_MAX_BYTES {
+        return None;
+    }
+    std::fs::read(&real).ok()
 }
 
 /// `buildContentSearchQuery`: the pattern a content search runs, or `None` when it cannot compile.
@@ -1583,39 +1831,24 @@ fn truncate_utf16(line: &str, max: usize) -> &str {
     line
 }
 
-/// `isWholeWordRange`: the characters beside the range are not word characters.
-fn is_whole_word_range(line: &str, start: u64, end: u64) -> bool {
-    if end <= start {
+/// `isWholeWordRange`: the characters beside the range are not word characters, on raw UTF-8
+/// byte offsets that sit on character boundaries.
+fn is_whole_word_range(line: &str, start: usize, end: usize) -> bool {
+    if end <= start || start > line.len() || end > line.len() {
         return false;
     }
-    let (start, end) = (
-        usize::try_from(start).unwrap_or(usize::MAX),
-        usize::try_from(end).unwrap_or(usize::MAX),
-    );
     let left_is_boundary = start == 0
-        || !is_word_character(code_point_before(line, start))
-        || !is_word_character(code_point_at(line, start));
+        || !is_word_character(line[..start].chars().next_back())
+        || !is_word_character(line[start..].chars().next());
     let right_is_boundary = end >= line.len()
-        || !is_word_character(code_point_at(line, end))
-        || !is_word_character(code_point_before(line, end));
+        || !is_word_character(line[end..].chars().next())
+        || !is_word_character(line[..end].chars().next_back());
     left_is_boundary && right_is_boundary
 }
 
 /// `\p{L}\p{M}\p{N}_`; Rust has no mark category, so letters, numbers and `_` stand in for it.
 fn is_word_character(character: Option<char>) -> bool {
     character.is_some_and(|character| character.is_alphanumeric() || character == '_')
-}
-
-/// `codePointAt`, at a byte offset that may sit inside a character.
-fn code_point_at(line: &str, offset: usize) -> Option<char> {
-    let offset = std::cmp::min(offset, line.len());
-    line[offset..].chars().next()
-}
-
-/// `codePointBefore`, at a byte offset that may sit inside a character.
-fn code_point_before(line: &str, offset: usize) -> Option<char> {
-    let offset = std::cmp::min(offset, line.len());
-    line[..offset].chars().next_back()
 }
 
 /// `projects.listIgnoredFiles`.
@@ -1685,6 +1918,20 @@ mod tests {
         (dir, root)
     }
 
+    /// Internal paths over a directory that never exists, so nothing is ever internal.
+    fn internal_paths() -> InternalPaths {
+        InternalPaths::from_state_dir(Path::new("/definitely-missing-t3-state-dir"))
+    }
+
+    fn git_init(root: &Path) {
+        let status = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(root)
+            .status()
+            .expect("git init");
+        assert!(status.success(), "case git init");
+    }
+
     #[test]
     fn normalize_lexical_drops_dots_and_climbs() {
         assert_eq!(
@@ -1717,7 +1964,7 @@ mod tests {
             byte_length,
             truncated,
             ..
-        } = read_file(&root, "nested/deep/./file.txt", false).expect("read")
+        } = read_file(&root, "nested/deep/./file.txt", false, &internal_paths()).expect("read")
         else {
             panic!("the file is there");
         };
@@ -1746,7 +1993,7 @@ mod tests {
         std::fs::remove_dir(root.join("link")).expect("rmdir");
         std::os::unix::fs::symlink("/etc", root.join("link")).expect("symlink");
         assert!(matches!(
-            read_file(&root, "link/passwd", false),
+            read_file(&root, "link/passwd", false, &internal_paths()),
             Err(FsOpsError::PathOutsideRoot { .. })
         ));
         assert!(matches!(
@@ -1761,19 +2008,91 @@ mod tests {
         let (_dir, root) = workspace();
         std::fs::write(root.join("blob.bin"), [0_u8, 1, 2]).expect("write");
         assert!(matches!(
-            read_file(&root, "blob.bin", false),
+            read_file(&root, "blob.bin", false, &internal_paths()),
             Err(FsOpsError::BinaryFile { .. })
         ));
         assert!(matches!(
-            read_file(&root, "nope.txt", true),
+            read_file(&root, "nope.txt", true, &internal_paths()),
             Ok(ReadFileResult::Absent { .. })
         ));
-        assert!(read_file(&root, "nope.txt", false).is_err());
+        assert!(read_file(&root, "nope.txt", false, &internal_paths()).is_err());
         std::fs::create_dir(root.join("folder")).expect("mkdir");
         assert!(matches!(
-            read_file(&root, "folder", false),
+            read_file(&root, "folder", false, &internal_paths()),
             Err(FsOpsError::PathNotFile { .. })
         ));
+    }
+
+    #[test]
+    fn read_file_treats_a_dangling_symlink_as_an_error_not_missing() {
+        let (_dir, root) = workspace();
+        std::os::unix::fs::symlink("nowhere", root.join("dangling")).expect("symlink");
+        assert!(matches!(
+            read_file(&root, "dangling", true, &internal_paths()),
+            Err(FsOpsError::Io(_))
+        ));
+    }
+
+    #[test]
+    fn read_and_metadata_refuse_server_internal_paths() {
+        let (_dir, root) = workspace();
+        let state_dir = root.join("state");
+        std::fs::create_dir_all(state_dir.join("secrets")).expect("mkdir");
+        std::fs::write(state_dir.join("statev2.sqlite"), "sqlite").expect("write");
+        std::fs::write(state_dir.join("secrets/token"), "hunter2").expect("write");
+        let internal = InternalPaths::from_state_dir(&state_dir);
+        std::os::unix::fs::symlink("state/secrets/token", root.join("leak"))
+            .expect("symlink the secret");
+        assert!(matches!(
+            read_file(&root, "leak", false, &internal),
+            Err(FsOpsError::WorkspacePathOutsideRoot { .. })
+        ));
+        std::os::unix::fs::symlink("state/statev2.sqlite", root.join("db"))
+            .expect("symlink the db");
+        assert!(matches!(
+            read_file(&root, "db", true, &internal),
+            Err(FsOpsError::WorkspacePathOutsideRoot { .. })
+        ));
+        let state_file = state_dir.join("statev2.sqlite").display().to_string();
+        assert!(
+            metadata_for_path(&state_file, Path::new("/root"), &internal)
+                .expect("metadata")
+                .is_none(),
+            "case state sqlite"
+        );
+        let secret = state_dir.join("secrets/token").display().to_string();
+        assert!(
+            metadata_for_path(&secret, Path::new("/root"), &internal)
+                .expect("metadata")
+                .is_none(),
+            "case secret"
+        );
+    }
+
+    #[test]
+    fn write_refuses_git_folders_through_a_workspace_symlink() {
+        let (_dir, root) = workspace();
+        std::fs::create_dir(root.join(".git")).expect("mkdir");
+        std::fs::write(root.join(".git/config"), "original").expect("write");
+        std::os::unix::fs::symlink(".git", root.join("gitlink")).expect("symlink");
+        assert!(matches!(
+            write_file(&root, "gitlink/config", "malicious"),
+            Err(FsOpsError::PathOutsideRoot { .. })
+        ));
+        assert_eq!(
+            std::fs::read_to_string(root.join(".git/config")).expect("read"),
+            "original",
+            "case gitlink write"
+        );
+        // A bare git dir inside the workspace is a git folder too, by its HEAD/objects/refs.
+        std::fs::create_dir_all(root.join("bare/objects")).expect("mkdir");
+        std::fs::create_dir_all(root.join("bare/refs")).expect("mkdir");
+        std::fs::write(root.join("bare/HEAD"), "ref: refs/heads/main").expect("write");
+        assert!(matches!(
+            write_file(&root, "bare/config", "malicious"),
+            Err(FsOpsError::PathOutsideRoot { .. })
+        ));
+        assert!(!root.join("bare/config").exists(), "case bare repo write");
     }
 
     #[test]
@@ -1879,6 +2198,171 @@ mod tests {
     }
 
     #[test]
+    fn whole_word_search_handles_multibyte_text_without_panicking() {
+        let (_dir, root) = workspace();
+        std::fs::write(root.join("u.txt"), "\u{e9}\u{e9} needle world").expect("write");
+        let result = search_contents(&root, "needle", 10, true, true, false);
+        assert_eq!(result.matches.len(), 1, "case whole word {result:?}");
+        // "\u{e9}\u{e9} " is three UTF-16 units, so the match starts at 3 and ends at 9.
+        assert_eq!(
+            result.matches[0].match_ranges,
+            vec![MatchRange { start: 3, end: 9 }],
+            "case whole word ranges {:?}",
+            result.matches[0].match_ranges
+        );
+    }
+
+    #[test]
+    fn search_contents_skips_unsafe_and_binary_files() {
+        let (_dir, root) = workspace();
+        let outside = tempfile::tempdir().expect("outside");
+        std::fs::write(outside.path().join("secret.txt"), "needle outside").expect("write");
+        std::fs::write(root.join("a.txt"), "needle inside").expect("write");
+        std::fs::write(root.join("blob.bin"), "needle\0binary").expect("write");
+        nix::unistd::mkfifo(
+            &root.join("fifo"),
+            nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
+        )
+        .expect("mkfifo");
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), root.join("leak.txt"))
+            .expect("symlink out");
+        std::os::unix::fs::symlink("fifo", root.join("pipelink")).expect("symlink fifo");
+        git_init(&root);
+        for name in ["a.txt", "blob.bin", "leak.txt", "pipelink"] {
+            let status = std::process::Command::new("git")
+                .args(["add", name])
+                .current_dir(&root)
+                .status()
+                .expect("git add");
+            assert!(status.success(), "case git add {name}");
+        }
+        let result = search_contents(&root, "needle", 10, true, false, false);
+        let paths: Vec<&str> = result
+            .matches
+            .iter()
+            .map(|found| found.path.as_str())
+            .collect();
+        assert_eq!(paths, vec!["a.txt"], "case unsafe files {paths:?}");
+    }
+
+    #[test]
+    fn search_entries_filters_by_kind_and_image_only() {
+        let (_dir, root) = workspace();
+        std::fs::create_dir(root.join("docs")).expect("mkdir");
+        std::fs::write(root.join("docs/readme.md"), "x").expect("write");
+        std::fs::create_dir(root.join("target")).expect("mkdir");
+        std::fs::write(root.join("target/inner.txt"), "x").expect("write");
+        std::fs::write(root.join("photo.png"), "x").expect("write");
+        std::fs::write(root.join("notes.txt"), "x").expect("write");
+        let files = search_entries(&root, "", 10, Some(EntryKind::File), false);
+        let paths: Vec<&str> = files
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                "docs/readme.md",
+                "notes.txt",
+                "photo.png",
+                "target/inner.txt"
+            ],
+            "case kind file {paths:?}"
+        );
+        let dirs = search_entries(&root, "", 10, Some(EntryKind::Directory), false);
+        let paths: Vec<&str> = dirs
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec!["docs", "target"],
+            "case kind directory {paths:?}"
+        );
+        let images = search_entries(&root, "", 10, None, true);
+        let paths: Vec<&str> = images
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect();
+        assert_eq!(paths, vec!["photo.png"], "case image only {paths:?}");
+        let files = search_entries(&root, "inner", 10, Some(EntryKind::File), false);
+        let paths: Vec<&str> = files
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec!["target/inner.txt"],
+            "case kind file query {paths:?}"
+        );
+        let dirs = search_entries(&root, "inner", 10, Some(EntryKind::Directory), false);
+        assert!(
+            dirs.entries.is_empty(),
+            "case kind directory query {:?}",
+            dirs.entries
+        );
+    }
+
+    #[test]
+    fn list_directory_entries_rejects_git_and_git_symlinks() {
+        let (_dir, root) = workspace();
+        std::fs::create_dir(root.join(".git")).expect("mkdir");
+        std::fs::write(root.join(".git/config"), "x").expect("write");
+        std::os::unix::fs::symlink(".git", root.join("gitlink")).expect("symlink");
+        std::fs::create_dir(root.join("src")).expect("mkdir");
+        for path in [".git", "gitlink"] {
+            let target = resolve_relative_path_within_root(&root, path).expect("resolve");
+            assert!(
+                matches!(
+                    list_directory_entries(&root, &target),
+                    Err(FsOpsError::PathOutsideRoot { .. })
+                ),
+                "case {path}"
+            );
+        }
+        let listed = list_directory_entries(&root, &ResolvedPath::root(&root)).expect("root");
+        let paths: Vec<&str> = listed
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect();
+        assert_eq!(paths, vec!["src"], "case root listing {paths:?}");
+        assert!(
+            listed.entries.iter().all(|entry| entry.ignored.is_none()),
+            "case root ignored {:?}",
+            listed.entries
+        );
+    }
+
+    #[test]
+    fn list_directory_entries_marks_only_ignored_entries() {
+        let (_dir, root) = workspace();
+        std::fs::write(root.join(".gitignore"), "ignored.txt\n").expect("write");
+        std::fs::write(root.join("ignored.txt"), "x").expect("write");
+        std::fs::write(root.join("kept.txt"), "x").expect("write");
+        git_init(&root);
+        let listed = list_directory_entries(&root, &ResolvedPath::root(&root)).expect("listing");
+        let marks: Vec<(&str, Option<bool>)> = listed
+            .entries
+            .iter()
+            .map(|entry| (entry.path.as_str(), entry.ignored))
+            .collect();
+        assert_eq!(
+            marks,
+            vec![
+                (".gitignore", None),
+                ("ignored.txt", Some(true)),
+                ("kept.txt", None)
+            ],
+            "case ignored {marks:?}"
+        );
+    }
+
+    #[test]
     fn lists_ignored_files_in_a_repository() {
         let (_dir, root) = workspace();
         std::fs::write(root.join(".gitignore"), "build/\nsecret.env\n").expect("write");
@@ -1938,7 +2422,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            vec!["Alpha", "alpha.txt", "alpha10", "beta"],
+            vec!["Alpha", "alpha10", "beta"],
             "case separator {names:?}"
         );
         // `./al` lists the parent folder of the prefix.
@@ -1953,11 +2437,7 @@ mod tests {
             .iter()
             .map(|entry| entry.name.as_str())
             .collect();
-        assert_eq!(
-            names,
-            vec!["Alpha", "alpha.txt", "alpha10"],
-            "case prefix {names:?}"
-        );
+        assert_eq!(names, vec!["Alpha", "alpha10"], "case prefix {names:?}");
         assert!(
             browse(
                 "/definitely-missing-t3/nope",
@@ -1967,5 +2447,23 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn browse_returns_only_directories_and_directory_symlinks() {
+        let (_dir, root) = workspace();
+        std::fs::create_dir(root.join("realdir")).expect("mkdir");
+        std::fs::write(root.join("file.txt"), "x").expect("write");
+        std::os::unix::fs::symlink("realdir", root.join("dirlink")).expect("symlink dir");
+        std::os::unix::fs::symlink("file.txt", root.join("filelink")).expect("symlink file");
+        std::os::unix::fs::symlink("missing", root.join("brokenlink")).expect("symlink broken");
+        let cwd = root.to_str().expect("utf8");
+        let listed = browse("./", Some(cwd), Path::new("/root"), "linux").expect("browse");
+        let names: Vec<&str> = listed
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["dirlink", "realdir"], "case dirs {names:?}");
     }
 }
