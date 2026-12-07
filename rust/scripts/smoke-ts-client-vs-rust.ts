@@ -879,7 +879,11 @@ const waitListening = async (child: NodeChildProcess.ChildProcess, port: number)
 };
 // A session minted by the TS server code itself: the real PayloadSigner over the signing key the
 // Rust server persisted, and the real AuthSessionRepository writing the auth_sessions row.
-const mintTsSession = async (scopes: ReadonlyArray<string>) => {
+// `options` mints the credentials Rust must refuse: DPoP-bound (`jkt`) and MCP-client sessions.
+const mintTsSession = async (
+  scopes: ReadonlyArray<string>,
+  options: { subject?: string; method?: string; proofKeyThumbprint?: string } = {},
+) => {
   const PayloadSigner = await repoModule("apps/server/src/auth/PayloadSigner.ts");
   const AuthSessions = await repoModule("apps/server/src/persistence/AuthSessions.ts");
   const key = NodeFS.readFileSync(NodePath.join(userDataDir, "secrets", "server-signing-key.bin"));
@@ -890,9 +894,10 @@ const mintTsSession = async (scopes: ReadonlyArray<string>) => {
     v: 1,
     kind: "session",
     sid: sessionId,
-    sub: "smoke-ts-browser",
+    sub: options.subject ?? "smoke-ts-browser",
     scopes,
-    method: "bearer-access-token",
+    method: options.method ?? "bearer-access-token",
+    ...(options.proofKeyThumbprint === undefined ? {} : { jkt: options.proofKeyThumbprint }),
     iat: issuedAt,
     exp: expiresAt,
   };
@@ -915,6 +920,9 @@ const mintTsSession = async (scopes: ReadonlyArray<string>) => {
         },
         issuedAt: DateTime.makeUnsafe(issuedAt),
         expiresAt: DateTime.makeUnsafe(expiresAt),
+        ...(options.proofKeyThumbprint === undefined
+          ? {}
+          : { proofKeyThumbprint: options.proofKeyThumbprint }),
       });
       const payload = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
       return `${payload}.${yield* signer.sign(payload)}`;
@@ -929,6 +937,73 @@ const mintTsSession = async (scopes: ReadonlyArray<string>) => {
     ),
   );
   return { sessionId, token: token as string };
+};
+
+// A WebSocket ticket signed exactly like SessionStore.issueWebSocketToken (optional `jkt`).
+const mintTsWsTicket = async (sessionId: string, proofKeyThumbprint?: string) => {
+  const PayloadSigner = await repoModule("apps/server/src/auth/PayloadSigner.ts");
+  const key = NodeFS.readFileSync(NodePath.join(userDataDir, "secrets", "server-signing-key.bin"));
+  const issuedAt = Date.now();
+  const claims = {
+    v: 1,
+    kind: "websocket",
+    sid: sessionId,
+    aud: "rpc",
+    ...(proofKeyThumbprint === undefined ? {} : { jkt: proofKeyThumbprint }),
+    iat: issuedAt,
+    exp: issuedAt + 5 * 60 * 1000,
+  };
+  const payload = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
+  const signature: string = await Effect.runPromise(
+    Effect.gen(function* () {
+      const signer = yield* PayloadSigner.fromSecret(new Uint8Array(key));
+      return yield* signer.sign(payload);
+    }).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))),
+  );
+  return `${payload}.${signature}`;
+};
+// The 401 body's `reason`, or the status when the body is not an EnvironmentAuthInvalidError.
+const authReason = (response: { status: number; body: string }) => {
+  try {
+    return `${response.status}:${JSON.parse(response.body).reason ?? "-"}`;
+  } catch {
+    return `${response.status}:-`;
+  }
+};
+const wsUpgradeStatus = (port: number, path: string, headers: Record<string, string>) =>
+  new Promise<number>((resolve) => {
+    const request = NodeHTTP.request({
+      method: "GET",
+      hostname: "127.0.0.1",
+      port,
+      path,
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Key": NodeCrypto.randomBytes(16).toString("base64"),
+        "Sec-WebSocket-Version": "13",
+        ...headers,
+      },
+    });
+    request.once("upgrade", (_response, socket) => {
+      socket.destroy();
+      resolve(101);
+    });
+    request.once("response", (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    request.once("error", () => resolve(0));
+    request.end();
+  });
+const queryDb = (sql: string, ...params: Array<string | number | null>) => {
+  const db = new NodeSQLite.DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    return db.prepare(sql).all(...params) as Array<Record<string, any>>;
+  } finally {
+    db.close();
+  }
 };
 
 const settingsCodec = Schema.toCodecJson(settingsContracts.ServerSettings);
@@ -1683,6 +1758,143 @@ try {
   );
 
   // ---------------------------------------------------------------------------
+  // Review 2B: credentials this server cannot verify fail closed (P0-1, P0-2), and the HTTP auth
+  // routes match TS on scheme case, error reasons, session method and payload decoding (P1-1).
+  // ---------------------------------------------------------------------------
+  const DPOP_JKT = "smoke-dpop-thumbprint";
+  const dpopSession = await mintTsSession(
+    [authContracts.AuthOrchestrationReadScope, authContracts.AuthAccessWriteScope],
+    { method: "dpop-access-token", proofKeyThumbprint: DPOP_JKT },
+  );
+  const mcpSession = await mintTsSession([authContracts.AuthOrchestrationReadScope], {
+    subject: "mcp-client",
+  });
+  const cookieSession = await mintTsSession([authContracts.AuthOrchestrationReadScope], {
+    method: "browser-session-cookie",
+  });
+  queryDb(
+    "INSERT INTO auth_connect_devices (proof_key_thumbprint, client_json, approved_at) VALUES (?, NULL, ?)",
+    DPOP_JKT,
+    new Date().toISOString(),
+  );
+  const ticketWith = (authorization: string) =>
+    httpRequest("POST", `${baseUrl(restartPort)}/api/auth/websocket-ticket/rpc`, {
+      headers: { authorization, "content-length": "0" },
+    });
+  const wsPath = (ticket?: string) =>
+    `/ws?orchestrationProtocol=2${ticket === undefined ? "" : `&wsTicket=${encodeURIComponent(ticket)}`}`;
+  for (const [label, session] of [
+    ["DPoP-bound", dpopSession],
+    ["mcp-client", mcpSession],
+  ] as const) {
+    const state = await sessionState(restartPort, session.token);
+    const ticket = await ticketWith(`Bearer ${session.token}`);
+    const wsBearer = await wsUpgradeStatus(restartPort, wsPath(), {
+      authorization: `Bearer ${session.token}`,
+    });
+    const tsTicketStatus = await wsUpgradeStatus(
+      restartPort,
+      wsPath(await mintTsWsTicket(session.sessionId)),
+      {},
+    );
+    const revoke = await postJson(
+      restartPort,
+      "/api/auth/clients/revoke",
+      session.token,
+      { sessionId: cookieSession.sessionId },
+    );
+    record(
+      `${label} session refused outside its verifier`,
+      "TS-persisted session: /api/auth/session unauthenticated, ticket mint 401 invalid_credential, /ws Bearer 401, a TS-signed rpc ticket for it 401, revoke 401 invalid_credential",
+      state.state.authenticated === false &&
+        authReason(ticket) === "401:invalid_credential" &&
+        wsBearer === 401 &&
+        tsTicketStatus === 401 &&
+        authReason(revoke) === "401:invalid_credential",
+      `state=${state.state.authenticated} ticket=${authReason(ticket)} wsBearer=${wsBearer} wsTicket=${tsTicketStatus} revoke=${authReason(revoke)}`,
+    );
+  }
+  const dpopScheme = await ticketWith(`DPoP ${dpopSession.token}`);
+  const jktTicket = await wsUpgradeStatus(
+    restartPort,
+    wsPath(await mintTsWsTicket(cookieSession.sessionId, DPOP_JKT)),
+    {},
+  );
+  const plainTicket = await wsUpgradeStatus(
+    restartPort,
+    wsPath(await mintTsWsTicket(cookieSession.sessionId)),
+    {},
+  );
+  record(
+    "DPoP proofs are never assumed",
+    "DPoP-scheme ticket mint 401 invalid_credential; a TS ticket carrying jkt is refused at /ws while the same session's plain ticket upgrades",
+    authReason(dpopScheme) === "401:invalid_credential" && jktTicket === 401 && plainTicket === 101,
+    `dpopScheme=${authReason(dpopScheme)} jktTicket=${jktTicket} plainTicket=${plainTicket}`,
+  );
+
+  const unknownRevoke = await postJson(restartPort, "/api/auth/clients/revoke", "not-a-session-token", {
+    sessionId: cookieSession.sessionId,
+  });
+  const unknownRevokeOthers = await postJson(
+    restartPort,
+    "/api/auth/clients/revoke-others",
+    "not-a-session-token",
+    undefined,
+  );
+  const missingRevoke = await httpRequest("POST", `${baseUrl(restartPort)}/api/auth/clients/revoke`, {
+    headers: { "content-type": "application/json", "content-length": "2" },
+    body: "{}",
+  });
+  record(
+    "revoke routes name an invalid credential",
+    "an unknown Bearer answers 401 invalid_credential on revoke and revoke-others; no credential stays missing_credential",
+    authReason(unknownRevoke) === "401:invalid_credential" &&
+      authReason(unknownRevokeOthers) === "401:invalid_credential" &&
+      authReason(missingRevoke) === "401:missing_credential",
+    `revoke=${authReason(unknownRevoke)} others=${authReason(unknownRevokeOthers)} missing=${authReason(missingRevoke)}`,
+  );
+  const lowercase = await httpRequest("GET", `${baseUrl(restartPort)}/api/auth/session`, {
+    headers: { authorization: `bearer ${fullAfterRestart.access_token}` },
+  });
+  const lowercaseState: any = decodeWith(authContracts.AuthSessionState, lowercase.body);
+  const cookieState = await sessionState(restartPort, cookieSession.token);
+  record(
+    "Bearer scheme is case-insensitive and sessionMethod is stored",
+    "`bearer <token>` authenticates like TS /^Bearer /i; a browser-session-cookie row reports sessionMethod browser-session-cookie",
+    lowercaseState.authenticated === true &&
+      lowercaseState.sessionMethod === "bearer-access-token" &&
+      cookieState.state.authenticated === true &&
+      cookieState.state.sessionMethod === "browser-session-cookie",
+    `lowercase=${lowercase.body.slice(0, 120)} cookie=${JSON.stringify(cookieState.state).slice(0, 160)}`,
+  );
+  const blankRevoke = await postJson(restartPort, "/api/auth/clients/revoke", fullAfterRestart.access_token, {
+    sessionId: "   ",
+  });
+  record(
+    "revoke payload decodes AuthSessionId",
+    'POST /api/auth/clients/revoke {"sessionId":"   "} -> 400, nothing revoked',
+    blankRevoke.status === 400,
+    `status=${blankRevoke.status} body=${blankRevoke.body}`,
+  );
+  const dpopRevoke = await postJson(restartPort, "/api/auth/clients/revoke", fullAfterRestart.access_token, {
+    sessionId: dpopSession.sessionId,
+  });
+  const deviceRows = queryDb(
+    "SELECT COUNT(*) AS n FROM auth_connect_devices WHERE proof_key_thumbprint = ?",
+    DPOP_JKT,
+  );
+  const dpopRow = queryDb("SELECT revoked_at FROM auth_sessions WHERE session_id = ?", dpopSession.sessionId);
+  record(
+    "revoking a DPoP session revokes its device",
+    "TS revokeClient: the trusted auth_connect_devices row for the key is removed and the session row revoked",
+    dpopRevoke.status === 200 &&
+      JSON.parse(dpopRevoke.body).revoked === true &&
+      deviceRows[0]?.n === 0 &&
+      typeof dpopRow[0]?.revoked_at === "string",
+    `status=${dpopRevoke.status} body=${dpopRevoke.body} devices=${deviceRows[0]?.n} revokedAt=${dpopRow[0]?.revoked_at}`,
+  );
+
+  // ---------------------------------------------------------------------------
   // Wave 2B: live mutations. dispatchCommand commits through the Rust reducer and EventSink, and
   // a subscribeShell stream opened before the dispatch receives the delta.
   // ---------------------------------------------------------------------------
@@ -1851,13 +2063,244 @@ try {
         project.id === LIVE_PROJECT && project.title === "Live project",
         JSON.stringify(project).slice(0, 300),
       );
+      const eventRow = (commandId: string) =>
+        queryDb(
+          "SELECT sequence, correlation_id, causation_event_id, typeof(causation_event_id) AS causation_type FROM orchestration_events WHERE command_id = ? ORDER BY sequence DESC LIMIT 1",
+          commandId,
+        )[0];
+      const projectEvent = eventRow("cmd:live:project");
+      const projectDelta = yield* waitFor(
+        (item) => item.kind === "project.updated" && item.project.id === LIVE_PROJECT,
+      );
+      record(
+        "live project.updated delta",
+        "projects.mutate project.create streams project.updated (OrchestrationV2ShellStreamItem) at the committed sequence",
+        projectDelta !== undefined && projectDelta.sequence === projectEvent?.sequence,
+        `delta=${JSON.stringify(projectDelta)?.slice(0, 200)} event=${JSON.stringify(projectEvent)}`,
+      );
+      record(
+        "project event ids are plain SQL text",
+        "orchestration_events.correlation_id is unquoted text or NULL and causation_event_id is SQL NULL, never the JSON text \"null\"",
+        projectEvent !== undefined &&
+          projectEvent.causation_type === "null" &&
+          (projectEvent.correlation_id === null ||
+            (projectEvent.correlation_id !== "null" && !String(projectEvent.correlation_id).startsWith('"'))),
+        JSON.stringify(projectEvent),
+      );
+      const cleared = yield* client["projects.mutate"]({
+        type: "project.update",
+        commandId: "cmd:live:project-favicon",
+        projectId: LIVE_PROJECT,
+        faviconPath: null,
+      });
+      const clearedEvent = eventRow("cmd:live:project-favicon");
+      const clearedDelta = yield* waitFor(
+        (item) => item.kind === "project.updated" && item.sequence === clearedEvent?.sequence,
+      );
+      record(
+        "project.update faviconPath null",
+        "an explicit faviconPath: null clears the favicon and streams project.updated",
+        cleared.id === LIVE_PROJECT && cleared.faviconPath === null && clearedDelta !== undefined,
+        `project=${JSON.stringify(cleared).slice(0, 200)} delta=${JSON.stringify(clearedDelta)?.slice(0, 120)}`,
+      );
+      yield* client["projects.mutate"]({
+        type: "project.create",
+        commandId: "cmd:live:project-2",
+        projectId: `${LIVE_PROJECT}-2`,
+        title: "Live project 2",
+        workspaceRoot: "/tmp/t3-live-project-2",
+      });
+      const duplicate = yield* Effect.exit(
+        client["projects.mutate"]({
+          type: "project.update",
+          commandId: "cmd:live:project-dup",
+          projectId: `${LIVE_PROJECT}-2`,
+          workspaceRoot: "/tmp/t3-live-project",
+        }),
+      );
+      const duplicateError: any = Exit.isFailure(duplicate) ? Cause.squash(duplicate.cause) : null;
+      record(
+        "project.update rejects a duplicate workspaceRoot",
+        "moving a project onto another active project's root fails with the TS conflict message",
+        String(duplicateError?.message ?? "").includes(
+          `Active project '${LIVE_PROJECT}' already exists for workspace root '/tmp/t3-live-project'.`,
+        ),
+        `exit=${Exit.isFailure(duplicate) ? JSON.stringify(duplicateError) : "success"}`,
+      );
+      const resumed: any[] = Array.from(
+        yield* Stream.runCollect(
+          client["orchestration.subscribeShell"]({
+            afterSequence: head,
+            requestCompletionMarker: true,
+          }).pipe(Stream.takeUntil((item: any) => item.kind === "synchronized")),
+        ),
+      );
+      record(
+        "subscribeShell resume replays project deltas",
+        "afterSequence at the pre-dispatch head replays the project.updated items in sequence order",
+        resumed.some(
+          (item) => item.kind === "project.updated" && item.sequence === projectEvent?.sequence,
+        ) &&
+          resumed
+            .filter((item) => typeof item.sequence === "number")
+            .every((item, index, all) => index === 0 || all[index - 1].sequence < item.sequence),
+        `kinds=${resumed.map((item) => `${item.kind}@${item.sequence ?? "-"}`).join(",")}`,
+      );
+
+      yield* client["orchestration.dispatchCommand"](
+        liveCommand({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: "cmd:live:create-doomed",
+          threadId: `${LIVE_THREAD}-doomed`,
+          projectId: PROJECT_IDS[0],
+          title: "Doomed",
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        }),
+      );
+      const deleted = yield* client["orchestration.dispatchCommand"](
+        liveCommand({ type: "thread.delete", commandId: "cmd:live:delete", threadId: `${LIVE_THREAD}-doomed` }),
+      );
+      const deleteEvents = queryDb(
+        "SELECT COUNT(*) AS n FROM orchestration_events WHERE command_id = ?",
+        "cmd:live:delete",
+      )[0]?.n;
+      const deleteEffects = queryDb(
+        "SELECT COUNT(*) AS n FROM orchestration_v2_effect_outbox WHERE command_id = ?",
+        "cmd:live:delete",
+      )[0]?.n;
+      record(
+        "dispatchCommand thread.delete",
+        "a command with fewer events than effects plans and commits (event and effect ids are allocated separately)",
+        typeof deleted.sequence === "number" && deleteEvents >= 1 && deleteEffects > deleteEvents,
+        `result=${JSON.stringify(deleted)} events=${deleteEvents} effects=${deleteEffects}`,
+      );
+      const fork = yield* Effect.exit(
+        client["orchestration.dispatchCommand"](
+          liveCommand({
+            type: "thread.fork",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: "cmd:live:fork",
+            sourceThreadId: THREAD_IDS[1],
+            targetThreadId: `${LIVE_THREAD}-fork`,
+            sourcePoint: { type: "latest_stable" },
+          }),
+        ),
+      );
+      const forkError: any = Exit.isFailure(fork) ? Cause.squash(fork.cause) : null;
+      // Schema.Defect decodes the cause into a plain Error, so its tag is read off the wire.
+      const forkWire = yield* Effect.promise(() =>
+        rawRpc(
+          restartPort,
+          Redacted.value(liveTicket.ticket),
+          [
+            request("fork-raw", "orchestration.dispatchCommand", {
+              type: "thread.fork",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: "cmd:live:fork-raw",
+              sourceThreadId: THREAD_IDS[1],
+              targetThreadId: `${LIVE_THREAD}-fork`,
+              sourcePoint: { type: "latest_stable" },
+            }),
+          ],
+          1,
+        ),
+      );
+      const forkFailure = forkWire.find((message) => message.requestId === "fork-raw")?.exit
+        ?.cause?.[0]?.error;
+      const forkReceipts = queryDb(
+        "SELECT COUNT(*) AS n FROM orchestration_command_receipts WHERE command_id IN (?, ?)",
+        "cmd:live:fork",
+        "cmd:live:fork-raw",
+      )[0]?.n;
+      record(
+        "unsupported command commits nothing",
+        "thread.fork answers OrchestrationV2DispatchCommandError caused by OrchestratorReducerUnsupportedError and stores no receipt",
+        forkError?._tag === "OrchestrationV2DispatchCommandError" &&
+          forkFailure?._tag === "OrchestrationV2DispatchCommandError" &&
+          forkFailure?.cause?._tag === "OrchestratorReducerUnsupportedError" &&
+          forkReceipts === 0,
+        `typed=${forkError?._tag} wire=${JSON.stringify(forkFailure)?.slice(0, 240)} receipts=${forkReceipts}`,
+      );
       yield* Fiber.interrupt(shellFiber);
     }),
+  );
+  const liveSessionId = (await sessionState(restartPort, fullAfterRestart.access_token)).state.sessionId;
+  const connectedRow = queryDb(
+    "SELECT last_connected_at FROM auth_sessions WHERE session_id = ?",
+    liveSessionId,
+  )[0];
+  record(
+    "WebSocket connect stamps last_connected_at",
+    "after the live socket the session row carries a last_connected_at instant",
+    typeof connectedRow?.last_connected_at === "string" &&
+      !Number.isNaN(Date.parse(connectedRow.last_connected_at)),
+    JSON.stringify(connectedRow),
   );
 
   // One more restart: the next server reads what the live dispatches committed.
   process.kill(restartedServer.pid, "SIGTERM");
   const restartedExit = await waitExit(restartedServer, 15_000);
+  // Review 2B P1-3: while no server runs, the TS ProjectionStore forks thread-two at its run, then
+  // answers getThreadProjection for the fork as the reference the Rust read must match.
+  const FORK_THREAD = "thread-fork-e2e";
+  let tsDanglingSourceFails = false;
+  const projectionCodec = Schema.toCodecJson(v2.OrchestrationV2ThreadProjection);
+  const tsForkReference: Json = await Effect.runPromise(
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      // thread-three is archived and not itself forked; thread-two's sampled forkedFrom names a
+      // thread that does not exist, which the dangling-source check below covers.
+      const source = yield* projections.getThreadProjection(THREAD_IDS[2]);
+      const createdAt = DateTime.makeUnsafe(iso(70));
+      yield* sql.withTransaction(
+        projections.apply({
+          id: "event:fork-e2e:created",
+          threadId: FORK_THREAD,
+          occurredAt: createdAt,
+          type: "thread.created",
+          payload: {
+            ...source.thread,
+            id: FORK_THREAD,
+            title: "Forked E2E",
+            forkedFrom: { type: "run", threadId: THREAD_IDS[2], runId: `run:${THREAD_IDS[2]}:1` },
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: FORK_THREAD },
+            archivedAt: null,
+            deletedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            createdAt,
+            updatedAt: createdAt,
+          },
+        }),
+      );
+      const forked = yield* projections.getThreadProjection(FORK_THREAD);
+      const dangling = yield* Effect.exit(projections.getThreadProjection(THREAD_IDS[1]));
+      tsDanglingSourceFails = Exit.isFailure(dangling);
+      return wire(Schema.encodeUnknownSync(projectionCodec)(forked).visibleTurnItems);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer, OrchestrationEventStoreModule.layer).pipe(
+          Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
+          Layer.provide(Digest.layerWebCrypto),
+        ),
+      ),
+      Effect.scoped,
+    ),
+  );
+  {
+    const db = new NodeSQLite.DatabaseSync(dbPath);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+  }
   const thirdPort = await freePort();
   const thirdServer = await spawnServer(thirdPort);
   await waitListening(thirdServer, thirdPort);
@@ -1877,6 +2320,36 @@ try {
           archivedLive?.title === "Live E2E renamed" &&
           projectIds.includes(LIVE_PROJECT),
         `exit=${restartedExit} archived=${JSON.stringify(archivedLive)?.slice(0, 160)} projects=${projectIds.join(",")}`,
+      );
+      const dangling = yield* Effect.exit(
+        client["orchestration.getThreadProjection"]({ threadId: THREAD_IDS[1] }),
+      );
+      const danglingError: any = Exit.isFailure(dangling) ? Cause.squash(dangling.cause) : null;
+      record(
+        "getThreadProjection with a missing fork source fails like TS",
+        "thread-two's forkedFrom names a thread with no projection: TS ProjectionStore fails, Rust answers OrchestrationV2GetThreadProjectionError",
+        tsDanglingSourceFails && danglingError?._tag === "OrchestrationV2GetThreadProjectionError",
+        `ts=${tsDanglingSourceFails} rust=${JSON.stringify(danglingError)?.slice(0, 200)}`,
+      );
+      const forked = yield* client["orchestration.getThreadProjection"]({ threadId: FORK_THREAD });
+      const rustVisible = wire(Schema.encodeUnknownSync(projectionCodec)(forked).visibleTurnItems);
+      const kinds = (rustVisible as any[]).map((row) => `${row.visibility}:${row.item.type}`);
+      record(
+        "getThreadProjection of a forked thread",
+        "visibleTurnItems equal the TS ProjectionStore answer: inherited parent items, then the synthetic turn-item:fork divider, then local items",
+        eqJson(rustVisible, tsForkReference) &&
+          kinds.some((kind) => kind.startsWith("inherited:")) &&
+          (rustVisible as any[]).some(
+            (row) =>
+              row.visibility === "synthetic" &&
+              row.item.id === `turn-item:fork:${FORK_THREAD}` &&
+              row.item.source.threadId === THREAD_IDS[2],
+          ),
+        `rust=${kinds.join(",")} ts=${(tsForkReference as any[]).map((row) => `${row.visibility}:${row.item.type}`).join(",")}${
+          eqJson(rustVisible, tsForkReference)
+            ? ""
+            : ` firstDiff=${JSON.stringify((rustVisible as any[]).find((row, index) => !eqJson(row, (tsForkReference as any[])[index])))?.slice(0, 300)} vs ${JSON.stringify((tsForkReference as any[]).find((row, index) => !eqJson(row, (rustVisible as any[])[index])))?.slice(0, 300)}`
+        }`,
       );
     }),
   );
