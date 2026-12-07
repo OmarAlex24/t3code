@@ -239,7 +239,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffPreviewInputMergeBase {
     {
         let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
         let value = raw;
-        if !(crate::generated::generated_pattern_18(&value)) {
+        if !(crate::generated::generated_pattern_20(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ReviewDiffPreviewInputMergeBase: pattern mismatch",
             ));

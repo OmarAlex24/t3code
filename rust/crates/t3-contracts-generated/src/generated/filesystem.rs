@@ -40,6 +40,119 @@ impl<'de> serde::Deserialize<'de> for FilesystemBrowseEntry {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct FilesystemBrowseErrorTag;
+
+impl serde::Serialize for FilesystemBrowseErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("FilesystemBrowseError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for FilesystemBrowseErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("FilesystemBrowseError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"FilesystemBrowseError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct FilesystemBrowseError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::filesystem::FilesystemBrowseErrorTag,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "partialPath")]
+    pub partial_path:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cwd")]
+    pub cwd: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::NonBlankString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "failure")]
+    pub failure: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::filesystem::FilesystemBrowseFailure,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "parentPath")]
+    pub parent_path:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::NonBlankString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "platform")]
+    pub platform:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "pathMissing")]
+    pub path_missing: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(rename = "message")]
+    pub message: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for FilesystemBrowseError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let partial_path = generated_object_field!(&mut object, "partialPath", nullable_optional)?;
+        let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
+        let failure = generated_object_field!(&mut object, "failure", nullable_optional)?;
+        let parent_path = generated_object_field!(&mut object, "parentPath", nullable_optional)?;
+        let platform = generated_object_field!(&mut object, "platform", nullable_optional)?;
+        let path_missing = generated_object_field!(&mut object, "pathMissing", nullable_optional)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            partial_path,
+            cwd,
+            failure,
+            parent_path,
+            platform,
+            path_missing,
+            message,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum FilesystemBrowseFailure {
     #[serde(rename = "windows_path_unsupported")]

@@ -358,7 +358,7 @@ impl<'de> serde::Deserialize<'de> for HtmlPreviewColor {
                 "HtmlPreviewColor: length above 96",
             ));
         }
-        if !(crate::generated::generated_pattern_10(&value)) {
+        if !(crate::generated::generated_pattern_12(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "HtmlPreviewColor: pattern mismatch",
             ));
@@ -444,6 +444,62 @@ pub enum PreviewAppearancePreference {
     Light,
     #[serde(rename = "dark")]
     Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewClearProfileErrorTag;
+
+impl serde::Serialize for PreviewClearProfileErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewClearProfileError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewClearProfileErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewClearProfileError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewClearProfileError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewClearProfileError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::preview::PreviewClearProfileErrorTag,
+    #[serde(rename = "profileId")]
+    pub profile_id: String,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewClearProfileError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let profile_id = generated_object_field!(&mut object, "profileId", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            profile_id,
+            cause,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -534,6 +590,123 @@ impl<'de> serde::Deserialize<'de> for PreviewControlRequiredError {
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         Ok(Self { tag, tab_id })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum PreviewError {
+    PreviewErrorMember1(crate::generated::preview::PreviewSessionLookupError),
+    PreviewErrorMember2(crate::generated::preview::PreviewInvalidUrlError),
+    PreviewErrorMember3(crate::generated::preview::PreviewControlRequiredError),
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw =
+            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::preview::PreviewSessionLookupError>(raw.get())
+        {
+            return Ok(Self::PreviewErrorMember1(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::preview::PreviewInvalidUrlError>(raw.get())
+        {
+            return Ok(Self::PreviewErrorMember2(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview::PreviewControlRequiredError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewErrorMember3(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewInvalidUrlErrorTag;
+
+impl serde::Serialize for PreviewInvalidUrlErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewInvalidUrlError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewInvalidUrlErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewInvalidUrlError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewInvalidUrlError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PreviewInvalidUrlErrorReason {
+    #[serde(rename = "empty")]
+    Empty,
+    #[serde(rename = "parse")]
+    Parse,
+    #[serde(rename = "unsupported-protocol")]
+    UnsupportedProtocol,
+    #[serde(rename = "unexpected")]
+    Unexpected,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewInvalidUrlError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::preview::PreviewInvalidUrlErrorTag,
+    #[serde(rename = "inputLength")]
+    pub input_length: t3_contracts::js::JsNumber,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::preview::PreviewInvalidUrlErrorReason,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "protocol")]
+    pub protocol: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewInvalidUrlError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let input_length = generated_object_field!(&mut object, "inputLength", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let protocol = generated_object_field!(&mut object, "protocol", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            input_length,
+            reason,
+            protocol,
+            cause,
+        })
     }
 }
 
@@ -966,6 +1139,74 @@ impl<'de> serde::Deserialize<'de> for PreviewSessionLookupError {
             thread_id,
             tab_id,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewStopLocalServerErrorTag;
+
+impl serde::Serialize for PreviewStopLocalServerErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewStopLocalServerError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewStopLocalServerErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewStopLocalServerError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewStopLocalServerError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PreviewStopLocalServerErrorReason {
+    #[serde(rename = "not-found")]
+    NotFound,
+    #[serde(rename = "shared-group")]
+    SharedGroup,
+    #[serde(rename = "unsupported")]
+    Unsupported,
+    #[serde(rename = "signal-failed")]
+    SignalFailed,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewStopLocalServerError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::preview::PreviewStopLocalServerErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::preview::PreviewStopLocalServerErrorReason,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewStopLocalServerError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self { tag, reason, cause })
     }
 }
 

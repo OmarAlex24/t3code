@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+test = false
+
 [dependencies]
 t3-contracts.workspace = true
 regex.workspace = true

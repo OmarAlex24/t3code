@@ -282,7 +282,7 @@ impl<'de> serde::Deserialize<'de> for SpeechAccelerationSpeechAccelerationMember
     {
         let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
         let value = raw;
-        if !(crate::generated::generated_pattern_24(&value)) {
+        if !(crate::generated::generated_pattern_26(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "SpeechAccelerationSpeechAccelerationMember3: pattern mismatch",
             ));

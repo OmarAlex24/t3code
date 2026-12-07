@@ -21,7 +21,7 @@ impl<'de> serde::Deserialize<'de> for ChatAttachmentId {
                 "ChatAttachmentId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_3(&value)) {
+        if !(crate::generated::generated_pattern_5(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ChatAttachmentId: pattern mismatch",
             ));
@@ -231,5 +231,436 @@ impl<'de> serde::Deserialize<'de> for PastedTextAttachmentSource {
         let mut object = generated_object_guard!(deserializer)?;
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PersistChatAttachmentsErrorTag;
+
+impl serde::Serialize for PersistChatAttachmentsErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PersistChatAttachmentsError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PersistChatAttachmentsErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PersistChatAttachmentsError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PersistChatAttachmentsError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PersistChatAttachmentsError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::chat_attachment::PersistChatAttachmentsErrorTag,
+    #[serde(rename = "message")]
+    pub message: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PersistChatAttachmentsError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            message,
+            cause,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct SnapShotAccessibilityNodeRole(String);
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeRole {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeRole: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 100) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeRole: length above 100",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct SnapShotAccessibilityNodeName(String);
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeName {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeName: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 1000) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeName: length above 1000",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct SnapShotAccessibilityNodeValue(String);
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeValue: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 8000) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeValue: length above 8000",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct SnapShotAccessibilityNodeDescription(String);
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeDescription {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeDescription: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 2000) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeDescription: length above 2000",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SnapShotAccessibilityNodeBounds {
+    #[serde(rename = "x")]
+    pub x: t3_contracts::base::NonNegativeInt,
+    #[serde(rename = "y")]
+    pub y: t3_contracts::base::NonNegativeInt,
+    #[serde(rename = "width")]
+    pub width: t3_contracts::base::PositiveInt,
+    #[serde(rename = "height")]
+    pub height: t3_contracts::base::PositiveInt,
+}
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeBounds {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let x = generated_object_field!(&mut object, "x", required)?;
+        let y = generated_object_field!(&mut object, "y", required)?;
+        let width = generated_object_field!(&mut object, "width", required)?;
+        let height = generated_object_field!(&mut object, "height", required)?;
+        Ok(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum SnapShotAccessibilityNodeStateChecked {
+    #[serde(rename = "on")]
+    On,
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "mixed")]
+    Mixed,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SnapShotAccessibilityNodeState {
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "active")]
+    pub active: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "busy")]
+    pub busy: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "checked")]
+    pub checked: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::chat_attachment::SnapShotAccessibilityNodeStateChecked,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "editable")]
+    pub editable: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "enabled")]
+    pub enabled: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "expanded")]
+    pub expanded: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "focused")]
+    pub focused: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "selected")]
+    pub selected: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "visible")]
+    pub visible: t3_contracts::forward_compat::NullableOptional<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeState {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let active = generated_object_field!(&mut object, "active", nullable_optional)?;
+        let busy = generated_object_field!(&mut object, "busy", nullable_optional)?;
+        let checked = generated_object_field!(&mut object, "checked", nullable_optional)?;
+        let editable = generated_object_field!(&mut object, "editable", nullable_optional)?;
+        let enabled = generated_object_field!(&mut object, "enabled", nullable_optional)?;
+        let expanded = generated_object_field!(&mut object, "expanded", nullable_optional)?;
+        let focused = generated_object_field!(&mut object, "focused", nullable_optional)?;
+        let selected = generated_object_field!(&mut object, "selected", nullable_optional)?;
+        let visible = generated_object_field!(&mut object, "visible", nullable_optional)?;
+        Ok(Self {
+            active,
+            busy,
+            checked,
+            editable,
+            enabled,
+            expanded,
+            focused,
+            selected,
+            visible,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct SnapShotAccessibilityNodeActionsItem(String);
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeActionsItem {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeActionsItem: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 100) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeActionsItem: length above 100",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct SnapShotAccessibilityNodeActions(
+    Vec<crate::generated::chat_attachment::SnapShotAccessibilityNodeActionsItem>,
+);
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeActions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::chat_attachment::SnapShotAccessibilityNodeActionsItem> as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 32) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeActions: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct SnapShotAccessibilityNodeChildren(
+    Vec<Box<crate::generated::chat_attachment::SnapShotAccessibilityNode>>,
+);
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeChildren {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<Box<crate::generated::chat_attachment::SnapShotAccessibilityNode>> as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 10000) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotAccessibilityNodeChildren: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SnapShotAccessibilityNode {
+    #[serde(rename = "role")]
+    pub role: crate::generated::chat_attachment::SnapShotAccessibilityNodeRole,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "name")]
+    pub name: Option<crate::generated::chat_attachment::SnapShotAccessibilityNodeName>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "value")]
+    pub value: Option<crate::generated::chat_attachment::SnapShotAccessibilityNodeValue>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "description")]
+    pub description:
+        Option<crate::generated::chat_attachment::SnapShotAccessibilityNodeDescription>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "bounds")]
+    pub bounds: Option<crate::generated::chat_attachment::SnapShotAccessibilityNodeBounds>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "state")]
+    pub state: Option<crate::generated::chat_attachment::SnapShotAccessibilityNodeState>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "actions")]
+    pub actions: Option<crate::generated::chat_attachment::SnapShotAccessibilityNodeActions>,
+    #[serde(rename = "children")]
+    pub children: crate::generated::chat_attachment::SnapShotAccessibilityNodeChildren,
+}
+
+impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNode {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let role = generated_object_field!(&mut object, "role", required)?;
+        let name = generated_object_field!(&mut object, "name", optional_key)?;
+        let value = generated_object_field!(&mut object, "value", optional_key)?;
+        let description = generated_object_field!(&mut object, "description", optional_key)?;
+        let bounds = generated_object_field!(&mut object, "bounds", required)?;
+        let state = generated_object_field!(&mut object, "state", optional_key)?;
+        let actions = generated_object_field!(&mut object, "actions", optional_key)?;
+        let children = generated_object_field!(&mut object, "children", required)?;
+        Ok(Self {
+            role,
+            name,
+            value,
+            description,
+            bounds,
+            state,
+            actions,
+            children,
+        })
     }
 }

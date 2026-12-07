@@ -267,25 +267,6 @@ pub enum PreviewAutomationActInputAction {
     Scroll,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
-#[serde(transparent)]
-pub struct PreviewAutomationActInputX(t3_contracts::js::JsNumber);
-
-impl<'de> serde::Deserialize<'de> for PreviewAutomationActInputX {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
-        if !(value.0.is_finite()) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "PreviewAutomationActInputX: not finite",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PreviewAutomationActInputButton {
     #[serde(rename = "left")]
@@ -358,7 +339,7 @@ pub struct PreviewAutomationActInput {
     )]
     #[serde(rename = "x")]
     pub x: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::preview_automation::PreviewAutomationActInputX,
+        crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     >,
     #[serde(
         default,
@@ -366,7 +347,7 @@ pub struct PreviewAutomationActInput {
     )]
     #[serde(rename = "y")]
     pub y: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::preview_automation::PreviewAutomationActInputX,
+        crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     >,
     #[serde(
         default,
@@ -442,7 +423,7 @@ pub struct PreviewAutomationActInput {
     )]
     #[serde(rename = "deltaX")]
     pub delta_x: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::preview_automation::PreviewAutomationActInputX,
+        crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     >,
     #[serde(
         default,
@@ -450,7 +431,7 @@ pub struct PreviewAutomationActInput {
     )]
     #[serde(rename = "deltaY")]
     pub delta_y: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::preview_automation::PreviewAutomationActInputX,
+        crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     >,
     #[serde(
         default,
@@ -785,6 +766,161 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationConsoleEntry {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationControlInterruptedErrorTag;
+
+impl serde::Serialize for PreviewAutomationControlInterruptedErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationControlInterruptedError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationControlInterruptedErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationControlInterruptedError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationControlInterruptedError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PreviewAutomationControlInterruptedErrorRemoteMessageLength(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationControlInterruptedErrorRemoteMessageLength {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationControlInterruptedErrorRemoteMessageLength: expected an integer",
+            ));
+        }
+        if !(value.0 >= 0_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationControlInterruptedErrorRemoteMessageLength: below 0",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PreviewAutomationControlInterruptedErrorRemoteDetailKind {
+    #[serde(rename = "null")]
+    Null,
+    #[serde(rename = "array")]
+    Array,
+    #[serde(rename = "object")]
+    Object,
+    #[serde(rename = "string")]
+    String,
+    #[serde(rename = "number")]
+    Number,
+    #[serde(rename = "boolean")]
+    Boolean,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationControlInterruptedError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "connectionId")]
+pub connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: crate::generated::preview_automation::PreviewAutomationClientDisconnectedErrorTimeoutMs,
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteMessageLength,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteDetailKind>,
+#[serde(rename = "cause")]
+pub cause: t3_contracts::js::DefectJson,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "reason")]
+pub reason: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationControlReason>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationControlInterruptedError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", required)?;
+        let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+        let request_id = generated_object_field!(&mut object, "requestId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", required)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", required)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
+            reason,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PreviewAutomationControlReason {
     #[serde(rename = "agentMismatch")]
@@ -921,6 +1057,183 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationDragInput {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum PreviewAutomationError {
+    PreviewAutomationErrorMember1(
+        crate::generated::preview_automation::PreviewAutomationRecordingTransferError,
+    ),
+    PreviewAutomationErrorMember2(
+        crate::generated::preview_automation::PreviewAutomationRecordingDesktopUpdateRequiredError,
+    ),
+    PreviewAutomationErrorMember3(
+        crate::generated::preview_automation::PreviewAutomationRecordingTooLargeError,
+    ),
+    PreviewAutomationErrorMember4(
+        crate::generated::preview_automation::PreviewAutomationRecordingDeadlineExpiredError,
+    ),
+    PreviewAutomationErrorMember5(
+        crate::generated::preview_automation::PreviewAutomationUnavailableError,
+    ),
+    PreviewAutomationErrorMember6(
+        crate::generated::preview_automation::PreviewAutomationNoAvailableHostError,
+    ),
+    PreviewAutomationErrorMember7(
+        crate::generated::preview_automation::PreviewAutomationUnsupportedClientError,
+    ),
+    PreviewAutomationErrorMember8(
+        crate::generated::preview_automation::PreviewAutomationTabNotFoundError,
+    ),
+    PreviewAutomationErrorMember9(
+        crate::generated::preview_automation::PreviewAutomationTimeoutError,
+    ),
+    PreviewAutomationErrorMember10(
+        crate::generated::preview_automation::PreviewAutomationControlInterruptedError,
+    ),
+    PreviewAutomationErrorMember11(
+        crate::generated::preview_automation::PreviewAutomationExecutionError,
+    ),
+    PreviewAutomationErrorMember12(
+        crate::generated::preview_automation::PreviewAutomationInvalidSelectorError,
+    ),
+    PreviewAutomationErrorMember13(
+        crate::generated::preview_automation::PreviewAutomationTargetNotEditableError,
+    ),
+    PreviewAutomationErrorMember14(
+        crate::generated::preview_automation::PreviewAutomationResultTooLargeError,
+    ),
+    PreviewAutomationErrorMember15(
+        crate::generated::preview_automation::PreviewAutomationClientDisconnectedError,
+    ),
+    PreviewAutomationErrorMember16(
+        crate::generated::preview_automation::PreviewAutomationRequestQueueClosedError,
+    ),
+    PreviewAutomationErrorMember17(
+        crate::generated::preview_automation::PreviewAutomationRemoteUnavailableError,
+    ),
+    PreviewAutomationErrorMember18(
+        crate::generated::preview_automation::PreviewAutomationMalformedResponseError,
+    ),
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw =
+            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationRecordingTransferError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember1(value));
+        }
+        if let Ok(value) = serde_json::from_str::<crate::generated::preview_automation::PreviewAutomationRecordingDesktopUpdateRequiredError>(raw.get()) {
+return Ok(Self::PreviewAutomationErrorMember2(value));
+}
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationRecordingTooLargeError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember3(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationRecordingDeadlineExpiredError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember4(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationUnavailableError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember5(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationNoAvailableHostError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember6(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationUnsupportedClientError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember7(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationTabNotFoundError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember8(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationTimeoutError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember9(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationControlInterruptedError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember10(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationExecutionError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember11(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationInvalidSelectorError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember12(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationTargetNotEditableError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember13(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationResultTooLargeError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember14(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationClientDisconnectedError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember15(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationRequestQueueClosedError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember16(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationRemoteUnavailableError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember17(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::preview_automation::PreviewAutomationMalformedResponseError,
+        >(raw.get())
+        {
+            return Ok(Self::PreviewAutomationErrorMember18(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct PreviewAutomationEvaluateInputExpression(String);
@@ -984,6 +1297,121 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationEvaluateInput {
             tab_id,
             expression,
             await_promise,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationExecutionErrorTag;
+
+impl serde::Serialize for PreviewAutomationExecutionErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationExecutionError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationExecutionErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationExecutionError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationExecutionError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationExecutionError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationExecutionErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "connectionId")]
+pub connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: crate::generated::preview_automation::PreviewAutomationClientDisconnectedErrorTimeoutMs,
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteMessageLength,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteDetailKind>,
+#[serde(rename = "cause")]
+pub cause: t3_contracts::js::DefectJson,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "reason")]
+pub reason: t3_contracts::forward_compat::NullableOptional<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationExecutionError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", required)?;
+        let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+        let request_id = generated_object_field!(&mut object, "requestId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", required)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", required)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
+            reason,
         })
     }
 }
@@ -1113,6 +1541,165 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationHostIdentity {
         Ok(Self {
             client_id,
             environment_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationInvalidSelectorErrorTag;
+
+impl serde::Serialize for PreviewAutomationInvalidSelectorErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationInvalidSelectorError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationInvalidSelectorErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationInvalidSelectorError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationInvalidSelectorError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PreviewAutomationInvalidSelectorErrorSelectorKind {
+    #[serde(rename = "locator")]
+    Locator,
+    #[serde(rename = "selector")]
+    Selector,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PreviewAutomationInvalidSelectorErrorSelectorLength(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationInvalidSelectorErrorSelectorLength {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationInvalidSelectorErrorSelectorLength: expected an integer",
+            ));
+        }
+        if !(value.0 >= 0_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationInvalidSelectorErrorSelectorLength: below 0",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationInvalidSelectorError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationInvalidSelectorErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "connectionId")]
+pub connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: crate::generated::preview_automation::PreviewAutomationClientDisconnectedErrorTimeoutMs,
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteMessageLength,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteDetailKind>,
+#[serde(rename = "cause")]
+pub cause: t3_contracts::js::DefectJson,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "selectorKind")]
+pub selector_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationInvalidSelectorErrorSelectorKind>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "selectorLength")]
+pub selector_length: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationInvalidSelectorErrorSelectorLength>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "staleRef")]
+pub stale_ref: t3_contracts::forward_compat::NullableOptional<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationInvalidSelectorError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", required)?;
+        let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+        let request_id = generated_object_field!(&mut object, "requestId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", required)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", required)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        let selector_kind =
+            generated_object_field!(&mut object, "selectorKind", nullable_optional)?;
+        let selector_length =
+            generated_object_field!(&mut object, "selectorLength", nullable_optional)?;
+        let stale_ref = generated_object_field!(&mut object, "staleRef", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
+            selector_kind,
+            selector_length,
+            stale_ref,
         })
     }
 }
@@ -1280,6 +1867,188 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationNetworkEntry {
             failed,
             error_text,
             timestamp,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationNoAvailableHostErrorTag;
+
+impl serde::Serialize for PreviewAutomationNoAvailableHostErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationNoAvailableHostError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationNoAvailableHostErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationNoAvailableHostError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationNoAvailableHostError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PreviewAutomationNoAvailableHostErrorTimeoutMs(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationNoAvailableHostErrorTimeoutMs {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationNoAvailableHostErrorTimeoutMs: expected an integer",
+            ));
+        }
+        if !(value.0 > 0_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationNoAvailableHostErrorTimeoutMs: not above 0",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PreviewAutomationNoAvailableHostErrorRemoteMessageLength(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationNoAvailableHostErrorRemoteMessageLength {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationNoAvailableHostErrorRemoteMessageLength: expected an integer",
+            ));
+        }
+        if !(value.0 >= 0_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationNoAvailableHostErrorRemoteMessageLength: below 0",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PreviewAutomationNoAvailableHostErrorRemoteDetailKind {
+    #[serde(rename = "null")]
+    Null,
+    #[serde(rename = "array")]
+    Array,
+    #[serde(rename = "object")]
+    Object,
+    #[serde(rename = "string")]
+    String,
+    #[serde(rename = "number")]
+    Number,
+    #[serde(rename = "boolean")]
+    Boolean,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationNoAvailableHostError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationNoAvailableHostErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "connectionId")]
+pub connection_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationConnectionId>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationNoAvailableHostErrorTimeoutMs>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationNoAvailableHostErrorRemoteMessageLength>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationNoAvailableHostErrorRemoteDetailKind>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "cause")]
+pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationNoAvailableHostError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", nullable_optional)?;
+        let connection_id =
+            generated_object_field!(&mut object, "connectionId", nullable_optional)?;
+        let request_id = generated_object_field!(&mut object, "requestId", nullable_optional)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", nullable_optional)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", nullable_optional)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", nullable_optional)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
         })
     }
 }
@@ -1521,6 +2290,124 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingArtifact {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationRecordingDeadlineExpiredErrorTag;
+
+impl serde::Serialize for PreviewAutomationRecordingDeadlineExpiredErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationRecordingDeadlineExpiredError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingDeadlineExpiredErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationRecordingDeadlineExpiredError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationRecordingDeadlineExpiredError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationRecordingDeadlineExpiredError {
+    #[serde(rename = "_tag")]
+    pub tag:
+        crate::generated::preview_automation::PreviewAutomationRecordingDeadlineExpiredErrorTag,
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingDeadlineExpiredError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            thread_id,
+            cause,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationRecordingDesktopUpdateRequiredErrorTag;
+
+impl serde::Serialize for PreviewAutomationRecordingDesktopUpdateRequiredErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationRecordingDesktopUpdateRequiredError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingDesktopUpdateRequiredErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationRecordingDesktopUpdateRequiredError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationRecordingDesktopUpdateRequiredError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationRecordingDesktopUpdateRequiredError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationRecordingDesktopUpdateRequiredErrorTag,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "cause")]
+pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingDesktopUpdateRequiredError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            thread_id,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PreviewAutomationRecordingStatus {
     #[serde(rename = "tabId")]
@@ -1545,6 +2432,236 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingStatus {
             tab_id,
             recording,
             started_at,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationRecordingTooLargeErrorTag;
+
+impl serde::Serialize for PreviewAutomationRecordingTooLargeErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationRecordingTooLargeError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingTooLargeErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationRecordingTooLargeError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationRecordingTooLargeError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationRecordingTooLargeError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::preview_automation::PreviewAutomationRecordingTooLargeErrorTag,
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingTooLargeError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            thread_id,
+            cause,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationRecordingTransferErrorTag;
+
+impl serde::Serialize for PreviewAutomationRecordingTransferErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationRecordingTransferError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingTransferErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationRecordingTransferError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationRecordingTransferError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationRecordingTransferError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::preview_automation::PreviewAutomationRecordingTransferErrorTag,
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingTransferError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            thread_id,
+            cause,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationRemoteUnavailableErrorTag;
+
+impl serde::Serialize for PreviewAutomationRemoteUnavailableErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationRemoteUnavailableError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRemoteUnavailableErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationRemoteUnavailableError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationRemoteUnavailableError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationRemoteUnavailableError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationRemoteUnavailableErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "connectionId")]
+pub connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: crate::generated::preview_automation::PreviewAutomationClientDisconnectedErrorTimeoutMs,
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteMessageLength,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteDetailKind>,
+#[serde(rename = "cause")]
+pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationRemoteUnavailableError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", required)?;
+        let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+        let request_id = generated_object_field!(&mut object, "requestId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", required)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", required)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
         })
     }
 }
@@ -1807,6 +2924,146 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationResponse {
             ok,
             result,
             error,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationResultTooLargeErrorTag;
+
+impl serde::Serialize for PreviewAutomationResultTooLargeErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationResultTooLargeError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationResultTooLargeErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationResultTooLargeError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationResultTooLargeError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PreviewAutomationResultTooLargeErrorMaximumBytes(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationResultTooLargeErrorMaximumBytes {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationResultTooLargeErrorMaximumBytes: expected an integer",
+            ));
+        }
+        if !(value.0 > 0_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationResultTooLargeErrorMaximumBytes: not above 0",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationResultTooLargeError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationResultTooLargeErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "connectionId")]
+pub connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: crate::generated::preview_automation::PreviewAutomationClientDisconnectedErrorTimeoutMs,
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteMessageLength,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteDetailKind>,
+#[serde(rename = "cause")]
+pub cause: t3_contracts::js::DefectJson,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "maximumBytes")]
+pub maximum_bytes: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationResultTooLargeErrorMaximumBytes>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationResultTooLargeError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", required)?;
+        let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+        let request_id = generated_object_field!(&mut object, "requestId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", required)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", required)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        let maximum_bytes =
+            generated_object_field!(&mut object, "maximumBytes", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
+            maximum_bytes,
         })
     }
 }
@@ -2260,6 +3517,116 @@ impl serde::Serialize for PreviewAutomationStreamEvent {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationTabNotFoundErrorTag;
+
+impl serde::Serialize for PreviewAutomationTabNotFoundErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationTabNotFoundError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationTabNotFoundErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationTabNotFoundError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationTabNotFoundError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationTabNotFoundError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationTabNotFoundErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "connectionId")]
+pub connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: crate::generated::preview_automation::PreviewAutomationClientDisconnectedErrorTimeoutMs,
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteMessageLength,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteDetailKind>,
+#[serde(rename = "cause")]
+pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationTabNotFoundError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", required)?;
+        let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+        let request_id = generated_object_field!(&mut object, "requestId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", required)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", required)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PreviewAutomationTabOwner {
     #[serde(rename = "agent")]
@@ -2289,6 +3656,162 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationTabTargetInput {
         let mut object = generated_object_guard!(deserializer)?;
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
         Ok(Self { tab_id })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationTargetNotEditableErrorTag;
+
+impl serde::Serialize for PreviewAutomationTargetNotEditableErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationTargetNotEditableError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationTargetNotEditableErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationTargetNotEditableError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationTargetNotEditableError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PreviewAutomationTargetNotEditableErrorSelectorKind {
+    #[serde(rename = "focused-element")]
+    FocusedElement,
+    #[serde(rename = "locator")]
+    Locator,
+    #[serde(rename = "selector")]
+    Selector,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PreviewAutomationTargetNotEditableErrorSelectorLength(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationTargetNotEditableErrorSelectorLength {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationTargetNotEditableErrorSelectorLength: expected an integer",
+            ));
+        }
+        if !(value.0 >= 0_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewAutomationTargetNotEditableErrorSelectorLength: below 0",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationTargetNotEditableError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationTargetNotEditableErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "connectionId")]
+pub connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: crate::generated::preview_automation::PreviewAutomationClientDisconnectedErrorTimeoutMs,
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteMessageLength,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteDetailKind>,
+#[serde(rename = "cause")]
+pub cause: t3_contracts::js::DefectJson,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "selectorKind")]
+pub selector_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationTargetNotEditableErrorSelectorKind>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "selectorLength")]
+pub selector_length: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationTargetNotEditableErrorSelectorLength>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationTargetNotEditableError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", required)?;
+        let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+        let request_id = generated_object_field!(&mut object, "requestId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", required)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", required)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        let selector_kind =
+            generated_object_field!(&mut object, "selectorKind", nullable_optional)?;
+        let selector_length =
+            generated_object_field!(&mut object, "selectorLength", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
+            selector_kind,
+            selector_length,
+        })
     }
 }
 
@@ -2357,6 +3880,130 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationTimeoutDetail {
         Ok(Self {
             timeout_ms,
             pending_stages,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationTimeoutErrorTag;
+
+impl serde::Serialize for PreviewAutomationTimeoutErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationTimeoutError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationTimeoutErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationTimeoutError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationTimeoutError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationTimeoutError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationTimeoutErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "connectionId")]
+pub connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: crate::generated::preview_automation::PreviewAutomationClientDisconnectedErrorTimeoutMs,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationNoAvailableHostErrorRemoteMessageLength>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationNoAvailableHostErrorRemoteDetailKind>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "cause")]
+pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "pendingStages")]
+pub pending_stages: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationTimeoutDetailPendingStages>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "reason")]
+pub reason: t3_contracts::forward_compat::NullableOptional<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationTimeoutError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", required)?;
+        let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+        let request_id = generated_object_field!(&mut object, "requestId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", nullable_optional)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", nullable_optional)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        let pending_stages =
+            generated_object_field!(&mut object, "pendingStages", nullable_optional)?;
+        let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
+            pending_stages,
+            reason,
         })
     }
 }
@@ -2473,6 +4120,116 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationUnavailableError {
             thread_id,
             provider_session_id,
             provider_instance_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewAutomationUnsupportedClientErrorTag;
+
+impl serde::Serialize for PreviewAutomationUnsupportedClientErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PreviewAutomationUnsupportedClientError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationUnsupportedClientErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PreviewAutomationUnsupportedClientError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PreviewAutomationUnsupportedClientError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationUnsupportedClientError {
+#[serde(rename = "_tag")]
+pub tag: crate::generated::preview_automation::PreviewAutomationUnsupportedClientErrorTag,
+#[serde(rename = "operation")]
+pub operation: crate::generated::preview_automation::PreviewAutomationOperation,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "threadId")]
+pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerSessionId")]
+pub provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "providerInstanceId")]
+pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "clientId")]
+pub client_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "connectionId")]
+pub connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
+#[serde(rename = "requestId")]
+pub request_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "tabId")]
+pub tab_id: t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+#[serde(rename = "timeoutMs")]
+pub timeout_ms: crate::generated::preview_automation::PreviewAutomationClientDisconnectedErrorTimeoutMs,
+#[serde(rename = "remoteTag")]
+pub remote_tag: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "remoteMessageLength")]
+pub remote_message_length: crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteMessageLength,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "remoteDetailKind")]
+pub remote_detail_kind: t3_contracts::forward_compat::NullableOptional<crate::generated::preview_automation::PreviewAutomationControlInterruptedErrorRemoteDetailKind>,
+#[serde(rename = "cause")]
+pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationUnsupportedClientError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let provider_session_id =
+            generated_object_field!(&mut object, "providerSessionId", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let client_id = generated_object_field!(&mut object, "clientId", required)?;
+        let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+        let request_id = generated_object_field!(&mut object, "requestId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
+        let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
+        let remote_tag = generated_object_field!(&mut object, "remoteTag", required)?;
+        let remote_message_length =
+            generated_object_field!(&mut object, "remoteMessageLength", required)?;
+        let remote_detail_kind =
+            generated_object_field!(&mut object, "remoteDetailKind", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            operation,
+            environment_id,
+            thread_id,
+            provider_session_id,
+            provider_instance_id,
+            client_id,
+            connection_id,
+            request_id,
+            tab_id,
+            timeout_ms,
+            remote_tag,
+            remote_message_length,
+            remote_detail_kind,
+            cause,
         })
     }
 }

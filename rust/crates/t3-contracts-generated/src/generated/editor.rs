@@ -59,6 +59,70 @@ pub enum EditorLaunchStyle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ExternalLauncherBrowserSpawnErrorTag;
+
+impl serde::Serialize for ExternalLauncherBrowserSpawnErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ExternalLauncherBrowserSpawnError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ExternalLauncherBrowserSpawnErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ExternalLauncherBrowserSpawnError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ExternalLauncherBrowserSpawnError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ExternalLauncherBrowserSpawnError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::editor::ExternalLauncherBrowserSpawnErrorTag,
+    #[serde(rename = "command")]
+    pub command: String,
+    #[serde(rename = "args")]
+    pub args: Vec<String>,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+    #[serde(rename = "target")]
+    pub target: String,
+}
+
+impl<'de> serde::Deserialize<'de> for ExternalLauncherBrowserSpawnError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let command = generated_object_field!(&mut object, "command", required)?;
+        let args = generated_object_field!(&mut object, "args", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        let target = generated_object_field!(&mut object, "target", required)?;
+        Ok(Self {
+            tag,
+            command,
+            args,
+            cause,
+            target,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct ExternalLauncherCommandNotFoundErrorTag;
 
 impl serde::Serialize for ExternalLauncherCommandNotFoundErrorTag {
@@ -111,6 +175,143 @@ impl<'de> serde::Deserialize<'de> for ExternalLauncherCommandNotFoundError {
             editor,
             command,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ExternalLauncherEditorSpawnErrorTag;
+
+impl serde::Serialize for ExternalLauncherEditorSpawnErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ExternalLauncherEditorSpawnError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ExternalLauncherEditorSpawnErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ExternalLauncherEditorSpawnError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ExternalLauncherEditorSpawnError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ExternalLauncherEditorSpawnError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::editor::ExternalLauncherEditorSpawnErrorTag,
+    #[serde(rename = "command")]
+    pub command: String,
+    #[serde(rename = "args")]
+    pub args: Vec<String>,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+    #[serde(rename = "editor")]
+    pub editor: crate::generated::editor::EditorId,
+    #[serde(rename = "target")]
+    pub target: String,
+}
+
+impl<'de> serde::Deserialize<'de> for ExternalLauncherEditorSpawnError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let command = generated_object_field!(&mut object, "command", required)?;
+        let args = generated_object_field!(&mut object, "args", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        let editor = generated_object_field!(&mut object, "editor", required)?;
+        let target = generated_object_field!(&mut object, "target", required)?;
+        Ok(Self {
+            tag,
+            command,
+            args,
+            cause,
+            editor,
+            target,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ExternalLauncherError {
+    ExternalLauncherErrorMember1(crate::generated::editor::ExternalLauncherUnknownEditorError),
+    ExternalLauncherErrorMember2(crate::generated::editor::ExternalLauncherUnsupportedEditorError),
+    ExternalLauncherErrorMember3(crate::generated::editor::ExternalLauncherCommandNotFoundError),
+    ExternalLauncherErrorMember4(crate::generated::editor::ExternalLauncherUnsupportedTargetError),
+    ExternalLauncherErrorMember5(
+        crate::generated::editor::ExternalLauncherRevealTargetMissingError,
+    ),
+    ExternalLauncherErrorMember6(crate::generated::editor::ExternalLauncherBrowserSpawnError),
+    ExternalLauncherErrorMember7(crate::generated::editor::ExternalLauncherEditorSpawnError),
+}
+
+impl<'de> serde::Deserialize<'de> for ExternalLauncherError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw =
+            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::editor::ExternalLauncherUnknownEditorError,
+        >(raw.get())
+        {
+            return Ok(Self::ExternalLauncherErrorMember1(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::editor::ExternalLauncherUnsupportedEditorError,
+        >(raw.get())
+        {
+            return Ok(Self::ExternalLauncherErrorMember2(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::editor::ExternalLauncherCommandNotFoundError,
+        >(raw.get())
+        {
+            return Ok(Self::ExternalLauncherErrorMember3(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::editor::ExternalLauncherUnsupportedTargetError,
+        >(raw.get())
+        {
+            return Ok(Self::ExternalLauncherErrorMember4(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::editor::ExternalLauncherRevealTargetMissingError,
+        >(raw.get())
+        {
+            return Ok(Self::ExternalLauncherErrorMember5(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::editor::ExternalLauncherBrowserSpawnError,
+        >(raw.get())
+        {
+            return Ok(Self::ExternalLauncherErrorMember6(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::editor::ExternalLauncherEditorSpawnError,
+        >(raw.get())
+        {
+            return Ok(Self::ExternalLauncherErrorMember7(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
     }
 }
 

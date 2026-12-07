@@ -265,6 +265,19 @@ pub mod object_guard {
             Some(value) => decode::<T, E>(key, value).map(super::NullableOptional::Value),
         }
     }
+
+    pub fn decoding_default<T: DeserializeOwned, E: DeError>(
+        object: &mut Object,
+        key: &'static str,
+        default_json: &'static str,
+    ) -> Result<T, E> {
+        match object.remove(key) {
+            None => serde_json::from_str(default_json).map_err(|error| {
+                E::custom(format!("invalid generated default for `{key}`: {error}"))
+            }),
+            Some(value) => decode(key, value),
+        }
+    }
 }
 
 /// A tagged union whose members carry a string discriminator, for the forward-compatible union codecs.

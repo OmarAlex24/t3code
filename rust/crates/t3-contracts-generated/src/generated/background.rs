@@ -72,7 +72,7 @@ impl<'de> serde::Deserialize<'de> for BackgroundScopeProviderStatusInstanceId {
                 "BackgroundScopeProviderStatusInstanceId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_1(&value)) {
+        if !(crate::generated::generated_pattern_3(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "BackgroundScopeProviderStatusInstanceId: pattern mismatch",
             ));

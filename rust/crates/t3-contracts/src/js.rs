@@ -59,6 +59,42 @@ mod tests {
     }
 }
 
+/// JSON wire form of `Schema.Defect()` with default options.
+///
+/// Error-shaped objects decode to JavaScript `Error` values and encode back with exactly
+/// `name`, `message`, and an optional normalized `cause` (stack and extra input keys are dropped).
+/// Every other JSON value passes through unchanged.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct DefectJson(pub serde_json::Value);
+
+fn normalize_defect_json(value: serde_json::Value) -> serde_json::Value {
+    let serde_json::Value::Object(object) = value else {
+        return value;
+    };
+    let Some(serde_json::Value::String(message)) = object.get("message").cloned() else {
+        return serde_json::Value::Object(object);
+    };
+    let name = match object.get("name") {
+        Some(serde_json::Value::String(name)) => name.clone(),
+        _ => "Error".to_string(),
+    };
+    let mut normalized = serde_json::Map::new();
+    normalized.insert("name".to_string(), serde_json::Value::String(name));
+    normalized.insert("message".to_string(), serde_json::Value::String(message));
+    if let Some(cause) = object.get("cause").cloned() {
+        normalized.insert("cause".to_string(), normalize_defect_json(cause));
+    }
+    serde_json::Value::Object(normalized)
+}
+
+impl<'de> serde::Deserialize<'de> for DefectJson {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(normalize_defect_json(value)))
+    }
+}
+
 /// A JSON number with JavaScript's `JSON.stringify` output: integral values print without `.0`.
 ///
 /// `Schema.Number` fields hold any JS number; serde's `f64` would print `3600` as `3600.0`.

@@ -270,6 +270,76 @@ impl<'de> serde::Deserialize<'de> for SecretRequestAnswerInput {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct SecretRequestErrorTag;
+
+impl serde::Serialize for SecretRequestErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("SecretRequestError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SecretRequestErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("SecretRequestError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"SecretRequestError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SecretRequestError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::secret_request::SecretRequestErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::secret_request::SecretRequestFailureReason,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "provider")]
+    pub provider: Option<String>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: Option<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for SecretRequestError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let provider = generated_object_field!(&mut object, "provider", optional_key)?;
+        let cause = generated_object_field!(&mut object, "cause", optional_key)?;
+        Ok(Self {
+            tag,
+            reason,
+            provider,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SecretRequestFailureReason {
     #[serde(rename = "load_failed")]

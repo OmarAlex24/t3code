@@ -209,7 +209,7 @@ impl<'de> serde::Deserialize<'de> for UsageDay {
                 "UsageDay: blank string",
             ));
         }
-        if !(crate::generated::generated_pattern_25(&value)) {
+        if !(crate::generated::generated_pattern_27(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "UsageDay: pattern mismatch",
             ));
@@ -335,6 +335,78 @@ pub enum UsageProviderKind {
     Pi,
     #[serde(rename = "muse")]
     Muse,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct UsageReadErrorTag;
+
+impl serde::Serialize for UsageReadErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("UsageReadError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for UsageReadErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("UsageReadError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"UsageReadError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum UsageReadErrorReason {
+    #[serde(rename = "scanFailed")]
+    ScanFailed,
+    #[serde(rename = "invalidWindow")]
+    InvalidWindow,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct UsageReadError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::usage::UsageReadErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::usage::UsageReadErrorReason,
+    #[serde(rename = "detail")]
+    pub detail: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for UsageReadError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            reason,
+            detail,
+            cause,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

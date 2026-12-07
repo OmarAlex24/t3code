@@ -21,7 +21,7 @@ impl<'de> serde::Deserialize<'de> for ComposerContextId {
                 "ComposerContextId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_3(&value)) {
+        if !(crate::generated::generated_pattern_5(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ComposerContextId: pattern mismatch",
             ));
@@ -46,7 +46,7 @@ impl<'de> serde::Deserialize<'de> for ComposerContextKind {
                 "ComposerContextKind: blank string",
             ));
         }
-        if !(crate::generated::generated_pattern_4(&value)) {
+        if !(crate::generated::generated_pattern_6(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ComposerContextKind: pattern mismatch",
             ));
@@ -76,7 +76,7 @@ impl<'de> serde::Deserialize<'de> for ComposerContextReferenceId {
                 "ComposerContextReferenceId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_3(&value)) {
+        if !(crate::generated::generated_pattern_5(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ComposerContextReferenceId: pattern mismatch",
             ));
@@ -555,7 +555,7 @@ impl<'de> serde::Deserialize<'de> for FileContextRecordAttachmentId {
                 "FileContextRecordAttachmentId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_3(&value)) {
+        if !(crate::generated::generated_pattern_5(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "FileContextRecordAttachmentId: pattern mismatch",
             ));
@@ -1087,7 +1087,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationContextRecordScreenshotCo
                 "PreviewAnnotationContextRecordScreenshotContextId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_3(&value)) {
+        if !(crate::generated::generated_pattern_5(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "PreviewAnnotationContextRecordScreenshotContextId: pattern mismatch",
             ));

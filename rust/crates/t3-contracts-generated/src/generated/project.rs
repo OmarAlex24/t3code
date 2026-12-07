@@ -434,7 +434,7 @@ impl<'de> serde::Deserialize<'de> for ProjectIconOverrideLucideName {
                 "ProjectIconOverrideLucideName: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_11(&value)) {
+        if !(crate::generated::generated_pattern_13(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ProjectIconOverrideLucideName: pattern mismatch",
             ));
@@ -573,6 +573,113 @@ impl<'de> serde::Deserialize<'de> for ProjectIgnoredFile {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProjectListEntriesErrorTag;
+
+impl serde::Serialize for ProjectListEntriesErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ProjectListEntriesError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectListEntriesErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ProjectListEntriesError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ProjectListEntriesError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectListEntriesError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::project::ProjectListEntriesErrorTag,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cwd")]
+    pub cwd:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "failure")]
+    pub failure: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectEntriesFailure,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "normalizedCwd")]
+    pub normalized_cwd:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "timeout")]
+    pub timeout:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "detail")]
+    pub detail:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "message")]
+    pub message: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectListEntriesError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
+        let failure = generated_object_field!(&mut object, "failure", nullable_optional)?;
+        let normalized_cwd =
+            generated_object_field!(&mut object, "normalizedCwd", nullable_optional)?;
+        let timeout = generated_object_field!(&mut object, "timeout", nullable_optional)?;
+        let detail = generated_object_field!(&mut object, "detail", nullable_optional)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            cwd,
+            failure,
+            normalized_cwd,
+            timeout,
+            detail,
+            message,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ProjectListEntriesInput {
     #[serde(rename = "cwd")]
@@ -707,12 +814,208 @@ impl<'de> serde::Deserialize<'de> for ProjectMonogramText {
                 "ProjectMonogramText: length above 32",
             ));
         }
-        if !(crate::generated::generated_pattern_12(&value)) {
+        if !(crate::generated::generated_pattern_14(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ProjectMonogramText: pattern mismatch",
             ));
         }
         Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProjectMutationErrorTag;
+
+impl serde::Serialize for ProjectMutationErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ProjectMutationError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectMutationErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ProjectMutationError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ProjectMutationError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectMutationError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::project::ProjectMutationErrorTag,
+    #[serde(rename = "commandId")]
+    pub command_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "message")]
+    pub message: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectMutationError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let command_id = generated_object_field!(&mut object, "commandId", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            command_id,
+            message,
+            cause,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProjectReadFileErrorTag;
+
+impl serde::Serialize for ProjectReadFileErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ProjectReadFileError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectReadFileErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ProjectReadFileError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ProjectReadFileError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectReadFileError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::project::ProjectReadFileErrorTag,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cwd")]
+    pub cwd:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "relativePath")]
+    pub relative_path: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectContentMatchPath,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "failure")]
+    pub failure: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectFileFailure,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "resolvedPath")]
+    pub resolved_path: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectContentMatchPath,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "resolvedWorkspaceRoot")]
+    pub resolved_workspace_root:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "operation")]
+    pub operation: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectFileOperation,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "operationPath")]
+    pub operation_path: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectContentMatchPath,
+    >,
+    #[serde(rename = "message")]
+    pub message: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectReadFileError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
+        let relative_path =
+            generated_object_field!(&mut object, "relativePath", nullable_optional)?;
+        let failure = generated_object_field!(&mut object, "failure", nullable_optional)?;
+        let resolved_path =
+            generated_object_field!(&mut object, "resolvedPath", nullable_optional)?;
+        let resolved_workspace_root =
+            generated_object_field!(&mut object, "resolvedWorkspaceRoot", nullable_optional)?;
+        let operation = generated_object_field!(&mut object, "operation", nullable_optional)?;
+        let operation_path =
+            generated_object_field!(&mut object, "operationPath", nullable_optional)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            cwd,
+            relative_path,
+            failure,
+            resolved_path,
+            resolved_workspace_root,
+            operation,
+            operation_path,
+            message,
+            cause,
+        })
     }
 }
 
@@ -915,6 +1218,130 @@ pub enum ProjectScriptIcon {
     Debug,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProjectSearchContentsErrorTag;
+
+impl serde::Serialize for ProjectSearchContentsErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ProjectSearchContentsError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectSearchContentsErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ProjectSearchContentsError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ProjectSearchContentsError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectSearchContentsError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::project::ProjectSearchContentsErrorTag,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cwd")]
+    pub cwd:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "queryLength")]
+    pub query_length:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::NonNegativeInt>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "limit")]
+    pub limit: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::PositiveInt>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "failure")]
+    pub failure: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectEntriesFailure,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "normalizedCwd")]
+    pub normalized_cwd:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "timeout")]
+    pub timeout:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "detail")]
+    pub detail:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "message")]
+    pub message: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectSearchContentsError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
+        let query_length = generated_object_field!(&mut object, "queryLength", nullable_optional)?;
+        let limit = generated_object_field!(&mut object, "limit", nullable_optional)?;
+        let failure = generated_object_field!(&mut object, "failure", nullable_optional)?;
+        let normalized_cwd =
+            generated_object_field!(&mut object, "normalizedCwd", nullable_optional)?;
+        let timeout = generated_object_field!(&mut object, "timeout", nullable_optional)?;
+        let detail = generated_object_field!(&mut object, "detail", nullable_optional)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            cwd,
+            query_length,
+            limit,
+            failure,
+            normalized_cwd,
+            timeout,
+            detail,
+            message,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct ProjectSearchContentsInputQuery(String);
@@ -1036,6 +1463,130 @@ impl<'de> serde::Deserialize<'de> for ProjectSearchContentsResult {
             matches,
             truncated,
             regex_fallback_error,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProjectSearchEntriesErrorTag;
+
+impl serde::Serialize for ProjectSearchEntriesErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ProjectSearchEntriesError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectSearchEntriesErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ProjectSearchEntriesError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ProjectSearchEntriesError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectSearchEntriesError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::project::ProjectSearchEntriesErrorTag,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cwd")]
+    pub cwd:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "queryLength")]
+    pub query_length:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::NonNegativeInt>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "limit")]
+    pub limit: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::PositiveInt>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "failure")]
+    pub failure: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectEntriesFailure,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "normalizedCwd")]
+    pub normalized_cwd:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "timeout")]
+    pub timeout:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "detail")]
+    pub detail:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "message")]
+    pub message: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectSearchEntriesError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
+        let query_length = generated_object_field!(&mut object, "queryLength", nullable_optional)?;
+        let limit = generated_object_field!(&mut object, "limit", nullable_optional)?;
+        let failure = generated_object_field!(&mut object, "failure", nullable_optional)?;
+        let normalized_cwd =
+            generated_object_field!(&mut object, "normalizedCwd", nullable_optional)?;
+        let timeout = generated_object_field!(&mut object, "timeout", nullable_optional)?;
+        let detail = generated_object_field!(&mut object, "detail", nullable_optional)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            cwd,
+            query_length,
+            limit,
+            failure,
+            normalized_cwd,
+            timeout,
+            detail,
+            message,
+            cause,
         })
     }
 }
@@ -1200,6 +1751,138 @@ impl<'de> serde::Deserialize<'de> for ProjectTrackedFolders {
             ));
         }
         Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProjectWriteFileErrorTag;
+
+impl serde::Serialize for ProjectWriteFileErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ProjectWriteFileError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectWriteFileErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ProjectWriteFileError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ProjectWriteFileError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectWriteFileError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::project::ProjectWriteFileErrorTag,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cwd")]
+    pub cwd:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "relativePath")]
+    pub relative_path: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectContentMatchPath,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "failure")]
+    pub failure: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectFileFailure,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "resolvedPath")]
+    pub resolved_path: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectContentMatchPath,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "resolvedWorkspaceRoot")]
+    pub resolved_workspace_root:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "operation")]
+    pub operation: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectFileOperation,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "operationPath")]
+    pub operation_path: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectContentMatchPath,
+    >,
+    #[serde(rename = "message")]
+    pub message: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectWriteFileError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
+        let relative_path =
+            generated_object_field!(&mut object, "relativePath", nullable_optional)?;
+        let failure = generated_object_field!(&mut object, "failure", nullable_optional)?;
+        let resolved_path =
+            generated_object_field!(&mut object, "resolvedPath", nullable_optional)?;
+        let resolved_workspace_root =
+            generated_object_field!(&mut object, "resolvedWorkspaceRoot", nullable_optional)?;
+        let operation = generated_object_field!(&mut object, "operation", nullable_optional)?;
+        let operation_path =
+            generated_object_field!(&mut object, "operationPath", nullable_optional)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            cwd,
+            relative_path,
+            failure,
+            resolved_path,
+            resolved_workspace_root,
+            operation,
+            operation_path,
+            message,
+            cause,
+        })
     }
 }
 

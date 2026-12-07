@@ -9,6 +9,7 @@ import {
   ROOT,
   GOLDEN,
   repoModule,
+  fromServer,
   Effect,
   Schema,
   Arbitrary,
@@ -61,6 +62,8 @@ const knownChecks = new Map(
     [gitRefNonBlankCheck, "gitRefNonBlank"],
   ].filter(([check]) => check !== undefined),
 );
+
+const Option = await fromServer("effect/Option");
 
 const ENTITY_ID_NAMES = new Set([
   "ThreadId",
@@ -147,14 +150,43 @@ const RUST_KEYWORDS = new Set([
   "try",
 ]);
 
-const files = NodeFS.readdirSync(NodePath.join(ROOT, CONTRACTS_SOURCE))
-  .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && file !== "index.ts")
-  .sort();
+const sourcePathSet = new Set();
+for (const entity of snapshot.entities) {
+  if (entity.kind !== "schema" || typeof entity.source?.path !== "string") continue;
+  const source = entity.source.path;
+  if (!source.startsWith("packages/") && !source.startsWith("apps/server/src/")) continue;
+  if (!/\.(ts|tsx)$/.test(source) || source.endsWith(".test.ts") || source.endsWith(".test.tsx")) continue;
+  if (!NodeFS.existsSync(NodePath.join(ROOT, source))) continue;
+  sourcePathSet.add(source);
+}
 
+function moduleNameForSource(source) {
+  if (source.startsWith(`${CONTRACTS_SOURCE}/`)) {
+    const file = source.slice(`${CONTRACTS_SOURCE}/`.length).replace(/\.tsx?$/, "");
+    return rustModuleName(file);
+  }
+  return rustModuleName(
+    source
+      .replace(/\.tsx?$/, "")
+      .replaceAll("/", "_")
+      .replace(/[^A-Za-z0-9_]/g, "_")
+      .replace(/_{2,}/g, "_")
+      .replace(/^_|_$/g, ""),
+  );
+}
+
+const sourceFiles = [...sourcePathSet].sort();
 const entries = [];
-for (const file of files) {
-  const source = `${CONTRACTS_SOURCE}/${file}`;
-  const module = await repoModule(source);
+const importFailures = [];
+for (const source of sourceFiles) {
+  const file = NodePath.basename(source);
+  let module;
+  try {
+    module = await repoModule(source);
+  } catch (error) {
+    importFailures.push({ source, error: String(error?.message ?? error).slice(0, 300) });
+    continue;
+  }
   for (const [name, schema] of Object.entries(module)) {
     if (!Schema.isSchema(schema)) continue;
     const key = `${source}#${name}`;
@@ -162,7 +194,7 @@ for (const file of files) {
       name,
       source,
       file,
-      moduleName: rustModuleName(file.replace(/\.ts$/, "")),
+      moduleName: moduleNameForSource(source),
       key,
       schema,
       ast: schema.ast,
@@ -268,6 +300,7 @@ function rustTypeIdent(raw, fallback) {
     .join("");
   if (!out) out = fallback;
   if (!/^[A-Za-z]/.test(out)) out = `T${out}`;
+  if (out === "Self") out = "SelfValue";
   if (RUST_KEYWORDS.has(out)) out = `${out}Type`;
   return out;
 }
@@ -330,7 +363,25 @@ function patternCompatible(payload) {
   return !STRING_PATTERN_INCOMPATIBLE.some((pattern) => pattern.test(payload.source));
 }
 
+function lenientGraphqlEnumCheck(check) {
+  return typeof check?.annotations?.title === "string"
+    && check.annotations.title.startsWith("enum(")
+    && typeof check.annotations.description === "string"
+    && check.annotations.description.endsWith("or any string the server adds later");
+}
+
+function otherTypenameExclusions(check) {
+  if (check?.annotations?.title !== "otherTypename" || typeof check.annotations.message !== "string") {
+    return null;
+  }
+  return [...check.annotations.message.matchAll(/"([^"\\]*)"/g)].map((match) => match[1]);
+}
+
 function checkSupport(check, tag) {
+  if (check?._tag === "FilterGroup") {
+    return (check.checks ?? []).every((nested) => checkSupport(nested, tag));
+  }
+  if (lenientGraphqlEnumCheck(check) || otherTypenameExclusions(check)) return tag === "String";
   if (knownChecks.has(check)) return tag === "String";
   const id = check?.annotations?.representation?.id;
   const payload = check?.annotations?.representation?.payload;
@@ -357,9 +408,74 @@ function checkSupport(check, tag) {
   return false;
 }
 
+function defectTransformKind(ast) {
+  if (ast?._tag !== "Unknown" || ast.encoding?.length !== 1) return null;
+  const link = ast.encoding[0];
+  const decode = link?.transformation?.decode;
+  const encode = link?.transformation?.encode;
+  if (decode?._tag !== "Transform" || encode?._tag !== "Transform") return null;
+  if (declarationRepresentation(link.to) !== "effect/schema/Json") return null;
+  const decodeSource = decode.transform?.toString() ?? "";
+  const encodeSource = encode.transform?.toString() ?? "";
+  return decodeSource.includes("isJsonError(input) ? decodeJsonError(input) : input")
+    && encodeSource.includes("encodeJsonError")
+    ? "defect"
+    : null;
+}
+
 function knownTransformKind(ast) {
   if (ast.encoding?.length !== 1) return null;
   return knownTransformations.get(ast.encoding[0]?.transformation) ?? null;
+}
+
+function stripUndefinedFromOptional(ast) {
+  if (ast._tag !== "Union") return { ...ast, encoding: [] };
+  const types = (ast.types ?? []).filter((member) => member._tag !== "Undefined");
+  if (types.length === 1) return types[0];
+  return { ...ast, types, encoding: [] };
+}
+
+const decodingDefaultCache = new WeakMap();
+function decodingDefaultInfo(ast) {
+  if (!ast || typeof ast !== "object") return null;
+  if (decodingDefaultCache.has(ast)) return decodingDefaultCache.get(ast);
+  let result = null;
+  if (ast.encoding?.length === 1) {
+    const transformation = ast.encoding[0]?.transformation;
+    const decode = transformation?.decode;
+    const encode = transformation?.encode;
+    const source = decode?.transform?.toString() ?? "";
+    if (
+      decode?._tag === "TransformOptionalEffect"
+      && encode?._tag === "Passthrough"
+      && source.includes("Option.filter(o, Predicate.isNotUndefined)")
+      && source.includes("Effect.mapEager(defaultValue, Option.some)")
+    ) {
+      try {
+        const first = Effect.runSync(decode.transform(Option.none()));
+        const second = Effect.runSync(decode.transform(Option.none()));
+        if (first?._tag === "Some" && second?._tag === "Some") {
+          const firstValue = wire(first.value);
+          const secondValue = wire(second.value);
+          if (
+            wellFormed(firstValue)
+            && stableJson(firstValue) === stableJson(secondValue)
+            && stableJson(firstValue) !== undefined
+          ) {
+            result = {
+              core: stripUndefinedFromOptional(ast),
+              value: firstValue,
+              text: stableJson(firstValue),
+            };
+          }
+        }
+      } catch {
+        result = null;
+      }
+    }
+  }
+  decodingDefaultCache.set(ast, result);
+  return result;
 }
 
 function constructorWireTarget(ast) {
@@ -411,7 +527,14 @@ function analyzeNode(ast, rootAst) {
     return analyzeNode(wireTarget, rootAst);
   }
 
-  if (ast.encoding?.length && !(ast._tag === "String" && knownTransformKind(ast))) {
+  const decodingDefault = decodingDefaultInfo(ast);
+  if (decodingDefault) return analyzeNode(decodingDefault.core, rootAst);
+
+  if (
+    ast.encoding?.length
+    && !(ast._tag === "String" && knownTransformKind(ast))
+    && !defectTransformKind(ast)
+  ) {
     const decode = ast.encoding[0]?.transformation?.decode?._tag ?? "?";
     const encode = ast.encoding[0]?.transformation?.encode?._tag ?? "?";
     return fail(`encoding:${decode}/${encode}`);
@@ -480,8 +603,17 @@ function analyzeNode(ast, rootAst) {
       }
       return { ok: true, reason: "union", deps };
     }
-    case "Suspend":
-      return fail("suspend");
+    case "Suspend": {
+      let inner = null;
+      try {
+        inner = ast.thunk();
+      } catch {
+        return fail("suspend");
+      }
+      if (inner === rootAst) return { ok: true, reason: "recursive", deps };
+      const result = child(inner);
+      return result.ok ? { ok: true, reason: "suspend", deps } : { ...result, deps: [...result.deps, ...deps] };
+    }
     case "TemplateLiteral":
       return fail("tag:TemplateLiteral");
     default:
@@ -493,7 +625,7 @@ const supportCache = new Map();
 function supportExport(entry, stack = []) {
   const canonical = canonicalOf.get(entry) ?? entry;
   if (supportCache.has(canonical.key)) return supportCache.get(canonical.key);
-  if (stack.includes(canonical.key)) return { ok: false, reason: "recursive-reference", deps: [] };
+  if (stack.includes(canonical.key)) return { ok: true, reason: "recursive-reference", deps: [] };
   const local = analyzeNode(canonical.ast, canonical.ast);
   if (!local.ok) {
     supportCache.set(canonical.key, local);
@@ -575,6 +707,8 @@ function sampleString(ast, variant) {
         valid = false;
       }
       if (id === "effect/schema/isTrimmed" && candidate.trim() !== candidate) valid = false;
+      const excludedTypenames = otherTypenameExclusions(check);
+      if (excludedTypenames?.includes(candidate)) valid = false;
     }
     if (valid) return candidate;
   }
@@ -609,6 +743,10 @@ function sampleFieldType(ast, variant, depth) {
 }
 
 function splitOptional(ast) {
+  const decodingDefault = decodingDefaultInfo(ast);
+  if (decodingDefault) {
+    return { mode: "decodingDefault", core: decodingDefault.core, defaultText: decodingDefault.text };
+  }
   const optional = ast.context?.isOptional === true;
   const optionInner = nullOrOptionInner(ast);
   if (optionInner) {
@@ -649,6 +787,8 @@ function sampleNode(ast, variant = 0, depth = 0) {
     const wireTarget = constructorWireTarget(ast);
     if (wireTarget) return sampleNode(wireTarget, variant, depth + 1);
   }
+  const decodingDefault = decodingDefaultInfo(ast);
+  if (decodingDefault) return sampleNode(decodingDefault.core, variant, depth + 1);
   switch (ast._tag) {
     case "String":
       return sampleString(ast, variant);
@@ -687,6 +827,8 @@ function sampleNode(ast, variant = 0, depth = 0) {
       }
       return object;
     }
+    case "Suspend":
+      return sampleNode(ast.thunk(), variant, depth + 1);
     case "Union": {
       const nonNullish = ast.types.filter((member) => member._tag !== "Null" && member._tag !== "Undefined");
       const choices = nonNullish.length > 0 ? nonNullish : ast.types;
@@ -812,8 +954,12 @@ function invalidVectors(entry) {
 const supportedMatched = entries.filter((entry) => entry.matched && supportExport(entry).ok);
 const sampleEntries = [];
 const skippedByReason = new Map();
+const skippedExamples = new Map();
 const skip = (entry, reason) => {
   skippedByReason.set(reason, (skippedByReason.get(reason) ?? 0) + 1);
+  if (!skippedExamples.has(reason)) skippedExamples.set(reason, []);
+  const examples = skippedExamples.get(reason);
+  if (examples.length < 8) examples.push(entry.key);
 };
 for (const entry of entries.filter((entry) => entry.matched)) {
   const support = supportExport(entry);
@@ -963,6 +1109,9 @@ function primitiveTypeUse(ast) {
 
 function typeUse(ast, suggestedName, state) {
   if (manualTypes.has(ast)) return manualTypes.get(ast);
+  if (defectTransformKind(ast)) return "t3_contracts::js::DefectJson";
+  const decodingDefault = decodingDefaultInfo(ast);
+  if (decodingDefault) return typeUse(decodingDefault.core, suggestedName, state);
   const primitive = primitiveTypeUse(ast);
   if (primitive) return primitive;
   if (canonicalByAst.has(ast)) return rustTypePath(canonicalByAst.get(ast));
@@ -990,6 +1139,9 @@ function typeUse(ast, suggestedName, state) {
   if (ast._tag === "Arrays" && (ast.elements?.length ?? 0) === 0 && (ast.checks?.length ?? 0) === 0) {
     return `Vec<${typeUse(ast.rest[0], `${suggestedName}Item`, state)}>`;
   }
+  if (ast._tag === "Suspend") {
+    return `Box<${typeUse(ast.thunk(), `${suggestedName}Nested`, state)}>`;
+  }
   return namedType(ast, suggestedName, state);
 }
 
@@ -1010,12 +1162,16 @@ function fieldPlan(ast) {
 
 function serdeTypeForField(plan, suggestedName, state) {
   const inner = typeUse(plan.core, suggestedName, state);
+  if (plan.mode === "decodingDefault") return inner;
   if (plan.mode === "nullableOptional") return `t3_contracts::forward_compat::NullableOptional<${inner}>`;
   if (plan.mode === "optionalKey" || plan.mode === "requiredNullable") return `Option<${inner}>`;
   return inner;
 }
 
 function fieldAttributes(plan) {
+  if (plan.mode === "decodingDefault") {
+    return [`#[serde(default = ${rustString(plan.defaultFunction)})]`];
+  }
   if (plan.mode === "nullableOptional") {
     return [
       "#[serde(default, skip_serializing_if = \"t3_contracts::forward_compat::NullableOptional::is_absent\")]",
@@ -1037,16 +1193,31 @@ function emitStructFields(properties, state, parentName, includePub = true, skip
   for (const property of properties) {
     if (skipNames.has(property.name)) continue;
     const plan = fieldPlan(property.type);
+    const ident = rustFieldIdent(property.name);
+    if (plan.mode === "decodingDefault") {
+      plan.defaultFunction = `generated_default_${rustFieldIdent(parentName)}_${ident}`;
+    }
     const type = serdeTypeForField(plan, `${parentName}${rustTypeIdent(property.name, "Field")}`, state);
     fields.push({
       wireName: property.name,
-      ident: rustFieldIdent(property.name),
+      ident,
       type,
       plan,
       attributes: fieldAttributes(plan),
       property,
       includePub,
     });
+  }
+  const usedIdents = new Set();
+  for (const field of fields) {
+    if (!usedIdents.has(field.ident)) {
+      usedIdents.add(field.ident);
+      continue;
+    }
+    let index = 2;
+    while (usedIdents.has(`${field.ident}_${index}`)) index += 1;
+    field.ident = `${field.ident}_${index}`;
+    usedIdents.add(field.ident);
   }
   return fields;
 }
@@ -1064,6 +1235,14 @@ function objectFieldHelper(plan) {
   return "required";
 }
 
+function renderFieldDefaultFunction(field) {
+  if (field.plan.mode !== "decodingDefault") return "";
+  return `fn ${field.plan.defaultFunction}() -> ${field.type} {
+serde_json::from_str(${rustString(field.plan.defaultText)}).expect("generated decoding default must decode")
+}
+`;
+}
+
 function emitObjectDefinition(name, ast, state) {
   const fields = emitStructFields(ast.propertySignatures ?? [], state, name);
   const body = fields.length
@@ -1071,7 +1250,10 @@ function emitObjectDefinition(name, ast, state) {
     : "";
   const decodes = fields.map((field) => {
     const helper = objectFieldHelper(field.plan);
-    return `let ${field.ident} = generated_object_field!(&mut object, ${rustString(field.wireName)}, ${helper})?;`;
+    const helperArguments = field.plan.mode === "decodingDefault"
+      ? `decoding_default, ${rustString(field.plan.defaultText)}`
+      : helper;
+    return `let ${field.ident} = generated_object_field!(&mut object, ${rustString(field.wireName)}, ${helperArguments})?;`;
   }).join("\n");
   const initializers = fields.map((field) => `${field.ident},`).join("\n");
   const objectBinding = fields.length === 0 ? "_object" : "mut object";
@@ -1092,6 +1274,7 @@ ${initializers}
 })
 }
 }
+
 `;
 }
 
@@ -1175,6 +1358,18 @@ function validationLines(ast, valueExpr, errorPrefix) {
       const op = id === "effect/schema/isMaxLength" ? "<=" : ">=";
       const amount = payload.maxLength ?? payload.minLength;
       pushCheck(`${valueExpr}.len() ${op} ${amount}`, `${errorPrefix}: invalid length`);
+    } else if (check?._tag === "FilterGroup") {
+      lines.push(...validationLines({ ...ast, checks: check.checks ?? [] }, valueExpr, errorPrefix));
+    } else if (lenientGraphqlEnumCheck(check)) {
+      // Lenient GraphQL result enums accept every string by design.
+    } else {
+      const excludedTypenames = otherTypenameExclusions(check);
+      if (excludedTypenames) {
+        const condition = excludedTypenames.length === 0
+          ? "true"
+          : `!matches!(${valueExpr}.as_str(), ${excludedTypenames.map((value) => rustString(value)).join(" | ")})`;
+        pushCheck(condition, `${errorPrefix}: excluded __typename`);
+      }
     }
   }
   return lines;
@@ -1305,7 +1500,7 @@ function emitTaggedUnionDefinition(name, ast, state, info) {
     return `${rustString(literal)} => {\n${decodes}\nOk(Self::${variant} { ${initializers} })\n},`;
   }).join("\n");
   const defaultTagSetup = defaultTag === null ? "" : `let default_tag_was_injected = !object.contains_key(${rustString(info.key)});\n`;
-  return `#[derive(Debug, Clone, PartialEq)]\npub enum ${name} {\n${publicVariants}\n}\n\n#[derive(serde::Deserialize)]\n#[serde(tag = ${rustString(info.key)})]\nenum ${name}Wire {\n${wireVariants}\n}\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\n${rawInput}\nlet wire: ${name}Wire = serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;\nOk(match wire {\n${conversions.join("\n")}\n})\n}\n}\n\nimpl serde::Serialize for ${name} {\nfn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>\nwhere\nS: serde::Serializer,\n{\nuse serde::ser::SerializeMap as _;\nlet mut object = serializer.serialize_map(None)?;\nmatch self {\n${serializeArms.join("\n")}\n}\nobject.end()\n}\n}\n`;
+  return `#[derive(Debug, Clone, PartialEq)]\npub enum ${name} {\n${publicVariants}\n}\n\n#[derive(serde::Deserialize)]\n#[serde(tag = ${rustString(info.key)})]\nenum ${name}Wire {\n${wireVariants}\n}\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\n${rawInput}\nlet wire: ${name}Wire = serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;\nOk(match wire {\n${conversions.join("\n")}\n})\n}\n}\n\nimpl serde::Serialize for ${name} {\nfn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>\nwhere\nS: serde::Serializer,\n{\nuse serde::ser::SerializeMap as _;\nlet mut object = serializer.serialize_map(None)?;\nmatch self {\n${serializeArms.join("\n")}\n}\nobject.end()\n}\n}\n\n${variantFields.flatMap(({ fields }) => fields.map((field) => renderFieldDefaultFunction(field))).filter(Boolean).join("\n")}\n`;
 }
 
 function emitLiteralUnionDefinition(name, ast) {
@@ -1333,6 +1528,9 @@ function emitUntaggedUnionDefinition(name, ast, state) {
 
 function emitDefinition(name, inputAst, state) {
   const ast = structuralWireAst(inputAst);
+  if (defectTransformKind(ast)) return `pub type ${name} = t3_contracts::js::DefectJson;\n`;
+  const decodingDefault = decodingDefaultInfo(ast);
+  if (decodingDefault) return emitDefinition(name, decodingDefault.core, state);
   if (ast._tag === "Objects") {
     if ((ast.indexSignatures?.length ?? 0) === 1 && (ast.propertySignatures?.length ?? 0) === 0) {
       return `pub type ${name} = t3_contracts::forward_compat::JsRecord<${typeUse(ast.indexSignatures[0].type, `${name}Value`, state)}>;\n`;
@@ -1351,6 +1549,7 @@ function emitDefinition(name, inputAst, state) {
   if (ast._tag === "Null" || ast._tag === "Undefined") return `pub type ${name} = ();\n`;
   if (ast._tag === "Unknown" || ast._tag === "Any") return `pub type ${name} = serde_json::Value;\n`;
   if (ast._tag === "Literal") return emitLiteralDefinition(name, ast.literal);
+  if (ast._tag === "Suspend") return `pub type ${name} = Box<${typeUse(ast.thunk(), `${name}Nested`, state)}>;\n`;
   if (ast._tag === "Arrays") {
     if ((ast.checks?.length ?? 0) === 0) {
       return `pub type ${name} = Vec<${typeUse(ast.rest[0], `${name}Item`, state)}>;\n`;
@@ -1439,6 +1638,11 @@ macro_rules! generated_object_field {
   ($object:expr, $key:expr, nullable_optional) => {
     t3_contracts::forward_compat::object_guard::nullable_optional::<_, D::Error>($object, $key)
   };
+  ($object:expr, $key:expr, decoding_default, $default:expr) => {
+    t3_contracts::forward_compat::object_guard::decoding_default::<_, D::Error>(
+      $object, $key, $default,
+    )
+  };
 }
 
 `;
@@ -1512,6 +1716,15 @@ console.log(`generated Rust modules        ${emittedModules.length}`);
 console.log(`golden vectors                valid ${sampleEntries.reduce((sum, entry) => sum + entry.valid.length, 0)}, invalid ${sampleEntries.reduce((sum, entry) => sum + entry.invalid.length, 0)}`);
 console.log(`golden size                   ${goldenBytes} bytes`);
 console.log(`skipped                       ${Object.entries(skipped).map(([reason, count]) => `${reason}=${count}`).join(", ") || "none"}`);
+if (process.env.DEBUG_SKIPS) {
+  for (const [reason, examples] of [...skippedExamples.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    console.log(`skip-examples ${reason}: ${examples.join(", ")}`);
+  }
+}
+if (importFailures.length > 0) {
+  console.log(`import failures                 ${importFailures.length}`);
+  for (const failure of importFailures) console.log(`import-failure ${failure.source}: ${failure.error}`);
+}
 console.log(`wrote ${NodePath.join(GENERATED_RUST, "mod.rs")}`);
 console.log(`wrote ${GENERATED_TEST}`);
 console.log(`wrote ${NodePath.join(GOLDEN, GOLDEN_RELATIVE)}`);

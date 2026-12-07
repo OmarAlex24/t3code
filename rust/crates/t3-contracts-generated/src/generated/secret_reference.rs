@@ -21,7 +21,7 @@ impl<'de> serde::Deserialize<'de> for SecretProviderSlug {
                 "SecretProviderSlug: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_19(&value)) {
+        if !(crate::generated::generated_pattern_21(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "SecretProviderSlug: pattern mismatch",
             ));
@@ -74,7 +74,7 @@ impl<'de> serde::Deserialize<'de> for SecretReferencePath {
                 "SecretReferencePath: length above 1024",
             ));
         }
-        if !(crate::generated::generated_pattern_20(&value)) {
+        if !(crate::generated::generated_pattern_22(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "SecretReferencePath: pattern mismatch",
             ));

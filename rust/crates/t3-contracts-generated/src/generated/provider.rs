@@ -374,6 +374,66 @@ impl<'de> serde::Deserialize<'de> for ProviderMcpSignInStartResult {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProviderUploadFeedbackErrorTag;
+
+impl serde::Serialize for ProviderUploadFeedbackErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ProviderUploadFeedbackError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderUploadFeedbackErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ProviderUploadFeedbackError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ProviderUploadFeedbackError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderUploadFeedbackError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::provider::ProviderUploadFeedbackErrorTag,
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderUploadFeedbackError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            thread_id,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ProviderUploadFeedbackInput {
     #[serde(rename = "threadId")]

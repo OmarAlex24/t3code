@@ -311,6 +311,96 @@ pub enum PullRequestBaseComparison {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestChangeBreakdownValueCode {
+    #[serde(rename = "additions")]
+    pub additions: t3_contracts::base::NonNegativeInt,
+    #[serde(rename = "deletions")]
+    pub deletions: t3_contracts::base::NonNegativeInt,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestChangeBreakdownValueCode {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let additions = generated_object_field!(&mut object, "additions", required)?;
+        let deletions = generated_object_field!(&mut object, "deletions", required)?;
+        Ok(Self {
+            additions,
+            deletions,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestChangeBreakdownValueDocs {
+    #[serde(rename = "additions")]
+    pub additions: t3_contracts::base::NonNegativeInt,
+    #[serde(rename = "deletions")]
+    pub deletions: t3_contracts::base::NonNegativeInt,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestChangeBreakdownValueDocs {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let additions = generated_object_field!(&mut object, "additions", required)?;
+        let deletions = generated_object_field!(&mut object, "deletions", required)?;
+        Ok(Self {
+            additions,
+            deletions,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestChangeBreakdownValue {
+    #[serde(rename = "code")]
+    pub code: crate::generated::pull_request::PullRequestChangeBreakdownValueCode,
+    #[serde(rename = "tests")]
+    pub tests: crate::generated::pull_request::PullRequestChangeBreakdownValueCode,
+    #[serde(rename = "mocks")]
+    pub mocks: crate::generated::pull_request::PullRequestChangeBreakdownValueCode,
+    #[serde(rename = "generated")]
+    pub generated: crate::generated::pull_request::PullRequestChangeBreakdownValueCode,
+    #[serde(default = "generated_default_pull_request_change_breakdown_value_docs")]
+    #[serde(rename = "docs")]
+    pub docs: crate::generated::pull_request::PullRequestChangeBreakdownValueDocs,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestChangeBreakdownValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let code = generated_object_field!(&mut object, "code", required)?;
+        let tests = generated_object_field!(&mut object, "tests", required)?;
+        let mocks = generated_object_field!(&mut object, "mocks", required)?;
+        let generated = generated_object_field!(&mut object, "generated", required)?;
+        let docs = generated_object_field!(
+            &mut object,
+            "docs",
+            decoding_default,
+            "{\"additions\":0,\"deletions\":0}"
+        )?;
+        Ok(Self {
+            code,
+            tests,
+            mocks,
+            generated,
+            docs,
+        })
+    }
+}
+
+pub type PullRequestChangeBreakdown =
+    Option<crate::generated::pull_request::PullRequestChangeBreakdownValue>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PullRequestCheck {
     #[serde(rename = "name")]
     pub name: t3_contracts::base::TrimmedNonEmptyString,
@@ -359,25 +449,6 @@ impl<'de> serde::Deserialize<'de> for PullRequestCheck {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
-#[serde(transparent)]
-pub struct PullRequestChecksObservedAt(t3_contracts::js::JsNumber);
-
-impl<'de> serde::Deserialize<'de> for PullRequestChecksObservedAt {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
-        if !(value.0.is_finite()) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "PullRequestChecksObservedAt: not finite",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PullRequestChecks {
     #[serde(
@@ -386,7 +457,7 @@ pub struct PullRequestChecks {
     )]
     #[serde(rename = "observedAt")]
     pub observed_at: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::pull_request::PullRequestChecksObservedAt,
+        crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     >,
     #[serde(rename = "state")]
     pub state: crate::generated::pull_request::PullRequestState,
@@ -1194,6 +1265,39 @@ pub enum PullRequestFilterOptionKind {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestFilterOptions {
+    #[serde(rename = "labels")]
+    pub labels: Vec<crate::generated::pull_request::PullRequestLabel>,
+    #[serde(rename = "authors")]
+    pub authors: Vec<crate::generated::pull_request::PullRequestActor>,
+    #[serde(default = "generated_default_pull_request_filter_options_references")]
+    #[serde(rename = "references")]
+    pub references: Vec<crate::generated::pull_request::PullRequestReferenceCandidate>,
+    #[serde(rename = "truncated")]
+    pub truncated: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestFilterOptions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let labels = generated_object_field!(&mut object, "labels", required)?;
+        let authors = generated_object_field!(&mut object, "authors", required)?;
+        let references =
+            generated_object_field!(&mut object, "references", decoding_default, "[]")?;
+        let truncated = generated_object_field!(&mut object, "truncated", required)?;
+        Ok(Self {
+            labels,
+            authors,
+            references,
+            truncated,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(transparent)]
 pub struct PullRequestFilterOptionsInputProjectIds(Vec<t3_contracts::base::TrimmedNonEmptyString>);
 
@@ -1649,7 +1753,7 @@ pub struct PullRequestListEntry {
     )]
     #[serde(rename = "observedAt")]
     pub observed_at: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::pull_request::PullRequestChecksObservedAt,
+        crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     >,
     #[serde(rename = "viewerReviewRequested")]
     pub viewer_review_requested: bool,
@@ -2236,7 +2340,7 @@ pub struct PullRequestPreview {
     )]
     #[serde(rename = "observedAt")]
     pub observed_at: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::pull_request::PullRequestChecksObservedAt,
+        crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     >,
 }
 
@@ -3622,7 +3726,7 @@ pub struct PullRequestSummary {
     )]
     #[serde(rename = "observedAt")]
     pub observed_at: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::pull_request::PullRequestChecksObservedAt,
+        crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     >,
     #[serde(
         default,

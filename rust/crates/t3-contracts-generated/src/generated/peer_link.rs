@@ -352,6 +352,102 @@ impl<'de> serde::Deserialize<'de> for PeerLinkCreateInput {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PeerLinkErrorTag;
+
+impl serde::Serialize for PeerLinkErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PeerLinkError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PeerLinkErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PeerLinkError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PeerLinkError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PeerLinkErrorReason {
+    #[serde(rename = "unreachable")]
+    Unreachable,
+    #[serde(rename = "not_a_t3_environment")]
+    NotAT3Environment,
+    #[serde(rename = "incompatible")]
+    Incompatible,
+    #[serde(rename = "self")]
+    SelfValue,
+    #[serde(rename = "pairing_rejected")]
+    PairingRejected,
+    #[serde(rename = "expired")]
+    Expired,
+    #[serde(rename = "unknown_link")]
+    UnknownLink,
+    #[serde(rename = "storage")]
+    Storage,
+    #[serde(rename = "disabled")]
+    Disabled,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PeerLinkError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::peer_link::PeerLinkErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::peer_link::PeerLinkErrorReason,
+    #[serde(rename = "message")]
+    pub message: String,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "answeredAs")]
+    pub answered_as: Option<String>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: Option<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PeerLinkError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let answered_as = generated_object_field!(&mut object, "answeredAs", optional_key)?;
+        let cause = generated_object_field!(&mut object, "cause", optional_key)?;
+        Ok(Self {
+            tag,
+            reason,
+            message,
+            answered_as,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PeerLinkLinkPairingInput {
     #[serde(rename = "environmentId")]
@@ -440,6 +536,63 @@ impl<'de> serde::Deserialize<'de> for PeerLinkRemoveResult {
             removed,
             ended_there,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PeerLinkRequestErrorTag;
+
+impl serde::Serialize for PeerLinkRequestErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PeerLinkRequestError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PeerLinkRequestErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PeerLinkRequestError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PeerLinkRequestError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PeerLinkRequestError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::peer_link::PeerLinkRequestErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::peer_link::PeerLinkRequestFailureReason,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: Option<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PeerLinkRequestError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let cause = generated_object_field!(&mut object, "cause", optional_key)?;
+        Ok(Self { tag, reason, cause })
     }
 }
 
@@ -599,6 +752,171 @@ impl<'de> serde::Deserialize<'de> for PeerLinkThreadItemInput {
             thread_id,
             item_id,
             revision,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PeerLinkThreadReadErrorTag;
+
+impl serde::Serialize for PeerLinkThreadReadErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PeerLinkThreadReadError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PeerLinkThreadReadErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PeerLinkThreadReadError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PeerLinkThreadReadError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PeerLinkThreadReadErrorReason {
+    #[serde(rename = "disabled")]
+    Disabled,
+    #[serde(rename = "unknown_link")]
+    UnknownLink,
+    #[serde(rename = "expired")]
+    Expired,
+    #[serde(rename = "rejected")]
+    Rejected,
+    #[serde(rename = "unreachable")]
+    Unreachable,
+    #[serde(rename = "thread_not_found")]
+    ThreadNotFound,
+    #[serde(rename = "incompatible")]
+    Incompatible,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PeerLinkThreadReadError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::peer_link::PeerLinkThreadReadErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::peer_link::PeerLinkThreadReadErrorReason,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "label")]
+    pub label: Option<String>,
+    #[serde(rename = "message")]
+    pub message: String,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: Option<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PeerLinkThreadReadError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let label = generated_object_field!(&mut object, "label", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", optional_key)?;
+        Ok(Self {
+            tag,
+            reason,
+            label,
+            message,
+            cause,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ThreadHandoffErrorTag;
+
+impl serde::Serialize for ThreadHandoffErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ThreadHandoffError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ThreadHandoffErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ThreadHandoffError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ThreadHandoffError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ThreadHandoffErrorReason {
+    #[serde(rename = "not_found")]
+    NotFound,
+    #[serde(rename = "refused")]
+    Refused,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "project_required")]
+    ProjectRequired,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ThreadHandoffError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::peer_link::ThreadHandoffErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::peer_link::ThreadHandoffErrorReason,
+    #[serde(rename = "message")]
+    pub message: String,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: Option<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ThreadHandoffError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let cause = generated_object_field!(&mut object, "cause", optional_key)?;
+        Ok(Self {
+            tag,
+            reason,
+            message,
+            cause,
         })
     }
 }

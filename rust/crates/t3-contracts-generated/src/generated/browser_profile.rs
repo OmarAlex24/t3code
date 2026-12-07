@@ -44,7 +44,7 @@ impl<'de> serde::Deserialize<'de> for BrowserProfileId {
                 "BrowserProfileId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_2(&value)) {
+        if !(crate::generated::generated_pattern_4(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "BrowserProfileId: pattern mismatch",
             ));

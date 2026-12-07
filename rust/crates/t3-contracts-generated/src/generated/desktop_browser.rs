@@ -10,25 +10,6 @@ pub enum DesktopBrowserCommandPointerPhase {
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 #[serde(transparent)]
-pub struct DesktopBrowserCommandPointerX(t3_contracts::js::JsNumber);
-
-impl<'de> serde::Deserialize<'de> for DesktopBrowserCommandPointerX {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
-        if !(value.0.is_finite()) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "DesktopBrowserCommandPointerX: not finite",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
-#[serde(transparent)]
 pub struct DesktopBrowserCommandViewerSizeSizeWidth(t3_contracts::js::JsNumber);
 
 impl<'de> serde::Deserialize<'de> for DesktopBrowserCommandViewerSizeSizeWidth {
@@ -81,8 +62,8 @@ pub enum DesktopBrowserCommand {
         thread_id: t3_contracts::base::TrimmedNonEmptyString,
         tab_id: t3_contracts::base::TrimmedNonEmptyString,
         phase: crate::generated::desktop_browser::DesktopBrowserCommandPointerPhase,
-        x: crate::generated::desktop_browser::DesktopBrowserCommandPointerX,
-        y: crate::generated::desktop_browser::DesktopBrowserCommandPointerX,
+        x: crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
+        y: crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     },
     ViewerSize {
         thread_id: t3_contracts::base::TrimmedNonEmptyString,
@@ -123,9 +104,9 @@ enum DesktopBrowserCommandWire {
         #[serde(rename = "phase")]
         phase: crate::generated::desktop_browser::DesktopBrowserCommandPointerPhase,
         #[serde(rename = "x")]
-        x: crate::generated::desktop_browser::DesktopBrowserCommandPointerX,
+        x: crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
         #[serde(rename = "y")]
-        y: crate::generated::desktop_browser::DesktopBrowserCommandPointerX,
+        y: crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     },
     #[serde(rename = "viewerSize")]
     ViewerSize {

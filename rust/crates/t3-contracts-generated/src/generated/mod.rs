@@ -16,6 +16,11 @@ macro_rules! generated_object_field {
     ($object:expr, $key:expr, nullable_optional) => {
         t3_contracts::forward_compat::object_guard::nullable_optional::<_, D::Error>($object, $key)
     };
+    ($object:expr, $key:expr, decoding_default, $default:expr) => {
+        t3_contracts::forward_compat::object_guard::decoding_default::<_, D::Error>(
+            $object, $key, $default,
+        )
+    };
 }
 
 pub mod acp_registry;
@@ -23,6 +28,176 @@ pub mod agent_feedback;
 pub mod agent_sessions;
 pub mod agent_tools;
 pub mod application_event;
+pub mod apps_server_src_auth_environment_auth;
+pub mod apps_server_src_auth_mcp_oauth;
+pub mod apps_server_src_auth_pairing_grant_store;
+pub mod apps_server_src_auth_server_secret_store;
+pub mod apps_server_src_auth_session_store;
+pub mod apps_server_src_bootstrap;
+pub mod apps_server_src_checkpointing_errors;
+pub mod apps_server_src_cli_app;
+pub mod apps_server_src_cli_browser;
+pub mod apps_server_src_cli_environment;
+pub mod apps_server_src_cli_install;
+pub mod apps_server_src_cli_pair;
+pub mod apps_server_src_cli_project;
+pub mod apps_server_src_cli_running_server;
+pub mod apps_server_src_cli_theme;
+pub mod apps_server_src_cli_thread;
+pub mod apps_server_src_cli_triage;
+pub mod apps_server_src_cli_uninstall;
+pub mod apps_server_src_cli_update;
+pub mod apps_server_src_cloud_boot_service;
+pub mod apps_server_src_cloud_cli_token_manager;
+pub mod apps_server_src_cloud_cloud_link;
+pub mod apps_server_src_cloud_config;
+pub mod apps_server_src_cloud_pinned_runtime;
+pub mod apps_server_src_cloud_relay_response;
+pub mod apps_server_src_cloud_service_launcher_client;
+pub mod apps_server_src_cloud_service_protection;
+pub mod apps_server_src_config;
+pub mod apps_server_src_device_device_host;
+pub mod apps_server_src_device_device_service;
+pub mod apps_server_src_device_device_toolchain;
+pub mod apps_server_src_device_expo_api;
+pub mod apps_server_src_device_expo_api_graphql;
+pub mod apps_server_src_device_ssh_device_host;
+pub mod apps_server_src_diagnostics_process_diagnostics;
+pub mod apps_server_src_diagnostics_trace_diagnostics;
+pub mod apps_server_src_environment_server_environment;
+pub mod apps_server_src_environment_server_environment_label;
+pub mod apps_server_src_environment_theme;
+pub mod apps_server_src_feedback_feedback_report;
+pub mod apps_server_src_feedback_feedback_service;
+pub mod apps_server_src_git_git_manager;
+pub mod apps_server_src_guest_guest_share_service;
+pub mod apps_server_src_html_render_headless_chrome;
+pub mod apps_server_src_html_render_html_render;
+pub mod apps_server_src_mcp_acp_mcp_stdio_bridge;
+pub mod apps_server_src_mcp_apps_mcp_app_model_context;
+pub mod apps_server_src_mcp_mcp_client_oauth;
+pub mod apps_server_src_mcp_mcp_http_server;
+pub mod apps_server_src_mcp_mcp_webhook_transport;
+pub mod apps_server_src_mcp_toolkits_attachment_input;
+pub mod apps_server_src_mcp_toolkits_issues_tools;
+pub mod apps_server_src_mcp_toolkits_preview_tools;
+pub mod apps_server_src_mcp_toolkits_pull_requests_tools;
+pub mod apps_server_src_orchestration_v2_adapters_acp_adapter_v2_testkit;
+pub mod apps_server_src_orchestration_v2_adapters_claude_adapter_v2;
+pub mod apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit;
+pub mod apps_server_src_orchestration_v2_adapters_codex_adapter_v2_testkit;
+pub mod apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit;
+pub mod apps_server_src_orchestration_v2_adapters_open_code_adapter_v2_testkit;
+pub mod apps_server_src_orchestration_v2_attachment_claims;
+pub mod apps_server_src_orchestration_v2_checkpoint_capture_service;
+pub mod apps_server_src_orchestration_v2_checkpoint_rollback_service;
+pub mod apps_server_src_orchestration_v2_checkpoint_service;
+pub mod apps_server_src_orchestration_v2_command_policy;
+pub mod apps_server_src_orchestration_v2_command_receipt_store;
+pub mod apps_server_src_orchestration_v2_context_handoff_delivery;
+pub mod apps_server_src_orchestration_v2_context_handoff_service;
+pub mod apps_server_src_orchestration_v2_effect_outbox;
+pub mod apps_server_src_orchestration_v2_effect_worker;
+pub mod apps_server_src_orchestration_v2_event_sink;
+pub mod apps_server_src_orchestration_v2_event_store;
+pub mod apps_server_src_orchestration_v2_legacy_legacy_v1_thread_importer;
+pub mod apps_server_src_orchestration_v2_live_stream_budget;
+pub mod apps_server_src_orchestration_v2_orchestrator;
+pub mod apps_server_src_orchestration_v2_project_commands;
+pub mod apps_server_src_orchestration_v2_project_store;
+pub mod apps_server_src_orchestration_v2_projection_maintenance;
+pub mod apps_server_src_orchestration_v2_projection_store;
+pub mod apps_server_src_orchestration_v2_provider_adapter_registry;
+pub mod apps_server_src_orchestration_v2_provider_commit_batch;
+pub mod apps_server_src_orchestration_v2_provider_event_ingestor;
+pub mod apps_server_src_orchestration_v2_provider_runtime_recovery_service;
+pub mod apps_server_src_orchestration_v2_provider_session_manager;
+pub mod apps_server_src_orchestration_v2_provider_switch_service;
+pub mod apps_server_src_orchestration_v2_provider_turn_control_service;
+pub mod apps_server_src_orchestration_v2_provider_turn_start_service;
+pub mod apps_server_src_orchestration_v2_resource_cleanup_service;
+pub mod apps_server_src_orchestration_v2_run_execution_service;
+pub mod apps_server_src_orchestration_v2_run_finalization_service;
+pub mod apps_server_src_orchestration_v2_runtime_policy;
+pub mod apps_server_src_orchestration_v2_runtime_request_service;
+pub mod apps_server_src_orchestration_v2_testkit_orchestrator_scenario;
+pub mod apps_server_src_orchestration_v2_testkit_projection_replay;
+pub mod apps_server_src_orchestration_v2_thread_fork_service;
+pub mod apps_server_src_orchestration_v2_thread_history_paging;
+pub mod apps_server_src_orchestration_v2_thread_import_service;
+pub mod apps_server_src_orchestration_v2_thread_launch_service;
+pub mod apps_server_src_orchestration_v2_thread_management_service;
+pub mod apps_server_src_orchestration_v2_thread_search;
+pub mod apps_server_src_orchestration_v2_turn_item_position_store;
+pub mod apps_server_src_peer_handoff_handoff_git;
+pub mod apps_server_src_peer_peer_client_pairing;
+pub mod apps_server_src_persistence_auth_pairing_links;
+pub mod apps_server_src_persistence_auth_sessions;
+pub mod apps_server_src_persistence_database_maintenance;
+pub mod apps_server_src_persistence_errors;
+pub mod apps_server_src_persistence_initialize_v2_database;
+pub mod apps_server_src_persistence_orchestration_command_receipts;
+pub mod apps_server_src_persistence_provider_session_runtime;
+pub mod apps_server_src_persistence_pull_request_files_viewed;
+pub mod apps_server_src_persistence_sqlite;
+pub mod apps_server_src_policy_managed_limits;
+pub mod apps_server_src_preview_preview_browser;
+pub mod apps_server_src_preview_preview_browser_host;
+pub mod apps_server_src_preview_preview_tunnel;
+pub mod apps_server_src_preview_server_browser;
+pub mod apps_server_src_preview_server_browser_page;
+pub mod apps_server_src_preview_session_control;
+pub mod apps_server_src_process_runner;
+pub mod apps_server_src_project_agent_session_json;
+pub mod apps_server_src_project_managed_project_folders;
+pub mod apps_server_src_project_project_favicon_resolver;
+pub mod apps_server_src_project_project_service;
+pub mod apps_server_src_project_project_setup_script_runner;
+pub mod apps_server_src_project_t3_project_file_loader;
+pub mod apps_server_src_project_thread_workspace_service;
+pub mod apps_server_src_provider_antigravity_installation;
+pub mod apps_server_src_provider_antigravity_provider;
+pub mod apps_server_src_provider_codex_chat_gpt_models;
+pub mod apps_server_src_provider_codex_installation;
+pub mod apps_server_src_provider_codex_managed_token_protocol;
+pub mod apps_server_src_provider_drivers_antigravity_skills;
+pub mod apps_server_src_provider_drivers_codex_home_layout;
+pub mod apps_server_src_provider_errors;
+pub mod apps_server_src_provider_event_ndjson_logger;
+pub mod apps_server_src_pull_request_pull_request_target;
+pub mod apps_server_src_pull_request_pull_request_watch_service;
+pub mod apps_server_src_resource_telemetry_desktop_telemetry_receiver;
+pub mod apps_server_src_resource_telemetry_native_telemetry_client;
+pub mod apps_server_src_resource_telemetry_resource_monitor_binary;
+pub mod apps_server_src_resource_telemetry_resource_telemetry;
+pub mod apps_server_src_server_ownership;
+pub mod apps_server_src_server_runtime_startup;
+pub mod apps_server_src_server_runtime_state;
+pub mod apps_server_src_speech_speech_service;
+pub mod apps_server_src_telemetry_identify;
+pub mod apps_server_src_terminal_node_pty_adapter;
+pub mod apps_server_src_text_generation_text_generator_drivers;
+pub mod apps_server_src_usage_codex_usage_history;
+pub mod apps_server_src_vcs_checkout_cloner;
+pub mod apps_server_src_vcs_checkpoint_capture_index;
+pub mod apps_server_src_vcs_git_vcs_driver;
+pub mod apps_server_src_vcs_remove_empty_directory;
+pub mod apps_server_src_vcs_vcs_project_config;
+pub mod apps_server_src_workflows_step_services;
+pub mod apps_server_src_workflows_triggers;
+pub mod apps_server_src_workflows_workflow;
+pub mod apps_server_src_workflows_workflow_agent;
+pub mod apps_server_src_workflows_workflow_agents;
+pub mod apps_server_src_workflows_workflow_forge;
+pub mod apps_server_src_workflows_workflow_runtime;
+pub mod apps_server_src_workflows_workflows;
+pub mod apps_server_src_workspace_known_workspaces;
+pub mod apps_server_src_workspace_restore_missing_worktree;
+pub mod apps_server_src_workspace_task_folders;
+pub mod apps_server_src_workspace_workspace_entries;
+pub mod apps_server_src_workspace_workspace_file_system;
+pub mod apps_server_src_workspace_workspace_paths;
+pub mod apps_server_src_workspace_workspace_search_index;
 pub mod assets;
 pub mod auth;
 pub mod background;
@@ -50,8 +225,125 @@ pub mod managed_policy;
 pub mod mcp_apps;
 pub mod milestones;
 pub mod model;
+pub mod orchestration_dispatch;
 pub mod orchestration_v2;
 pub mod orchestrator_mcp;
+pub mod packages_client_runtime_src_authorization_token_store;
+pub mod packages_client_runtime_src_connection_catalog;
+pub mod packages_client_runtime_src_connection_model;
+pub mod packages_client_runtime_src_connection_pull_request_routing_permissions;
+pub mod packages_client_runtime_src_connection_registry;
+pub mod packages_client_runtime_src_device_screenshot;
+pub mod packages_client_runtime_src_host_pressure_dismissals;
+pub mod packages_client_runtime_src_mcp_apps_host;
+pub mod packages_client_runtime_src_platform_orchestration_cache;
+pub mod packages_client_runtime_src_platform_persistence;
+pub mod packages_client_runtime_src_platform_storage_document;
+pub mod packages_client_runtime_src_platform_thread_triage_outbox_store;
+pub mod packages_client_runtime_src_pull_request_list;
+pub mod packages_client_runtime_src_pull_request_review_drafts;
+pub mod packages_client_runtime_src_relay_managed_relay;
+pub mod packages_client_runtime_src_rpc_http;
+pub mod packages_client_runtime_src_saved_views;
+pub mod packages_client_runtime_src_state_assets;
+pub mod packages_client_runtime_src_state_connect_mcp_approval;
+pub mod packages_client_runtime_src_state_entities;
+pub mod packages_client_runtime_src_state_peer_pairing_code;
+pub mod packages_client_runtime_src_state_project_commands;
+pub mod packages_client_runtime_src_state_pull_request_diff_http;
+pub mod packages_client_runtime_src_state_server;
+pub mod packages_client_runtime_src_state_session;
+pub mod packages_client_runtime_src_state_thread_search;
+pub mod packages_client_runtime_src_state_vcs_action;
+pub mod packages_client_runtime_src_zip_zip_error;
+pub mod packages_effect_acp_src_compat;
+pub mod packages_effect_acp_src_errors;
+pub mod packages_effect_codex_app_server_src_errors;
+pub mod packages_effect_codex_app_server_src_internal_shared;
+pub mod packages_effect_codex_app_server_src_replay;
+pub mod packages_issue_tracker_linear_schema_linear_graphql;
+pub mod packages_issue_tracker_linear_src_server_linear_api_graphql;
+pub mod packages_provider_acp_registry_src_server_acp_registry_support;
+pub mod packages_provider_acp_registry_src_settings;
+pub mod packages_provider_acp_src_server_acp_session_runtime;
+pub mod packages_provider_acp_src_server_mcp_over_acp_bridge;
+pub mod packages_provider_core_src_server_adapter_driver;
+pub mod packages_provider_core_src_server_errors;
+pub mod packages_provider_core_src_server_failure;
+pub mod packages_provider_core_src_server_id_allocator;
+pub mod packages_provider_core_src_server_provider_adapter;
+pub mod packages_provider_core_src_server_snapshot_probe;
+pub mod packages_provider_core_src_server_text_generation_operations;
+pub mod packages_provider_core_src_server_text_generation_policy;
+pub mod packages_provider_cursor_src_server_cursor_agent_sdk;
+pub mod packages_provider_cursor_src_server_cursor_sdk_catalog;
+pub mod packages_provider_muse_src_server_protocol;
+pub mod packages_provider_muse_src_server_sdk;
+pub mod packages_provider_opencode_src_server_open_code_runtime;
+pub mod packages_provider_opencode_src_server_text_generation;
+pub mod packages_provider_opencode_src_server_v2_open_code2_client;
+pub mod packages_provider_pi_src_server_rpc;
+pub mod packages_provider_testing_src_replay_transcript;
+pub mod packages_shared_src_codex_auth_callback;
+pub mod packages_shared_src_codex_auth_handoff;
+pub mod packages_shared_src_dpop;
+pub mod packages_shared_src_dpop_common;
+pub mod packages_shared_src_host_process;
+pub mod packages_shared_src_logging;
+pub mod packages_shared_src_managed_policy_file;
+pub mod packages_shared_src_net;
+pub mod packages_shared_src_node_runtime;
+pub mod packages_shared_src_node_sqlite_client;
+pub mod packages_shared_src_oauth_scope;
+pub mod packages_shared_src_observability;
+pub mod packages_shared_src_preview;
+pub mod packages_shared_src_pty_adapter;
+pub mod packages_shared_src_relay_auth;
+pub mod packages_shared_src_relay_client;
+pub mod packages_shared_src_relay_jwt;
+pub mod packages_shared_src_remote;
+pub mod packages_source_control_azure_devops_src_server_azure_dev_ops_cli;
+pub mod packages_source_control_azure_devops_src_server_azure_dev_ops_pull_request_cli;
+pub mod packages_source_control_bitbucket_src_server_bitbucket_api;
+pub mod packages_source_control_bitbucket_src_server_bitbucket_pull_request_api;
+pub mod packages_source_control_bitbucket_src_server_bitbucket_pull_requests;
+pub mod packages_source_control_core_src_server_issue_tracker;
+pub mod packages_source_control_core_src_server_pull_request_provider;
+pub mod packages_source_control_core_src_server_source_control_rate_limit;
+pub mod packages_source_control_core_src_shared_definition;
+pub mod packages_source_control_cursor_origin_src_server_origin_cli;
+pub mod packages_source_control_cursor_origin_src_server_origin_pull_requests;
+pub mod packages_source_control_forgejo_src_server_forgejo_cli;
+pub mod packages_source_control_forgejo_src_server_forgejo_issue_json;
+pub mod packages_source_control_forgejo_src_server_forgejo_pull_request_json;
+pub mod packages_source_control_forgejo_src_server_forgejo_pull_requests;
+pub mod packages_source_control_forgejo_src_server_forgejo_required_checks;
+pub mod packages_source_control_gitcafe_src_server_git_cafe_api;
+pub mod packages_source_control_gitcafe_src_server_git_cafe_credentials;
+pub mod packages_source_control_gitcafe_src_server_git_cafe_pull_request_json;
+pub mod packages_source_control_github_schema_github_graphql;
+pub mod packages_source_control_github_src_server_git_hub_app_sign_in;
+pub mod packages_source_control_github_src_server_git_hub_credentials;
+pub mod packages_source_control_github_src_server_git_hub_pull_request_api;
+pub mod packages_source_control_github_src_server_git_hub_request_policy;
+pub mod packages_source_control_github_src_server_github_stack_actions;
+pub mod packages_source_control_github_src_server_github_stack_rebase;
+pub mod packages_source_control_github_src_server_issues_graphql;
+pub mod packages_source_control_github_src_server_pull_request_batches_graphql;
+pub mod packages_source_control_github_src_server_pull_request_listings_graphql;
+pub mod packages_source_control_github_src_server_pull_request_mutations_graphql;
+pub mod packages_source_control_github_src_server_pull_request_reads_graphql;
+pub mod packages_source_control_github_src_server_pull_request_reviews_graphql;
+pub mod packages_source_control_github_src_server_source_control_provider_graphql;
+pub mod packages_source_control_github_src_server_stack_actions_graphql;
+pub mod packages_source_control_gitlab_src_server_git_lab_cli;
+pub mod packages_source_control_gitlab_src_server_git_lab_pull_request_cli;
+pub mod packages_source_control_tanstack_source_src_server_tan_stack_source_api;
+pub mod packages_source_control_tanstack_source_src_server_tan_stack_source_credentials;
+pub mod packages_source_control_tanstack_source_src_server_tan_stack_source_json;
+pub mod packages_ssh_src_errors;
+pub mod packages_ssh_src_tunnel;
+pub mod packages_tailscale_src_tailscale;
 pub mod peer_link;
 pub mod preview;
 pub mod preview_automation;
@@ -95,89 +387,103 @@ pub mod worktree_setup;
 
 pub(crate) fn generated_pattern_0(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z0-9][a-z0-9._-]*$").expect("generated regex must compile")
+        regex::Regex::new("(?i-u:^image\\/)").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_1(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-zA-Z][a-zA-Z0-9_-]*$").expect("generated regex must compile")
+        regex::Regex::new("^[a-f0-9]{64}$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_2(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[^\\p{Cc}]+$").expect("generated regex must compile")
+        regex::Regex::new("^[a-z0-9][a-z0-9._-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_3(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("(?i-u:^[a-z0-9_-]+$)").expect("generated regex must compile")
+        regex::Regex::new("^[a-zA-Z][a-zA-Z0-9_-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_4(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z][a-z0-9-]{0,39}$").expect("generated regex must compile")
+        regex::Regex::new("^[^\\p{Cc}]+$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_5(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z][a-z0-9-]*$").expect("generated regex must compile")
+        regex::Regex::new("(?i-u:^[a-z0-9_-]+$)").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_6(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("(?i-u:^data:image\\/png;base64,)").expect("generated regex must compile")
+        regex::Regex::new("^[a-z][a-z0-9-]{0,39}$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_7(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("(?i-u:^[a-f0-9-]+$)").expect("generated regex must compile")
+        regex::Regex::new("^[a-z][a-z0-9-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_8(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z0-9][a-z0-9-]*$").expect("generated regex must compile")
+        regex::Regex::new("(?i-u:^data:image\\/png;base64,)").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_9(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^https:\\/\\/accounts\\.google\\.com\\/(?:v3\\/)?signin\\/continue\\?[^\\s\\p{Cc}\\\\#]+$").expect("generated regex must compile")
+        regex::Regex::new("(?i-u:^[a-f0-9-]+$)").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_10(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("(?i-u:^(?:#[0-9a-f]{3,8}|[a-z]+|(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color)\\([a-z0-9.,%+ /-]+\\))$)").expect("generated regex must compile")
+        regex::Regex::new("^[a-z0-9][a-z0-9-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_11(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z0-9]+(?:-[a-z0-9]+)*$").expect("generated regex must compile")
+        regex::Regex::new("^https:\\/\\/accounts\\.google\\.com\\/(?:v3\\/)?signin\\/continue\\?[^\\s\\p{Cc}\\\\#]+$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_12(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("(?i-u:^(?:#[0-9a-f]{3,8}|[a-z]+|(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color)\\([a-z0-9.,%+ /-]+\\))$)").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_13(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[a-z0-9]+(?:-[a-z0-9]+)*$").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_14(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}\\u200c\\u200d]*$")
             .expect("generated regex must compile")
@@ -185,28 +491,28 @@ pub(crate) fn generated_pattern_12(value: &str) -> bool {
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_13(value: &str) -> bool {
+pub(crate) fn generated_pattern_15(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^[a-zA-Z_][a-zA-Z0-9_]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_14(value: &str) -> bool {
+pub(crate) fn generated_pattern_16(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^[A-Za-z0-9._-]+$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_15(value: &str) -> bool {
+pub(crate) fn generated_pattern_17(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^oaiapp_[A-Za-z0-9_-]+$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_16(value: &str) -> bool {
+pub(crate) fn generated_pattern_18(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
             "^http:\\/\\/(?:127\\.0\\.0\\.1|localhost):[1-9][0-9]{0,4}\\/auth\\/callback$",
@@ -216,14 +522,14 @@ pub(crate) fn generated_pattern_16(value: &str) -> bool {
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_17(value: &str) -> bool {
+pub(crate) fn generated_pattern_19(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("(?i-u:^https?:\\/\\/)").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_18(value: &str) -> bool {
+pub(crate) fn generated_pattern_20(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^(?:[0-9a-f]{40}|[0-9a-f]{64}|HEAD)$")
             .expect("generated regex must compile")
@@ -231,21 +537,21 @@ pub(crate) fn generated_pattern_18(value: &str) -> bool {
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_19(value: &str) -> bool {
+pub(crate) fn generated_pattern_21(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^[a-zA-Z0-9][a-zA-Z0-9_-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_20(value: &str) -> bool {
+pub(crate) fn generated_pattern_22(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^[^\\r\\n]+$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_21(value: &str) -> bool {
+pub(crate) fn generated_pattern_23(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
             .expect("generated regex must compile")
@@ -253,7 +559,7 @@ pub(crate) fn generated_pattern_21(value: &str) -> bool {
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_22(value: &str) -> bool {
+pub(crate) fn generated_pattern_24(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^(?:latest|nightly|[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$")
             .expect("generated regex must compile")
@@ -261,14 +567,14 @@ pub(crate) fn generated_pattern_22(value: &str) -> bool {
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_23(value: &str) -> bool {
+pub(crate) fn generated_pattern_25(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^([01][0-9]|2[0-3]):[0-5][0-9]$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_24(value: &str) -> bool {
+pub(crate) fn generated_pattern_26(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^gpu:[^\\n\\r\\u{2028}\\u{2029}]+")
             .expect("generated regex must compile")
@@ -276,7 +582,7 @@ pub(crate) fn generated_pattern_24(value: &str) -> bool {
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_25(value: &str) -> bool {
+pub(crate) fn generated_pattern_27(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").expect("generated regex must compile")
     });

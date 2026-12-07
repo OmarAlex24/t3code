@@ -525,6 +525,112 @@ impl<'de> serde::Deserialize<'de> for SourceControlProviderDiscoveryItem {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct SourceControlProviderErrorTag;
+
+impl serde::Serialize for SourceControlProviderErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("SourceControlProviderError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SourceControlProviderErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("SourceControlProviderError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"SourceControlProviderError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SourceControlProviderError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::source_control::SourceControlProviderErrorTag,
+    #[serde(rename = "provider")]
+    pub provider: crate::generated::source_control::SourceControlProviderKind,
+    #[serde(rename = "operation")]
+    pub operation: String,
+    #[serde(rename = "cwd")]
+    pub cwd: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "command")]
+    pub command: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "repository")]
+    pub repository: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "reference")]
+    pub reference: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "reason")]
+    pub reason: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::source_control::SourceControlFailureReason,
+    >,
+    #[serde(rename = "detail")]
+    pub detail: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for SourceControlProviderError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let provider = generated_object_field!(&mut object, "provider", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", required)?;
+        let command = generated_object_field!(&mut object, "command", nullable_optional)?;
+        let repository = generated_object_field!(&mut object, "repository", nullable_optional)?;
+        let reference = generated_object_field!(&mut object, "reference", nullable_optional)?;
+        let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            provider,
+            operation,
+            cwd,
+            command,
+            repository,
+            reference,
+            reason,
+            detail,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SourceControlProviderInfo {
     #[serde(rename = "kind")]
@@ -573,7 +679,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlProviderKind {
                 "SourceControlProviderKind: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_5(&value)) {
+        if !(crate::generated::generated_pattern_7(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "SourceControlProviderKind: pattern mismatch",
             ));
@@ -702,6 +808,74 @@ impl<'de> serde::Deserialize<'de> for SourceControlRepositoryCloneUrls {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct SourceControlRepositoryErrorTag;
+
+impl serde::Serialize for SourceControlRepositoryErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("SourceControlRepositoryError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SourceControlRepositoryErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("SourceControlRepositoryError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"SourceControlRepositoryError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SourceControlRepositoryError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::source_control::SourceControlRepositoryErrorTag,
+    #[serde(rename = "provider")]
+    pub provider: crate::generated::source_control::SourceControlProviderKind,
+    #[serde(rename = "operation")]
+    pub operation: String,
+    #[serde(rename = "detail")]
+    pub detail: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for SourceControlRepositoryError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let provider = generated_object_field!(&mut object, "provider", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            provider,
+            operation,
+            detail,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SourceControlRepositoryInfo {
     #[serde(rename = "provider")]
@@ -771,6 +945,78 @@ pub enum SourceControlRepositoryVisibility {
     Private,
     #[serde(rename = "public")]
     Public,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct SourceControlSignInErrorTag;
+
+impl serde::Serialize for SourceControlSignInErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("SourceControlSignInError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SourceControlSignInErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("SourceControlSignInError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"SourceControlSignInError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SourceControlSignInError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::source_control::SourceControlSignInErrorTag,
+    #[serde(rename = "provider")]
+    pub provider: crate::generated::source_control::SourceControlProviderKind,
+    #[serde(rename = "host")]
+    pub host: String,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::source_control::SourceControlSignInFailure,
+    #[serde(rename = "detail")]
+    pub detail: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for SourceControlSignInError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let provider = generated_object_field!(&mut object, "provider", required)?;
+        let host = generated_object_field!(&mut object, "host", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            provider,
+            host,
+            reason,
+            detail,
+            cause,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

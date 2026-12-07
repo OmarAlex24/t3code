@@ -756,6 +756,110 @@ pub enum DeviceAppearance {
     Dark,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct DeviceBootErrorTag;
+
+impl serde::Serialize for DeviceBootErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("DeviceBootError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceBootErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("DeviceBootError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"DeviceBootError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum DeviceBootErrorReason {
+    #[serde(rename = "disk_space")]
+    DiskSpace,
+    #[serde(rename = "timeout")]
+    Timeout,
+    #[serde(rename = "launch_failed")]
+    LaunchFailed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct DeviceBootErrorDiagnostics(String);
+
+impl<'de> serde::Deserialize<'de> for DeviceBootErrorDiagnostics {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 2000) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "DeviceBootErrorDiagnostics: length above 2000",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DeviceBootError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::device::DeviceBootErrorTag,
+    #[serde(rename = "hostId")]
+    pub host_id: crate::generated::device::DeviceHostId,
+    #[serde(rename = "deviceId")]
+    pub device_id: crate::generated::device::DeviceId,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::device::DeviceBootErrorReason,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "diagnostics")]
+    pub diagnostics: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::device::DeviceBootErrorDiagnostics,
+    >,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceBootError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let host_id = generated_object_field!(&mut object, "hostId", required)?;
+        let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let diagnostics = generated_object_field!(&mut object, "diagnostics", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            host_id,
+            device_id,
+            reason,
+            diagnostics,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct DeviceCloseInput {
     #[serde(
@@ -1054,6 +1158,62 @@ impl<'de> serde::Deserialize<'de> for DeviceEasAccountInput {
             host_id,
             access_token,
         })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum DeviceError {
+    DeviceErrorMember1(crate::generated::device::DeviceHostUnavailableError),
+    DeviceErrorMember2(crate::generated::device::DevicePlatformUnavailableError),
+    DeviceErrorMember3(crate::generated::device::DeviceNotFoundError),
+    DeviceErrorMember4(crate::generated::device::DeviceBootError),
+    DeviceErrorMember5(crate::generated::device::DeviceOperationError),
+    DeviceErrorMember6(crate::generated::device::DeviceActionUnavailableError),
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw =
+            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::device::DeviceHostUnavailableError>(raw.get())
+        {
+            return Ok(Self::DeviceErrorMember1(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::device::DevicePlatformUnavailableError,
+        >(raw.get())
+        {
+            return Ok(Self::DeviceErrorMember2(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::device::DeviceNotFoundError>(raw.get())
+        {
+            return Ok(Self::DeviceErrorMember3(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::device::DeviceBootError>(raw.get())
+        {
+            return Ok(Self::DeviceErrorMember4(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::device::DeviceOperationError>(raw.get())
+        {
+            return Ok(Self::DeviceErrorMember5(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::device::DeviceActionUnavailableError,
+        >(raw.get())
+        {
+            return Ok(Self::DeviceErrorMember6(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
     }
 }
 
@@ -1411,6 +1571,78 @@ impl<'de> serde::Deserialize<'de> for DeviceHostSummary {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct DeviceHostUnavailableErrorTag;
+
+impl serde::Serialize for DeviceHostUnavailableErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("DeviceHostUnavailableError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceHostUnavailableErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("DeviceHostUnavailableError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"DeviceHostUnavailableError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DeviceHostUnavailableError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::device::DeviceHostUnavailableErrorTag,
+    #[serde(rename = "hostId")]
+    pub host_id: crate::generated::device::DeviceHostId,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "hostLabel")]
+    pub host_label: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(rename = "reason")]
+    pub reason: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceHostUnavailableError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let host_id = generated_object_field!(&mut object, "hostId", required)?;
+        let host_label = generated_object_field!(&mut object, "hostLabel", nullable_optional)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            host_id,
+            host_label,
+            reason,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct DeviceId(String);
@@ -1582,6 +1814,90 @@ impl<'de> serde::Deserialize<'de> for DeviceOpenInput {
             device_id,
             platform,
             boot,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct DeviceOperationErrorTag;
+
+impl serde::Serialize for DeviceOperationErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("DeviceOperationError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceOperationErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("DeviceOperationError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"DeviceOperationError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum DeviceOperationErrorReason {
+    #[serde(rename = "command_failed")]
+    CommandFailed,
+    #[serde(rename = "request_failed")]
+    RequestFailed,
+    #[serde(rename = "invalid_payload")]
+    InvalidPayload,
+    #[serde(rename = "settings_failed")]
+    SettingsFailed,
+    #[serde(rename = "hub_rejected")]
+    HubRejected,
+    #[serde(rename = "package_manager_missing")]
+    PackageManagerMissing,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DeviceOperationError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::device::DeviceOperationErrorTag,
+    #[serde(rename = "operation")]
+    pub operation: String,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::device::DeviceOperationErrorReason,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "exitCode")]
+    pub exit_code: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::JsNumber>,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceOperationError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let exit_code = generated_object_field!(&mut object, "exitCode", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            operation,
+            reason,
+            exit_code,
+            cause,
         })
     }
 }
@@ -2188,6 +2504,68 @@ impl<'de> serde::Deserialize<'de> for DeviceToolCloseInput {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum DeviceToolError {
+    DeviceToolErrorMember1(crate::generated::device::DeviceToolUnavailableError),
+    DeviceToolErrorMember2(crate::generated::device::DeviceHostUnavailableError),
+    DeviceToolErrorMember3(crate::generated::device::DevicePlatformUnavailableError),
+    DeviceToolErrorMember4(crate::generated::device::DeviceNotFoundError),
+    DeviceToolErrorMember5(crate::generated::device::DeviceBootError),
+    DeviceToolErrorMember6(crate::generated::device::DeviceOperationError),
+    DeviceToolErrorMember7(crate::generated::device::DeviceActionUnavailableError),
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceToolError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw =
+            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::device::DeviceToolUnavailableError>(raw.get())
+        {
+            return Ok(Self::DeviceToolErrorMember1(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::device::DeviceHostUnavailableError>(raw.get())
+        {
+            return Ok(Self::DeviceToolErrorMember2(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::device::DevicePlatformUnavailableError,
+        >(raw.get())
+        {
+            return Ok(Self::DeviceToolErrorMember3(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::device::DeviceNotFoundError>(raw.get())
+        {
+            return Ok(Self::DeviceToolErrorMember4(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::device::DeviceBootError>(raw.get())
+        {
+            return Ok(Self::DeviceToolErrorMember5(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::device::DeviceOperationError>(raw.get())
+        {
+            return Ok(Self::DeviceToolErrorMember6(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::device::DeviceActionUnavailableError,
+        >(raw.get())
+        {
+            return Ok(Self::DeviceToolErrorMember7(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct DeviceToolOpenInputDeviceId(String);
@@ -2497,6 +2875,62 @@ impl<'de> serde::Deserialize<'de> for DeviceToolTargetInput {
         let device_id = generated_object_field!(&mut object, "deviceId", nullable_optional)?;
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
         Ok(Self { device_id, host_id })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct DeviceToolUnavailableErrorTag;
+
+impl serde::Serialize for DeviceToolUnavailableErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("DeviceToolUnavailableError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceToolUnavailableErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("DeviceToolUnavailableError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"DeviceToolUnavailableError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DeviceToolUnavailableError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::device::DeviceToolUnavailableErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceToolUnavailableError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self { tag, reason, cause })
     }
 }
 

@@ -21,7 +21,7 @@ impl<'de> serde::Deserialize<'de> for ProviderDriverKind {
                 "ProviderDriverKind: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_1(&value)) {
+        if !(crate::generated::generated_pattern_3(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ProviderDriverKind: pattern mismatch",
             ));
@@ -51,7 +51,7 @@ impl<'de> serde::Deserialize<'de> for ProviderInstanceEnvironmentVariableName {
                 "ProviderInstanceEnvironmentVariableName: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_13(&value)) {
+        if !(crate::generated::generated_pattern_15(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ProviderInstanceEnvironmentVariableName: pattern mismatch",
             ));

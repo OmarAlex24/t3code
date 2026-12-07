@@ -81,7 +81,7 @@ impl<'de> serde::Deserialize<'de> for RepositoryIdentityProvider {
                 "RepositoryIdentityProvider: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_5(&value)) {
+        if !(crate::generated::generated_pattern_7(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "RepositoryIdentityProvider: pattern mismatch",
             ));

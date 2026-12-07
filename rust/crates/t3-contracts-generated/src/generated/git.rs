@@ -463,6 +463,74 @@ pub enum GitCommandFailureReason {
     TagWouldBeClobbered,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct GitManagerErrorTag;
+
+impl serde::Serialize for GitManagerErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("GitManagerError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for GitManagerErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("GitManagerError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"GitManagerError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct GitManagerError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::git::GitManagerErrorTag,
+    #[serde(rename = "operation")]
+    pub operation: String,
+    #[serde(rename = "cwd")]
+    pub cwd: String,
+    #[serde(rename = "detail")]
+    pub detail: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for GitManagerError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            cwd,
+            detail,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum GitPreparePullRequestThreadInputMode {
     #[serde(rename = "local")]
@@ -507,28 +575,8 @@ impl<'de> serde::Deserialize<'de> for GitPreparePullRequestThreadInput {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct GitPullRequestRefInput {
-    #[serde(rename = "cwd")]
-    pub cwd: t3_contracts::base::NonBlankString,
-    #[serde(rename = "reference")]
-    pub reference: t3_contracts::base::TrimmedNonEmptyString,
-}
-
-impl<'de> serde::Deserialize<'de> for GitPullRequestRefInput {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let mut object = generated_object_guard!(deserializer)?;
-        let cwd = generated_object_field!(&mut object, "cwd", required)?;
-        let reference = generated_object_field!(&mut object, "reference", required)?;
-        Ok(Self { cwd, reference })
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum GitResolvePullRequestResultPullRequestState {
+pub enum GitPreparePullRequestThreadResultPullRequestState {
     #[serde(rename = "open")]
     Open,
     #[serde(rename = "closed")]
@@ -538,7 +586,7 @@ pub enum GitResolvePullRequestResultPullRequestState {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct GitResolvePullRequestResultPullRequest {
+pub struct GitPreparePullRequestThreadResultPullRequest {
     #[serde(rename = "number")]
     pub number: t3_contracts::base::PositiveInt,
     #[serde(rename = "title")]
@@ -550,10 +598,10 @@ pub struct GitResolvePullRequestResultPullRequest {
     #[serde(rename = "headBranch")]
     pub head_branch: t3_contracts::base::GitRefName,
     #[serde(rename = "state")]
-    pub state: crate::generated::git::GitResolvePullRequestResultPullRequestState,
+    pub state: crate::generated::git::GitPreparePullRequestThreadResultPullRequestState,
 }
 
-impl<'de> serde::Deserialize<'de> for GitResolvePullRequestResultPullRequest {
+impl<'de> serde::Deserialize<'de> for GitPreparePullRequestThreadResultPullRequest {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -577,9 +625,139 @@ impl<'de> serde::Deserialize<'de> for GitResolvePullRequestResultPullRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct GitPreparePullRequestThreadResult {
+    #[serde(rename = "pullRequest")]
+    pub pull_request: crate::generated::git::GitPreparePullRequestThreadResultPullRequest,
+    #[serde(rename = "branch")]
+    pub branch: t3_contracts::base::GitRefName,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "worktreePath")]
+    pub worktree_path: Option<t3_contracts::base::NonBlankString>,
+    #[serde(
+        default = "generated_default_git_prepare_pull_request_thread_result_is_on_pull_request_head"
+    )]
+    #[serde(rename = "isOnPullRequestHead")]
+    pub is_on_pull_request_head: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for GitPreparePullRequestThreadResult {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
+        let branch = generated_object_field!(&mut object, "branch", required)?;
+        let worktree_path = generated_object_field!(&mut object, "worktreePath", required)?;
+        let is_on_pull_request_head =
+            generated_object_field!(&mut object, "isOnPullRequestHead", decoding_default, "true")?;
+        Ok(Self {
+            pull_request,
+            branch,
+            worktree_path,
+            is_on_pull_request_head,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct GitPullRequestMaterializationErrorTag;
+
+impl serde::Serialize for GitPullRequestMaterializationErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("GitPullRequestMaterializationError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for GitPullRequestMaterializationErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("GitPullRequestMaterializationError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"GitPullRequestMaterializationError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct GitPullRequestMaterializationError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::git::GitPullRequestMaterializationErrorTag,
+    #[serde(rename = "cwd")]
+    pub cwd: t3_contracts::base::NonBlankString,
+    #[serde(rename = "pullRequestNumber")]
+    pub pull_request_number: t3_contracts::base::PositiveInt,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "headRepository")]
+    pub head_repository: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "headBranch")]
+    pub head_branch: t3_contracts::base::GitRefName,
+    #[serde(rename = "localBranch")]
+    pub local_branch: t3_contracts::base::GitRefName,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for GitPullRequestMaterializationError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", required)?;
+        let pull_request_number =
+            generated_object_field!(&mut object, "pullRequestNumber", required)?;
+        let head_repository = generated_object_field!(&mut object, "headRepository", required)?;
+        let head_branch = generated_object_field!(&mut object, "headBranch", required)?;
+        let local_branch = generated_object_field!(&mut object, "localBranch", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            cwd,
+            pull_request_number,
+            head_repository,
+            head_branch,
+            local_branch,
+            cause,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct GitPullRequestRefInput {
+    #[serde(rename = "cwd")]
+    pub cwd: t3_contracts::base::NonBlankString,
+    #[serde(rename = "reference")]
+    pub reference: t3_contracts::base::TrimmedNonEmptyString,
+}
+
+impl<'de> serde::Deserialize<'de> for GitPullRequestRefInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let cwd = generated_object_field!(&mut object, "cwd", required)?;
+        let reference = generated_object_field!(&mut object, "reference", required)?;
+        Ok(Self { cwd, reference })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct GitResolvePullRequestResult {
     #[serde(rename = "pullRequest")]
-    pub pull_request: crate::generated::git::GitResolvePullRequestResultPullRequest,
+    pub pull_request: crate::generated::git::GitPreparePullRequestThreadResultPullRequest,
 }
 
 impl<'de> serde::Deserialize<'de> for GitResolvePullRequestResult {
@@ -1131,6 +1309,70 @@ pub enum GitStackedAction {
     CommitPush,
     #[serde(rename = "commit_push_pr")]
     CommitPushPr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TextGenerationErrorTag;
+
+impl serde::Serialize for TextGenerationErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("TextGenerationError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TextGenerationErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("TextGenerationError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"TextGenerationError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TextGenerationError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::git::TextGenerationErrorTag,
+    #[serde(rename = "operation")]
+    pub operation: String,
+    #[serde(rename = "detail")]
+    pub detail: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for TextGenerationError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            detail,
+            cause,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]

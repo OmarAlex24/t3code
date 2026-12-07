@@ -664,6 +664,43 @@ impl<'de> serde::Deserialize<'de> for TerminalCloseInput {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum TerminalCwdError {
+    TerminalCwdErrorMember1(crate::generated::terminal::TerminalCwdNotFoundError),
+    TerminalCwdErrorMember2(crate::generated::terminal::TerminalCwdNotDirectoryError),
+    TerminalCwdErrorMember3(crate::generated::terminal::TerminalCwdStatError),
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalCwdError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw =
+            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::terminal::TerminalCwdNotFoundError>(raw.get())
+        {
+            return Ok(Self::TerminalCwdErrorMember1(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::terminal::TerminalCwdNotDirectoryError,
+        >(raw.get())
+        {
+            return Ok(Self::TerminalCwdErrorMember2(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::terminal::TerminalCwdStatError>(raw.get())
+        {
+            return Ok(Self::TerminalCwdErrorMember3(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct TerminalCwdNotDirectoryErrorTag;
 
@@ -759,6 +796,134 @@ impl<'de> serde::Deserialize<'de> for TerminalCwdNotFoundError {
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { tag, cwd })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TerminalCwdStatErrorTag;
+
+impl serde::Serialize for TerminalCwdStatErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("TerminalCwdStatError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalCwdStatErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("TerminalCwdStatError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"TerminalCwdStatError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TerminalCwdStatError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::terminal::TerminalCwdStatErrorTag,
+    #[serde(rename = "cwd")]
+    pub cwd: String,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalCwdStatError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self { tag, cwd, cause })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum TerminalError {
+    TerminalErrorMember1(crate::generated::terminal::TerminalCwdError),
+    TerminalErrorMember2(crate::generated::terminal::TerminalHistoryError),
+    TerminalErrorMember3(crate::generated::terminal::TerminalSessionLookupError),
+    TerminalErrorMember4(crate::generated::terminal::TerminalProviderInstanceNotFoundError),
+    TerminalErrorMember5(crate::generated::terminal::TerminalProviderEnvironmentError),
+    TerminalErrorMember6(crate::generated::terminal::TerminalNotRunningError),
+    TerminalErrorMember7(crate::generated::terminal::TerminalProcessChangedError),
+    TerminalErrorMember8(crate::generated::terminal::TerminalWriteError),
+    TerminalErrorMember9(crate::generated::terminal::TerminalResizeError),
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw =
+            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::terminal::TerminalCwdError>(raw.get())
+        {
+            return Ok(Self::TerminalErrorMember1(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::terminal::TerminalHistoryError>(raw.get())
+        {
+            return Ok(Self::TerminalErrorMember2(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::terminal::TerminalSessionLookupError,
+        >(raw.get())
+        {
+            return Ok(Self::TerminalErrorMember3(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::terminal::TerminalProviderInstanceNotFoundError,
+        >(raw.get())
+        {
+            return Ok(Self::TerminalErrorMember4(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::terminal::TerminalProviderEnvironmentError,
+        >(raw.get())
+        {
+            return Ok(Self::TerminalErrorMember5(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::terminal::TerminalNotRunningError>(raw.get())
+        {
+            return Ok(Self::TerminalErrorMember6(value));
+        }
+        if let Ok(value) = serde_json::from_str::<
+            crate::generated::terminal::TerminalProcessChangedError,
+        >(raw.get())
+        {
+            return Ok(Self::TerminalErrorMember7(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::terminal::TerminalWriteError>(raw.get())
+        {
+            return Ok(Self::TerminalErrorMember8(value));
+        }
+        if let Ok(value) =
+            serde_json::from_str::<crate::generated::terminal::TerminalResizeError>(raw.get())
+        {
+            return Ok(Self::TerminalErrorMember9(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
     }
 }
 
@@ -1216,6 +1381,84 @@ impl serde::Serialize for TerminalEvent {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TerminalHistoryErrorTag;
+
+impl serde::Serialize for TerminalHistoryErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("TerminalHistoryError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalHistoryErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("TerminalHistoryError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"TerminalHistoryError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum TerminalHistoryErrorOperation {
+    #[serde(rename = "read")]
+    Read,
+    #[serde(rename = "truncate")]
+    Truncate,
+    #[serde(rename = "migrate")]
+    Migrate,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TerminalHistoryError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::terminal::TerminalHistoryErrorTag,
+    #[serde(rename = "operation")]
+    pub operation: crate::generated::terminal::TerminalHistoryErrorOperation,
+    #[serde(rename = "threadId")]
+    pub thread_id: String,
+    #[serde(rename = "terminalId")]
+    pub terminal_id: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalHistoryError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            thread_id,
+            terminal_id,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct TerminalMetadataStreamEventRemoveThreadId(String);
@@ -1500,6 +1743,63 @@ impl<'de> serde::Deserialize<'de> for TerminalProcessChangedError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TerminalProviderEnvironmentErrorTag;
+
+impl serde::Serialize for TerminalProviderEnvironmentErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("TerminalProviderEnvironmentError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalProviderEnvironmentErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("TerminalProviderEnvironmentError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"TerminalProviderEnvironmentError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TerminalProviderEnvironmentError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::terminal::TerminalProviderEnvironmentErrorTag,
+    #[serde(rename = "providerInstanceId")]
+    pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalProviderEnvironmentError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            provider_instance_id,
+            cause,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct TerminalProviderInstanceNotFoundErrorTag;
 
 impl serde::Serialize for TerminalProviderInstanceNotFoundErrorTag {
@@ -1548,6 +1848,78 @@ impl<'de> serde::Deserialize<'de> for TerminalProviderInstanceNotFoundError {
         Ok(Self {
             tag,
             provider_instance_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TerminalResizeErrorTag;
+
+impl serde::Serialize for TerminalResizeErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("TerminalResizeError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalResizeErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("TerminalResizeError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"TerminalResizeError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TerminalResizeError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::terminal::TerminalResizeErrorTag,
+    #[serde(rename = "threadId")]
+    pub thread_id: String,
+    #[serde(rename = "terminalId")]
+    pub terminal_id: String,
+    #[serde(rename = "terminalPid")]
+    pub terminal_pid: t3_contracts::js::JsNumber,
+    #[serde(rename = "cols")]
+    pub cols: crate::generated::terminal::TerminalAttachStreamEventActivityCols,
+    #[serde(rename = "rows")]
+    pub rows: crate::generated::terminal::TerminalAttachStreamEventActivityRows,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalResizeError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+        let terminal_pid = generated_object_field!(&mut object, "terminalPid", required)?;
+        let cols = generated_object_field!(&mut object, "cols", required)?;
+        let rows = generated_object_field!(&mut object, "rows", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            thread_id,
+            terminal_id,
+            terminal_pid,
+            cols,
+            rows,
+            cause,
         })
     }
 }
@@ -2128,5 +2500,69 @@ impl<'de> serde::Deserialize<'de> for TerminalThreadInput {
         let mut object = generated_object_guard!(deserializer)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TerminalWriteErrorTag;
+
+impl serde::Serialize for TerminalWriteErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("TerminalWriteError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalWriteErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("TerminalWriteError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"TerminalWriteError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TerminalWriteError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::terminal::TerminalWriteErrorTag,
+    #[serde(rename = "threadId")]
+    pub thread_id: String,
+    #[serde(rename = "terminalId")]
+    pub terminal_id: String,
+    #[serde(rename = "terminalPid")]
+    pub terminal_pid: t3_contracts::js::JsNumber,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalWriteError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+        let terminal_pid = generated_object_field!(&mut object, "terminalPid", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            thread_id,
+            terminal_id,
+            terminal_pid,
+            cause,
+        })
     }
 }

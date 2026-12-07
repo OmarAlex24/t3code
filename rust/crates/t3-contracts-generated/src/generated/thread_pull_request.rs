@@ -66,6 +66,85 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestKey {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ThreadPullRequestLink {
+    #[serde(rename = "host")]
+    pub host: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "repository")]
+    pub repository: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "number")]
+    pub number: t3_contracts::base::PositiveInt,
+    #[serde(rename = "url")]
+    pub url: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "repositoryWebUrl")]
+    pub repository_web_url:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "source")]
+    pub source: crate::generated::thread_pull_request::ThreadPullRequestLinkSource,
+    #[serde(rename = "linkedAt")]
+    pub linked_at: String,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "snapshot")]
+    pub snapshot: Option<crate::generated::thread_pull_request::ThreadPullRequestSnapshot>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "stack")]
+    pub stack: Option<crate::generated::thread_pull_request::ThreadPullRequestStack>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "watch")]
+    pub watch: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::thread_pull_request::ThreadPullRequestWatch,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "endedWatch")]
+    pub ended_watch: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::thread_pull_request::ThreadPullRequestWatch,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for ThreadPullRequestLink {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let host = generated_object_field!(&mut object, "host", required)?;
+        let repository = generated_object_field!(&mut object, "repository", required)?;
+        let number = generated_object_field!(&mut object, "number", required)?;
+        let url = generated_object_field!(&mut object, "url", required)?;
+        let repository_web_url =
+            generated_object_field!(&mut object, "repositoryWebUrl", nullable_optional)?;
+        let source = generated_object_field!(&mut object, "source", required)?;
+        let linked_at = generated_object_field!(&mut object, "linkedAt", required)?;
+        let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
+        let stack = generated_object_field!(&mut object, "stack", required)?;
+        let watch = generated_object_field!(&mut object, "watch", nullable_optional)?;
+        let ended_watch = generated_object_field!(&mut object, "endedWatch", nullable_optional)?;
+        Ok(Self {
+            host,
+            repository,
+            number,
+            url,
+            repository_web_url,
+            source,
+            linked_at,
+            snapshot,
+            stack,
+            watch,
+            ended_watch,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ThreadPullRequestLinkSource {
     #[serde(rename = "manual")]
@@ -325,6 +404,193 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestStackLayer {
             number,
             head_branch,
             state,
+        })
+    }
+}
+
+pub type ThreadPullRequestWatchMergeQueueRemovalId =
+    Option<t3_contracts::base::TrimmedNonEmptyString>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ThreadPullRequestWatchAwaitingBaseline {
+    #[serde(rename = "all")]
+    All,
+    #[serde(rename = "checks")]
+    Checks,
+}
+
+pub type ThreadPullRequestWatchChecksAwaitedSince = Option<String>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ThreadPullRequestWatchUntil;
+
+impl serde::Serialize for ThreadPullRequestWatchUntil {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("merged")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ThreadPullRequestWatchUntil {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("merged") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"merged\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ThreadPullRequestWatch {
+    #[serde(rename = "startedAt")]
+    pub started_at: String,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "headSha")]
+    pub head_sha: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "failedChecks")]
+    pub failed_checks: Vec<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "passed")]
+    pub passed: bool,
+    #[serde(default = "generated_default_thread_pull_request_watch_passed_checks")]
+    #[serde(rename = "passedChecks")]
+    pub passed_checks: Vec<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "owedChecks")]
+    pub owed_checks: t3_contracts::forward_compat::NullableOptional<
+        Vec<t3_contracts::base::TrimmedNonEmptyString>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "awaitingApproval")]
+    pub awaiting_approval: t3_contracts::forward_compat::NullableOptional<
+        Vec<t3_contracts::base::TrimmedNonEmptyString>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "approvalAnnounced")]
+    pub approval_announced: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(rename = "remarksThrough")]
+    pub remarks_through: String,
+    #[serde(rename = "remarkIds")]
+    pub remark_ids: Vec<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "conflicting")]
+    pub conflicting: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "rebaseRequired")]
+    pub rebase_required: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "mergeQueueRemovalId")]
+    pub merge_queue_removal_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::thread_pull_request::ThreadPullRequestWatchMergeQueueRemovalId,
+    >,
+    #[serde(rename = "wakes")]
+    pub wakes: t3_contracts::base::NonNegativeInt,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "awaitingBaseline")]
+    pub awaiting_baseline: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::thread_pull_request::ThreadPullRequestWatchAwaitingBaseline,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "checksAwaitedSince")]
+    pub checks_awaited_since: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::thread_pull_request::ThreadPullRequestWatchChecksAwaitedSince,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "checksPending")]
+    pub checks_pending: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "until")]
+    pub until: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::thread_pull_request::ThreadPullRequestWatchUntil,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for ThreadPullRequestWatch {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let started_at = generated_object_field!(&mut object, "startedAt", required)?;
+        let head_sha = generated_object_field!(&mut object, "headSha", required)?;
+        let failed_checks = generated_object_field!(&mut object, "failedChecks", required)?;
+        let passed = generated_object_field!(&mut object, "passed", required)?;
+        let passed_checks =
+            generated_object_field!(&mut object, "passedChecks", decoding_default, "[]")?;
+        let owed_checks = generated_object_field!(&mut object, "owedChecks", nullable_optional)?;
+        let awaiting_approval =
+            generated_object_field!(&mut object, "awaitingApproval", nullable_optional)?;
+        let approval_announced =
+            generated_object_field!(&mut object, "approvalAnnounced", nullable_optional)?;
+        let remarks_through = generated_object_field!(&mut object, "remarksThrough", required)?;
+        let remark_ids = generated_object_field!(&mut object, "remarkIds", required)?;
+        let conflicting = generated_object_field!(&mut object, "conflicting", required)?;
+        let rebase_required =
+            generated_object_field!(&mut object, "rebaseRequired", nullable_optional)?;
+        let merge_queue_removal_id =
+            generated_object_field!(&mut object, "mergeQueueRemovalId", nullable_optional)?;
+        let wakes = generated_object_field!(&mut object, "wakes", required)?;
+        let awaiting_baseline =
+            generated_object_field!(&mut object, "awaitingBaseline", nullable_optional)?;
+        let checks_awaited_since =
+            generated_object_field!(&mut object, "checksAwaitedSince", nullable_optional)?;
+        let checks_pending =
+            generated_object_field!(&mut object, "checksPending", nullable_optional)?;
+        let until = generated_object_field!(&mut object, "until", nullable_optional)?;
+        Ok(Self {
+            started_at,
+            head_sha,
+            failed_checks,
+            passed,
+            passed_checks,
+            owed_checks,
+            awaiting_approval,
+            approval_announced,
+            remarks_through,
+            remark_ids,
+            conflicting,
+            rebase_required,
+            merge_queue_removal_id,
+            wakes,
+            awaiting_baseline,
+            checks_awaited_since,
+            checks_pending,
+            until,
         })
     }
 }

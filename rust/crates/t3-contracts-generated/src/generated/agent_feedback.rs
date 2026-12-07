@@ -99,6 +99,77 @@ impl<'de> serde::Deserialize<'de> for AgentFeedbackPreview {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct AgentFeedbackRequestErrorTag;
+
+impl serde::Serialize for AgentFeedbackRequestErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("AgentFeedbackRequestError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AgentFeedbackRequestErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("AgentFeedbackRequestError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"AgentFeedbackRequestError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum AgentFeedbackRequestErrorReason {
+    #[serde(rename = "load_failed")]
+    LoadFailed,
+    #[serde(rename = "not_found")]
+    NotFound,
+    #[serde(rename = "already_answered")]
+    AlreadyAnswered,
+    #[serde(rename = "feedback_off")]
+    FeedbackOff,
+    #[serde(rename = "record_failed")]
+    RecordFailed,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AgentFeedbackRequestError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::agent_feedback::AgentFeedbackRequestErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::agent_feedback::AgentFeedbackRequestErrorReason,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: Option<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for AgentFeedbackRequestError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let cause = generated_object_field!(&mut object, "cause", optional_key)?;
+        Ok(Self { tag, reason, cause })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum AgentFeedbackRequestStatus {
     #[serde(rename = "pending")]

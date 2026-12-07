@@ -514,7 +514,7 @@ impl<'de> serde::Deserialize<'de> for ToolActivityNativeAppReferenceAppIdAppId {
                 "ToolActivityNativeAppReferenceAppIdAppId: length above 512",
             ));
         }
-        if !(crate::generated::generated_pattern_14(&value)) {
+        if !(crate::generated::generated_pattern_16(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ToolActivityNativeAppReferenceAppIdAppId: pattern mismatch",
             ));

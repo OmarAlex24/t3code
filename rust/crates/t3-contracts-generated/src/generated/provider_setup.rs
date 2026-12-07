@@ -110,7 +110,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptReconnectProfileClientId {
     {
         let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
         let value = raw;
-        if !(crate::generated::generated_pattern_15(&value)) {
+        if !(crate::generated::generated_pattern_17(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ChatGptReconnectProfileClientId: pattern mismatch",
             ));
@@ -130,7 +130,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptReconnectProfileRedirectUri {
     {
         let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
         let value = raw;
-        if !(crate::generated::generated_pattern_16(&value)) {
+        if !(crate::generated::generated_pattern_18(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ChatGptReconnectProfileRedirectUri: pattern mismatch",
             ));
@@ -325,25 +325,6 @@ impl<'de> serde::Deserialize<'de> for ChatGptTransferredProfileCredentialsIdToke
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
-#[serde(transparent)]
-pub struct ChatGptTransferredProfileCredentialsExpiresAt(t3_contracts::js::JsNumber);
-
-impl<'de> serde::Deserialize<'de> for ChatGptTransferredProfileCredentialsExpiresAt {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
-        if !(value.0.is_finite()) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "ChatGptTransferredProfileCredentialsExpiresAt: not finite",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ChatGptTransferredProfileCredentials {
     #[serde(rename = "clientId")]
@@ -360,11 +341,11 @@ pub struct ChatGptTransferredProfileCredentials {
     #[serde(rename = "issuer")]
     pub issuer: String,
     #[serde(rename = "expiresAt")]
-    pub expires_at: crate::generated::provider_setup::ChatGptTransferredProfileCredentialsExpiresAt,
+    pub expires_at: crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
     #[serde(with = "t3_contracts::forward_compat::required_nullable")]
     #[serde(rename = "earliestRefreshAt")]
     pub earliest_refresh_at:
-        Option<crate::generated::provider_setup::ChatGptTransferredProfileCredentialsExpiresAt>,
+        Option<crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float>,
     #[serde(rename = "scopes")]
     pub scopes: Vec<String>,
     #[serde(rename = "subject")]
@@ -1121,6 +1102,74 @@ impl<'de> serde::Deserialize<'de> for ProviderInstallState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProviderSetupErrorTag;
+
+impl serde::Serialize for ProviderSetupErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ProviderSetupError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderSetupErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ProviderSetupError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ProviderSetupError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderSetupError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::provider_setup::ProviderSetupErrorTag,
+    #[serde(rename = "instanceId")]
+    pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "operation")]
+    pub operation: String,
+    #[serde(rename = "detail")]
+    pub detail: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderSetupError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            instance_id,
+            operation,
+            detail,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ProviderSetupInput {
     #[serde(rename = "instanceId")]
@@ -1159,7 +1208,7 @@ impl<'de> serde::Deserialize<'de> for SignInUrl {
                 "SignInUrl: length above 16384",
             ));
         }
-        if !(crate::generated::generated_pattern_17(&value)) {
+        if !(crate::generated::generated_pattern_19(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "SignInUrl: pattern mismatch",
             ));

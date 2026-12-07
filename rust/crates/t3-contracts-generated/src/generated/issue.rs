@@ -1215,6 +1215,98 @@ pub enum IssueListState {
     Closed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct IssueOperationErrorTag;
+
+impl serde::Serialize for IssueOperationErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("IssueOperationError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for IssueOperationErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("IssueOperationError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"IssueOperationError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum IssueOperationErrorReason {
+    #[serde(rename = "not-found")]
+    NotFound,
+    #[serde(rename = "read-only")]
+    ReadOnly,
+    #[serde(rename = "rate-limited")]
+    RateLimited,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct IssueOperationError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::issue::IssueOperationErrorTag,
+    #[serde(rename = "operation")]
+    pub operation: String,
+    #[serde(rename = "detail")]
+    pub detail: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "reason")]
+    pub reason: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::issue::IssueOperationErrorReason,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "retryAt")]
+    pub retry_at: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::JsNumber>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for IssueOperationError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
+        let retry_at = generated_object_field!(&mut object, "retryAt", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            detail,
+            reason,
+            retry_at,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct IssueReactionInput {
     #[serde(rename = "projectId")]
@@ -1608,7 +1700,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerAccountId {
                 "IssueTrackerAccountId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_8(&value)) {
+        if !(crate::generated::generated_pattern_10(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "IssueTrackerAccountId: pattern mismatch",
             ));
@@ -1638,7 +1730,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerBindProjectInputAccountId {
                 "IssueTrackerBindProjectInputAccountId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_8(&value)) {
+        if !(crate::generated::generated_pattern_10(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "IssueTrackerBindProjectInputAccountId: pattern mismatch",
             ));
@@ -1928,6 +2020,84 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerConnection {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct IssueTrackerConnectionErrorTag;
+
+impl serde::Serialize for IssueTrackerConnectionErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("IssueTrackerConnectionError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for IssueTrackerConnectionErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("IssueTrackerConnectionError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"IssueTrackerConnectionError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum IssueTrackerConnectionErrorReason {
+    #[serde(rename = "unknown-tracker")]
+    UnknownTracker,
+    #[serde(rename = "rejected")]
+    Rejected,
+    #[serde(rename = "failed")]
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct IssueTrackerConnectionError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::issue::IssueTrackerConnectionErrorTag,
+    #[serde(rename = "tracker")]
+    pub tracker: crate::generated::issue::IssueTrackerKind,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::issue::IssueTrackerConnectionErrorReason,
+    #[serde(rename = "detail")]
+    pub detail: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for IssueTrackerConnectionError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let tracker = generated_object_field!(&mut object, "tracker", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            tracker,
+            reason,
+            detail,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct IssueTrackerKind(String);
@@ -1949,7 +2119,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerKind {
                 "IssueTrackerKind: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_5(&value)) {
+        if !(crate::generated::generated_pattern_7(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "IssueTrackerKind: pattern mismatch",
             ));
@@ -2083,6 +2253,75 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerSummary {
             capabilities,
             configured,
             detail,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct IssueUnavailableErrorTag;
+
+impl serde::Serialize for IssueUnavailableErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("IssueUnavailableError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for IssueUnavailableErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("IssueUnavailableError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"IssueUnavailableError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct IssueUnavailableError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::issue::IssueUnavailableErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::issue::IssueUnavailableReason,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "tracker")]
+    pub tracker:
+        t3_contracts::forward_compat::NullableOptional<crate::generated::issue::IssueTrackerKind>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for IssueUnavailableError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let tracker = generated_object_field!(&mut object, "tracker", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            reason,
+            tracker,
+            cause,
         })
     }
 }

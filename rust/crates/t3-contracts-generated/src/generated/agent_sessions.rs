@@ -316,6 +316,70 @@ impl<'de> serde::Deserialize<'de> for AgentSessionProjectGit {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct AgentSessionScanErrorTag;
+
+impl serde::Serialize for AgentSessionScanErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("AgentSessionScanError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AgentSessionScanErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("AgentSessionScanError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"AgentSessionScanError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum AgentSessionScanErrorOperation {
+    #[serde(rename = "read-settings")]
+    ReadSettings,
+    #[serde(rename = "read-projects")]
+    ReadProjects,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AgentSessionScanError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::agent_sessions::AgentSessionScanErrorTag,
+    #[serde(rename = "operation")]
+    pub operation: crate::generated::agent_sessions::AgentSessionScanErrorOperation,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for AgentSessionScanError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self {
+            tag,
+            operation,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct AgentSessionScanInput {}
 

@@ -474,6 +474,55 @@ impl<'de> serde::Deserialize<'de> for AttachmentDeleteInput {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct AttachmentUploadSigningKeyErrorTag;
+
+impl serde::Serialize for AttachmentUploadSigningKeyErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("AttachmentUploadSigningKeyError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AttachmentUploadSigningKeyErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("AttachmentUploadSigningKeyError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"AttachmentUploadSigningKeyError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AttachmentUploadSigningKeyError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::assets::AttachmentUploadSigningKeyErrorTag,
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::js::DefectJson,
+}
+
+impl<'de> serde::Deserialize<'de> for AttachmentUploadSigningKeyError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let cause = generated_object_field!(&mut object, "cause", required)?;
+        Ok(Self { tag, cause })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct NativeAppIconReferenceNativeAppIconReferenceMember2Tag;
 
 impl serde::Serialize for NativeAppIconReferenceNativeAppIconReferenceMember2Tag {

@@ -96,7 +96,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentThemeColor {
     {
         let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
         let value = raw;
-        if !(crate::generated::generated_pattern_21(&value)) {
+        if !(crate::generated::generated_pattern_23(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "EnvironmentThemeColor: pattern mismatch",
             ));
@@ -748,7 +748,7 @@ impl<'de> serde::Deserialize<'de> for ServerNpmReleaseInputSpec {
                 "ServerNpmReleaseInputSpec: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_22(&value)) {
+        if !(crate::generated::generated_pattern_24(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ServerNpmReleaseInputSpec: pattern mismatch",
             ));
@@ -771,6 +771,202 @@ impl<'de> serde::Deserialize<'de> for ServerNpmReleaseInput {
         let mut object = generated_object_guard!(deserializer)?;
         let spec = generated_object_field!(&mut object, "spec", required)?;
         Ok(Self { spec })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerObservability {
+    #[serde(rename = "logsDirectoryPath")]
+    pub logs_directory_path: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "localTracingEnabled")]
+    pub local_tracing_enabled: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "otlpTracesUrl")]
+    pub otlp_traces_url:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "otlpTracesSource")]
+    pub otlp_traces_source: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::server::OtlpEndpointSource,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "otlpTracesVariable")]
+    pub otlp_traces_variable:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "otlpTracesEnabled")]
+    pub otlp_traces_enabled: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "otlpMetricsUrl")]
+    pub otlp_metrics_url:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "otlpMetricsSource")]
+    pub otlp_metrics_source: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::server::OtlpEndpointSource,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "otlpMetricsVariable")]
+    pub otlp_metrics_variable:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "otlpMetricsEnabled")]
+    pub otlp_metrics_enabled: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "otlpLogsUrl")]
+    pub otlp_logs_url:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "otlpLogsSource")]
+    pub otlp_logs_source: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::server::OtlpEndpointSource,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "otlpLogsVariable")]
+    pub otlp_logs_variable:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(default = "generated_default_server_observability_otlp_logs_enabled")]
+    #[serde(rename = "otlpLogsEnabled")]
+    pub otlp_logs_enabled: bool,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "relayTracingAllowed")]
+    pub relay_tracing_allowed: Option<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerObservability {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let logs_directory_path =
+            generated_object_field!(&mut object, "logsDirectoryPath", required)?;
+        let local_tracing_enabled =
+            generated_object_field!(&mut object, "localTracingEnabled", required)?;
+        let otlp_traces_url =
+            generated_object_field!(&mut object, "otlpTracesUrl", nullable_optional)?;
+        let otlp_traces_source =
+            generated_object_field!(&mut object, "otlpTracesSource", nullable_optional)?;
+        let otlp_traces_variable =
+            generated_object_field!(&mut object, "otlpTracesVariable", nullable_optional)?;
+        let otlp_traces_enabled =
+            generated_object_field!(&mut object, "otlpTracesEnabled", required)?;
+        let otlp_metrics_url =
+            generated_object_field!(&mut object, "otlpMetricsUrl", nullable_optional)?;
+        let otlp_metrics_source =
+            generated_object_field!(&mut object, "otlpMetricsSource", nullable_optional)?;
+        let otlp_metrics_variable =
+            generated_object_field!(&mut object, "otlpMetricsVariable", nullable_optional)?;
+        let otlp_metrics_enabled =
+            generated_object_field!(&mut object, "otlpMetricsEnabled", required)?;
+        let otlp_logs_url = generated_object_field!(&mut object, "otlpLogsUrl", nullable_optional)?;
+        let otlp_logs_source =
+            generated_object_field!(&mut object, "otlpLogsSource", nullable_optional)?;
+        let otlp_logs_variable =
+            generated_object_field!(&mut object, "otlpLogsVariable", nullable_optional)?;
+        let otlp_logs_enabled =
+            generated_object_field!(&mut object, "otlpLogsEnabled", decoding_default, "false")?;
+        let relay_tracing_allowed =
+            generated_object_field!(&mut object, "relayTracingAllowed", optional_key)?;
+        Ok(Self {
+            logs_directory_path,
+            local_tracing_enabled,
+            otlp_traces_url,
+            otlp_traces_source,
+            otlp_traces_variable,
+            otlp_traces_enabled,
+            otlp_metrics_url,
+            otlp_metrics_source,
+            otlp_metrics_variable,
+            otlp_metrics_enabled,
+            otlp_logs_url,
+            otlp_logs_source,
+            otlp_logs_variable,
+            otlp_logs_enabled,
+            relay_tracing_allowed,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ServerPrepareTriageErrorTag;
+
+impl serde::Serialize for ServerPrepareTriageErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ServerPrepareTriageError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ServerPrepareTriageErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ServerPrepareTriageError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ServerPrepareTriageError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerPrepareTriageError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::server::ServerPrepareTriageErrorTag,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerPrepareTriageError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self { tag, cause })
     }
 }
 
@@ -1701,6 +1897,70 @@ impl<'de> serde::Deserialize<'de> for ServerProviderSubProvider {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ServerProviderUpdateErrorTag;
+
+impl serde::Serialize for ServerProviderUpdateErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ServerProviderUpdateError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ServerProviderUpdateErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ServerProviderUpdateError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ServerProviderUpdateError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerProviderUpdateError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::server::ServerProviderUpdateErrorTag,
+    #[serde(rename = "provider")]
+    pub provider: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "reason")]
+    pub reason: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerProviderUpdateError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let provider = generated_object_field!(&mut object, "provider", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            provider,
+            reason,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct ServerProviderUpdateInputTargetVersion(String);
@@ -1742,7 +2002,7 @@ impl<'de> serde::Deserialize<'de> for ServerProviderUpdateInputInstanceId {
                 "ServerProviderUpdateInputInstanceId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_1(&value)) {
+        if !(crate::generated::generated_pattern_3(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ServerProviderUpdateInputInstanceId: pattern mismatch",
             ));
@@ -1929,6 +2189,66 @@ pub enum ServerProviderUpdateStatus {
     Unchanged,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerProviderVersionAdvisory {
+    #[serde(rename = "status")]
+    pub status: crate::generated::server::ServerProviderVersionAdvisoryStatus,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "currentVersion")]
+    pub current_version: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "latestVersion")]
+    pub latest_version: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "updateCommand")]
+    pub update_command: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(default = "generated_default_server_provider_version_advisory_can_update")]
+    #[serde(rename = "canUpdate")]
+    pub can_update: bool,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "canInstallVersion")]
+    pub can_install_version: Option<bool>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "checkedAt")]
+    pub checked_at: Option<String>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "message")]
+    pub message: Option<t3_contracts::base::TrimmedNonEmptyString>,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerProviderVersionAdvisory {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let current_version = generated_object_field!(&mut object, "currentVersion", required)?;
+        let latest_version = generated_object_field!(&mut object, "latestVersion", required)?;
+        let update_command = generated_object_field!(&mut object, "updateCommand", required)?;
+        let can_update =
+            generated_object_field!(&mut object, "canUpdate", decoding_default, "false")?;
+        let can_install_version =
+            generated_object_field!(&mut object, "canInstallVersion", optional_key)?;
+        let checked_at = generated_object_field!(&mut object, "checkedAt", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        Ok(Self {
+            status,
+            current_version,
+            latest_version,
+            update_command,
+            can_update,
+            can_install_version,
+            checked_at,
+            message,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ServerProviderVersionAdvisoryStatus {
     #[serde(rename = "unknown")]
@@ -2005,6 +2325,98 @@ impl<'de> serde::Deserialize<'de> for ServerProviderWorkspaceSnapshot {
             option_descriptors,
             models,
             models_pending,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ServerSelfUpdateErrorTag;
+
+impl serde::Serialize for ServerSelfUpdateErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ServerSelfUpdateError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ServerSelfUpdateErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ServerSelfUpdateError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ServerSelfUpdateError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerSelfUpdateErrorTrackMismatch {
+    #[serde(rename = "buildChannel")]
+    pub build_channel: crate::generated::ipc::DesktopUpdateChannelSchema,
+    #[serde(rename = "savedChannel")]
+    pub saved_channel: crate::generated::ipc::DesktopUpdateChannelSchema,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerSelfUpdateErrorTrackMismatch {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let build_channel = generated_object_field!(&mut object, "buildChannel", required)?;
+        let saved_channel = generated_object_field!(&mut object, "savedChannel", required)?;
+        Ok(Self {
+            build_channel,
+            saved_channel,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerSelfUpdateError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::server::ServerSelfUpdateErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "trackMismatch")]
+    pub track_mismatch: Option<crate::generated::server::ServerSelfUpdateErrorTrackMismatch>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerSelfUpdateError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let track_mismatch = generated_object_field!(&mut object, "trackMismatch", optional_key)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            reason,
+            track_mismatch,
+            cause,
         })
     }
 }

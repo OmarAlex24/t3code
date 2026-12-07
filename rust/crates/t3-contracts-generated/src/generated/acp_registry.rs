@@ -716,7 +716,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryManagedBinaryUninstallInputAgen
                 "AcpRegistryManagedBinaryUninstallInputAgentId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_0(&value)) {
+        if !(crate::generated::generated_pattern_2(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "AcpRegistryManagedBinaryUninstallInputAgentId: pattern mismatch",
             ));
@@ -759,6 +759,246 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryManagedBinaryUninstallResult {
         let agent_id = generated_object_field!(&mut object, "agentId", required)?;
         let removed = generated_object_field!(&mut object, "removed", required)?;
         Ok(Self { agent_id, removed })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct AcpRegistryOperationErrorTag;
+
+impl serde::Serialize for AcpRegistryOperationErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("AcpRegistryOperationError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryOperationErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("AcpRegistryOperationError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"AcpRegistryOperationError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryOperationErrorAuthMethods(
+    Vec<crate::generated::acp_registry::AcpRegistryProbeAuthMethod>,
+);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryOperationErrorAuthMethods {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::acp_registry::AcpRegistryProbeAuthMethod> as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 32) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryOperationErrorAuthMethods: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryOperationErrorAuthActionMessage(String);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryOperationErrorAuthActionMessage {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 1024) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryOperationErrorAuthActionMessage: length above 1024",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryOperationErrorAuthActionCreatedAt(String);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryOperationErrorAuthActionCreatedAt {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryOperationErrorAuthActionCreatedAt: length above 128",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryOperationErrorAuthActionExpiresAt(String);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryOperationErrorAuthActionExpiresAt {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryOperationErrorAuthActionExpiresAt: length above 128",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AcpRegistryOperationErrorAuthAction {
+    #[serde(rename = "elicitationId")]
+    pub elicitation_id: crate::generated::acp_registry::AcpRegistryAcceptUrlAuthInputElicitationId,
+    #[serde(rename = "url")]
+    pub url: crate::generated::acp_registry::AcpRegistryConfigurableProviderCurrentBaseUrl,
+    #[serde(rename = "message")]
+    pub message: crate::generated::acp_registry::AcpRegistryOperationErrorAuthActionMessage,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "createdAt")]
+    pub created_at:
+        Option<crate::generated::acp_registry::AcpRegistryOperationErrorAuthActionCreatedAt>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "expiresAt")]
+    pub expires_at:
+        Option<crate::generated::acp_registry::AcpRegistryOperationErrorAuthActionExpiresAt>,
+}
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryOperationErrorAuthAction {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let elicitation_id = generated_object_field!(&mut object, "elicitationId", required)?;
+        let url = generated_object_field!(&mut object, "url", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let created_at = generated_object_field!(&mut object, "createdAt", optional_key)?;
+        let expires_at = generated_object_field!(&mut object, "expiresAt", optional_key)?;
+        Ok(Self {
+            elicitation_id,
+            url,
+            message,
+            created_at,
+            expires_at,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryOperationErrorThreadId(String);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryOperationErrorThreadId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryOperationErrorThreadId: blank string",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AcpRegistryOperationError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::acp_registry::AcpRegistryOperationErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::acp_registry::AcpRegistryOperationErrorReason,
+    #[serde(rename = "message")]
+    pub message: String,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "authMethods")]
+    pub auth_methods: Option<crate::generated::acp_registry::AcpRegistryOperationErrorAuthMethods>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "authAction")]
+    pub auth_action: Option<crate::generated::acp_registry::AcpRegistryOperationErrorAuthAction>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadId")]
+    pub thread_id: Option<crate::generated::acp_registry::AcpRegistryOperationErrorThreadId>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: Option<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryOperationError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let auth_methods = generated_object_field!(&mut object, "authMethods", optional_key)?;
+        let auth_action = generated_object_field!(&mut object, "authAction", optional_key)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", optional_key)?;
+        let cause = generated_object_field!(&mut object, "cause", optional_key)?;
+        Ok(Self {
+            tag,
+            reason,
+            message,
+            auth_methods,
+            auth_action,
+            thread_id,
+            cause,
+        })
     }
 }
 
@@ -1104,6 +1344,260 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryProbeModel {
             name,
             description,
             reasoning_effort,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct AcpRegistryProbeResultReady;
+
+impl serde::Serialize for AcpRegistryProbeResultReady {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_bool(true)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResultReady {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!(true) {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "true"
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryProbeResultAgentVersion(String);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResultAgentVersion {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryProbeResultAgentVersion: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 256) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryProbeResultAgentVersion: length above 256",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryProbeResultAuthMethods(
+    Vec<crate::generated::acp_registry::AcpRegistryProbeAuthMethod>,
+);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResultAuthMethods {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::acp_registry::AcpRegistryProbeAuthMethod> as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 32) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryProbeResultAuthMethods: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryProbeResultModels(Vec<crate::generated::acp_registry::AcpRegistryProbeModel>);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResultModels {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::acp_registry::AcpRegistryProbeModel> as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 256) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryProbeResultModels: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryProbeResultConfigOptions(
+    Vec<crate::generated::model::ProviderOptionDescriptor>,
+);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResultConfigOptions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::model::ProviderOptionDescriptor> as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 16) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryProbeResultConfigOptions: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistryProbeResultModelOptionIds(
+    Vec<crate::generated::acp_registry::AcpRegistryAcceptUrlAuthInputElicitationId>,
+);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResultModelOptionIds {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<
+            crate::generated::acp_registry::AcpRegistryAcceptUrlAuthInputElicitationId,
+        > as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 16) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistryProbeResultModelOptionIds: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AcpRegistryProbeResultSessionManagement {
+    #[serde(rename = "canList")]
+    pub can_list: bool,
+    #[serde(rename = "canLoad")]
+    pub can_load: bool,
+    #[serde(rename = "canResume")]
+    pub can_resume: bool,
+    #[serde(rename = "canLogout")]
+    pub can_logout: bool,
+    #[serde(rename = "canDelete")]
+    pub can_delete: bool,
+    #[serde(rename = "canConfigureProviders")]
+    pub can_configure_providers: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResultSessionManagement {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let can_list = generated_object_field!(&mut object, "canList", required)?;
+        let can_load = generated_object_field!(&mut object, "canLoad", required)?;
+        let can_resume = generated_object_field!(&mut object, "canResume", required)?;
+        let can_logout = generated_object_field!(&mut object, "canLogout", required)?;
+        let can_delete = generated_object_field!(&mut object, "canDelete", required)?;
+        let can_configure_providers =
+            generated_object_field!(&mut object, "canConfigureProviders", required)?;
+        Ok(Self {
+            can_list,
+            can_load,
+            can_resume,
+            can_logout,
+            can_delete,
+            can_configure_providers,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AcpRegistryProbeResult {
+    #[serde(rename = "instanceId")]
+    pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "ready")]
+    pub ready: crate::generated::acp_registry::AcpRegistryProbeResultReady,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "icon")]
+    pub icon: Option<crate::generated::acp_registry::AcpRegistryConfigurableProviderCurrentBaseUrl>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "agentVersion")]
+    pub agent_version: Option<crate::generated::acp_registry::AcpRegistryProbeResultAgentVersion>,
+    #[serde(rename = "authMethods")]
+    pub auth_methods: crate::generated::acp_registry::AcpRegistryProbeResultAuthMethods,
+    #[serde(rename = "models")]
+    pub models: crate::generated::acp_registry::AcpRegistryProbeResultModels,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "currentModelId")]
+    pub current_model_id:
+        Option<crate::generated::acp_registry::AcpRegistryAcceptUrlAuthInputElicitationId>,
+    #[serde(rename = "configOptions")]
+    pub config_options: crate::generated::acp_registry::AcpRegistryProbeResultConfigOptions,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "modelOptionIds")]
+    pub model_option_ids:
+        Option<crate::generated::acp_registry::AcpRegistryProbeResultModelOptionIds>,
+    #[serde(default = "generated_default_acp_registry_probe_result_session_management")]
+    #[serde(rename = "sessionManagement")]
+    pub session_management: crate::generated::acp_registry::AcpRegistryProbeResultSessionManagement,
+}
+
+impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResult {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
+        let ready = generated_object_field!(&mut object, "ready", required)?;
+        let icon = generated_object_field!(&mut object, "icon", required)?;
+        let agent_version = generated_object_field!(&mut object, "agentVersion", optional_key)?;
+        let auth_methods = generated_object_field!(&mut object, "authMethods", required)?;
+        let models = generated_object_field!(&mut object, "models", required)?;
+        let current_model_id = generated_object_field!(&mut object, "currentModelId", required)?;
+        let config_options = generated_object_field!(&mut object, "configOptions", required)?;
+        let model_option_ids =
+            generated_object_field!(&mut object, "modelOptionIds", optional_key)?;
+        let session_management = generated_object_field!(
+            &mut object,
+            "sessionManagement",
+            decoding_default,
+            "{\"canList\":false,\"canLoad\":false,\"canResume\":false,\"canLogout\":false,\"canDelete\":false,\"canConfigureProviders\":false}"
+        )?;
+        Ok(Self {
+            instance_id,
+            ready,
+            icon,
+            agent_version,
+            auth_methods,
+            models,
+            current_model_id,
+            config_options,
+            model_option_ids,
+            session_management,
         })
     }
 }
@@ -1458,66 +1952,6 @@ impl<'de> serde::Deserialize<'de> for AcpRegistrySetProviderResult {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
-#[serde(transparent)]
-pub struct AcpRegistryUrlAuthActionMessage(String);
-
-impl<'de> serde::Deserialize<'de> for AcpRegistryUrlAuthActionMessage {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let value = raw;
-        if !(t3_contracts::js::js_length(&value) <= 1024) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "AcpRegistryUrlAuthActionMessage: length above 1024",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
-#[serde(transparent)]
-pub struct AcpRegistryUrlAuthActionCreatedAt(String);
-
-impl<'de> serde::Deserialize<'de> for AcpRegistryUrlAuthActionCreatedAt {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let value = raw;
-        if !(t3_contracts::js::js_length(&value) <= 128) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "AcpRegistryUrlAuthActionCreatedAt: length above 128",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
-#[serde(transparent)]
-pub struct AcpRegistryUrlAuthActionExpiresAt(String);
-
-impl<'de> serde::Deserialize<'de> for AcpRegistryUrlAuthActionExpiresAt {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let value = raw;
-        if !(t3_contracts::js::js_length(&value) <= 128) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "AcpRegistryUrlAuthActionExpiresAt: length above 128",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct AcpRegistryUrlAuthAction {
     #[serde(rename = "elicitationId")]
@@ -1525,21 +1959,23 @@ pub struct AcpRegistryUrlAuthAction {
     #[serde(rename = "url")]
     pub url: crate::generated::acp_registry::AcpRegistryConfigurableProviderCurrentBaseUrl,
     #[serde(rename = "message")]
-    pub message: crate::generated::acp_registry::AcpRegistryUrlAuthActionMessage,
+    pub message: crate::generated::acp_registry::AcpRegistryOperationErrorAuthActionMessage,
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
     #[serde(rename = "createdAt")]
-    pub created_at: Option<crate::generated::acp_registry::AcpRegistryUrlAuthActionCreatedAt>,
+    pub created_at:
+        Option<crate::generated::acp_registry::AcpRegistryOperationErrorAuthActionCreatedAt>,
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
         skip_serializing_if = "Option::is_none"
     )]
     #[serde(rename = "expiresAt")]
-    pub expires_at: Option<crate::generated::acp_registry::AcpRegistryUrlAuthActionExpiresAt>,
+    pub expires_at:
+        Option<crate::generated::acp_registry::AcpRegistryOperationErrorAuthActionExpiresAt>,
 }
 
 impl<'de> serde::Deserialize<'de> for AcpRegistryUrlAuthAction {
