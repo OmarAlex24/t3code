@@ -13,8 +13,9 @@ use crate::ids::{
 use super::projections::{
     OrchestrationProjectShell, OrchestrationV2AppThread, OrchestrationV2CheckpointStatus,
     OrchestrationV2ConversationMessage, OrchestrationV2ProviderTurn, OrchestrationV2Run,
-    OrchestrationV2ThreadShell, OrchestrationV2TurnItem,
+    OrchestrationV2ThreadShell,
 };
+use super::turn_items::OrchestrationV2TurnItem;
 
 /// `OrchestrationV2CheckpointFileSummary` from `packages/contracts/src/orchestrationV2.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
