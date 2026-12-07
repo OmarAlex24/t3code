@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-07T02:10:07Z",
+  "updatedAt": "2026-12-07T05:07:48Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "56001f355e"
+    "commit": "b4b9c124bb"
   },
   "current": {
     "phase": "F2"
@@ -852,9 +852,97 @@
               }
             }
           ]
+        },
+        {
+          "id": "2B",
+          "title": "Live runtime",
+          "status": "done",
+          "closedAt": "2026-12-07T05:07:48Z",
+          "review": {
+            "id": "adversarial-2b",
+            "status": "pending",
+            "reviewer": "Gemini 4 Neon (cross-provider)"
+          },
+          "tickets": [
+            {
+              "id": "F2-05",
+              "title": "auth_sessions persisted in statev2.sqlite, TS SessionClaims/WebSocketClaims tokens signed with the persisted server-signing-key, GET /api/auth/session, POST /api/auth/clients/revoke and revoke-others",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-sqlite, t3-rpc, t3-server",
+              "golden": {
+                "passed": 16,
+                "total": 16
+              },
+              "tests": {
+                "passed": 23,
+                "total": 23
+              }
+            },
+            {
+              "id": "F2-06",
+              "title": "EffectOutbox SQL (lease, per-thread order, title cap, retry, dead-letter, cancel, prune), async EffectWorker, reconcileAfterProcessLoss and recovery thread ids",
+              "status": "done",
+              "worker": "pi-2",
+              "crate": "t3-orchestrator",
+              "golden": {
+                "passed": 29,
+                "total": 29
+              },
+              "tests": {
+                "passed": 8,
+                "total": 8
+              }
+            },
+            {
+              "id": "F2-06G",
+              "title": "t3-git hidden-ref CheckpointService: ref naming, capture, has, restore, diff, delete (plain repositories)",
+              "status": "done",
+              "worker": "pi-3",
+              "crate": "t3-git",
+              "golden": {
+                "passed": 16,
+                "total": 16
+              },
+              "tests": {
+                "passed": 5,
+                "total": 5
+              }
+            },
+            {
+              "id": "F2-07",
+              "title": "Live orchestration.dispatchCommand through reducer -> EventSink -> shell bus, live subscribeShell deltas and replay window, getThreadProjection, getThreadTitles, projects.mutate (coordinator finished after a stall)",
+              "status": "done",
+              "worker": "pi-4",
+              "crate": "t3-sqlite, t3-server",
+              "golden": {
+                "passed": 0,
+                "total": 0
+              },
+              "tests": {
+                "passed": 15,
+                "total": 15
+              }
+            },
+            {
+              "id": "F2-08",
+              "title": "Every projection writer the TS testkit transcripts produce, plus the transcript replay harness (175/175 TS runs project to the same shell snapshot)",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-orchestrator",
+              "golden": {
+                "passed": 1113,
+                "total": 1113
+              },
+              "tests": {
+                "passed": 2,
+                "total": 2
+              }
+            }
+          ]
         }
       ],
-      "summary": "Wave 2A ported and hardened: review 2A closed 5 P0 + 8 P1 + 5 P2 + 2 C; reducer events now project and read back."
+      "summary": "Wave 2B: persistent auth, outbox worker, git checkpoints, live dispatch and shell deltas; review 2B pending."
     },
     {
       "id": "F3",
@@ -905,17 +993,17 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 296,
-      "total": 296
+      "passed": 350,
+      "total": 350
     },
     "goldenVectors": {
-      "passed": 14073,
-      "total": 14073
+      "passed": 15247,
+      "total": 15247
     },
-    "localShare": 0.893,
+    "localShare": 0.904,
     "e2eChecks": {
-      "passed": 37,
-      "total": 37,
+      "passed": 59,
+      "total": 59,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     }
   },
@@ -927,15 +1015,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 296,
-    "rustTestBinaries": 33,
-    "goldenFixtureFiles": 17,
-    "goldenFixtureFilesVerified": 17,
-    "goldenCasesVerified": 14073,
-    "rustLinesInCrates": 46944,
-    "rustLinesByPiWorkers": 39033,
-    "rustLinesByCoordinator": 4700,
-    "piShareOfRustLines": 0.893,
+    "rustTestsPassing": 350,
+    "rustTestBinaries": 38,
+    "goldenFixtureFiles": 21,
+    "goldenFixtureFilesVerified": 21,
+    "goldenCasesVerified": 15247,
+    "rustLinesInCrates": 57245,
+    "rustLinesByPiWorkers": 49031,
+    "rustLinesByCoordinator": 5195,
+    "piShareOfRustLines": 0.904,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -1408,6 +1496,72 @@
         "modelMs": 2097693,
         "lastExitCode": 0,
         "cacheHitRatio": 0.982
+      },
+      "F2-05": {
+        "attempts": 1,
+        "turns": 194,
+        "toolCalls": 201,
+        "inputTokens": 288047,
+        "outputTokens": 91942,
+        "cacheReadTokens": 12382496,
+        "reasoningTokens": 26248,
+        "wallSeconds": 4665,
+        "modelMs": 3661655,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.977
+      },
+      "F2-06": {
+        "attempts": 1,
+        "turns": 143,
+        "toolCalls": 156,
+        "inputTokens": 218389,
+        "outputTokens": 113412,
+        "cacheReadTokens": 9085824,
+        "reasoningTokens": 62826,
+        "wallSeconds": 4591,
+        "modelMs": 4181084,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.977
+      },
+      "F2-06G": {
+        "attempts": 1,
+        "turns": 69,
+        "toolCalls": 70,
+        "inputTokens": 72801,
+        "outputTokens": 31763,
+        "cacheReadTokens": 2660384,
+        "reasoningTokens": 11838,
+        "wallSeconds": 1427,
+        "modelMs": 1392323,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.973
+      },
+      "F2-07": {
+        "attempts": 1,
+        "turns": 462,
+        "toolCalls": 465,
+        "inputTokens": 650931,
+        "outputTokens": 146935,
+        "cacheReadTokens": 31556416,
+        "reasoningTokens": 46606,
+        "wallSeconds": 7200,
+        "modelMs": 4882955,
+        "lastExitCode": -1,
+        "cacheHitRatio": 0.98,
+        "note": "stopped at the launcher's 2 h limit after a deadlocked test; coordinator finished the ticket"
+      },
+      "F2-08": {
+        "attempts": 1,
+        "turns": 120,
+        "toolCalls": 132,
+        "inputTokens": 216788,
+        "outputTokens": 53277,
+        "cacheReadTokens": 7193568,
+        "reasoningTokens": 31752,
+        "wallSeconds": 3609,
+        "modelMs": 2993013,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.971
       }
     },
     "passes": {
@@ -1514,20 +1668,33 @@
         "workerWallSecondsSum": 7038,
         "waveWallSeconds": 2531,
         "circuitBreakerTrips": 0
+      },
+      "wave-2b": {
+        "tickets": 5,
+        "attempts": 5,
+        "turns": 988,
+        "toolCalls": 1024,
+        "inputTokens": 1446956,
+        "outputTokens": 437329,
+        "reasoningTokens": 179270,
+        "cacheReadTokens": 62878688,
+        "workerWallSecondsSum": 21492,
+        "waveWallSeconds": 8130,
+        "circuitBreakerTrips": 1
       }
     },
     "totals": {
-      "tickets": 36,
-      "attempts": 41,
-      "turns": 3177,
-      "toolCalls": 3459,
-      "inputTokens": 5550420,
-      "outputTokens": 1871555,
-      "reasoningTokens": 938844,
-      "cacheReadTokens": 173830144,
-      "workerWallSecondsSum": 65851,
-      "waveWallSeconds": 26057,
-      "circuitBreakerTrips": 1
+      "tickets": 41,
+      "attempts": 46,
+      "turns": 4165,
+      "toolCalls": 4483,
+      "inputTokens": 6997376,
+      "outputTokens": 2308884,
+      "reasoningTokens": 1118114,
+      "cacheReadTokens": 236708832,
+      "workerWallSecondsSum": 87343,
+      "waveWallSeconds": 34187,
+      "circuitBreakerTrips": 2
     },
     "escalations": [
       {
@@ -1609,6 +1776,26 @@
         "ticket": "R2A-CONTRACTS",
         "lines": 66,
         "reason": "integration: subscribeShell wired to the shell lane's subscribe_shell_snapshot(conn, options, now) for omitIdleSubagents / omitOlderSettled, host clock shared with server.probe"
+      },
+      {
+        "ticket": "W2B-base",
+        "lines": 242,
+        "reason": "baseline: t3-git crate, lane stubs, ServerContext.shell_bus, dispatchCommand/projects.mutate payload scopes"
+      },
+      {
+        "ticket": "F2-05",
+        "lines": 106,
+        "reason": "restart-persistence binary test the worker skipped; scopes column double-encoded (TS rows read back with no scopes), caught by the TS-minted-session E2E"
+      },
+      {
+        "ticket": "F2-07",
+        "lines": 141,
+        "reason": "circuit breaker: bus floor starts at the pre-commit head (cross-restart replay gap), acknowledgesCommand off the wire, deadlocked test, clippy; dispatch error wrapped as OrchestrationV2DispatchCommandError and absent project scripts -> [] (both caught by the TS RpcClient)"
+      },
+      {
+        "ticket": "F2-08",
+        "lines": 6,
+        "reason": "wave 2A presentedShellRunId dropped the NOT before isSilentShellRun(earlier), found by the transcript replay; the 2A lifecycle test had encoded it"
       }
     ],
     "sccache": {
@@ -1741,9 +1928,9 @@
     }
   },
   "parity": {
-    "measuredAt": "2026-12-07T00:44:15Z",
-    "commit": "56001f355e",
-    "baselineContentHash": "c8d85e15d6313252b56091f68313eaed",
+    "measuredAt": "2026-12-07T05:07:48Z",
+    "commit": "b4b9c124bb",
+    "baselineContentHash": "622a4d01b97f1fcfeb4deaf9bdaae42a",
     "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
     "surfaces": [
       {
@@ -1762,15 +1949,15 @@
       },
       {
         "id": "rpc",
-        "ported": 5,
-        "note": "server.getConfig, server.probe, subscribeServerConfig, orchestration.getArchivedShellSnapshot and orchestration.subscribeShell (snapshot, synchronized marker, Interrupt), each decoded by the real TS client against a TS-seeded database with runs, items, a pending request and an archived thread. The 269 other methods are scope-checked and fail closed.",
+        "ported": 9,
+        "note": "server.getConfig, server.probe, subscribeServerConfig, orchestration.getArchivedShellSnapshot, orchestration.subscribeShell (snapshot, synchronized marker, Interrupt, live thread.updated/thread.removed deltas), orchestration.dispatchCommand (reducer -> EventSink, idempotent replays, typed rejections), orchestration.getThreadProjection, orchestration.getThreadTitles and projects.mutate, each decoded by the real TS client against a TS-seeded database. The 265 other methods are scope-checked and fail closed.",
         "criterion": "RPC methods the Rust t3-server serves and the real TS RpcClient (WsRpcGroup, RpcSerialization.layerJson) verifies end to end in smoke-ts-client-vs-rust.ts.",
         "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
       {
         "id": "http",
-        "ported": 6,
-        "note": "GET /.well-known/t3/desktop-readiness, GET /.well-known/t3/environment, GET /ws, POST /oauth/token, POST /api/auth/websocket-ticket and /api/auth/websocket-ticket/:use, with CORS and typed auth errors.",
+        "ported": 9,
+        "note": "GET /.well-known/t3/desktop-readiness, GET /.well-known/t3/environment, GET /ws, POST /oauth/token, POST /api/auth/websocket-ticket and /api/auth/websocket-ticket/:use, GET /api/auth/session, POST /api/auth/clients/revoke and POST /api/auth/clients/revoke-others, with CORS, no-store and typed auth errors; sessions persist across restarts.",
         "criterion": "HTTP routes the Rust t3-server serves and the E2E drives with real TS clients and schemas.",
         "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
@@ -1817,13 +2004,13 @@
         "id": "orchestration-v2",
         "title": "Orchestration V2",
         "phase": "F2",
-        "status": "pending",
-        "body": "The event-sourced Orchestrator, EventSink and EffectWorker. It ships when Rust replays the TypeScript testkit's provider transcripts to the same events.",
+        "status": "in_progress",
+        "body": "The event-sourced Orchestrator, EventSink and EffectWorker. Rust now projects the exact DomainEvent streams the TypeScript testkit produces from its provider transcripts; decoding the raw provider frames into those events arrives with the Phase 3 adapters.",
         "gate": {
-          "label": "NDJSON transcripts replayed",
-          "passed": 0,
+          "label": "transcripts whose TS events Rust projects identically",
+          "passed": 151,
           "total": 161,
-          "source": "98 scenarios in apps/server/src/orchestration-v2/testkit/fixtures"
+          "source": "175 OrchestratorV2 testkit runs (12,095 stored events) replay through Rust EventSink + projections to the TS shell snapshot byte for byte; 151 of the 161 recorded .ndjson files map to a captured run. Rust does not decode raw provider frames yet."
         }
       },
       {
@@ -1856,21 +2043,21 @@
   },
   "upstreamBaseline": {
     "source": "https://t3code.everdoc.dev/stable/snapshot.json",
-    "fetchedAt": "2026-12-06T02:50:25.050Z",
+    "fetchedAt": "2026-12-07T05:07:19.436Z",
     "stale": false,
-    "schemas": 4202,
+    "schemas": 4296,
     "rpc": 299,
     "http": 117,
     "cli": 151,
     "mcp": 99,
     "processes": 72,
-    "env": 370,
+    "env": 348,
     "flows": 767,
     "commit": "c0eed7328db2609e5a535be704e90638aef1c111",
     "ref": "v0.1.14",
     "channel": "stable",
     "committedAt": "2026-12-05T06:38:12-08:00",
-    "contentHash": "c8d85e15d6313252b56091f68313eaed"
+    "contentHash": "622a4d01b97f1fcfeb4deaf9bdaae42a"
   },
   "reviews": [
     {
