@@ -146,6 +146,12 @@ impl<S: RuntimeEventSink> ProviderEffectExecutor<S> {
             };
             driver.run_turn(turn_request, events_tx, interrupt_rx).await
         });
+        // A dropped turn (worker shutdown) aborts its driver and forgets its interrupt.
+        let _guard = TurnGuard {
+            interrupts: Arc::clone(&self.interrupts),
+            run_id: run_id.clone(),
+            driver: driver_task.abort_handle(),
+        };
         let mut outcome = Ok(());
         while let Some(event) = events_rx.recv().await {
             let events = projector.project(&event);
@@ -164,9 +170,6 @@ impl<S: RuntimeEventSink> ProviderEffectExecutor<S> {
             Err(error) => {
                 outcome = Err(ProviderError::Transport(error.to_string()).to_string());
             }
-        }
-        if let Ok(mut interrupts) = self.interrupts.lock() {
-            interrupts.remove(&run_id);
         }
         outcome
     }
@@ -187,6 +190,22 @@ impl<S: RuntimeEventSink> ProviderEffectExecutor<S> {
                 Ok(())
             }
             None => Err(ProviderError::TurnNotActive.to_string()),
+        }
+    }
+}
+
+/// Ends a turn's bookkeeping however the turn ends, including when its future is dropped.
+struct TurnGuard {
+    interrupts: Arc<StdMutex<HashMap<String, watch::Sender<bool>>>>,
+    run_id: String,
+    driver: tokio::task::AbortHandle,
+}
+
+impl Drop for TurnGuard {
+    fn drop(&mut self) {
+        self.driver.abort();
+        if let Ok(mut interrupts) = self.interrupts.lock() {
+            interrupts.remove(&self.run_id);
         }
     }
 }

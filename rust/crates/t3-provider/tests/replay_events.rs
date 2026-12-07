@@ -683,3 +683,54 @@ async fn the_sink_rejects_malformed_events() {
         "the malformed commit reports Commit: {error:?}"
     );
 }
+
+/// A worker that stops mid-turn drops the turn's future: its driver and interrupt go with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dropped_turn_leaves_no_active_turn_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = open_pool(&dir.path().join("statev2.sqlite")).await;
+    commit(
+        &pool,
+        &thread_command("cmd:create"),
+        "2026-01-01T00:00:00.000Z",
+        0,
+    )
+    .await;
+    let effects = commit(
+        &pool,
+        &dispatch_command("a long reply that streams slowly", "cmd:message:1"),
+        FIXED_NOW,
+        1,
+    )
+    .await;
+    let start = effects
+        .iter()
+        .find(|effect| effect["request"]["type"] == json!("provider-turn.start"))
+        .unwrap();
+    let run_id = start["request"]["runId"].as_str().unwrap().to_owned();
+    let sink = Arc::new(SqliteRuntimeEventSink::new(pool.clone(), fixed_clock()));
+    let executor = ProviderEffectExecutor::new(pool.clone(), sink, fixed_clock())
+        .with_replay_chunk_delay(Duration::from_millis(200));
+    let interrupt = outbox_from(
+        "effect:interrupt:1",
+        "cmd:interrupt:1",
+        json!({ "type": "provider-turn.interrupt", "runId": run_id }),
+    );
+
+    let start_effect = outbox(start);
+    let running = executor.clone();
+    let turn = tokio::spawn(async move { running.execute(&start_effect, false).await });
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    turn.abort();
+    assert!(turn.await.unwrap_err().is_cancelled());
+    let committed = provider_events(&pool).await.len();
+
+    let answer = executor.execute(&interrupt, false).await;
+    assert_eq!(answer, Err("Provider turn is not active".to_owned()));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        provider_events(&pool).await.len(),
+        committed,
+        "the aborted driver commits nothing more"
+    );
+}
