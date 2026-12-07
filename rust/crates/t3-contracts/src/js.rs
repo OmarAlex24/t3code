@@ -71,61 +71,22 @@ pub fn js_number_to_string(value: f64) -> Option<String> {
     if !value.is_finite() {
         return None;
     }
-    if value == 0.0 {
-        return Some("0".to_string());
-    }
-    let negative = value.is_sign_negative();
-    // `{:e}` prints the shortest round-trip form: e.g. `1.152921504606847e18`.
-    let exp_repr = format!("{:e}", value.abs());
-    let (mantissa, exp) = exp_repr.split_once('e')?;
-    let Ok(exp) = exp.parse::<i32>() else {
-        return None;
-    };
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = i64::try_from(digits.len()).unwrap_or(i64::MAX);
-    let n = i64::from(exp) + 1;
-    let mut out = String::new();
-    if negative {
-        out.push('-');
-    }
-    if k <= n && n <= 21 {
-        out.push_str(&digits);
-        for _ in 0..n - k {
-            out.push('0');
-        }
-    } else if 0 < n && n <= 21 {
-        // reason: the branch bounds guarantee n fits in usize.
-        let n_us = usize::try_from(n).unwrap_or(0);
-        out.push_str(&digits[..n_us]);
-        out.push('.');
-        out.push_str(&digits[n_us..]);
-    } else if -6 < n && n <= 0 {
-        out.push_str("0.");
-        for _ in 0..-n {
-            out.push('0');
-        }
-        out.push_str(&digits);
-    } else {
-        out.push_str(&digits[..1]);
-        if k > 1 {
-            out.push('.');
-            out.push_str(&digits[1..]);
-        }
-        out.push('e');
-        if n > 0 {
-            out.push('+');
-        } else {
-            out.push('-');
-        }
-        out.push_str(&(n - 1).abs().to_string());
-    }
-    Some(out)
+    let mut buffer = ryu_js::Buffer::new();
+    Some(buffer.format(value).to_string())
 }
 
 impl serde::Serialize for JsNumber {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.0.is_nan() {
+            return serializer.serialize_str("NaN");
+        }
+        if self.0 == f64::INFINITY {
+            return serializer.serialize_str("Infinity");
+        }
+        if self.0 == f64::NEG_INFINITY {
+            return serializer.serialize_str("-Infinity");
+        }
         let Some(text) = js_number_to_string(self.0) else {
-            // JSON.stringify writes NaN and the infinities as null.
             return serializer.serialize_none();
         };
         let raw =
@@ -136,7 +97,21 @@ impl serde::Serialize for JsNumber {
 
 impl<'de> serde::Deserialize<'de> for JsNumber {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        <f64 as serde::Deserialize>::deserialize(deserializer).map(JsNumber)
+        let value = serde_json::Value::deserialize(deserializer)?;
+        match value {
+            serde_json::Value::Number(number) => number
+                .as_f64()
+                .map(JsNumber)
+                .ok_or_else(|| serde::de::Error::custom("number outside f64 range")),
+            serde_json::Value::String(text) if text == "NaN" => Ok(JsNumber(f64::NAN)),
+            serde_json::Value::String(text) if text == "Infinity" => Ok(JsNumber(f64::INFINITY)),
+            serde_json::Value::String(text) if text == "-Infinity" => {
+                Ok(JsNumber(f64::NEG_INFINITY))
+            }
+            _ => Err(serde::de::Error::custom(
+                "expected a JSON number or non-finite number string",
+            )),
+        }
     }
 }
 
@@ -167,9 +142,9 @@ mod js_number_tests {
             (-0.0, "0"),
             (3600.0, "3600"),
             (59.5, "59.5"),
-            (f64::NAN, "null"),
-            (f64::INFINITY, "null"),
-            (f64::NEG_INFINITY, "null"),
+            (f64::NAN, "\"NaN\""),
+            (f64::INFINITY, "\"Infinity\""),
+            (f64::NEG_INFINITY, "\"-Infinity\""),
             (5e-324, "5e-324"),
             (f64::MAX, "1.7976931348623157e+308"),
         ];

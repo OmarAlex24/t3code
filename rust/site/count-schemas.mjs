@@ -28,6 +28,10 @@ const auth = read("contracts/auth_server.json");
 const orch = read("contracts/orchestration_v2.json");
 const orchFull = read("contracts/orchestration_v2_full.json");
 const rpc = read("wire/rpc_v4.json");
+const generatedPath = NodePath.join(GOLDEN, "contracts/generated_schemas.json");
+const generated = NodeFS.existsSync(generatedPath) ? read("contracts/generated_schemas.json") : null;
+const generatedTestPath = NodePath.resolve(GOLDEN, "../crates/t3-contracts/tests/generated_schemas_golden.rs");
+const generatedTest = NodeFS.existsSync(generatedTestPath) ? NodeFS.readFileSync(generatedTestPath, "utf8") : "";
 
 const everdoc = new Map();
 for (const e of snapshot.entities)
@@ -53,6 +57,16 @@ add(orchFull, orchFull.unions, "union");
 add(rpc, rpc.http.errors, "error");
 add(rpc, rpc.http.literals, "literal");
 add(rpc, rpc.http.queries, "query");
+// Generated entries count only when the generated Rust test suite contains their exact key and
+// the fixture carries at least one TypeScript-verified valid vector.
+if (generated) {
+  const tested = Object.fromEntries(
+    Object.entries(generated.schemas ?? {})
+      .filter(([key, value]) => generatedTest.includes(`"${key}"`) && (value.valid?.length ?? 0) > 0)
+      .map(([, value]) => [value.name, value]),
+  );
+  add({ sources: generated.sources }, tested, "schema");
+}
 
 const matched = entries.filter((e) => (everdoc.get(e.name) ?? []).some((p) => e.files.includes(p)));
 const fullyTyped = (e) => e.value.tags.every((tag) => e.value.typedTags.includes(tag));

@@ -37,9 +37,10 @@ t3-server = { path = "crates/t3-server" }
 
 serde = { version = "1", features = ["derive"] }
 # Wire JSON keeps insertion order so re-encoded objects match the TS output key-for-key.
-serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value", "arbitrary_precision"] }
 thiserror = "2"
 regex = "1"
+ryu-js = "1.0.4"
 url = "2"
 # Pinned to the digest-0.10 RustCrypto line, which all of these share.
 base64 = "0.22"

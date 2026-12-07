@@ -4,6 +4,7 @@
 //! decoder. Pair them with the attributes documented on each module.
 
 use serde::de::{DeserializeOwned, Error as _};
+use serde::ser::SerializeMap as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
@@ -297,6 +298,92 @@ pub mod forward_compatible_union_array {
             }
         }
         Ok(out)
+    }
+}
+
+/// Effect's `Schema.Option` JSON wire form: `{"_tag":"None"}` or
+/// `{"_tag":"Some","value":...}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "_tag")]
+pub enum EffectOption<T> {
+    /// A present value.
+    Some {
+        /// The wrapped value.
+        value: T,
+    },
+    /// No value.
+    None,
+}
+
+/// A JSON object with JavaScript property ordering and typed values.
+///
+/// JavaScript objects enumerate canonical array-index keys first in ascending numeric order, then
+/// every other string key in insertion order. `serde_json`'s ordered map keeps textual input order,
+/// so decoding reorders integer-like keys before storing the entries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JsRecord<T>(Vec<(String, T)>);
+
+impl<T> JsRecord<T> {
+    /// The stored entries in JavaScript enumeration order.
+    #[must_use]
+    pub fn entries(&self) -> &[(String, T)] {
+        &self.0
+    }
+}
+
+fn js_array_index(key: &str) -> Option<u32> {
+    if key.is_empty() || key.len() > 10 || (key.len() > 1 && key.starts_with('0')) {
+        return None;
+    }
+    let value = key.parse::<u32>().ok()?;
+    (value < u32::MAX && value.to_string() == key).then_some(value)
+}
+
+fn js_key_order(
+    left: &(usize, String, Value),
+    right: &(usize, String, Value),
+) -> std::cmp::Ordering {
+    match (js_array_index(&left.1), js_array_index(&right.1)) {
+        (Some(a), Some(b)) => a.cmp(&b),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => left.0.cmp(&right.0),
+    }
+}
+
+impl<T: Serialize> Serialize for JsRecord<T> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let mut object = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, value) in &self.0 {
+            object.serialize_entry(key, value)?;
+        }
+        object.end()
+    }
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for JsRecord<T> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let object = serde_json::Map::<String, Value>::deserialize(deserializer)?;
+        let mut entries: Vec<(usize, String, Value)> = object
+            .into_iter()
+            .enumerate()
+            .map(|(index, (key, value))| (index, key, value))
+            .collect();
+        entries.sort_by(js_key_order);
+        let mut out = Vec::with_capacity(entries.len());
+        for (_, key, value) in entries {
+            out.push((
+                key,
+                serde_json::from_value(value).map_err(D::Error::custom)?,
+            ));
+        }
+        Ok(Self(out))
     }
 }
 
