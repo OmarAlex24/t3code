@@ -254,6 +254,11 @@ impl ClaudeDriver {
                                         .unwrap_or_default()
                                         .to_owned(),
                                     input: block.get("input").cloned().unwrap_or(Value::Null),
+                                    kind: block
+                                        .get("name")
+                                        .and_then(Value::as_str)
+                                        .and_then(claude_tool_kind)
+                                        .map(str::to_owned),
                                 },
                             )?;
                         }
@@ -586,6 +591,18 @@ impl ProviderDriver for ClaudeDriver {
         self.forget_approvals(&mut state);
         Ok(())
     }
+}
+
+/// The ACP tool kind of one Claude Code `tool_use` block name; unknown tools carry `None`.
+fn claude_tool_kind(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Bash" => "execute",
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => "edit",
+        "Read" => "read",
+        "Grep" | "Glob" => "search",
+        "WebFetch" => "fetch",
+        _ => return None,
+    })
 }
 
 /// Normalizes the CLI `result` usage like `ClaudeTurnTokenUsage.ts`: `inputTokens` is the sum of

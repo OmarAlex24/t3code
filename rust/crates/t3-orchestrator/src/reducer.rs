@@ -7,6 +7,7 @@
 
 mod dispatch;
 mod project;
+mod runtime_request;
 mod thread;
 
 use std::collections::BTreeMap;
@@ -142,6 +143,7 @@ const PLANNED_THREAD_COMMANDS: &[&str] = &[
     "thread.metadata.update",
     "thread.runtime-mode.set",
     "thread.interaction-mode.set",
+    "runtime-request.respond",
 ];
 
 /// Plans one thread command against its projection.
@@ -184,6 +186,7 @@ pub fn decide(
         "message.dispatch" => dispatch::message_dispatch(&mut plan, projection, command)?,
         "queued-run.cancel" => dispatch::queued_run_cancel(&mut plan, projection, command)?,
         "run.interrupt" => dispatch::run_interrupt(&mut plan, projection, command)?,
+        "runtime-request.respond" => runtime_request::respond(&mut plan, projection, command)?,
         _ => thread::metadata(&mut plan, projection, app_thread, command, kind)?,
     }
     plan.finish()

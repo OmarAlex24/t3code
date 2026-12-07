@@ -608,6 +608,10 @@ impl AcpDriver {
                         item_key,
                         title,
                         input,
+                        kind: update
+                            .get("kind")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
                     },
                 )
             }
@@ -673,6 +677,17 @@ impl AcpDriver {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        let kind = detail
+            .get("toolCall")
+            .and_then(|tool_call| tool_call.get("kind"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let request_kind = match kind {
+            "execute" => "command",
+            "edit" | "delete" | "move" => "file-change",
+            "read" => "file-read",
+            _ => "permission",
+        };
         let options = detail
             .get("options")
             .and_then(Value::as_array)
@@ -704,7 +719,7 @@ impl AcpDriver {
             events,
             ProviderRuntimeEvent::ApprovalRequested {
                 request_id: request_id.clone(),
-                kind: "permission".to_owned(),
+                kind: request_kind.to_owned(),
                 title,
                 detail,
             },

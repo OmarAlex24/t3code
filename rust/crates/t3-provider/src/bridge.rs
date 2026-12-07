@@ -17,7 +17,7 @@ use t3_sqlite::queries::projects::list_project_rows;
 use t3_sqlite::queries::thread_detail::{MissingForkSource, load_thread_projection};
 use tokio::sync::{mpsc, watch};
 
-use crate::drivers::ApprovalBroker;
+use crate::drivers::{ApprovalBroker, ApprovalDecision};
 use crate::registry::{self, DriverHandle};
 use crate::traits::{
     ProviderDriver, ProviderError, ProviderRuntimeEvent, ProviderTurnRequest, RuntimeEventSink,
@@ -26,6 +26,7 @@ use crate::traits::{
 /// The effect types the executor serves; anything else is an unsupported effect type.
 const START_EFFECT: &str = "provider-turn.start";
 const INTERRUPT_EFFECT: &str = "provider-turn.interrupt";
+const RESPOND_EFFECT: &str = "runtime-request.respond";
 
 /// The running turn of one run: how its interrupt reaches the driver, and the ids a
 /// `provider-turn.interrupt` payload carries.
@@ -426,8 +427,35 @@ impl<S: RuntimeEventSink + 'static> EffectExecutor for ProviderEffectExecutor<S>
             match effect_type {
                 START_EFFECT => self.start_turn(&effect).await,
                 INTERRUPT_EFFECT => self.interrupt_turn(&effect),
+                RESPOND_EFFECT => self.respond_to_request(&effect),
                 other => Err(format!("Unsupported effect type {other}")),
             }
+        }
+    }
+}
+
+impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
+    /// Delivers one approval decision to the instance's broker; a request the server no longer
+    /// holds as pending is reported as a failed effect.
+    fn respond_to_request(&self, effect: &OutboxEffect) -> Result<(), String> {
+        let request_id = effect
+            .request
+            .get("requestId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Runtime request effect has no requestId".to_owned())?;
+        let decision = match effect.request.get("decision").and_then(Value::as_str) {
+            Some("acceptForSession" | "acceptAlways") => ApprovalDecision::AcceptForSession,
+            Some("decline") => ApprovalDecision::Decline,
+            Some("cancel") => ApprovalDecision::Cancel,
+            // `accept`, and an answer without a decision, allow the one action.
+            _ => ApprovalDecision::Accept,
+        };
+        if self.approvals.resolve(request_id, decision) {
+            Ok(())
+        } else {
+            Err(format!(
+                "Runtime request {request_id} is not pending in this server"
+            ))
         }
     }
 }
@@ -491,8 +519,46 @@ fn build_turn_request(
         input_text,
         model,
         projection: projection.clone(),
-        resume: None,
+        resume: provider_thread_native_id(projection, run_id),
     })
+}
+
+/// The `ProviderTurnRequest` the bridge drives for `run_id`: integration tests use it to
+/// inspect the resume id a later run of the thread would carry.
+#[must_use = "the turn request the bridge drives"]
+pub fn turn_request_for(
+    projection: &serde_json::Map<String, Value>,
+    thread_id: &str,
+    run_id: &str,
+    cwd: Option<String>,
+) -> Result<ProviderTurnRequest, String> {
+    build_turn_request(projection, thread_id, run_id, cwd)
+}
+
+/// The provider-native thread id to resume: the run's provider thread's `nativeThreadRef.nativeId`
+/// when the thread already has one; the first turn resumes nothing.
+fn provider_thread_native_id(
+    projection: &serde_json::Map<String, Value>,
+    run_id: &str,
+) -> Option<String> {
+    projection
+        .get("runs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|run| run.get("id").and_then(Value::as_str) == Some(run_id))
+        .and_then(|run| run.get("providerThreadId").and_then(Value::as_str))
+        .and_then(|provider_thread_id| {
+            projection
+                .get("providerThreads")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|thread| thread.get("id").and_then(Value::as_str) == Some(provider_thread_id))
+                .and_then(|thread| thread.pointer("/nativeThreadRef/nativeId"))
+                .and_then(Value::as_str)
+        })
+        .map(str::to_owned)
 }
 
 /// A deterministic, unique-per-turn event id allocator for one run.

@@ -83,6 +83,9 @@ pub enum ProviderRuntimeEvent {
         title: String,
         /// The tool input, as the provider reported it.
         input: Value,
+        /// The ACP tool kind (`execute`, `edit`, `delete`, `move`, `read`, `search`, `fetch`,
+        /// `think`, `other`) when the driver knows one; `None` projects a `dynamic_tool`.
+        kind: Option<String>,
     },
     /// A tool call finished.
     ToolCallCompleted {

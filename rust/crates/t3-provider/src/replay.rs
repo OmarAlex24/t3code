@@ -117,6 +117,7 @@ impl ProviderDriver for ReplayDriver {
                     item_key: TOOL_ITEM_KEY.to_owned(),
                     title: "replay tool".to_owned(),
                     input: json!({ "text": request.input_text }),
+                    kind: None,
                 },
             )?;
             send(
