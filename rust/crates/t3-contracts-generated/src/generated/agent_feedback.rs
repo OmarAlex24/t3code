@@ -31,6 +31,7 @@ impl<'de> serde::Deserialize<'de> for AgentFeedbackAnswerInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let turn_item_id = generated_object_field!(&mut object, "turnItemId", required)?;
         let answer = generated_object_field!(&mut object, "answer", required)?;
@@ -82,6 +83,7 @@ impl<'de> serde::Deserialize<'de> for AgentFeedbackPreview {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let subject = generated_object_field!(&mut object, "subject", required)?;
         let expected = generated_object_field!(&mut object, "expected", required)?;
@@ -163,6 +165,7 @@ impl<'de> serde::Deserialize<'de> for AgentFeedbackRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let cause = generated_object_field!(&mut object, "cause", optional_key)?;
@@ -290,6 +293,7 @@ impl<'de> serde::Deserialize<'de> for AgentFeedbackTraceEntriesItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let turn = generated_object_field!(&mut object, "turn", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let tool = generated_object_field!(&mut object, "tool", optional_key)?;
@@ -327,6 +331,7 @@ impl<'de> serde::Deserialize<'de> for AgentFeedbackTrace {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let turns = generated_object_field!(&mut object, "turns", required)?;
         let text_turns = generated_object_field!(&mut object, "textTurns", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;

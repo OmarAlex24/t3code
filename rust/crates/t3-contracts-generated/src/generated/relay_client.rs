@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for RelayClientInstallFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -220,6 +221,7 @@ impl<'de> serde::Deserialize<'de> for RelayClientStatusSchemaRelayClientStatusSc
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let executable_path = generated_object_field!(&mut object, "executablePath", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;
@@ -277,6 +279,7 @@ impl<'de> serde::Deserialize<'de> for RelayClientStatusSchemaRelayClientStatusSc
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let version = generated_object_field!(&mut object, "version", required)?;
         Ok(Self { status, version })
@@ -331,6 +334,7 @@ impl<'de> serde::Deserialize<'de> for RelayClientStatusSchemaRelayClientStatusSc
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
         let arch = generated_object_field!(&mut object, "arch", required)?;

@@ -20,6 +20,7 @@ impl<'de> serde::Deserialize<'de> for HostPressureDismissal {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let since = generated_object_field!(&mut object, "since", required)?;

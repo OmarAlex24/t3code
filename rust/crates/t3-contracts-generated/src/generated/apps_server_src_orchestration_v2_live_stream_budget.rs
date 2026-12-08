@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for LiveStreamBufferError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { tag, message })

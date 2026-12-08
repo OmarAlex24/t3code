@@ -12,6 +12,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCloneActionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { project_id })
     }
@@ -29,6 +30,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCloneActionResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let applied = generated_object_field!(&mut object, "applied", required)?;
         Ok(Self { applied })
     }
@@ -158,6 +160,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCloneSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let remote_url = generated_object_field!(&mut object, "remoteUrl", required)?;
         let destination_path = generated_object_field!(&mut object, "destinationPath", required)?;
@@ -251,6 +254,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCloneStartInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let created_at = generated_object_field!(&mut object, "createdAt", required)?;
@@ -291,6 +295,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCloneStartResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let remote_url = generated_object_field!(&mut object, "remoteUrl", required)?;

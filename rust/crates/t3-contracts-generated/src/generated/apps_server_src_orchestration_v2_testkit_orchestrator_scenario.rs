@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorV2ScenarioStepError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let step = generated_object_field!(&mut object, "step", required)?;

@@ -41,6 +41,7 @@ impl<'de> serde::Deserialize<'de> for AdvertisedEndpoint {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
@@ -91,6 +92,7 @@ impl<'de> serde::Deserialize<'de> for AdvertisedEndpointCompatibility {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let hosted_https_app = generated_object_field!(&mut object, "hostedHttpsApp", required)?;
         let desktop_app = generated_object_field!(&mut object, "desktopApp", required)?;
         Ok(Self {
@@ -130,6 +132,7 @@ impl<'de> serde::Deserialize<'de> for AdvertisedEndpointProvider {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;

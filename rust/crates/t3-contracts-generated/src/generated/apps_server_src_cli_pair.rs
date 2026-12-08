@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for DevServerNotProxiableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let dev_url = generated_object_field!(&mut object, "devUrl", required)?;
         Ok(Self { tag, dev_url })
@@ -96,6 +97,7 @@ impl<'de> serde::Deserialize<'de> for IncompatibleServerProtocolError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let server_version = generated_object_field!(&mut object, "serverVersion", required)?;
         let server_protocol_version =
@@ -151,6 +153,7 @@ impl<'de> serde::Deserialize<'de> for MagicDnsNameMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -205,6 +208,7 @@ impl<'de> serde::Deserialize<'de> for NoRunningServerError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let checked_state_paths =
             generated_object_field!(&mut object, "checkedStatePaths", required)?;
@@ -265,6 +269,7 @@ impl<'de> serde::Deserialize<'de> for ServePortOccupiedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let serve_port = generated_object_field!(&mut object, "servePort", required)?;
         Ok(Self { tag, serve_port })
@@ -314,6 +319,7 @@ impl<'de> serde::Deserialize<'de> for ServesOtherEnvironmentError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let serve_port = generated_object_field!(&mut object, "servePort", required)?;
         Ok(Self { tag, serve_port })
@@ -363,6 +369,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleOperatorRequiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -414,6 +421,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleServeFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let serve_port = generated_object_field!(&mut object, "servePort", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -466,6 +474,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleServeNotEnabledError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -514,6 +523,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleServeTargetRefusedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let local_host = generated_object_field!(&mut object, "localHost", required)?;
         Ok(Self { tag, local_host })
@@ -563,6 +573,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })

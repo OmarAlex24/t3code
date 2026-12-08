@@ -12,6 +12,7 @@ impl<'de> serde::Deserialize<'de> for AuthClientSessionRevokeResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let revoked = generated_object_field!(&mut object, "revoked", required)?;
         Ok(Self { revoked })
     }
@@ -29,6 +30,7 @@ impl<'de> serde::Deserialize<'de> for AuthOtherClientSessionsRevokeResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let revoked_count = generated_object_field!(&mut object, "revokedCount", required)?;
         Ok(Self { revoked_count })
     }
@@ -46,6 +48,7 @@ impl<'de> serde::Deserialize<'de> for AuthPairingLinkRevokeResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let revoked = generated_object_field!(&mut object, "revoked", required)?;
         Ok(Self { revoked })
     }
@@ -151,6 +154,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentAuthInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -220,6 +224,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentCloudEndpointUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let endpoint_runtime_status =
@@ -293,6 +298,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentCloudLinkStateResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let linked = generated_object_field!(&mut object, "linked", required)?;
         let cloud_user_id = generated_object_field!(&mut object, "cloudUserId", required)?;
         let relay_url = generated_object_field!(&mut object, "relayUrl", required)?;
@@ -343,6 +349,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentCloudPreferencesRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let publish_agent_activity =
             generated_object_field!(&mut object, "publishAgentActivity", required)?;
         let hold_webhooks_while_offline =
@@ -368,6 +375,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentCloudRelayConfigResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ok = generated_object_field!(&mut object, "ok", required)?;
         let endpoint_runtime_status =
             generated_object_field!(&mut object, "endpointRuntimeStatus", required)?;
@@ -452,6 +460,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentConnectApprovalPendingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let trace_id = generated_object_field!(&mut object, "traceId", required)?;
@@ -541,6 +550,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let checked_at = generated_object_field!(&mut object, "checkedAt", required)?;
         let ready_connections = generated_object_field!(&mut object, "readyConnections", required)?;
@@ -612,6 +622,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let checked_at = generated_object_field!(&mut object, "checkedAt", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -719,6 +730,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentHttpBadRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { tag, message })
@@ -846,6 +858,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentHttpConflictError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { tag, message })
@@ -895,6 +908,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentHttpForbiddenError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { tag, message })
@@ -944,6 +958,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentHttpInternalServerError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { tag, message })
@@ -993,6 +1008,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentHttpUnauthorizedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { tag, message })
@@ -1082,6 +1098,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentInternalError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -1215,6 +1232,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentOperationForbiddenError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -1265,6 +1283,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentOrchestrationShellSnapshotQuery
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let omit_idle_subagents =
             generated_object_field!(&mut object, "omitIdleSubagents", optional_key)?;
         let omit_older_settled =
@@ -1316,6 +1335,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentOrchestrationThreadBoundedSnaps
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let defer_work = generated_object_field!(&mut object, "deferWork", optional_key)?;
         let compact_turn_items =
             generated_object_field!(&mut object, "compactTurnItems", optional_key)?;
@@ -1388,6 +1408,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentOrchestrationThreadHistoryQuery
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
         let through_entry_id =
             generated_object_field!(&mut object, "throughEntryId", nullable_optional)?;
@@ -1482,6 +1503,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentRequestInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -1591,6 +1613,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentResourceNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -1693,6 +1716,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentScopeRequiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let required_scope = generated_object_field!(&mut object, "requiredScope", required)?;

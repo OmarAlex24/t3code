@@ -44,6 +44,7 @@ impl<'de> serde::Deserialize<'de> for BootServiceBaseDirUnsupportedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let base_dir = generated_object_field!(&mut object, "baseDir", required)?;
         Ok(Self { tag, base_dir })
@@ -117,6 +118,7 @@ impl<'de> serde::Deserialize<'de> for BootServiceCommandError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let step = generated_object_field!(&mut object, "step", required)?;
         let exit_code = generated_object_field!(&mut object, "exitCode", nullable_optional)?;
@@ -182,6 +184,7 @@ impl<'de> serde::Deserialize<'de> for BootServiceDowngradeRefusedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let installed_version = generated_object_field!(&mut object, "installedVersion", required)?;
         let target_version = generated_object_field!(&mut object, "targetVersion", required)?;
@@ -236,6 +239,7 @@ impl<'de> serde::Deserialize<'de> for BootServiceInstallError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -287,6 +291,7 @@ impl<'de> serde::Deserialize<'de> for BootServiceOtherBaseDirError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let installed_base_dir =
             generated_object_field!(&mut object, "installedBaseDir", required)?;
@@ -365,6 +370,7 @@ impl<'de> serde::Deserialize<'de> for BootServicePrerequisiteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let problem = generated_object_field!(&mut object, "problem", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -419,6 +425,7 @@ impl<'de> serde::Deserialize<'de> for BootServiceUnsupportedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
         Ok(Self { tag, platform })
@@ -472,6 +479,7 @@ impl<'de> serde::Deserialize<'de> for BootServiceUpdatePendingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let recovery_command =
             generated_object_field!(&mut object, "recoveryCommand", nullable_optional)?;

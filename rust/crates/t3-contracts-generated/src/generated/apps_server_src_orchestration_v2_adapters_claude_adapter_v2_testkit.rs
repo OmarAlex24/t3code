@@ -115,6 +115,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeReplayDriverError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -173,6 +174,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeReplayExhaustedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -238,6 +240,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeReplayFrameMismatchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -302,6 +305,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeReplayIncompleteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -373,6 +377,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeReplayRuntimeExitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -440,6 +445,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeReplayTranscriptDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", nullable_optional)?;
         let protocol = generated_object_field!(&mut object, "protocol", nullable_optional)?;
@@ -504,6 +510,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeReplayUnexpectedOutboundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;

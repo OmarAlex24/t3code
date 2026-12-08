@@ -179,6 +179,7 @@ impl<'de> serde::Deserialize<'de> for CloudSpeechCredentials {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let openai =
             generated_object_field!(&mut object, "openai", decoding_default_or_null, "\"\"")?;
         let xai = generated_object_field!(&mut object, "xai", decoding_default_or_null, "\"\"")?;
@@ -259,6 +260,7 @@ impl<'de> serde::Deserialize<'de> for DatabaseReclaimError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         Ok(Self { tag, reason })
@@ -297,6 +299,7 @@ impl<'de> serde::Deserialize<'de> for DatabaseStorageStatus {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let database_bytes = generated_object_field!(&mut object, "databaseBytes", required)?;
         let reclaimable_bytes = generated_object_field!(&mut object, "reclaimableBytes", required)?;
         let incremental_vacuum_enabled =
@@ -492,12 +495,79 @@ impl<'de> serde::Deserialize<'de> for ListTextGeneratorModelsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let models = generated_object_field!(&mut object, "models", required)?;
         let tested_model = generated_object_field!(&mut object, "testedModel", nullable_optional)?;
         Ok(Self {
             models,
             tested_model,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct LoadBalancingWeightsValue(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for LoadBalancingWeightsValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "LoadBalancingWeightsValue: expected an integer",
+            ));
+        }
+        if !(value.0 >= 0_f64 && value.0 <= 100_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "LoadBalancingWeightsValue: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct LoadBalancingWeights(
+    t3_contracts::forward_compat::JsRecord<crate::generated::settings::LoadBalancingWeightsValue>,
+);
+
+impl<'de> serde::Deserialize<'de> for LoadBalancingWeights {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::settings::LoadBalancingWeightsValue,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
     }
 }
 
@@ -515,6 +585,7 @@ impl<'de> serde::Deserialize<'de> for ModelFavorite {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let model = generated_object_field!(&mut object, "model", required)?;
         Ok(Self { provider, model })
@@ -576,6 +647,7 @@ impl<'de> serde::Deserialize<'de> for ProjectProviderInstanceOverride {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enabled = generated_object_field!(&mut object, "enabled", optional_key)?;
         Ok(Self { enabled })
     }
@@ -602,6 +674,77 @@ impl<'de> serde::Deserialize<'de> for PromptFontSize {
             ));
         }
         Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderModelPreferencesValue {
+    #[serde(rename = "hiddenModels")]
+    pub hidden_models: Vec<String>,
+    #[serde(rename = "modelOrder")]
+    pub model_order: Vec<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderModelPreferencesValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let hidden_models =
+            generated_object_field!(&mut object, "hiddenModels", decoding_default_or_null, "[]")?;
+        let model_order =
+            generated_object_field!(&mut object, "modelOrder", decoding_default_or_null, "[]")?;
+        Ok(Self {
+            hidden_models,
+            model_order,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderModelPreferences(
+    t3_contracts::forward_compat::JsRecord<
+        crate::generated::settings::ProviderModelPreferencesValue,
+    >,
+);
+
+impl<'de> serde::Deserialize<'de> for ProviderModelPreferences {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<
+                crate::generated::provider_instance::ProviderDriverKind,
+            >(serde_json::Value::String(wire_key.clone()))
+            {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::settings::ProviderModelPreferencesValue,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
     }
 }
 
@@ -654,6 +797,7 @@ impl<'de> serde::Deserialize<'de> for SecretProviderConfig {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let config = generated_object_field!(&mut object, "config", optional_key)?;
@@ -771,6 +915,7 @@ impl<'de> serde::Deserialize<'de> for ServerSettingsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let settings_path = generated_object_field!(&mut object, "settingsPath", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
@@ -887,6 +1032,92 @@ pub enum SideThreadOpenTarget {
     Main,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct SnapShotKeyChordKey(String);
+
+impl<'de> serde::Deserialize<'de> for SnapShotKeyChordKey {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) >= 1) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotKeyChordKey: length below 1",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotKeyChordKey: length above 64",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SnapShotKeyChord {
+    #[serde(rename = "key")]
+    pub key: crate::generated::settings::SnapShotKeyChordKey,
+    #[serde(rename = "metaKey")]
+    pub meta_key: bool,
+    #[serde(rename = "ctrlKey")]
+    pub ctrl_key: bool,
+    #[serde(rename = "shiftKey")]
+    pub shift_key: bool,
+    #[serde(rename = "altKey")]
+    pub alt_key: bool,
+    #[serde(rename = "modKey")]
+    pub mod_key: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for SnapShotKeyChord {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let key = generated_object_field!(&mut object, "key", required)?;
+        let meta_key = generated_object_field!(&mut object, "metaKey", required)?;
+        let ctrl_key = generated_object_field!(&mut object, "ctrlKey", required)?;
+        let shift_key = generated_object_field!(&mut object, "shiftKey", required)?;
+        let alt_key = generated_object_field!(&mut object, "altKey", required)?;
+        let mod_key = generated_object_field!(&mut object, "modKey", required)?;
+        let value = Self {
+            key,
+            meta_key,
+            ctrl_key,
+            shift_key,
+            alt_key,
+            mod_key,
+        };
+        let serde_json::Value::Object(object) =
+            serde_json::to_value(&value).map_err(<D::Error as serde::de::Error>::custom)?
+        else {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotKeyChord: expected an object",
+            ));
+        };
+        if !(["metaKey", "ctrlKey", "shiftKey", "altKey", "modKey"]
+            .iter()
+            .any(|key| {
+                object
+                    .get(*key)
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false)
+            }))
+        {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotKeyChord: snapshot shortcut requires a modifier",
+            ));
+        }
+        Ok(value)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SnapShotModifier {
     #[serde(rename = "shift")]
@@ -897,6 +1128,140 @@ pub enum SnapShotModifier {
     Control,
     #[serde(rename = "alt")]
     Alt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct SnapShotShortcutSnapShotShortcutMember1Kind;
+
+impl serde::Serialize for SnapShotShortcutSnapShotShortcutMember1Kind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("both-shift-keys")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SnapShotShortcutSnapShotShortcutMember1Kind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("both-shift-keys") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"both-shift-keys\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SnapShotShortcutSnapShotShortcutMember1 {
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::settings::SnapShotShortcutSnapShotShortcutMember1Kind,
+}
+
+impl<'de> serde::Deserialize<'de> for SnapShotShortcutSnapShotShortcutMember1 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        Ok(Self { kind })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct SnapShotShortcutSnapShotShortcutMember2Kind;
+
+impl serde::Serialize for SnapShotShortcutSnapShotShortcutMember2Kind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("modifier-pair")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SnapShotShortcutSnapShotShortcutMember2Kind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("modifier-pair") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"modifier-pair\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SnapShotShortcutSnapShotShortcutMember2 {
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::settings::SnapShotShortcutSnapShotShortcutMember2Kind,
+    #[serde(rename = "modifier")]
+    pub modifier: crate::generated::settings::SnapShotModifier,
+}
+
+impl<'de> serde::Deserialize<'de> for SnapShotShortcutSnapShotShortcutMember2 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let modifier = generated_object_field!(&mut object, "modifier", required)?;
+        Ok(Self { kind, modifier })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum SnapShotShortcut {
+    SnapShotShortcutMember1(crate::generated::settings::SnapShotShortcutSnapShotShortcutMember1),
+    SnapShotShortcutMember2(crate::generated::settings::SnapShotShortcutSnapShotShortcutMember2),
+    SnapShotShortcutMember3(crate::generated::settings::SnapShotKeyChord),
+}
+
+impl<'de> serde::Deserialize<'de> for SnapShotShortcut {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::settings::SnapShotShortcutSnapShotShortcutMember1,
+        >(raw.clone())
+        {
+            return Ok(Self::SnapShotShortcutMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::settings::SnapShotShortcutSnapShotShortcutMember2,
+        >(raw.clone())
+        {
+            return Ok(Self::SnapShotShortcutMember2(value));
+        }
+        if let Ok(value) =
+            serde_json::from_value::<crate::generated::settings::SnapShotKeyChord>(raw.clone())
+        {
+            return Ok(Self::SnapShotShortcutMember3(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -964,7 +1329,7 @@ impl<'de> serde::Deserialize<'de> for SnoozePresetSettingAtTime {
     {
         let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
         let value = raw;
-        if !(crate::generated::generated_pattern_25(&value)) {
+        if !(crate::generated::generated_pattern_33(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "SnoozePresetSettingAtTime: pattern mismatch",
             ));
@@ -1098,6 +1463,7 @@ impl<'de> serde::Deserialize<'de> for StorageCleanupReportCounts {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let removed = generated_object_field!(&mut object, "removed", required)?;
         let kept = generated_object_field!(&mut object, "kept", required)?;
         let failed = generated_object_field!(&mut object, "failed", required)?;
@@ -1133,6 +1499,7 @@ impl<'de> serde::Deserialize<'de> for StorageCleanupReport {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let trigger = generated_object_field!(&mut object, "trigger", required)?;
         let started_at = generated_object_field!(&mut object, "startedAt", required)?;
         let finished_at = generated_object_field!(&mut object, "finishedAt", required)?;
@@ -1210,6 +1577,7 @@ impl<'de> serde::Deserialize<'de> for StorageCleanupReportEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let outcome = generated_object_field!(&mut object, "outcome", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -1332,6 +1700,7 @@ impl<'de> serde::Deserialize<'de> for StorageCleanupSettings {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let worktree_keep_when = generated_object_field!(
             &mut object,
             "worktreeKeepWhen",
@@ -1452,6 +1821,7 @@ impl<'de> serde::Deserialize<'de> for TextGeneratorError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
         Ok(Self { tag, detail })
@@ -1480,6 +1850,7 @@ impl<'de> serde::Deserialize<'de> for TextGeneratorModel {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         Ok(Self { id, name })
@@ -1570,6 +1941,7 @@ impl<'de> serde::Deserialize<'de> for UsageLimitSourceConfig {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let label = generated_object_field!(&mut object, "label", nullable_optional)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -1671,6 +2043,7 @@ impl<'de> serde::Deserialize<'de> for UsageModelPriceOverride {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let input_cost_per_million_tokens =
             generated_object_field!(&mut object, "inputCostPerMillionTokens", required)?;
         let output_cost_per_million_tokens =
@@ -1760,6 +2133,259 @@ pub enum VoiceShortcutMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember1Kind;
+
+impl serde::Serialize for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember1Kind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("environment")
+    }
+}
+
+impl<'de> serde::Deserialize<'de>
+    for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember1Kind
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("environment") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"environment\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember1 {
+#[serde(rename = "kind")]
+pub kind: crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember1Kind,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+}
+
+impl<'de> serde::Deserialize<'de>
+    for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember1
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        Ok(Self {
+            kind,
+            environment_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2Kind;
+
+impl serde::Serialize for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2Kind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("cloud")
+    }
+}
+
+impl<'de> serde::Deserialize<'de>
+    for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2Kind
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("cloud") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"cloud\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2Provider {
+    #[serde(rename = "openai")]
+    Openai,
+    #[serde(rename = "xai")]
+    Xai,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2 {
+#[serde(rename = "kind")]
+pub kind: crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2Kind,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "provider")]
+pub provider: crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2Provider,
+}
+
+impl<'de> serde::Deserialize<'de>
+    for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let provider = generated_object_field!(&mut object, "provider", required)?;
+        Ok(Self {
+            kind,
+            environment_id,
+            provider,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3Kind;
+
+impl serde::Serialize for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3Kind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("cloud")
+    }
+}
+
+impl<'de> serde::Deserialize<'de>
+    for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3Kind
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("cloud") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"cloud\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3Provider;
+
+impl serde::Serialize
+    for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3Provider
+{
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("openrouter")
+    }
+}
+
+impl<'de> serde::Deserialize<'de>
+    for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3Provider
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("openrouter") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"openrouter\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3 {
+#[serde(rename = "kind")]
+pub kind: crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3Kind,
+#[serde(rename = "environmentId")]
+pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+#[serde(rename = "provider")]
+pub provider: crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3Provider,
+#[serde(rename = "model")]
+pub model: crate::generated::speech::CloudSpeechModelId,
+}
+
+impl<'de> serde::Deserialize<'de>
+    for VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let provider = generated_object_field!(&mut object, "provider", required)?;
+        let model = generated_object_field!(&mut object, "model", required)?;
+        Ok(Self {
+            kind,
+            environment_id,
+            provider,
+            model,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum VoiceTranscriptionDestination {
+    VoiceTranscriptionDestinationMember1(crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember1),
+VoiceTranscriptionDestinationMember2(crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2),
+VoiceTranscriptionDestinationMember3(crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3),
+}
+
+impl<'de> serde::Deserialize<'de> for VoiceTranscriptionDestination {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember1>(raw.clone()) {
+return Ok(Self::VoiceTranscriptionDestinationMember1(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember2>(raw.clone()) {
+return Ok(Self::VoiceTranscriptionDestinationMember2(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::settings::VoiceTranscriptionDestinationVoiceTranscriptionDestinationMember3>(raw.clone()) {
+return Ok(Self::VoiceTranscriptionDestinationMember3(value));
+}
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct WorktreeCleanupValueWorktreeCleanupValueMember1Mode;
 
 impl serde::Serialize for WorktreeCleanupValueWorktreeCleanupValueMember1Mode {
@@ -1800,6 +2426,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeCleanupValueWorktreeCleanupValueMe
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let mode = generated_object_field!(&mut object, "mode", required)?;
         Ok(Self { mode })
     }
@@ -1848,6 +2475,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeCleanupValueWorktreeCleanupValueMe
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let mode = generated_object_field!(&mut object, "mode", required)?;
         let rules = generated_object_field!(&mut object, "rules", required)?;
         Ok(Self { mode, rules })
@@ -1929,6 +2557,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeCleanupRules {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let worktree_keep_when = generated_object_field!(
             &mut object,
             "worktreeKeepWhen",

@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for ProviderApprovalOption {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let decision = generated_object_field!(&mut object, "decision", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let warning = generated_object_field!(&mut object, "warning", nullable_optional)?;
@@ -80,6 +81,7 @@ impl<'de> serde::Deserialize<'de> for ProviderApprovalPushHooksCommandsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         Ok(Self { name, command })
@@ -102,6 +104,7 @@ impl<'de> serde::Deserialize<'de> for ProviderApprovalPushHooks {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let branch = generated_object_field!(&mut object, "branch", required)?;
         let files = generated_object_field!(&mut object, "files", required)?;
         let commands = generated_object_field!(&mut object, "commands", required)?;

@@ -32,6 +32,7 @@ impl<'de> serde::Deserialize<'de> for BackgroundPolicySnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host_power = generated_object_field!(&mut object, "hostPower", required)?;
         let leases = generated_object_field!(&mut object, "leases", required)?;
         let active_foreground_lease_count =
@@ -72,7 +73,7 @@ impl<'de> serde::Deserialize<'de> for BackgroundScopeProviderStatusInstanceId {
                 "BackgroundScopeProviderStatusInstanceId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_3(&value)) {
+        if !(crate::generated::generated_pattern_5(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "BackgroundScopeProviderStatusInstanceId: pattern mismatch",
             ));
@@ -273,6 +274,7 @@ impl<'de> serde::Deserialize<'de> for ClientActivityLease {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let rpc_client_id = generated_object_field!(&mut object, "rpcClientId", required)?;
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
@@ -388,6 +390,7 @@ impl<'de> serde::Deserialize<'de> for ClientActivityReportInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", optional_key)?;
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
         let client_kind = generated_object_field!(&mut object, "clientKind", required)?;
@@ -459,6 +462,7 @@ impl<'de> serde::Deserialize<'de> for HostPowerSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let source = generated_object_field!(&mut object, "source", required)?;
         let idle = generated_object_field!(&mut object, "idle", required)?;
         let idle_seconds = generated_object_field!(&mut object, "idleSeconds", required)?;

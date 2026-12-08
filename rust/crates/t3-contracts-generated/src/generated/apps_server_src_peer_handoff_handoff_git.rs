@@ -44,6 +44,7 @@ impl<'de> serde::Deserialize<'de> for HandoffBranchCheckedOutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let branch = generated_object_field!(&mut object, "branch", required)?;
         Ok(Self { tag, branch })
@@ -94,6 +95,7 @@ impl<'de> serde::Deserialize<'de> for HandoffBranchDivergedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let branch = generated_object_field!(&mut object, "branch", required)?;
         Ok(Self { tag, branch })
@@ -155,6 +157,7 @@ impl<'de> serde::Deserialize<'de> for HandoffGitStepError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let step = generated_object_field!(&mut object, "step", required)?;
         let detail = generated_object_field!(&mut object, "detail", nullable_optional)?;
@@ -209,6 +212,7 @@ impl<'de> serde::Deserialize<'de> for HandoffMissingBaseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -258,6 +262,7 @@ impl<'de> serde::Deserialize<'de> for HandoffNotARepositoryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { tag, cwd })
@@ -307,6 +312,7 @@ impl<'de> serde::Deserialize<'de> for HandoffTooLargeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let bundle_bytes = generated_object_field!(&mut object, "bundleBytes", required)?;
         Ok(Self { tag, bundle_bytes })

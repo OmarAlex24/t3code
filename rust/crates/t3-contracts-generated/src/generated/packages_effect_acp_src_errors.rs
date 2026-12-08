@@ -100,6 +100,7 @@ impl<'de> serde::Deserialize<'de> for AcpInputStreamEndedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -198,6 +199,7 @@ impl<'de> serde::Deserialize<'de> for AcpProcessExitedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", nullable_optional)?;
         let signal = generated_object_field!(&mut object, "signal", optional_key)?;
@@ -356,6 +358,7 @@ impl<'de> serde::Deserialize<'de> for AcpProtocolParseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let method = generated_object_field!(&mut object, "method", optional_key)?;
@@ -838,6 +841,7 @@ impl<'de> serde::Deserialize<'de> for AcpRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let error_message = generated_object_field!(&mut object, "errorMessage", required)?;
@@ -940,6 +944,7 @@ impl<'de> serde::Deserialize<'de> for AcpSpawnError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", nullable_optional)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -1031,6 +1036,7 @@ impl<'de> serde::Deserialize<'de> for AcpTransportError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", nullable_optional)?;
         let method = generated_object_field!(&mut object, "method", nullable_optional)?;

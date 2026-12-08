@@ -129,6 +129,7 @@ impl<'de> serde::Deserialize<'de> for EnablePullRequestAutoMergeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let author_email = generated_object_field!(&mut object, "authorEmail", nullable_optional)?;
         let client_mutation_id =
             generated_object_field!(&mut object, "clientMutationId", nullable_optional)?;
@@ -266,6 +267,7 @@ impl<'de> serde::Deserialize<'de> for MergePullRequestInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let author_email = generated_object_field!(&mut object, "authorEmail", nullable_optional)?;
         let client_mutation_id =
             generated_object_field!(&mut object, "clientMutationId", nullable_optional)?;
@@ -414,6 +416,7 @@ impl<'de> serde::Deserialize<'de> for RefUpdate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let after_oid = generated_object_field!(&mut object, "afterOid", required)?;
         let before_oid = generated_object_field!(&mut object, "beforeOid", nullable_optional)?;
         let force = generated_object_field!(&mut object, "force", nullable_optional)?;
@@ -478,6 +481,7 @@ impl<'de> serde::Deserialize<'de> for UpdateRefsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let client_mutation_id =
             generated_object_field!(&mut object, "clientMutationId", nullable_optional)?;
         let ref_updates = generated_object_field!(&mut object, "refUpdates", required)?;

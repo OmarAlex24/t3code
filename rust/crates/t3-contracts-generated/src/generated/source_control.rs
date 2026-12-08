@@ -86,6 +86,7 @@ impl<'de> serde::Deserialize<'de> for ChangeRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -159,6 +160,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlAppAccess {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         Ok(Self { status })
     }
@@ -180,6 +182,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlAppAccessInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
@@ -243,6 +246,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlCloneRepositoryInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", nullable_optional)?;
         let repository = generated_object_field!(&mut object, "repository", nullable_optional)?;
         let remote_url = generated_object_field!(&mut object, "remoteUrl", nullable_optional)?;
@@ -275,6 +279,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlCloneRepositoryResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let remote_url = generated_object_field!(&mut object, "remoteUrl", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
@@ -301,6 +306,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlDiscoveryResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version_control_systems =
             generated_object_field!(&mut object, "versionControlSystems", required)?;
         let source_control_providers =
@@ -391,6 +397,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlProviderAuthAccountsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let account = generated_object_field!(&mut object, "account", required)?;
         let active = generated_object_field!(&mut object, "active", required)?;
@@ -437,6 +444,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlProviderAuth {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let account = generated_object_field!(&mut object, "account", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -502,6 +510,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlProviderDiscoveryItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let executable = generated_object_field!(&mut object, "executable", nullable_optional)?;
@@ -606,6 +615,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlProviderError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
@@ -647,6 +657,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlProviderInfo {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let base_url = generated_object_field!(&mut object, "baseUrl", required)?;
@@ -679,7 +690,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlProviderKind {
                 "SourceControlProviderKind: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_7(&value)) {
+        if !(crate::generated::generated_pattern_12(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "SourceControlProviderKind: pattern mismatch",
             ));
@@ -721,6 +732,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlPublishRepositoryInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
@@ -758,6 +770,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlPublishRepositoryResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let remote_name = generated_object_field!(&mut object, "remoteName", required)?;
         let remote_url = generated_object_field!(&mut object, "remoteUrl", required)?;
@@ -797,6 +810,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlRepositoryCloneUrls {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name_with_owner = generated_object_field!(&mut object, "nameWithOwner", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         let ssh_url = generated_object_field!(&mut object, "sshUrl", required)?;
@@ -861,6 +875,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlRepositoryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
@@ -894,6 +909,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlRepositoryInfo {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let name_with_owner = generated_object_field!(&mut object, "nameWithOwner", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -928,6 +944,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlRepositoryLookupInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
@@ -1002,6 +1019,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlSignInError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -1049,6 +1067,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlSignInInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { provider, host })
@@ -1071,6 +1090,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlSignInPrompt {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let user_code = generated_object_field!(&mut object, "userCode", required)?;
         let verification_uri = generated_object_field!(&mut object, "verificationUri", required)?;
         let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
@@ -1094,6 +1114,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlSignInResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let account = generated_object_field!(&mut object, "account", required)?;
         Ok(Self { account })
     }
@@ -1115,6 +1136,7 @@ impl<'de> serde::Deserialize<'de> for SourceControlStarredInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
@@ -1159,6 +1181,7 @@ impl<'de> serde::Deserialize<'de> for VcsDiscoveryItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let implemented = generated_object_field!(&mut object, "implemented", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;

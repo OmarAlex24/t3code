@@ -59,6 +59,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let delivery = generated_object_field!(&mut object, "delivery", required)?;
         Ok(Self { status, delivery })
@@ -110,6 +111,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         Ok(Self { status })
     }
@@ -162,6 +164,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
         Ok(Self { status, detail })
@@ -262,6 +265,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeMcpFailure {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -293,6 +297,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeMcpHandoffResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let worktree_path = generated_object_field!(&mut object, "worktreePath", required)?;
         let branch = generated_object_field!(&mut object, "branch", required)?;
         let base_ref = generated_object_field!(&mut object, "baseRef", required)?;
@@ -362,6 +367,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let script_name = generated_object_field!(&mut object, "scriptName", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
@@ -418,6 +424,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         Ok(Self { status })
     }
@@ -468,6 +475,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         Ok(Self { status })
     }
@@ -520,6 +528,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
         Ok(Self { status, detail })
@@ -581,6 +590,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeMcpStatusResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let attached = generated_object_field!(&mut object, "attached", required)?;
         let worktree_path = generated_object_field!(&mut object, "worktreePath", required)?;
         let branch = generated_object_field!(&mut object, "branch", required)?;

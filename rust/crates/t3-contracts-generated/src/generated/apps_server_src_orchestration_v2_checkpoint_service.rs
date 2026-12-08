@@ -47,6 +47,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointBaselineCaptureError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scope_id = generated_object_field!(&mut object, "scopeId", required)?;
         let ordinal_within_scope =
@@ -109,6 +110,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointCaptureError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scope_id = generated_object_field!(&mut object, "scopeId", required)?;
         let parent_checkpoint_id =
@@ -170,6 +172,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointDeleteStaleRefsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scope_id = generated_object_field!(&mut object, "scopeId", required)?;
         let checkpoint_ids = generated_object_field!(&mut object, "checkpointIds", required)?;
@@ -230,6 +233,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointRestoreError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scope_id = generated_object_field!(&mut object, "scopeId", required)?;
         let checkpoint_id = generated_object_field!(&mut object, "checkpointId", required)?;
@@ -290,6 +294,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointRootScopePrepareError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;

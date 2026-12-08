@@ -49,6 +49,7 @@ impl<'de> serde::Deserialize<'de> for NetError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -109,6 +110,7 @@ impl<'de> serde::Deserialize<'de> for NetListenError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let port = generated_object_field!(&mut object, "port", required)?;

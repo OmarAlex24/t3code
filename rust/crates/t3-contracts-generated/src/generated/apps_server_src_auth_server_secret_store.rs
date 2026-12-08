@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for SecretStoreConcurrentReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         Ok(Self { tag, resource })
@@ -94,6 +95,7 @@ impl<'de> serde::Deserialize<'de> for SecretStoreDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -150,6 +152,7 @@ impl<'de> serde::Deserialize<'de> for SecretStoreEncodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -282,6 +285,7 @@ impl<'de> serde::Deserialize<'de> for SecretStoreNameError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         Ok(Self { tag, resource })
@@ -333,6 +337,7 @@ impl<'de> serde::Deserialize<'de> for SecretStorePersistError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -389,6 +394,7 @@ impl<'de> serde::Deserialize<'de> for SecretStoreRandomGenerationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -445,6 +451,7 @@ impl<'de> serde::Deserialize<'de> for SecretStoreReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -501,6 +508,7 @@ impl<'de> serde::Deserialize<'de> for SecretStoreRemoveError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -557,6 +565,7 @@ impl<'de> serde::Deserialize<'de> for SecretStoreSecureError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -613,6 +622,7 @@ impl<'de> serde::Deserialize<'de> for SecretStoreTemporaryPathError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let resource = generated_object_field!(&mut object, "resource", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;

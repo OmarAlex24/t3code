@@ -55,6 +55,7 @@ impl<'de> serde::Deserialize<'de> for EffectOutboxError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let effect_id = generated_object_field!(&mut object, "effectId", nullable_optional)?;

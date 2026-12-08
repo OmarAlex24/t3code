@@ -104,6 +104,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoCliError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -148,6 +149,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoKeysSchemaHostsValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let token = generated_object_field!(&mut object, "token", required)?;
         Ok(Self { r#type, token })
@@ -169,6 +171,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoKeysSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let hosts = generated_object_field!(&mut object, "hosts", required)?;
         let aliases = generated_object_field!(&mut object, "aliases", nullable_optional)?;
         Ok(Self { hosts, aliases })
@@ -199,6 +202,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoLoginSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         let ssh_host = generated_object_field!(&mut object, "ssh_host", nullable_optional)?;

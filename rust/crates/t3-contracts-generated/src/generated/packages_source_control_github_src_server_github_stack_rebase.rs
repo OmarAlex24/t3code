@@ -64,6 +64,7 @@ impl<'de> serde::Deserialize<'de> for GitHubStackRebaseConflictError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
         let completed = generated_object_field!(&mut object, "completed", required)?;
@@ -124,6 +125,7 @@ impl<'de> serde::Deserialize<'de> for GitHubStackRebaseGitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let step = generated_object_field!(&mut object, "step", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;

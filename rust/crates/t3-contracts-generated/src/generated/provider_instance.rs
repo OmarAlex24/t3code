@@ -21,12 +21,465 @@ impl<'de> serde::Deserialize<'de> for ProviderDriverKind {
                 "ProviderDriverKind: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_3(&value)) {
+        if !(crate::generated::generated_pattern_5(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ProviderDriverKind: pattern mismatch",
             ));
         }
         Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderInstanceConfigEnvironmentItemName(String);
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceConfigEnvironmentItemName {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderInstanceConfigEnvironmentItemName: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderInstanceConfigEnvironmentItemName: length above 128",
+            ));
+        }
+        if !(crate::generated::generated_pattern_21(&value)) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderInstanceConfigEnvironmentItemName: pattern mismatch",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Provider(
+    String,
+);
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Provider {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+let value = raw;
+if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+return Err(<D::Error as serde::de::Error>::custom("ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Provider: blank string"));
+}
+if !(t3_contracts::js::js_length(&value) <= 64) {
+return Err(<D::Error as serde::de::Error>::custom("ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Provider: length above 64"));
+}
+if !(crate::generated::generated_pattern_9(&value)) {
+return Err(<D::Error as serde::de::Error>::custom("ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Provider: pattern mismatch"));
+}
+Ok(Self(value))
+}
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Reference(
+    String,
+);
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Reference {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+let value = raw;
+if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+return Err(<D::Error as serde::de::Error>::custom("ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Reference: blank string"));
+}
+if !(t3_contracts::js::js_length(&value) <= 1024) {
+return Err(<D::Error as serde::de::Error>::custom("ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Reference: length above 1024"));
+}
+if !(crate::generated::generated_pattern_22(&value)) {
+return Err(<D::Error as serde::de::Error>::custom("ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Reference: pattern mismatch"));
+}
+Ok(Self(value))
+}
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2 {
+#[serde(rename = "provider")]
+pub provider: crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Provider,
+#[serde(rename = "reference")]
+pub reference: crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2Reference,
+}
+
+impl<'de> serde::Deserialize<'de>
+    for ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let provider = generated_object_field!(&mut object, "provider", required)?;
+        let reference = generated_object_field!(&mut object, "reference", required)?;
+        Ok(Self {
+            provider,
+            reference,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ProviderInstanceConfigEnvironmentItemValue {
+    ProviderInstanceConfigEnvironmentItemValueMember1(String),
+ProviderInstanceConfigEnvironmentItemValueMember2(crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2),
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceConfigEnvironmentItemValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<String>(raw.clone()) {
+            return Ok(Self::ProviderInstanceConfigEnvironmentItemValueMember1(
+                value,
+            ));
+        }
+        if let Ok(value) = serde_json::from_value::<crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValueProviderInstanceConfigEnvironmentItemValueMember2>(raw.clone()) {
+return Ok(Self::ProviderInstanceConfigEnvironmentItemValueMember2(value));
+}
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderInstanceConfigEnvironmentItemSecret {
+    #[serde(rename = "provider")]
+    pub provider: crate::generated::secret_reference::SecretProviderSlug,
+    #[serde(rename = "reference")]
+    pub reference: crate::generated::secret_reference::SecretReferencePath,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceConfigEnvironmentItemSecret {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let provider = generated_object_field!(&mut object, "provider", required)?;
+        let reference = generated_object_field!(&mut object, "reference", required)?;
+        Ok(Self {
+            provider,
+            reference,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderInstanceConfigEnvironmentItem {
+    pub name: crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemName,
+    pub value: crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
+    pub sensitive: bool,
+    pub value_redacted: Option<bool>,
+}
+
+impl serde::Serialize for ProviderInstanceConfigEnvironmentItem {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let canonical_value =
+            serde_json::to_value(&self.value).map_err(serde::ser::Error::custom)?;
+        let is_string = canonical_value.is_string();
+        let mut object = serde_json::Map::new();
+        object.insert(
+            "name".to_string(),
+            serde_json::to_value(&self.name).map_err(serde::ser::Error::custom)?,
+        );
+        object.insert(
+            "value".to_string(),
+            if is_string {
+                canonical_value.clone()
+            } else {
+                serde_json::Value::String(String::new())
+            },
+        );
+        object.insert(
+            "sensitive".to_string(),
+            serde_json::Value::Bool(self.sensitive),
+        );
+        if let Some(value_redacted) = &self.value_redacted {
+            object.insert(
+                "valueRedacted".to_string(),
+                serde_json::Value::Bool(*value_redacted),
+            );
+        }
+        if !is_string {
+            object.insert("secret".to_string(), canonical_value);
+        }
+        serde::Serialize::serialize(&object, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceConfigEnvironmentItem {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let name = generated_object_field!(&mut object, "name", required)?;
+        let stored_value: String =
+            generated_object_field!(&mut object, "value", decoding_default_or_null, "\"\"")?;
+        let stored_sensitive: bool =
+            generated_object_field!(&mut object, "sensitive", decoding_default_or_null, "false")?;
+        let value_redacted = generated_object_field!(&mut object, "valueRedacted", optional_key)?;
+        let secret: Option<
+            crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemSecret,
+        > = generated_object_field!(&mut object, "secret", optional_key)?;
+        let (wire_value, sensitive) = match secret {
+            Some(secret) => (serde_json::to_value(secret), true),
+            None => (serde_json::to_value(stored_value), stored_sensitive),
+        };
+        let value = wire_value
+            .and_then(
+                serde_json::from_value::<
+                    crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
+                >,
+            )
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+        Ok(Self {
+            name,
+            value,
+            sensitive,
+            value_redacted,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ProviderInstanceConfigUsageAccess {
+    #[serde(rename = "allowed")]
+    Allowed,
+    #[serde(rename = "denied")]
+    Denied,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderInstanceConfig {
+    #[serde(rename = "driver")]
+    pub driver: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "displayName")]
+    pub display_name:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "accentColor")]
+    pub accent_color:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "environment")]
+    pub environment:
+        Option<Vec<crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItem>>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "enabled")]
+    pub enabled: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "usageAccess")]
+    pub usage_access:
+        Option<crate::generated::provider_instance::ProviderInstanceConfigUsageAccess>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "config")]
+    pub config: Option<serde_json::Value>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let driver = generated_object_field!(&mut object, "driver", required)?;
+        let display_name = generated_object_field!(&mut object, "displayName", nullable_optional)?;
+        let accent_color = generated_object_field!(&mut object, "accentColor", nullable_optional)?;
+        let environment = generated_object_field!(&mut object, "environment", optional_key)?;
+        let enabled = generated_object_field!(&mut object, "enabled", optional_key)?;
+        let usage_access = generated_object_field!(&mut object, "usageAccess", optional_key)?;
+        let config = generated_object_field!(&mut object, "config", optional_key)?;
+        Ok(Self {
+            driver,
+            display_name,
+            accent_color,
+            environment,
+            enabled,
+            usage_access,
+            config,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderInstanceConfigMap(
+    t3_contracts::forward_compat::JsRecord<
+        crate::generated::provider_instance::ProviderInstanceConfig,
+    >,
+);
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceConfigMap {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<
+                crate::generated::provider_instance::ProviderDriverKind,
+            >(serde_json::Value::String(wire_key.clone()))
+            {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::provider_instance::ProviderInstanceConfig,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+pub type ProviderInstanceEnvironment =
+    Vec<crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItem>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderInstanceEnvironmentVariable {
+    pub name: crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemName,
+    pub value: crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
+    pub sensitive: bool,
+    pub value_redacted: Option<bool>,
+}
+
+impl serde::Serialize for ProviderInstanceEnvironmentVariable {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let canonical_value =
+            serde_json::to_value(&self.value).map_err(serde::ser::Error::custom)?;
+        let is_string = canonical_value.is_string();
+        let mut object = serde_json::Map::new();
+        object.insert(
+            "name".to_string(),
+            serde_json::to_value(&self.name).map_err(serde::ser::Error::custom)?,
+        );
+        object.insert(
+            "value".to_string(),
+            if is_string {
+                canonical_value.clone()
+            } else {
+                serde_json::Value::String(String::new())
+            },
+        );
+        object.insert(
+            "sensitive".to_string(),
+            serde_json::Value::Bool(self.sensitive),
+        );
+        if let Some(value_redacted) = &self.value_redacted {
+            object.insert(
+                "valueRedacted".to_string(),
+                serde_json::Value::Bool(*value_redacted),
+            );
+        }
+        if !is_string {
+            object.insert("secret".to_string(), canonical_value);
+        }
+        serde::Serialize::serialize(&object, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceEnvironmentVariable {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let name = generated_object_field!(&mut object, "name", required)?;
+        let stored_value: String =
+            generated_object_field!(&mut object, "value", decoding_default_or_null, "\"\"")?;
+        let stored_sensitive: bool =
+            generated_object_field!(&mut object, "sensitive", decoding_default_or_null, "false")?;
+        let value_redacted = generated_object_field!(&mut object, "valueRedacted", optional_key)?;
+        let secret: Option<
+            crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemSecret,
+        > = generated_object_field!(&mut object, "secret", optional_key)?;
+        let (wire_value, sensitive) = match secret {
+            Some(secret) => (serde_json::to_value(secret), true),
+            None => (serde_json::to_value(stored_value), stored_sensitive),
+        };
+        let value = wire_value
+            .and_then(
+                serde_json::from_value::<
+                    crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
+                >,
+            )
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+        Ok(Self {
+            name,
+            value,
+            sensitive,
+            value_redacted,
+        })
     }
 }
 
@@ -51,12 +504,214 @@ impl<'de> serde::Deserialize<'de> for ProviderInstanceEnvironmentVariableName {
                 "ProviderInstanceEnvironmentVariableName: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_15(&value)) {
+        if !(crate::generated::generated_pattern_21(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ProviderInstanceEnvironmentVariableName: pattern mismatch",
             ));
         }
         Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProviderInstanceMutationProviderInstanceMutationMember1Operation;
+
+impl serde::Serialize for ProviderInstanceMutationProviderInstanceMutationMember1Operation {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("create")
+    }
+}
+
+impl<'de> serde::Deserialize<'de>
+    for ProviderInstanceMutationProviderInstanceMutationMember1Operation
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("create") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"create\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderInstanceMutationProviderInstanceMutationMember1 {
+#[serde(rename = "operation")]
+pub operation: crate::generated::provider_instance::ProviderInstanceMutationProviderInstanceMutationMember1Operation,
+#[serde(rename = "instanceId")]
+pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "instance")]
+pub instance: crate::generated::provider_instance::ProviderInstanceConfig,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceMutationProviderInstanceMutationMember1 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
+        let instance = generated_object_field!(&mut object, "instance", required)?;
+        Ok(Self {
+            operation,
+            instance_id,
+            instance,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProviderInstanceMutationProviderInstanceMutationMember2Operation;
+
+impl serde::Serialize for ProviderInstanceMutationProviderInstanceMutationMember2Operation {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("upsert")
+    }
+}
+
+impl<'de> serde::Deserialize<'de>
+    for ProviderInstanceMutationProviderInstanceMutationMember2Operation
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("upsert") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"upsert\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderInstanceMutationProviderInstanceMutationMember2 {
+#[serde(rename = "operation")]
+pub operation: crate::generated::provider_instance::ProviderInstanceMutationProviderInstanceMutationMember2Operation,
+#[serde(rename = "instanceId")]
+pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+#[serde(rename = "instance")]
+pub instance: crate::generated::provider_instance::ProviderInstanceConfig,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceMutationProviderInstanceMutationMember2 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
+        let instance = generated_object_field!(&mut object, "instance", required)?;
+        Ok(Self {
+            operation,
+            instance_id,
+            instance,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ProviderInstanceMutationProviderInstanceMutationMember3Operation;
+
+impl serde::Serialize for ProviderInstanceMutationProviderInstanceMutationMember3Operation {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("remove")
+    }
+}
+
+impl<'de> serde::Deserialize<'de>
+    for ProviderInstanceMutationProviderInstanceMutationMember3Operation
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("remove") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"remove\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderInstanceMutationProviderInstanceMutationMember3 {
+#[serde(rename = "operation")]
+pub operation: crate::generated::provider_instance::ProviderInstanceMutationProviderInstanceMutationMember3Operation,
+#[serde(rename = "instanceId")]
+pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceMutationProviderInstanceMutationMember3 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
+        Ok(Self {
+            operation,
+            instance_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ProviderInstanceMutation {
+    ProviderInstanceMutationMember1(crate::generated::provider_instance::ProviderInstanceMutationProviderInstanceMutationMember1),
+ProviderInstanceMutationMember2(crate::generated::provider_instance::ProviderInstanceMutationProviderInstanceMutationMember2),
+ProviderInstanceMutationMember3(crate::generated::provider_instance::ProviderInstanceMutationProviderInstanceMutationMember3),
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceMutation {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::provider_instance::ProviderInstanceMutationProviderInstanceMutationMember1>(raw.clone()) {
+return Ok(Self::ProviderInstanceMutationMember1(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::provider_instance::ProviderInstanceMutationProviderInstanceMutationMember2>(raw.clone()) {
+return Ok(Self::ProviderInstanceMutationMember2(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::provider_instance::ProviderInstanceMutationProviderInstanceMutationMember3>(raw.clone()) {
+return Ok(Self::ProviderInstanceMutationMember3(value));
+}
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
     }
 }
 

@@ -41,6 +41,7 @@ impl<'de> serde::Deserialize<'de> for CloudCliAuthorizationDeniedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -90,6 +91,7 @@ impl<'de> serde::Deserialize<'de> for CloudCliAuthorizationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -139,6 +141,7 @@ impl<'de> serde::Deserialize<'de> for CloudCliAuthorizationTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -189,6 +192,7 @@ impl<'de> serde::Deserialize<'de> for CloudCliCredentialReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -262,6 +266,7 @@ impl<'de> serde::Deserialize<'de> for CloudCliCredentialRefreshError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         let status = generated_object_field!(&mut object, "status", nullable_optional)?;
@@ -319,6 +324,7 @@ impl<'de> serde::Deserialize<'de> for CloudCliCredentialRemovalError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })

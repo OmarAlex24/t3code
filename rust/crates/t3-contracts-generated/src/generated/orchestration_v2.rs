@@ -71,6 +71,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationGetWorkflowScriptError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let script_path = generated_object_field!(&mut object, "scriptPath", required)?;
@@ -118,6 +119,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ApprovalCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let supports_command_approval =
             generated_object_field!(&mut object, "supportsCommandApproval", required)?;
         let supports_file_read_approval =
@@ -184,6 +186,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2AppThreadLineage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let parent_thread_id = generated_object_field!(&mut object, "parentThreadId", required)?;
         let relationship_to_parent =
             generated_object_field!(&mut object, "relationshipToParent", required)?;
@@ -229,6 +232,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointFilesTotal {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let count = generated_object_field!(&mut object, "count", required)?;
         let additions = generated_object_field!(&mut object, "additions", required)?;
         let deletions = generated_object_field!(&mut object, "deletions", required)?;
@@ -285,6 +289,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2Checkpoint {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let scope_id = generated_object_field!(&mut object, "scopeId", required)?;
@@ -338,6 +343,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let app_can_checkpoint_filesystem =
             generated_object_field!(&mut object, "appCanCheckpointFilesystem", required)?;
         let supports_nested_checkpoint_scopes =
@@ -396,6 +402,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointFileSummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let additions = generated_object_field!(&mut object, "additions", required)?;
@@ -425,6 +432,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointFileTotals {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let count = generated_object_field!(&mut object, "count", required)?;
         let additions = generated_object_field!(&mut object, "additions", required)?;
         let deletions = generated_object_field!(&mut object, "deletions", required)?;
@@ -481,6 +489,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointJson {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let scope_id = generated_object_field!(&mut object, "scopeId", required)?;
@@ -530,6 +539,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointRollbackRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let scope_id = generated_object_field!(&mut object, "scopeId", required)?;
         let checkpoint_id = generated_object_field!(&mut object, "checkpointId", required)?;
         let requested_at = generated_object_field!(&mut object, "requestedAt", required)?;
@@ -557,6 +567,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointRollbackRequestJs
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let scope_id = generated_object_field!(&mut object, "scopeId", required)?;
         let checkpoint_id = generated_object_field!(&mut object, "checkpointId", required)?;
         let requested_at = generated_object_field!(&mut object, "requestedAt", required)?;
@@ -652,6 +663,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointScope {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
@@ -736,6 +748,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointScopeJson {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
@@ -815,6 +828,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CheckpointUnavailableError 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let target = generated_object_field!(&mut object, "target", required)?;
@@ -877,6 +891,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CommandOutputError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -916,6 +931,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2CommandOutputFrame {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
@@ -956,6 +972,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let accepts_system_context =
             generated_object_field!(&mut object, "acceptsSystemContext", required)?;
         let accepts_developer_context =
@@ -1002,6 +1019,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextHandoffCoveredRunOrd
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let from = generated_object_field!(&mut object, "from", required)?;
         let to = generated_object_field!(&mut object, "to", required)?;
         Ok(Self { from, to })
@@ -1058,6 +1076,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextHandoffHistory {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let messages = generated_object_field!(&mut object, "messages", required)?;
         let coverage = generated_object_field!(&mut object, "coverage", required)?;
         let omitted_items = generated_object_field!(&mut object, "omittedItems", required)?;
@@ -1106,6 +1125,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextHandoffDelivery {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let native_thread_id = generated_object_field!(&mut object, "nativeThreadId", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let item_ids = generated_object_field!(&mut object, "itemIds", required)?;
@@ -1221,6 +1241,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextHandoff {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let transfer_id = generated_object_field!(&mut object, "transferId", nullable_optional)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -1338,6 +1359,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextHandoffJson {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let transfer_id = generated_object_field!(&mut object, "transferId", nullable_optional)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -1432,6 +1454,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextSourcePoint {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", nullable_optional)?;
         let checkpoint_id =
@@ -1528,6 +1551,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextTransfer {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let source_thread_id = generated_object_field!(&mut object, "sourceThreadId", required)?;
@@ -1630,6 +1654,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextTransferJson {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let source_thread_id = generated_object_field!(&mut object, "sourceThreadId", required)?;
@@ -1714,6 +1739,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let strategy = generated_object_field!(&mut object, "strategy", required)?;
         let provider_thread_ref =
             generated_object_field!(&mut object, "providerThreadRef", required)?;
@@ -1766,6 +1792,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let strategy = generated_object_field!(&mut object, "strategy", required)?;
         let context_handoff_id =
             generated_object_field!(&mut object, "contextHandoffId", required)?;
@@ -1818,6 +1845,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let strategy = generated_object_field!(&mut object, "strategy", required)?;
         let context_handoff_id =
             generated_object_field!(&mut object, "contextHandoffId", required)?;
@@ -1870,6 +1898,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let strategy = generated_object_field!(&mut object, "strategy", required)?;
         let context_handoff_id =
             generated_object_field!(&mut object, "contextHandoffId", required)?;
@@ -1922,6 +1951,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let strategy = generated_object_field!(&mut object, "strategy", required)?;
         let context_handoff_id =
             generated_object_field!(&mut object, "contextHandoffId", required)?;
@@ -2056,6 +2086,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2DelegatedCompletionCohort {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let disposition = generated_object_field!(&mut object, "disposition", required)?;
         let reopened_after_stop =
             generated_object_field!(&mut object, "reopenedAfterStop", optional_key)?;
@@ -2086,6 +2117,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2DelegatedCompletionDelivery
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let generation = generated_object_field!(&mut object, "generation", required)?;
         let message_id = generated_object_field!(&mut object, "messageId", required)?;
         let task_ids = generated_object_field!(&mut object, "taskIds", required)?;
@@ -2113,6 +2145,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2DelegatedCompletionTaskDeli
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let observed_by_run_id = generated_object_field!(&mut object, "observedByRunId", required)?;
         Ok(Self {
@@ -2152,6 +2185,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2DelegatedFrom {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -2222,6 +2256,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2DispatchCommandError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let command_type = generated_object_field!(&mut object, "commandType", required)?;
@@ -2251,6 +2286,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2DispatchCommandResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let sequence = generated_object_field!(&mut object, "sequence", required)?;
         Ok(Self { sequence })
     }
@@ -2353,6 +2389,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ExecutionNode {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
@@ -2440,6 +2477,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ExecutionNodeJson {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
@@ -2513,6 +2551,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2FileChangeDetail {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let old_path = generated_object_field!(&mut object, "oldPath", nullable_optional)?;
@@ -2558,6 +2597,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2FileSearchResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let file_name = generated_object_field!(&mut object, "fileName", required)?;
         let line = generated_object_field!(&mut object, "line", nullable_optional)?;
         let column = generated_object_field!(&mut object, "column", nullable_optional)?;
@@ -2657,6 +2697,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ForceStopThreadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
@@ -2689,6 +2730,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ForceStopThreadInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", optional_key)?;
         Ok(Self { thread_id, run_id })
@@ -2721,6 +2763,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ForceStopThreadResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let outcome = generated_object_field!(&mut object, "outcome", required)?;
         let shared_with_thread_ids =
             generated_object_field!(&mut object, "sharedWithThreadIds", required)?;
@@ -2780,6 +2823,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetNativeChildWorkError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -2803,6 +2847,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetNativeChildWorkInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -2820,6 +2865,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetNativeChildWorkResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let children = generated_object_field!(&mut object, "children", required)?;
         Ok(Self { children })
     }
@@ -2870,6 +2916,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetOlderSettledThreadsInput
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let before = generated_object_field!(&mut object, "before", required)?;
         let project_ids = generated_object_field!(&mut object, "projectIds", optional_key)?;
         let limit = generated_object_field!(&mut object, "limit", required)?;
@@ -2930,6 +2977,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetShellSnapshotError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -2953,6 +3001,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetThreadFamilyInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -3009,6 +3058,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetThreadProjectionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -3034,6 +3084,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetThreadProjectionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -3051,6 +3102,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetThreadTitlesInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_ids = generated_object_field!(&mut object, "threadIds", required)?;
         Ok(Self { thread_ids })
     }
@@ -3076,6 +3128,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetTurnItemInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let item_id = generated_object_field!(&mut object, "itemId", required)?;
         let revision = generated_object_field!(&mut object, "revision", nullable_optional)?;
@@ -3101,6 +3154,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetWorkflowScriptInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let script_path = generated_object_field!(&mut object, "scriptPath", required)?;
         Ok(Self {
@@ -3126,6 +3180,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetWorkflowScriptResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let script_path = generated_object_field!(&mut object, "scriptPath", required)?;
         let contents = generated_object_field!(&mut object, "contents", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
@@ -3149,6 +3204,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2GetWorktreeThreadIdsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let worktree_path = generated_object_field!(&mut object, "worktreePath", required)?;
         Ok(Self { worktree_path })
     }
@@ -3208,6 +3264,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2HistoricalMessage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let role = generated_object_field!(&mut object, "role", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
         let run_status = generated_object_field!(&mut object, "runStatus", nullable_optional)?;
@@ -3250,6 +3307,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2IdentityCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let native_thread_ids = generated_object_field!(&mut object, "nativeThreadIds", required)?;
         let native_turn_ids = generated_object_field!(&mut object, "nativeTurnIds", required)?;
         let native_item_ids = generated_object_field!(&mut object, "nativeItemIds", required)?;
@@ -3300,6 +3358,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2LatestVisibleMessageSummary
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let role = generated_object_field!(&mut object, "role", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
@@ -3331,6 +3390,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2LatestVisibleMessageSummary
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let role = generated_object_field!(&mut object, "role", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
@@ -3373,6 +3433,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2LimitRecovery {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let request_id = generated_object_field!(&mut object, "requestId", nullable_optional)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let reset_at = generated_object_field!(&mut object, "resetAt", required)?;
@@ -3404,6 +3465,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2LinkedSender {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -3473,6 +3535,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2LinkOrigin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let access = generated_object_field!(&mut object, "access", nullable_optional)?;
@@ -3501,6 +3564,163 @@ pub enum OrchestrationV2LinkRequestStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestrationV2ModelSwitchFromOptionsOrchestrationV2ModelSwitchFromOptionsMember2(
+    Vec<crate::generated::model::ProviderOptionSelection>,
+);
+
+impl<'de> serde::Deserialize<'de>
+    for OrchestrationV2ModelSwitchFromOptionsOrchestrationV2ModelSwitchFromOptionsMember2
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        match raw {
+            serde_json::Value::Array(values) => serde_json::from_value::<
+                Vec<crate::generated::model::ProviderOptionSelection>,
+            >(serde_json::Value::Array(values))
+            .map(Self)
+            .map_err(<D::Error as serde::de::Error>::custom),
+            serde_json::Value::Object(object) => {
+                let object = serde_json::from_value::<
+                    t3_contracts::forward_compat::JsRecord<serde_json::Value>,
+                >(serde_json::Value::Object(object))
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+                let mut entries = Vec::new();
+                for (raw_key, raw_value) in object.entries() {
+                    let id = t3_contracts::js::js_trim(raw_key).to_string();
+                    if id.is_empty() {
+                        continue;
+                    }
+                    let value = match raw_value {
+                        serde_json::Value::String(value) => {
+                            let trimmed = t3_contracts::js::js_trim(value).to_string();
+                            if trimmed.is_empty() {
+                                continue;
+                            }
+                            serde_json::Value::String(trimmed)
+                        }
+                        serde_json::Value::Bool(value) => serde_json::Value::Bool(*value),
+                        _ => continue,
+                    };
+                    let item =
+                        serde_json::from_value::<crate::generated::model::ProviderOptionSelection>(
+                            serde_json::json!({ "id": id, "value": value }),
+                        )
+                        .map_err(<D::Error as serde::de::Error>::custom)?;
+                    entries.push(item);
+                }
+                Ok(Self(entries))
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(
+                "expected an array or legacy options object",
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum OrchestrationV2ModelSwitchFromOptions {
+    OrchestrationV2ModelSwitchFromOptionsMember1(Vec<crate::generated::model::ProviderOptionSelection>),
+OrchestrationV2ModelSwitchFromOptionsMember2(crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFromOptionsOrchestrationV2ModelSwitchFromOptionsMember2),
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2ModelSwitchFromOptions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            Vec<crate::generated::model::ProviderOptionSelection>,
+        >(raw.clone())
+        {
+            return Ok(Self::OrchestrationV2ModelSwitchFromOptionsMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFromOptionsOrchestrationV2ModelSwitchFromOptionsMember2>(raw.clone()) {
+return Ok(Self::OrchestrationV2ModelSwitchFromOptionsMember2(value));
+}
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2ModelSwitchFrom {
+    #[serde(rename = "instanceId")]
+    pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "model")]
+    pub model: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "options")]
+    pub options: Option<crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFromOptions>,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2ModelSwitchFrom {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let instance_id_raw = match object.remove("instanceId") {
+            Some(value) => Some(value),
+            None => object
+                .get("provider")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .map(serde_json::Value::String),
+        }
+        .ok_or_else(|| <D::Error as serde::de::Error>::custom("missing field `instanceId`"))?;
+        let instance_id = serde_json::from_value::<
+            crate::generated::provider_instance::ProviderDriverKind,
+        >(instance_id_raw)
+        .map_err(<D::Error as serde::de::Error>::custom)?;
+        let model = generated_object_field!(&mut object, "model", required)?;
+        let options = match object.remove("options") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(value) => serde_json::from_value::<
+                Option<crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFromOptions>,
+            >(value)
+            .map_err(<D::Error as serde::de::Error>::custom)?,
+        };
+        Ok(Self {
+            instance_id,
+            model,
+            options,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2ModelSwitch {
+    #[serde(rename = "from")]
+    pub from: crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFrom,
+    #[serde(rename = "to")]
+    pub to: crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFrom,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2ModelSwitch {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let from = generated_object_field!(&mut object, "from", required)?;
+        let to = generated_object_field!(&mut object, "to", required)?;
+        Ok(Self { from, to })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct OrchestrationV2NativeChildStepToolCallsItem {
     #[serde(rename = "name")]
     pub name: String,
@@ -3514,6 +3734,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2NativeChildStepToolCallsIte
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let input = generated_object_field!(&mut object, "input", required)?;
         Ok(Self { name, input })
@@ -3543,6 +3764,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2NativeChildStep {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let index = generated_object_field!(&mut object, "index", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -3579,6 +3801,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2NativeChildWork {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let conversation_id = generated_object_field!(&mut object, "conversationId", required)?;
         let role = generated_object_field!(&mut object, "role", required)?;
         let prompt = generated_object_field!(&mut object, "prompt", required)?;
@@ -3618,6 +3841,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2OlderSettledCount {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let count = generated_object_field!(&mut object, "count", required)?;
         Ok(Self { project_id, count })
@@ -3643,6 +3867,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2OlderSettledCursor {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let settled_at = generated_object_field!(&mut object, "settledAt", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", optional_key)?;
         Ok(Self {
@@ -3668,6 +3893,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2OlderSettledThreads {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let before = generated_object_field!(&mut object, "before", required)?;
         let as_of_sequence = generated_object_field!(&mut object, "asOfSequence", required)?;
         let counts = generated_object_field!(&mut object, "counts", required)?;
@@ -3746,6 +3972,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2PendingRuntimeRequestSummar
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let created_at = generated_object_field!(&mut object, "createdAt", required)?;
@@ -3789,6 +4016,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2PendingRuntimeRequestSummar
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let created_at = generated_object_field!(&mut object, "createdAt", required)?;
@@ -4014,6 +4242,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2PlanningCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let emits_plan_updated =
             generated_object_field!(&mut object, "emitsPlanUpdated", required)?;
         let emits_todo_list = generated_object_field!(&mut object, "emitsTodoList", required)?;
@@ -4072,6 +4301,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2PlanStep {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -4102,6 +4332,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2PromptSuggestionValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
         Ok(Self { run_id, text })
@@ -4131,6 +4362,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderCapabilitiesRuntime
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enforcement = generated_object_field!(&mut object, "enforcement", required)?;
         Ok(Self { enforcement })
     }
@@ -4171,6 +4403,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let sessions = generated_object_field!(&mut object, "sessions", required)?;
         let threads = generated_object_field!(&mut object, "threads", required)?;
         let turns = generated_object_field!(&mut object, "turns", required)?;
@@ -4278,7 +4511,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderFailureVerification
                 "OrchestrationV2ProviderFailureVerificationUrl: length above 4096",
             ));
         }
-        if !(crate::generated::generated_pattern_11(&value)) {
+        if !(crate::generated::generated_pattern_16(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "OrchestrationV2ProviderFailureVerificationUrl: pattern mismatch",
             ));
@@ -4323,6 +4556,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderFailure {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let class = generated_object_field!(&mut object, "class", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
@@ -4444,6 +4678,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderGoal {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let objective = generated_object_field!(&mut object, "objective", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let resume_on_wake =
@@ -4513,6 +4748,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderRef {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let native_id = generated_object_field!(&mut object, "nativeId", required)?;
         let strength = generated_object_field!(&mut object, "strength", required)?;
@@ -4546,6 +4782,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderRetry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let attempt = generated_object_field!(&mut object, "attempt", required)?;
         let max_attempts = generated_object_field!(&mut object, "maxAttempts", required)?;
         let retry_delay_ms = generated_object_field!(&mut object, "retryDelayMs", required)?;
@@ -4639,6 +4876,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderSessionExtensionSta
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let key = generated_object_field!(&mut object, "key", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
         Ok(Self { key, text })
@@ -4744,6 +4982,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderSession {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_instance_id =
@@ -4802,6 +5041,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderSessionDetached {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider_session_id =
             generated_object_field!(&mut object, "providerSessionId", required)?;
         let detached_at = generated_object_field!(&mut object, "detachedAt", required)?;
@@ -4834,6 +5074,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderSessionDetachedJson
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider_session_id =
             generated_object_field!(&mut object, "providerSessionId", required)?;
         let detached_at = generated_object_field!(&mut object, "detachedAt", required)?;
@@ -4897,6 +5138,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderSessionJson {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_instance_id =
@@ -4931,6 +5173,131 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderSessionJson {
             created_at,
             updated_at,
             last_error,
+        })
+    }
+}
+
+pub type OrchestrationV2ProviderThreadNativeMetadataTitle =
+    Option<t3_contracts::base::TrimmedNonEmptyString>;
+
+pub type OrchestrationV2ProviderThreadNativeMetadataUpdatedAt =
+    Option<t3_contracts::base::TrimmedNonEmptyString>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct OrchestrationV2ProviderThreadNativeMetadataItemIdentityVersion;
+
+impl serde::Serialize for OrchestrationV2ProviderThreadNativeMetadataItemIdentityVersion {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serde::Serialize::serialize(&t3_contracts::js::JsNumber(2_f64), serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de>
+    for OrchestrationV2ProviderThreadNativeMetadataItemIdentityVersion
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value.as_f64().is_some_and(|number| number == 2_f64) {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "2"
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget {
+    #[serde(rename = "bytesUsed")]
+    pub bytes_used: t3_contracts::base::NonNegativeInt,
+    #[serde(rename = "pagesUsed")]
+    pub pages_used: t3_contracts::base::NonNegativeInt,
+}
+
+impl<'de> serde::Deserialize<'de>
+    for OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let bytes_used = generated_object_field!(&mut object, "bytesUsed", required)?;
+        let pages_used = generated_object_field!(&mut object, "pagesUsed", required)?;
+        Ok(Self {
+            bytes_used,
+            pages_used,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2ProviderThreadNativeMetadata {
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "cursorStoreCwd")]
+pub cursor_store_cwd: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "modelSelection")]
+pub model_selection: t3_contracts::forward_compat::NullableOptional<crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFrom>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "title")]
+pub title: t3_contracts::forward_compat::NullableOptional<crate::generated::orchestration_v2::OrchestrationV2ProviderThreadNativeMetadataTitle>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "updatedAt")]
+pub updated_at: t3_contracts::forward_compat::NullableOptional<crate::generated::orchestration_v2::OrchestrationV2ProviderThreadNativeMetadataUpdatedAt>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "itemIdentityVersion")]
+pub item_identity_version: t3_contracts::forward_compat::NullableOptional<crate::generated::orchestration_v2::OrchestrationV2ProviderThreadNativeMetadataItemIdentityVersion>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "forkHeadMessageId")]
+pub fork_head_message_id: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "claudeAttachmentBudget")]
+pub claude_attachment_budget: t3_contracts::forward_compat::NullableOptional<crate::generated::orchestration_v2::OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget>,
+#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]
+#[serde(rename = "claudeDeliveredAppContext")]
+pub claude_delivered_app_context: t3_contracts::forward_compat::NullableOptional<t3_contracts::forward_compat::JsRecord<String>>,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderThreadNativeMetadata {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let cursor_store_cwd =
+            generated_object_field!(&mut object, "cursorStoreCwd", nullable_optional)?;
+        let model_selection =
+            generated_object_field!(&mut object, "modelSelection", nullable_optional)?;
+        let title = generated_object_field!(&mut object, "title", nullable_optional)?;
+        let updated_at = generated_object_field!(&mut object, "updatedAt", nullable_optional)?;
+        let item_identity_version =
+            generated_object_field!(&mut object, "itemIdentityVersion", nullable_optional)?;
+        let fork_head_message_id =
+            generated_object_field!(&mut object, "forkHeadMessageId", nullable_optional)?;
+        let claude_attachment_budget =
+            generated_object_field!(&mut object, "claudeAttachmentBudget", nullable_optional)?;
+        let claude_delivered_app_context =
+            generated_object_field!(&mut object, "claudeDeliveredAppContext", nullable_optional)?;
+        Ok(Self {
+            cursor_store_cwd,
+            model_selection,
+            title,
+            updated_at,
+            item_identity_version,
+            fork_head_message_id,
+            claude_attachment_budget,
+            claude_delivered_app_context,
         })
     }
 }
@@ -5051,6 +5418,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderTurn {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let provider_thread_id =
             generated_object_field!(&mut object, "providerThreadId", required)?;
@@ -5159,6 +5527,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderTurnJson {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let provider_thread_id =
             generated_object_field!(&mut object, "providerThreadId", required)?;
@@ -5269,6 +5638,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderTurnTokenUsage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let used_tokens = generated_object_field!(&mut object, "usedTokens", required)?;
         let max_tokens = generated_object_field!(&mut object, "maxTokens", nullable_optional)?;
         let input_tokens = generated_object_field!(&mut object, "inputTokens", nullable_optional)?;
@@ -5342,6 +5712,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RemoteTaskChild {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -5432,6 +5803,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RestartCancelledBackgroundW
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let id = generated_object_field!(&mut object, "id", nullable_optional)?;
@@ -5441,6 +5813,314 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RestartCancelledBackgroundW
             label,
             id,
             awaited,
+        })
+    }
+}
+
+pub type OrchestrationV2RunQueuePosition = Option<t3_contracts::base::PositiveInt>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct OrchestrationV2RunExplicitQueue;
+
+impl serde::Serialize for OrchestrationV2RunExplicitQueue {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_bool(true)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2RunExplicitQueue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!(true) {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "true"
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2RunSourcePlanRef {
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "planId")]
+    pub plan_id: t3_contracts::base::TrimmedNonEmptyString,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2RunSourcePlanRef {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let plan_id = generated_object_field!(&mut object, "planId", required)?;
+        Ok(Self { thread_id, plan_id })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2Run {
+    #[serde(rename = "id")]
+    pub id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "ordinal")]
+    pub ordinal: t3_contracts::base::PositiveInt,
+    #[serde(rename = "providerInstanceId")]
+    pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "modelSelection")]
+    pub model_selection: crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFrom,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "providerThreadId")]
+    pub provider_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "userMessageId")]
+    pub user_message_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "rootNodeId")]
+    pub root_node_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "activeAttemptId")]
+    pub active_attempt_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "status")]
+    pub status: crate::generated::orchestration_v2::OrchestrationV2RunStatus,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "queuePosition")]
+    pub queue_position: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RunQueuePosition,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "queueHeld")]
+    pub queue_held: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "explicitQueue")]
+    pub explicit_queue: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RunExplicitQueue,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "steerWhenReadyRunId")]
+    pub steer_when_ready_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "requestedAt")]
+    pub requested_at: t3_contracts::datetime::DateTimeUtc,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "startedAt")]
+    pub started_at: Option<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "completedAt")]
+    pub completed_at: Option<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "checkpointId")]
+    pub checkpoint_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "contextHandoffId")]
+    pub context_handoff_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "restartContinuationOfRunId")]
+    pub restart_continuation_of_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "manualContinuationOfRunId")]
+    pub manual_continuation_of_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "usageLimitContinuationOfRunId")]
+    pub usage_limit_continuation_of_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "delegatedTaskId")]
+    pub delegated_task_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "workStartedAt")]
+    pub work_started_at:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "restartCancelledBackgroundWork")]
+    pub restart_cancelled_background_work: t3_contracts::forward_compat::NullableOptional<
+        Vec<crate::generated::orchestration_v2::OrchestrationV2RestartCancelledBackgroundWork>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "sourcePlanRef")]
+    pub source_plan_ref: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RunSourcePlanRef,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "delegatedCompletion")]
+    pub delegated_completion: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2DelegatedCompletionCohort,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "workspacePreparation")]
+    pub workspace_preparation: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2ThreadLaunchWorkspaceStrategy,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "freshContext")]
+    pub fresh_context: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "outputSchema")]
+    pub output_schema: t3_contracts::forward_compat::NullableOptional<
+        t3_contracts::forward_compat::JsRecord<serde_json::Value>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "output")]
+    pub output: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RunOutput,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2Run {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let ordinal = generated_object_field!(&mut object, "ordinal", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let model_selection = generated_object_field!(&mut object, "modelSelection", required)?;
+        let provider_thread_id =
+            generated_object_field!(&mut object, "providerThreadId", required)?;
+        let user_message_id = generated_object_field!(&mut object, "userMessageId", required)?;
+        let root_node_id = generated_object_field!(&mut object, "rootNodeId", required)?;
+        let active_attempt_id = generated_object_field!(&mut object, "activeAttemptId", required)?;
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let queue_position =
+            generated_object_field!(&mut object, "queuePosition", nullable_optional)?;
+        let queue_held = generated_object_field!(&mut object, "queueHeld", nullable_optional)?;
+        let explicit_queue =
+            generated_object_field!(&mut object, "explicitQueue", nullable_optional)?;
+        let steer_when_ready_run_id =
+            generated_object_field!(&mut object, "steerWhenReadyRunId", nullable_optional)?;
+        let requested_at = generated_object_field!(&mut object, "requestedAt", required)?;
+        let started_at = generated_object_field!(&mut object, "startedAt", required)?;
+        let completed_at = generated_object_field!(&mut object, "completedAt", required)?;
+        let checkpoint_id = generated_object_field!(&mut object, "checkpointId", required)?;
+        let context_handoff_id =
+            generated_object_field!(&mut object, "contextHandoffId", required)?;
+        let restart_continuation_of_run_id =
+            generated_object_field!(&mut object, "restartContinuationOfRunId", nullable_optional)?;
+        let manual_continuation_of_run_id =
+            generated_object_field!(&mut object, "manualContinuationOfRunId", nullable_optional)?;
+        let usage_limit_continuation_of_run_id = generated_object_field!(
+            &mut object,
+            "usageLimitContinuationOfRunId",
+            nullable_optional
+        )?;
+        let delegated_task_id =
+            generated_object_field!(&mut object, "delegatedTaskId", nullable_optional)?;
+        let work_started_at =
+            generated_object_field!(&mut object, "workStartedAt", nullable_optional)?;
+        let restart_cancelled_background_work = generated_object_field!(
+            &mut object,
+            "restartCancelledBackgroundWork",
+            nullable_optional
+        )?;
+        let source_plan_ref =
+            generated_object_field!(&mut object, "sourcePlanRef", nullable_optional)?;
+        let delegated_completion =
+            generated_object_field!(&mut object, "delegatedCompletion", nullable_optional)?;
+        let workspace_preparation =
+            generated_object_field!(&mut object, "workspacePreparation", nullable_optional)?;
+        let fresh_context =
+            generated_object_field!(&mut object, "freshContext", nullable_optional)?;
+        let output_schema =
+            generated_object_field!(&mut object, "outputSchema", nullable_optional)?;
+        let output = generated_object_field!(&mut object, "output", nullable_optional)?;
+        Ok(Self {
+            id,
+            thread_id,
+            ordinal,
+            provider_instance_id,
+            model_selection,
+            provider_thread_id,
+            user_message_id,
+            root_node_id,
+            active_attempt_id,
+            status,
+            queue_position,
+            queue_held,
+            explicit_queue,
+            steer_when_ready_run_id,
+            requested_at,
+            started_at,
+            completed_at,
+            checkpoint_id,
+            context_handoff_id,
+            restart_continuation_of_run_id,
+            manual_continuation_of_run_id,
+            usage_limit_continuation_of_run_id,
+            delegated_task_id,
+            work_started_at,
+            restart_cancelled_background_work,
+            source_plan_ref,
+            delegated_completion,
+            workspace_preparation,
+            fresh_context,
+            output_schema,
+            output,
         })
     }
 }
@@ -5489,6 +6169,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RunAttemptStartedModes {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let runtime_mode = generated_object_field!(&mut object, "runtimeMode", required)?;
         let interaction_mode = generated_object_field!(&mut object, "interactionMode", required)?;
         Ok(Self {
@@ -5547,6 +6228,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RunAttempt {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let native_thread_id =
             generated_object_field!(&mut object, "nativeThreadId", nullable_optional)?;
@@ -5631,6 +6313,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RunAttemptJson {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let native_thread_id =
             generated_object_field!(&mut object, "nativeThreadId", nullable_optional)?;
@@ -5681,12 +6364,269 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RunBackgroundWorkCancelled 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let restart_cancelled_background_work =
             generated_object_field!(&mut object, "restartCancelledBackgroundWork", required)?;
         Ok(Self {
             run_id,
             restart_cancelled_background_work,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2RunJson {
+    #[serde(rename = "id")]
+    pub id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "ordinal")]
+    pub ordinal: t3_contracts::base::PositiveInt,
+    #[serde(rename = "providerInstanceId")]
+    pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "modelSelection")]
+    pub model_selection: crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFrom,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "providerThreadId")]
+    pub provider_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "userMessageId")]
+    pub user_message_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "rootNodeId")]
+    pub root_node_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "activeAttemptId")]
+    pub active_attempt_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "status")]
+    pub status: crate::generated::orchestration_v2::OrchestrationV2RunStatus,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "queuePosition")]
+    pub queue_position: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RunQueuePosition,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "queueHeld")]
+    pub queue_held: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "explicitQueue")]
+    pub explicit_queue: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RunExplicitQueue,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "steerWhenReadyRunId")]
+    pub steer_when_ready_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "requestedAt")]
+    pub requested_at: t3_contracts::datetime::DateTimeUtc,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "startedAt")]
+    pub started_at: Option<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "completedAt")]
+    pub completed_at: Option<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "checkpointId")]
+    pub checkpoint_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "contextHandoffId")]
+    pub context_handoff_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "restartContinuationOfRunId")]
+    pub restart_continuation_of_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "manualContinuationOfRunId")]
+    pub manual_continuation_of_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "usageLimitContinuationOfRunId")]
+    pub usage_limit_continuation_of_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "delegatedTaskId")]
+    pub delegated_task_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "workStartedAt")]
+    pub work_started_at:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "restartCancelledBackgroundWork")]
+    pub restart_cancelled_background_work: t3_contracts::forward_compat::NullableOptional<
+        Vec<crate::generated::orchestration_v2::OrchestrationV2RestartCancelledBackgroundWork>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "sourcePlanRef")]
+    pub source_plan_ref: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RunSourcePlanRef,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "delegatedCompletion")]
+    pub delegated_completion: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2DelegatedCompletionCohort,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "workspacePreparation")]
+    pub workspace_preparation: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2ThreadLaunchWorkspaceStrategy,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "freshContext")]
+    pub fresh_context: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "outputSchema")]
+    pub output_schema: t3_contracts::forward_compat::NullableOptional<
+        t3_contracts::forward_compat::JsRecord<serde_json::Value>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "output")]
+    pub output: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RunOutput,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2RunJson {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let ordinal = generated_object_field!(&mut object, "ordinal", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let model_selection = generated_object_field!(&mut object, "modelSelection", required)?;
+        let provider_thread_id =
+            generated_object_field!(&mut object, "providerThreadId", required)?;
+        let user_message_id = generated_object_field!(&mut object, "userMessageId", required)?;
+        let root_node_id = generated_object_field!(&mut object, "rootNodeId", required)?;
+        let active_attempt_id = generated_object_field!(&mut object, "activeAttemptId", required)?;
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let queue_position =
+            generated_object_field!(&mut object, "queuePosition", nullable_optional)?;
+        let queue_held = generated_object_field!(&mut object, "queueHeld", nullable_optional)?;
+        let explicit_queue =
+            generated_object_field!(&mut object, "explicitQueue", nullable_optional)?;
+        let steer_when_ready_run_id =
+            generated_object_field!(&mut object, "steerWhenReadyRunId", nullable_optional)?;
+        let requested_at = generated_object_field!(&mut object, "requestedAt", required)?;
+        let started_at = generated_object_field!(&mut object, "startedAt", required)?;
+        let completed_at = generated_object_field!(&mut object, "completedAt", required)?;
+        let checkpoint_id = generated_object_field!(&mut object, "checkpointId", required)?;
+        let context_handoff_id =
+            generated_object_field!(&mut object, "contextHandoffId", required)?;
+        let restart_continuation_of_run_id =
+            generated_object_field!(&mut object, "restartContinuationOfRunId", nullable_optional)?;
+        let manual_continuation_of_run_id =
+            generated_object_field!(&mut object, "manualContinuationOfRunId", nullable_optional)?;
+        let usage_limit_continuation_of_run_id = generated_object_field!(
+            &mut object,
+            "usageLimitContinuationOfRunId",
+            nullable_optional
+        )?;
+        let delegated_task_id =
+            generated_object_field!(&mut object, "delegatedTaskId", nullable_optional)?;
+        let work_started_at =
+            generated_object_field!(&mut object, "workStartedAt", nullable_optional)?;
+        let restart_cancelled_background_work = generated_object_field!(
+            &mut object,
+            "restartCancelledBackgroundWork",
+            nullable_optional
+        )?;
+        let source_plan_ref =
+            generated_object_field!(&mut object, "sourcePlanRef", nullable_optional)?;
+        let delegated_completion =
+            generated_object_field!(&mut object, "delegatedCompletion", nullable_optional)?;
+        let workspace_preparation =
+            generated_object_field!(&mut object, "workspacePreparation", nullable_optional)?;
+        let fresh_context =
+            generated_object_field!(&mut object, "freshContext", nullable_optional)?;
+        let output_schema =
+            generated_object_field!(&mut object, "outputSchema", nullable_optional)?;
+        let output = generated_object_field!(&mut object, "output", nullable_optional)?;
+        Ok(Self {
+            id,
+            thread_id,
+            ordinal,
+            provider_instance_id,
+            model_selection,
+            provider_thread_id,
+            user_message_id,
+            root_node_id,
+            active_attempt_id,
+            status,
+            queue_position,
+            queue_held,
+            explicit_queue,
+            steer_when_ready_run_id,
+            requested_at,
+            started_at,
+            completed_at,
+            checkpoint_id,
+            context_handoff_id,
+            restart_continuation_of_run_id,
+            manual_continuation_of_run_id,
+            usage_limit_continuation_of_run_id,
+            delegated_task_id,
+            work_started_at,
+            restart_cancelled_background_work,
+            source_plan_ref,
+            delegated_completion,
+            workspace_preparation,
+            fresh_context,
+            output_schema,
+            output,
         })
     }
 }
@@ -5705,6 +6645,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RunOutput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let value = generated_object_field!(&mut object, "value", required)?;
         let submitted_at = generated_object_field!(&mut object, "submittedAt", required)?;
         Ok(Self {
@@ -5728,6 +6669,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RunOutputSubmitted {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let output = generated_object_field!(&mut object, "output", required)?;
         Ok(Self { run_id, output })
@@ -5770,6 +6712,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RuntimePolicyCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enforcement = generated_object_field!(&mut object, "enforcement", required)?;
         Ok(Self { enforcement })
     }
@@ -5926,6 +6869,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RuntimeRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let node_id = generated_object_field!(&mut object, "nodeId", required)?;
         let provider_turn_id = generated_object_field!(&mut object, "providerTurnId", required)?;
@@ -6011,6 +6955,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2RuntimeRequestJson {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let node_id = generated_object_field!(&mut object, "nodeId", required)?;
         let provider_turn_id = generated_object_field!(&mut object, "providerTurnId", required)?;
@@ -6085,6 +7030,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SearchThreadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -6159,6 +7105,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SearchThreadInputSkillsItem
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let display_name = generated_object_field!(&mut object, "displayName", nullable_optional)?;
         Ok(Self { name, display_name })
@@ -6270,6 +7217,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SearchThreadInputStart {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let entry_id = generated_object_field!(&mut object, "entryId", required)?;
         let occurrence = generated_object_field!(&mut object, "occurrence", required)?;
         Ok(Self {
@@ -6328,6 +7276,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SearchThreadInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let theme = generated_object_field!(&mut object, "theme", optional_key)?;
         let skills = generated_object_field!(&mut object, "skills", optional_key)?;
@@ -6366,6 +7315,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SearchThreadResultNavigatio
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let entry_id = generated_object_field!(&mut object, "entryId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let start_index = generated_object_field!(&mut object, "startIndex", required)?;
@@ -6436,6 +7386,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SearchThreadResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let complete = generated_object_field!(&mut object, "complete", optional_key)?;
         let snapshot_sequence = generated_object_field!(&mut object, "snapshotSequence", required)?;
         let total_matches = generated_object_field!(&mut object, "totalMatches", required)?;
@@ -6549,6 +7500,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SearchThreadsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let query = generated_object_field!(&mut object, "query", required)?;
         let limit = generated_object_field!(&mut object, "limit", optional_key)?;
         let older_settled_before =
@@ -6623,6 +7575,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SecretRequestField {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let placeholder = generated_object_field!(&mut object, "placeholder", nullable_optional)?;
@@ -6668,6 +7621,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SessionCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let supports_multiple_provider_threads_per_session = generated_object_field!(
             &mut object,
             "supportsMultipleProviderThreadsPerSession",
@@ -6732,6 +7686,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ShellResumable {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let resumable = generated_object_field!(&mut object, "resumable", required)?;
         Ok(Self { resumable })
     }
@@ -6864,6 +7819,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2StopWorkflowError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let subagent_id = generated_object_field!(&mut object, "subagentId", required)?;
@@ -6893,6 +7849,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2StopWorkflowInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let subagent_id = generated_object_field!(&mut object, "subagentId", required)?;
         Ok(Self {
@@ -6922,6 +7879,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2StreamingCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let streams_assistant_text =
             generated_object_field!(&mut object, "streamsAssistantText", required)?;
         let streams_reasoning = generated_object_field!(&mut object, "streamsReasoning", required)?;
@@ -6936,6 +7894,274 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2StreamingCapabilities {
             streams_tool_output,
             streams_plan_text,
             emits_message_completed,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum OrchestrationV2SubagentOrigin {
+    #[serde(rename = "provider_native")]
+    ProviderNative,
+    #[serde(rename = "app_owned")]
+    AppOwned,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum OrchestrationV2SubagentCompletionWake {
+    #[serde(rename = "always")]
+    Always,
+    #[serde(rename = "settled_only")]
+    SettledOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum OrchestrationV2SubagentStatus {
+    #[serde(rename = "idle")]
+    Idle,
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "running")]
+    Running,
+    #[serde(rename = "waiting")]
+    Waiting,
+    #[serde(rename = "completed")]
+    Completed,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    #[serde(rename = "interrupted")]
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct OrchestrationV2SubagentPromptOmitted;
+
+impl serde::Serialize for OrchestrationV2SubagentPromptOmitted {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_bool(true)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2SubagentPromptOmitted {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!(true) {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "true"
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2Subagent {
+    #[serde(rename = "id")]
+    pub id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "runId")]
+    pub run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "parentNodeId")]
+    pub parent_node_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "origin")]
+    pub origin: crate::generated::orchestration_v2::OrchestrationV2SubagentOrigin,
+    #[serde(rename = "createdBy")]
+    pub created_by: crate::generated::orchestration_v2::OrchestrationV2Actor,
+    #[serde(rename = "driver")]
+    pub driver: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "providerInstanceId")]
+    pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "providerThreadId")]
+    pub provider_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "childThreadId")]
+    pub child_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "remoteChild")]
+    pub remote_child: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RemoteTaskChild,
+    >,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "nativeTaskRef")]
+    pub native_task_ref: Option<crate::generated::orchestration_v2::OrchestrationV2ProviderRef>,
+    #[serde(rename = "prompt")]
+    pub prompt: String,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "title")]
+    pub title: Option<String>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "model")]
+    pub model: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "modelSelection")]
+    pub model_selection: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFrom,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "executedModel")]
+    pub executed_model: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "completionWake")]
+    pub completion_wake: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2SubagentCompletionWake,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "completionDelivery")]
+    pub completion_delivery: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2DelegatedCompletionTaskDelivery,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cancelledRunId")]
+    pub cancelled_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "status")]
+    pub status: crate::generated::orchestration_v2::OrchestrationV2SubagentStatus,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "progress")]
+    pub progress: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "workflow")]
+    pub workflow: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2SubagentWorkflow,
+    >,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "result")]
+    pub result: Option<String>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "startedAt")]
+    pub started_at: Option<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "completedAt")]
+    pub completed_at: Option<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: t3_contracts::datetime::DateTimeUtc,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "promptOmitted")]
+    pub prompt_omitted:
+        Option<crate::generated::orchestration_v2::OrchestrationV2SubagentPromptOmitted>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "resultOmitted")]
+    pub result_omitted:
+        Option<crate::generated::orchestration_v2::OrchestrationV2SubagentPromptOmitted>,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2Subagent {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let run_id = generated_object_field!(&mut object, "runId", required)?;
+        let parent_node_id = generated_object_field!(&mut object, "parentNodeId", required)?;
+        let origin = generated_object_field!(&mut object, "origin", required)?;
+        let created_by = generated_object_field!(&mut object, "createdBy", required)?;
+        let driver = generated_object_field!(&mut object, "driver", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let provider_thread_id =
+            generated_object_field!(&mut object, "providerThreadId", required)?;
+        let child_thread_id = generated_object_field!(&mut object, "childThreadId", required)?;
+        let remote_child = generated_object_field!(&mut object, "remoteChild", nullable_optional)?;
+        let native_task_ref = generated_object_field!(&mut object, "nativeTaskRef", required)?;
+        let prompt = generated_object_field!(&mut object, "prompt", required)?;
+        let title = generated_object_field!(&mut object, "title", required)?;
+        let model = generated_object_field!(&mut object, "model", required)?;
+        let model_selection =
+            generated_object_field!(&mut object, "modelSelection", nullable_optional)?;
+        let executed_model =
+            generated_object_field!(&mut object, "executedModel", nullable_optional)?;
+        let completion_wake =
+            generated_object_field!(&mut object, "completionWake", nullable_optional)?;
+        let completion_delivery =
+            generated_object_field!(&mut object, "completionDelivery", nullable_optional)?;
+        let cancelled_run_id =
+            generated_object_field!(&mut object, "cancelledRunId", nullable_optional)?;
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let progress = generated_object_field!(&mut object, "progress", nullable_optional)?;
+        let workflow = generated_object_field!(&mut object, "workflow", nullable_optional)?;
+        let result = generated_object_field!(&mut object, "result", required)?;
+        let started_at = generated_object_field!(&mut object, "startedAt", required)?;
+        let completed_at = generated_object_field!(&mut object, "completedAt", required)?;
+        let updated_at = generated_object_field!(&mut object, "updatedAt", required)?;
+        let prompt_omitted = generated_object_field!(&mut object, "promptOmitted", optional_key)?;
+        let result_omitted = generated_object_field!(&mut object, "resultOmitted", optional_key)?;
+        Ok(Self {
+            id,
+            thread_id,
+            run_id,
+            parent_node_id,
+            origin,
+            created_by,
+            driver,
+            provider_instance_id,
+            provider_thread_id,
+            child_thread_id,
+            remote_child,
+            native_task_ref,
+            prompt,
+            title,
+            model,
+            model_selection,
+            executed_model,
+            completion_wake,
+            completion_delivery,
+            cancelled_run_id,
+            status,
+            progress,
+            workflow,
+            result,
+            started_at,
+            completed_at,
+            updated_at,
+            prompt_omitted,
+            result_omitted,
         })
     }
 }
@@ -6962,6 +8188,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SubagentCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let supports_subagents =
             generated_object_field!(&mut object, "supportsSubagents", required)?;
         let exposes_subagent_thread_ids =
@@ -6981,6 +8208,209 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SubagentCapabilities {
             can_wait_for_subagents,
             can_close_subagents,
             can_fork_subagent_thread,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2SubagentJson {
+    #[serde(rename = "id")]
+    pub id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "runId")]
+    pub run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "parentNodeId")]
+    pub parent_node_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "origin")]
+    pub origin: crate::generated::orchestration_v2::OrchestrationV2SubagentOrigin,
+    #[serde(rename = "createdBy")]
+    pub created_by: crate::generated::orchestration_v2::OrchestrationV2Actor,
+    #[serde(rename = "driver")]
+    pub driver: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "providerInstanceId")]
+    pub provider_instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "providerThreadId")]
+    pub provider_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "childThreadId")]
+    pub child_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "remoteChild")]
+    pub remote_child: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2RemoteTaskChild,
+    >,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "nativeTaskRef")]
+    pub native_task_ref: Option<crate::generated::orchestration_v2::OrchestrationV2ProviderRef>,
+    #[serde(rename = "prompt")]
+    pub prompt: String,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "title")]
+    pub title: Option<String>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "model")]
+    pub model: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "modelSelection")]
+    pub model_selection: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2ModelSwitchFrom,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "executedModel")]
+    pub executed_model: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "completionWake")]
+    pub completion_wake: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2SubagentCompletionWake,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "completionDelivery")]
+    pub completion_delivery: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2DelegatedCompletionTaskDelivery,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cancelledRunId")]
+    pub cancelled_run_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "status")]
+    pub status: crate::generated::orchestration_v2::OrchestrationV2SubagentStatus,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "progress")]
+    pub progress: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "workflow")]
+    pub workflow: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2SubagentWorkflow,
+    >,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "result")]
+    pub result: Option<String>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "startedAt")]
+    pub started_at: Option<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "completedAt")]
+    pub completed_at: Option<t3_contracts::datetime::DateTimeUtc>,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: t3_contracts::datetime::DateTimeUtc,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "promptOmitted")]
+    pub prompt_omitted:
+        Option<crate::generated::orchestration_v2::OrchestrationV2SubagentPromptOmitted>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "resultOmitted")]
+    pub result_omitted:
+        Option<crate::generated::orchestration_v2::OrchestrationV2SubagentPromptOmitted>,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2SubagentJson {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let run_id = generated_object_field!(&mut object, "runId", required)?;
+        let parent_node_id = generated_object_field!(&mut object, "parentNodeId", required)?;
+        let origin = generated_object_field!(&mut object, "origin", required)?;
+        let created_by = generated_object_field!(&mut object, "createdBy", required)?;
+        let driver = generated_object_field!(&mut object, "driver", required)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", required)?;
+        let provider_thread_id =
+            generated_object_field!(&mut object, "providerThreadId", required)?;
+        let child_thread_id = generated_object_field!(&mut object, "childThreadId", required)?;
+        let remote_child = generated_object_field!(&mut object, "remoteChild", nullable_optional)?;
+        let native_task_ref = generated_object_field!(&mut object, "nativeTaskRef", required)?;
+        let prompt = generated_object_field!(&mut object, "prompt", required)?;
+        let title = generated_object_field!(&mut object, "title", required)?;
+        let model = generated_object_field!(&mut object, "model", required)?;
+        let model_selection =
+            generated_object_field!(&mut object, "modelSelection", nullable_optional)?;
+        let executed_model =
+            generated_object_field!(&mut object, "executedModel", nullable_optional)?;
+        let completion_wake =
+            generated_object_field!(&mut object, "completionWake", nullable_optional)?;
+        let completion_delivery =
+            generated_object_field!(&mut object, "completionDelivery", nullable_optional)?;
+        let cancelled_run_id =
+            generated_object_field!(&mut object, "cancelledRunId", nullable_optional)?;
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let progress = generated_object_field!(&mut object, "progress", nullable_optional)?;
+        let workflow = generated_object_field!(&mut object, "workflow", nullable_optional)?;
+        let result = generated_object_field!(&mut object, "result", required)?;
+        let started_at = generated_object_field!(&mut object, "startedAt", required)?;
+        let completed_at = generated_object_field!(&mut object, "completedAt", required)?;
+        let updated_at = generated_object_field!(&mut object, "updatedAt", required)?;
+        let prompt_omitted = generated_object_field!(&mut object, "promptOmitted", optional_key)?;
+        let result_omitted = generated_object_field!(&mut object, "resultOmitted", optional_key)?;
+        Ok(Self {
+            id,
+            thread_id,
+            run_id,
+            parent_node_id,
+            origin,
+            created_by,
+            driver,
+            provider_instance_id,
+            provider_thread_id,
+            child_thread_id,
+            remote_child,
+            native_task_ref,
+            prompt,
+            title,
+            model,
+            model_selection,
+            executed_model,
+            completion_wake,
+            completion_delivery,
+            cancelled_run_id,
+            status,
+            progress,
+            workflow,
+            result,
+            started_at,
+            completed_at,
+            updated_at,
+            prompt_omitted,
+            result_omitted,
         })
     }
 }
@@ -7035,6 +8465,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SubagentWorkflow {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", nullable_optional)?;
         let run_handles = generated_object_field!(&mut object, "runHandles", nullable_optional)?;
         let phases = generated_object_field!(&mut object, "phases", required)?;
@@ -7068,6 +8499,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SubscribeCommandOutputInput
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let item_id = generated_object_field!(&mut object, "itemId", required)?;
         Ok(Self { thread_id, item_id })
@@ -7086,6 +8518,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SubscribePromptSuggestionIn
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -7175,6 +8608,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SubscribeShellInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let after_sequence = generated_object_field!(&mut object, "afterSequence", optional_key)?;
         let http_snapshot_fallback =
             generated_object_field!(&mut object, "httpSnapshotFallback", optional_key)?;
@@ -7259,6 +8693,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2SubscribeThreadInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let after_sequence = generated_object_field!(&mut object, "afterSequence", optional_key)?;
         let request_completion_marker =
@@ -7316,6 +8751,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let can_create_empty_thread =
             generated_object_field!(&mut object, "canCreateEmptyThread", required)?;
         let can_read_thread_snapshot =
@@ -7360,6 +8796,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadFindMatch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let entry_id = generated_object_field!(&mut object, "entryId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let occurrence = generated_object_field!(&mut object, "occurrence", required)?;
@@ -7503,6 +8940,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let handoff_id = generated_object_field!(&mut object, "handoffId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -7616,6 +9054,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let handoff_id = generated_object_field!(&mut object, "handoffId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -7690,6 +9129,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let handoff_id = generated_object_field!(&mut object, "handoffId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -7758,6 +9198,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let handoff_id = generated_object_field!(&mut object, "handoffId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -7904,6 +9345,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadLaunchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
@@ -7936,6 +9378,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         Ok(Self { path })
     }
@@ -8095,6 +9538,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadLinkMetadata {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let title = generated_object_field!(&mut object, "title", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { title, project_id })
@@ -8159,6 +9603,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadOpensPicksItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let query = generated_object_field!(&mut object, "query", required)?;
         let at = generated_object_field!(&mut object, "at", required)?;
         Ok(Self { query, at })
@@ -8210,6 +9655,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadOpens {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let opened_at = generated_object_field!(&mut object, "openedAt", required)?;
         let scored_at = generated_object_field!(&mut object, "scoredAt", nullable_optional)?;
         let score = generated_object_field!(&mut object, "score", required)?;
@@ -8219,6 +9665,141 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadOpens {
             scored_at,
             score,
             picks,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestrationV2ThreadTitles(t3_contracts::forward_compat::JsRecord<String>);
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadTitles {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<String>(wire_value.clone())
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+pub type OrchestrationV2ThreadVisitLastVisitedAt = Option<t3_contracts::datetime::DateTimeUtc>;
+
+pub type OrchestrationV2ThreadVisitOpensValue =
+    Option<crate::generated::orchestration_v2::OrchestrationV2ThreadOpens>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestrationV2ThreadVisitOpens(
+    crate::generated::orchestration_v2::OrchestrationV2ThreadVisitOpensValue,
+);
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadVisitOpens {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        match serde_json::from_value::<
+            crate::generated::orchestration_v2::OrchestrationV2ThreadVisitOpensValue,
+        >(raw)
+        {
+            Ok(value) => Ok(Self(value)),
+            Err(_) => serde_json::from_str::<
+                crate::generated::orchestration_v2::OrchestrationV2ThreadVisitOpensValue,
+            >("null")
+            .map(Self)
+            .map_err(<D::Error as serde::de::Error>::custom),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2ThreadVisit {
+    #[serde(rename = "lastVisitedAt")]
+    pub last_visited_at:
+        crate::generated::orchestration_v2::OrchestrationV2ThreadVisitLastVisitedAt,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "opens")]
+    pub opens: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2ThreadVisitOpens,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadVisit {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let last_visited_at =
+            generated_object_field!(&mut object, "lastVisitedAt", decoding_default, "null")?;
+        let opens = generated_object_field!(&mut object, "opens", nullable_optional)?;
+        Ok(Self {
+            last_visited_at,
+            opens,
+        })
+    }
+}
+
+pub type OrchestrationV2ThreadVisitJsonLastVisitedAt = Option<t3_contracts::datetime::DateTimeUtc>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestrationV2ThreadVisitJson {
+    #[serde(rename = "lastVisitedAt")]
+    pub last_visited_at:
+        crate::generated::orchestration_v2::OrchestrationV2ThreadVisitJsonLastVisitedAt,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "opens")]
+    pub opens: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestration_v2::OrchestrationV2ThreadVisitOpens,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadVisitJson {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let last_visited_at =
+            generated_object_field!(&mut object, "lastVisitedAt", decoding_default, "null")?;
+        let opens = generated_object_field!(&mut object, "opens", nullable_optional)?;
+        Ok(Self {
+            last_visited_at,
+            opens,
         })
     }
 }
@@ -8251,6 +9832,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ToolCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let exposes_tool_item_ids =
             generated_object_field!(&mut object, "exposesToolItemIds", required)?;
         let emits_tool_started =
@@ -8343,6 +9925,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2TurnCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let supports_native_goals =
             generated_object_field!(&mut object, "supportsNativeGoals", nullable_optional)?;
         let exposes_native_turn_id =
@@ -8442,6 +10025,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2UserInputQuestionOptionsIte
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let label = generated_object_field!(&mut object, "label", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
         let value = generated_object_field!(&mut object, "value", nullable_optional)?;
@@ -8505,6 +10089,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2UserInputQuestion {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let header = generated_object_field!(&mut object, "header", required)?;
         let question = generated_object_field!(&mut object, "question", required)?;
@@ -8572,6 +10157,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2WebSearchResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let title = generated_object_field!(&mut object, "title", nullable_optional)?;
         let url = generated_object_field!(&mut object, "url", nullable_optional)?;
         let snippet = generated_object_field!(&mut object, "snippet", nullable_optional)?;
@@ -8724,6 +10310,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2WorkflowAgent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let index = generated_object_field!(&mut object, "index", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let agent_id = generated_object_field!(&mut object, "agentId", nullable_optional)?;
@@ -8786,6 +10373,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2WorkflowOrigin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let workflow = generated_object_field!(&mut object, "workflow", required)?;
@@ -8813,6 +10401,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2WorkflowPhase {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let index = generated_object_field!(&mut object, "index", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         Ok(Self { index, title })
@@ -8850,6 +10439,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2WorkflowRunHandles {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", nullable_optional)?;
         let transcript_dir =
             generated_object_field!(&mut object, "transcriptDir", nullable_optional)?;
@@ -8874,6 +10464,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2WorktreeThreadIds {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_ids = generated_object_field!(&mut object, "threadIds", required)?;
         Ok(Self { thread_ids })
     }
@@ -8950,6 +10541,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationWorkflowFileError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
@@ -9145,6 +10737,7 @@ impl<'de> serde::Deserialize<'de> for ProviderReplayTranscript {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let protocol = generated_object_field!(&mut object, "protocol", required)?;
         let version = generated_object_field!(&mut object, "version", required)?;
@@ -9219,6 +10812,7 @@ impl<'de> serde::Deserialize<'de> for ProviderReplayTranscriptHeader {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let protocol = generated_object_field!(&mut object, "protocol", required)?;

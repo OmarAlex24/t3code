@@ -39,6 +39,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestFilesViewedScope {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
@@ -69,6 +70,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestFileViewedMark {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let revision = generated_object_field!(&mut object, "revision", required)?;
         Ok(Self { path, revision })

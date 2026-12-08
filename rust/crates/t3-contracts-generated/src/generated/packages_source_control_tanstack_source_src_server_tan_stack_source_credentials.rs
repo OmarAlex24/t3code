@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for TanStackSourceCliFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -95,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for TanStackSourceCliMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { tag, host })
@@ -148,6 +150,7 @@ impl<'de> serde::Deserialize<'de> for TanStackSourceCliTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
@@ -214,6 +217,7 @@ impl<'de> serde::Deserialize<'de> for TanStackSourceHostDisabledError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { tag, host })
@@ -266,6 +270,7 @@ impl<'de> serde::Deserialize<'de> for TanStackSourceNotSignedInError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let account = generated_object_field!(&mut object, "account", nullable_optional)?;

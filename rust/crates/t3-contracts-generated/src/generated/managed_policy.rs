@@ -24,9 +24,419 @@ impl<'de> serde::Deserialize<'de> for ManagedPolicySetting {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let value = generated_object_field!(&mut object, "value", required)?;
         let locked = generated_object_field!(&mut object, "locked", required)?;
         Ok(Self { value, locked })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct ManagedPolicySummarySupportUrl(String);
+
+impl<'de> serde::Deserialize<'de> for ManagedPolicySummarySupportUrl {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ManagedPolicySummarySupportUrl: blank string",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ManagedPolicySummaryLimits2MaxRuntimeMode {
+    #[serde(rename = "approval-required")]
+    ApprovalRequired,
+    #[serde(rename = "auto-accept-edits")]
+    AutoAcceptEdits,
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "full-access")]
+    FullAccess,
+}
+
+pub type ManagedPolicySummaryLimits2Clients =
+    Vec<crate::generated::managed_policy::ManagedPolicyClient>;
+
+pub type ManagedPolicySummaryLimits2ProvidersAllowedDrivers =
+    Vec<crate::generated::provider_instance::ProviderDriverKind>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ManagedPolicySummaryLimits2ProvidersLockedInstanceFields(
+    t3_contracts::forward_compat::JsRecord<Vec<String>>,
+);
+
+impl<'de> serde::Deserialize<'de> for ManagedPolicySummaryLimits2ProvidersLockedInstanceFields {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<
+                crate::generated::provider_instance::ProviderDriverKind,
+            >(serde_json::Value::String(wire_key.clone()))
+            {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<Vec<String>>(wire_value.clone())
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ManagedPolicySummaryLimits2Providers {
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "allowedDrivers")]
+    pub allowed_drivers: Option<
+        crate::generated::managed_policy::ManagedPolicySummaryLimits2ProvidersAllowedDrivers,
+    >,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "lockedInstanceFields")]
+    pub locked_instance_fields: Option<
+        crate::generated::managed_policy::ManagedPolicySummaryLimits2ProvidersLockedInstanceFields,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for ManagedPolicySummaryLimits2Providers {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let allowed_drivers = generated_object_field!(&mut object, "allowedDrivers", optional_key)?;
+        let locked_instance_fields =
+            generated_object_field!(&mut object, "lockedInstanceFields", optional_key)?;
+        Ok(Self {
+            allowed_drivers,
+            locked_instance_fields,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ManagedPolicySummaryLimits2Updates {
+    #[serde(rename = "mode")]
+    pub mode: crate::generated::managed_policy::ManagedUpdatesMode,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "allowNightly")]
+    pub allow_nightly: Option<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for ManagedPolicySummaryLimits2Updates {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let mode = generated_object_field!(&mut object, "mode", required)?;
+        let allow_nightly = generated_object_field!(&mut object, "allowNightly", optional_key)?;
+        Ok(Self {
+            mode,
+            allow_nightly,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ManagedPolicySummaryLimits2 {
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "maxRuntimeMode")]
+    pub max_runtime_mode:
+        Option<crate::generated::managed_policy::ManagedPolicySummaryLimits2MaxRuntimeMode>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "clients")]
+    pub clients: Option<crate::generated::managed_policy::ManagedPolicySummaryLimits2Clients>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "connect")]
+    pub connect: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "webhookTasks")]
+    pub webhook_tasks: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "telemetry")]
+    pub telemetry: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "browserCookieImport")]
+    pub browser_cookie_import: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "previewTunnel")]
+    pub preview_tunnel: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "worktreeLayoutCommands")]
+    pub worktree_layout_commands: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "providers")]
+    pub providers: Option<crate::generated::managed_policy::ManagedPolicySummaryLimits2Providers>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "updates")]
+    pub updates: Option<crate::generated::managed_policy::ManagedPolicySummaryLimits2Updates>,
+}
+
+impl<'de> serde::Deserialize<'de> for ManagedPolicySummaryLimits2 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let max_runtime_mode =
+            generated_object_field!(&mut object, "maxRuntimeMode", optional_key)?;
+        let clients = generated_object_field!(&mut object, "clients", optional_key)?;
+        let connect = generated_object_field!(&mut object, "connect", optional_key)?;
+        let webhook_tasks = generated_object_field!(&mut object, "webhookTasks", optional_key)?;
+        let telemetry = generated_object_field!(&mut object, "telemetry", optional_key)?;
+        let browser_cookie_import =
+            generated_object_field!(&mut object, "browserCookieImport", optional_key)?;
+        let preview_tunnel = generated_object_field!(&mut object, "previewTunnel", optional_key)?;
+        let worktree_layout_commands =
+            generated_object_field!(&mut object, "worktreeLayoutCommands", optional_key)?;
+        let providers = generated_object_field!(&mut object, "providers", optional_key)?;
+        let updates = generated_object_field!(&mut object, "updates", optional_key)?;
+        Ok(Self {
+            max_runtime_mode,
+            clients,
+            connect,
+            webhook_tasks,
+            telemetry,
+            browser_cookie_import,
+            preview_tunnel,
+            worktree_layout_commands,
+            providers,
+            updates,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ManagedPolicySummary {
+    #[serde(rename = "organization")]
+    pub organization: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "supportUrl")]
+    pub support_url: Option<crate::generated::managed_policy::ManagedPolicySummarySupportUrl>,
+    #[serde(rename = "lockedSettings")]
+    pub locked_settings: Vec<String>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "limits")]
+    pub limits: Option<crate::generated::managed_policy::ManagedPolicySummaryLimits2>,
+}
+
+impl<'de> serde::Deserialize<'de> for ManagedPolicySummary {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let organization = generated_object_field!(&mut object, "organization", required)?;
+        let support_url = generated_object_field!(&mut object, "supportUrl", optional_key)?;
+        let locked_settings = generated_object_field!(&mut object, "lockedSettings", required)?;
+        let limits = generated_object_field!(&mut object, "limits", optional_key)?;
+        Ok(Self {
+            organization,
+            support_url,
+            locked_settings,
+            limits,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ManagedPolicySummaryLimits {
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "maxRuntimeMode")]
+    pub max_runtime_mode:
+        Option<crate::generated::managed_policy::ManagedPolicySummaryLimits2MaxRuntimeMode>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "clients")]
+    pub clients: Option<crate::generated::managed_policy::ManagedPolicySummaryLimits2Clients>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "connect")]
+    pub connect: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "webhookTasks")]
+    pub webhook_tasks: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "telemetry")]
+    pub telemetry: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "browserCookieImport")]
+    pub browser_cookie_import: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "previewTunnel")]
+    pub preview_tunnel: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "worktreeLayoutCommands")]
+    pub worktree_layout_commands: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "providers")]
+    pub providers: Option<crate::generated::managed_policy::ManagedPolicySummaryLimits2Providers>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "updates")]
+    pub updates: Option<crate::generated::managed_policy::ManagedPolicySummaryLimits2Updates>,
+}
+
+impl<'de> serde::Deserialize<'de> for ManagedPolicySummaryLimits {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let max_runtime_mode =
+            generated_object_field!(&mut object, "maxRuntimeMode", optional_key)?;
+        let clients = generated_object_field!(&mut object, "clients", optional_key)?;
+        let connect = generated_object_field!(&mut object, "connect", optional_key)?;
+        let webhook_tasks = generated_object_field!(&mut object, "webhookTasks", optional_key)?;
+        let telemetry = generated_object_field!(&mut object, "telemetry", optional_key)?;
+        let browser_cookie_import =
+            generated_object_field!(&mut object, "browserCookieImport", optional_key)?;
+        let preview_tunnel = generated_object_field!(&mut object, "previewTunnel", optional_key)?;
+        let worktree_layout_commands =
+            generated_object_field!(&mut object, "worktreeLayoutCommands", optional_key)?;
+        let providers = generated_object_field!(&mut object, "providers", optional_key)?;
+        let updates = generated_object_field!(&mut object, "updates", optional_key)?;
+        Ok(Self {
+            max_runtime_mode,
+            clients,
+            connect,
+            webhook_tasks,
+            telemetry,
+            browser_cookie_import,
+            preview_tunnel,
+            worktree_layout_commands,
+            providers,
+            updates,
+        })
     }
 }
 
@@ -44,29 +454,10 @@ impl<'de> serde::Deserialize<'de> for ManagedProviderInstanceEnvironmentItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let value = generated_object_field!(&mut object, "value", required)?;
         Ok(Self { name, value })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
-#[serde(transparent)]
-pub struct ManagedProviderInstanceBinaryPath(String);
-
-impl<'de> serde::Deserialize<'de> for ManagedProviderInstanceBinaryPath {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let value = t3_contracts::js::js_trim(&raw).to_string();
-        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "ManagedProviderInstanceBinaryPath: blank string",
-            ));
-        }
-        Ok(Self(value))
     }
 }
 
@@ -108,7 +499,7 @@ pub struct ManagedProviderInstance {
         skip_serializing_if = "Option::is_none"
     )]
     #[serde(rename = "binaryPath")]
-    pub binary_path: Option<crate::generated::managed_policy::ManagedProviderInstanceBinaryPath>,
+    pub binary_path: Option<crate::generated::managed_policy::ManagedPolicySummarySupportUrl>,
     #[serde(
         default,
         with = "t3_contracts::forward_compat::optional_key",
@@ -124,6 +515,7 @@ impl<'de> serde::Deserialize<'de> for ManagedProviderInstance {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let locked = generated_object_field!(&mut object, "locked", required)?;
         let environment = generated_object_field!(&mut object, "environment", optional_key)?;
         let binary_path = generated_object_field!(&mut object, "binaryPath", optional_key)?;
@@ -133,6 +525,89 @@ impl<'de> serde::Deserialize<'de> for ManagedProviderInstance {
             environment,
             binary_path,
             launch_args,
+        })
+    }
+}
+
+pub type ManagedProviderLimitsAllowedDrivers =
+    Vec<crate::generated::provider_instance::ProviderDriverKind>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ManagedProviderLimitsInstances(
+    t3_contracts::forward_compat::JsRecord<
+        crate::generated::managed_policy::ManagedProviderInstance,
+    >,
+);
+
+impl<'de> serde::Deserialize<'de> for ManagedProviderLimitsInstances {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<
+                crate::generated::provider_instance::ProviderDriverKind,
+            >(serde_json::Value::String(wire_key.clone()))
+            {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::managed_policy::ManagedProviderInstance,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ManagedProviderLimits {
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "allowedDrivers")]
+    pub allowed_drivers:
+        Option<crate::generated::managed_policy::ManagedProviderLimitsAllowedDrivers>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "instances")]
+    pub instances: Option<crate::generated::managed_policy::ManagedProviderLimitsInstances>,
+}
+
+impl<'de> serde::Deserialize<'de> for ManagedProviderLimits {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let allowed_drivers = generated_object_field!(&mut object, "allowedDrivers", optional_key)?;
+        let instances = generated_object_field!(&mut object, "instances", optional_key)?;
+        Ok(Self {
+            allowed_drivers,
+            instances,
         })
     }
 }

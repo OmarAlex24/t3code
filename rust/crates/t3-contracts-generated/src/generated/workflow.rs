@@ -22,6 +22,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowAnswerInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let choice = generated_object_field!(&mut object, "choice", required)?;
@@ -51,6 +52,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowCounts {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let needs_you = generated_object_field!(&mut object, "needsYou", required)?;
         let active = generated_object_field!(&mut object, "active", required)?;
         let total = generated_object_field!(&mut object, "total", required)?;
@@ -76,6 +78,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowDefinitionChangeResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let changed = generated_object_field!(&mut object, "changed", required)?;
         let problems = generated_object_field!(&mut object, "problems", required)?;
         Ok(Self { changed, problems })
@@ -94,6 +97,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowDefinitionDeleteInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         Ok(Self { name })
     }
@@ -117,6 +121,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowDefinitionFile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;
         let workflows = generated_object_field!(&mut object, "workflows", required)?;
@@ -153,6 +158,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowDefinitionFiles {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let directory = generated_object_field!(&mut object, "directory", required)?;
         let single = generated_object_field!(&mut object, "single", required)?;
         let files = generated_object_field!(&mut object, "files", required)?;
@@ -208,6 +214,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowDefinitionProblem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let message = generated_object_field!(&mut object, "message", required)?;
         let file = generated_object_field!(&mut object, "file", nullable_optional)?;
         let line = generated_object_field!(&mut object, "line", nullable_optional)?;
@@ -233,6 +240,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowDefinitionSaveInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;
         Ok(Self { name, source })
@@ -254,6 +262,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowDefinitionState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let revision = generated_object_field!(&mut object, "revision", required)?;
         let problem = generated_object_field!(&mut object, "problem", required)?;
         Ok(Self { revision, problem })
@@ -276,6 +285,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowHook {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let workflow = generated_object_field!(&mut object, "workflow", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
@@ -302,6 +312,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowQuestionThread {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         Ok(Self {
@@ -338,6 +349,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowQuestion {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let request = generated_object_field!(&mut object, "request", required)?;
@@ -398,6 +410,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { tag, message })
@@ -472,6 +485,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRun {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let workflow = generated_object_field!(&mut object, "workflow", required)?;
         let version = generated_object_field!(&mut object, "version", required)?;
@@ -531,6 +545,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunCancelInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
         Ok(Self { run_id, reason })
@@ -569,6 +584,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunDetail {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run = generated_object_field!(&mut object, "run", required)?;
         let steps = generated_object_field!(&mut object, "steps", required)?;
         let references = generated_object_field!(&mut object, "references", required)?;
@@ -596,6 +612,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunGetInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         Ok(Self { run_id })
     }
@@ -619,6 +636,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunProgressStep {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -649,6 +667,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunProgress {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let done = generated_object_field!(&mut object, "done", required)?;
         let failed = generated_object_field!(&mut object, "failed", required)?;
         let step = generated_object_field!(&mut object, "step", required)?;
@@ -692,6 +711,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunReference {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let key = generated_object_field!(&mut object, "key", required)?;
         let address = generated_object_field!(&mut object, "address", required)?;
@@ -725,6 +745,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunResumeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         Ok(Self { run_id })
     }
@@ -744,6 +765,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsAbout {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let runs = generated_object_field!(&mut object, "runs", required)?;
         let questions = generated_object_field!(&mut object, "questions", required)?;
         Ok(Self { runs, questions })
@@ -775,6 +797,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsAboutInputIssue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -826,6 +849,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsAboutInputPullRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -870,6 +894,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsAboutInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let subject = generated_object_field!(&mut object, "subject", required)?;
         let issue = generated_object_field!(&mut object, "issue", optional_key)?;
         let pull_request = generated_object_field!(&mut object, "pullRequest", optional_key)?;
@@ -924,6 +949,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsChangeClosedItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         Ok(Self { run_id, name })
@@ -958,6 +984,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsChange {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let runs = generated_object_field!(&mut object, "runs", required)?;
         let removed = generated_object_field!(&mut object, "removed", required)?;
@@ -1007,6 +1034,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let workflows = generated_object_field!(&mut object, "workflows", required)?;
         let runs = generated_object_field!(&mut object, "runs", required)?;
         let questions = generated_object_field!(&mut object, "questions", required)?;
@@ -1039,6 +1067,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsSubscribeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let changes = generated_object_field!(&mut object, "changes", optional_key)?;
         Ok(Self { changes })
     }
@@ -1083,6 +1112,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunSubject {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let key = generated_object_field!(&mut object, "key", required)?;
         let address = generated_object_field!(&mut object, "address", required)?;
@@ -1112,6 +1142,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsUnlisted {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let runs = generated_object_field!(&mut object, "runs", required)?;
         let questions = generated_object_field!(&mut object, "questions", required)?;
         Ok(Self { runs, questions })
@@ -1217,6 +1248,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowStep {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -1260,6 +1292,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowSummaryAsksItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         Ok(Self { kind, label })
@@ -1290,6 +1323,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowSummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let version = generated_object_field!(&mut object, "version", required)?;
         let triggers = generated_object_field!(&mut object, "triggers", required)?;

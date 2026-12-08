@@ -34,6 +34,7 @@ impl<'de> serde::Deserialize<'de> for FilesystemBrowseEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let full_path = generated_object_field!(&mut object, "fullPath", required)?;
         Ok(Self { name, full_path })
@@ -130,6 +131,7 @@ impl<'de> serde::Deserialize<'de> for FilesystemBrowseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let partial_path = generated_object_field!(&mut object, "partialPath", nullable_optional)?;
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
@@ -177,6 +179,7 @@ impl<'de> serde::Deserialize<'de> for FilesystemBrowseResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let parent_path = generated_object_field!(&mut object, "parentPath", required)?;
         let entries = generated_object_field!(&mut object, "entries", required)?;
         Ok(Self {
@@ -266,6 +269,7 @@ impl<'de> serde::Deserialize<'de> for FilesystemEntryMetadata {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let byte_length = generated_object_field!(&mut object, "byteLength", optional_key)?;
         let mime_type = generated_object_field!(&mut object, "mimeType", optional_key)?;
@@ -292,6 +296,7 @@ impl<'de> serde::Deserialize<'de> for FilesystemGetMetadataResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let entries = generated_object_field!(&mut object, "entries", required)?;
         Ok(Self { entries })
     }

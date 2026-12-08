@@ -16,7 +16,7 @@ pub type DpopFailureReason = t3_contracts::base::DpopFailureReason;
 
 pub type GitRefName = t3_contracts::base::GitRefName;
 
-pub type IsoDateTime = t3_contracts::base::IsoDateTime;
+pub type IsoDateTime = String;
 
 pub type NonBlankString = t3_contracts::base::NonBlankString;
 

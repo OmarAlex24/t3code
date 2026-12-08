@@ -32,6 +32,7 @@ impl<'de> serde::Deserialize<'de> for AgentMcpServerTransportHttpOauthClientSecr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let server = generated_object_field!(&mut object, "server", required)?;
         Ok(Self { server })
     }
@@ -66,6 +67,7 @@ impl<'de> serde::Deserialize<'de> for AgentMcpServerTransportHttpOauthClientSecr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let value =
             generated_object_field!(&mut object, "value", decoding_default_or_null, "\"\"")?;
         let sensitive =
@@ -116,6 +118,7 @@ impl<'de> serde::Deserialize<'de> for AgentMcpServerTransportHttpOauth {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
         let issuer = generated_object_field!(&mut object, "issuer", optional_key)?;
         let token_endpoint = generated_object_field!(&mut object, "tokenEndpoint", optional_key)?;
@@ -293,6 +296,7 @@ impl<'de> serde::Deserialize<'de> for AgentMcpServer {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let transport = generated_object_field!(&mut object, "transport", optional_key)?;
         let unsupported = generated_object_field!(&mut object, "unsupported", optional_key)?;
@@ -324,6 +328,7 @@ impl<'de> serde::Deserialize<'de> for AgentMcpServers {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let servers = generated_object_field!(&mut object, "servers", required)?;
         Ok(Self { servers })
     }
@@ -359,6 +364,7 @@ impl<'de> serde::Deserialize<'de> for AgentMcpServerSource {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let agent = generated_object_field!(&mut object, "agent", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let file = generated_object_field!(&mut object, "file", required)?;
@@ -370,6 +376,30 @@ impl<'de> serde::Deserialize<'de> for AgentMcpServerSource {
             file,
             project,
             disabled,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AgentToolsList {
+    #[serde(rename = "mcpServers")]
+    pub mcp_servers: Vec<crate::generated::agent_tools::AgentToolsMcpServer>,
+    #[serde(rename = "skills")]
+    pub skills: Vec<crate::generated::agent_tools::AgentToolsSkill>,
+}
+
+impl<'de> serde::Deserialize<'de> for AgentToolsList {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let mcp_servers = generated_object_field!(&mut object, "mcpServers", required)?;
+        let skills = generated_object_field!(&mut object, "skills", required)?;
+        Ok(Self {
+            mcp_servers,
+            skills,
         })
     }
 }
@@ -423,6 +453,7 @@ impl<'de> serde::Deserialize<'de> for AgentToolsListError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -458,11 +489,56 @@ impl<'de> serde::Deserialize<'de> for AgentToolsListInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", nullable_optional)?;
         let project_id = generated_object_field!(&mut object, "projectId", nullable_optional)?;
         Ok(Self {
             thread_id,
             project_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum AgentToolsMcpServerDefinedBy {
+    #[serde(rename = "settings")]
+    Settings,
+    #[serde(rename = "project")]
+    Project,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AgentToolsMcpServer {
+    #[serde(rename = "name")]
+    pub name: crate::generated::agent_tools::McpServerName,
+    #[serde(rename = "summary")]
+    pub summary: String,
+    #[serde(rename = "definedBy")]
+    pub defined_by: crate::generated::agent_tools::AgentToolsMcpServerDefinedBy,
+    #[serde(rename = "settingsEnabled")]
+    pub settings_enabled: bool,
+    #[serde(rename = "enabled")]
+    pub enabled: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for AgentToolsMcpServer {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let name = generated_object_field!(&mut object, "name", required)?;
+        let summary = generated_object_field!(&mut object, "summary", required)?;
+        let defined_by = generated_object_field!(&mut object, "definedBy", required)?;
+        let settings_enabled = generated_object_field!(&mut object, "settingsEnabled", required)?;
+        let enabled = generated_object_field!(&mut object, "enabled", required)?;
+        Ok(Self {
+            name,
+            summary,
+            defined_by,
+            settings_enabled,
+            enabled,
         })
     }
 }
@@ -492,6 +568,7 @@ impl<'de> serde::Deserialize<'de> for AgentToolsSkill {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let description = generated_object_field!(&mut object, "description", optional_key)?;
         let providers = generated_object_field!(&mut object, "providers", required)?;
@@ -504,6 +581,44 @@ impl<'de> serde::Deserialize<'de> for AgentToolsSkill {
             settings_enabled,
             enabled,
         })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct DisabledSkillsProjectOverride(t3_contracts::forward_compat::JsRecord<bool>);
+
+impl<'de> serde::Deserialize<'de> for DisabledSkillsProjectOverride {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<bool>(wire_value.clone())
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
     }
 }
 
@@ -559,6 +674,7 @@ impl<'de> serde::Deserialize<'de> for McpHttpTransport {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         let headers =
@@ -587,10 +703,46 @@ impl<'de> serde::Deserialize<'de> for McpServerConfig {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enabled =
             generated_object_field!(&mut object, "enabled", decoding_default_or_null, "true")?;
         let transport = generated_object_field!(&mut object, "transport", required)?;
         Ok(Self { enabled, transport })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct McpServerName(String);
+
+impl<'de> serde::Deserialize<'de> for McpServerName {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "McpServerName: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 48) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "McpServerName: length above 48",
+            ));
+        }
+        if !(crate::generated::generated_pattern_4(&value)) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "McpServerName: pattern mismatch",
+            ));
+        }
+        if !(value != "t3-code" && value != "t3-code-direct") {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "McpServerName: reserved MCP server name",
+            ));
+        }
+        Ok(Self(value))
     }
 }
 
@@ -629,6 +781,7 @@ impl<'de> serde::Deserialize<'de> for McpServerOAuth {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
         let issuer = generated_object_field!(&mut object, "issuer", optional_key)?;
         let token_endpoint = generated_object_field!(&mut object, "tokenEndpoint", optional_key)?;
@@ -661,10 +814,95 @@ impl<'de> serde::Deserialize<'de> for McpServerProjectOverride {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enabled =
             generated_object_field!(&mut object, "enabled", decoding_default_or_null, "true")?;
         let transport = generated_object_field!(&mut object, "transport", optional_key)?;
         Ok(Self { enabled, transport })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct McpServerProjectOverrides(
+    t3_contracts::forward_compat::JsRecord<crate::generated::agent_tools::McpServerProjectOverride>,
+);
+
+impl<'de> serde::Deserialize<'de> for McpServerProjectOverrides {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<crate::generated::agent_tools::McpServerName>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::agent_tools::McpServerProjectOverride,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct McpServers(
+    t3_contracts::forward_compat::JsRecord<crate::generated::agent_tools::McpServerConfig>,
+);
+
+impl<'de> serde::Deserialize<'de> for McpServers {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<crate::generated::agent_tools::McpServerName>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<crate::generated::agent_tools::McpServerConfig>(
+                wire_value.clone(),
+            )
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
     }
 }
 
@@ -778,6 +1016,7 @@ impl<'de> serde::Deserialize<'de> for McpServerVariableStoredAs {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let server = generated_object_field!(&mut object, "server", required)?;
         let variable = generated_object_field!(&mut object, "variable", required)?;
         Ok(Self { server, variable })
@@ -814,6 +1053,7 @@ impl<'de> serde::Deserialize<'de> for McpServerVariable {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let value =
             generated_object_field!(&mut object, "value", decoding_default_or_null, "\"\"")?;
@@ -878,6 +1118,7 @@ impl<'de> serde::Deserialize<'de> for McpStdioTransport {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let args = generated_object_field!(&mut object, "args", decoding_default_or_null, "[]")?;
@@ -887,6 +1128,116 @@ impl<'de> serde::Deserialize<'de> for McpStdioTransport {
             command,
             args,
             env,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ThreadToolOverridesMcpServers(t3_contracts::forward_compat::JsRecord<bool>);
+
+impl<'de> serde::Deserialize<'de> for ThreadToolOverridesMcpServers {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<bool>(wire_value.clone())
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ThreadToolOverridesSkills(t3_contracts::forward_compat::JsRecord<bool>);
+
+impl<'de> serde::Deserialize<'de> for ThreadToolOverridesSkills {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<bool>(wire_value.clone())
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ThreadToolOverrides {
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "mcpServers")]
+    pub mcp_servers: Option<crate::generated::agent_tools::ThreadToolOverridesMcpServers>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "skills")]
+    pub skills: Option<crate::generated::agent_tools::ThreadToolOverridesSkills>,
+}
+
+impl<'de> serde::Deserialize<'de> for ThreadToolOverrides {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let mcp_servers = generated_object_field!(&mut object, "mcpServers", optional_key)?;
+        let skills = generated_object_field!(&mut object, "skills", optional_key)?;
+        Ok(Self {
+            mcp_servers,
+            skills,
         })
     }
 }

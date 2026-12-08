@@ -32,6 +32,7 @@ impl<'de> serde::Deserialize<'de> for ChildEnd {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let outcome = generated_object_field!(&mut object, "outcome", required)?;
         let value = generated_object_field!(&mut object, "value", required)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
@@ -88,6 +89,7 @@ impl<'de> serde::Deserialize<'de> for StepFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let step = generated_object_field!(&mut object, "step", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -110,6 +112,7 @@ impl<'de> serde::Deserialize<'de> for WokeWithdrawn {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let by = generated_object_field!(&mut object, "by", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         Ok(Self { by, reason })
@@ -138,6 +141,7 @@ impl<'de> serde::Deserialize<'de> for Woke {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let expired = generated_object_field!(&mut object, "expired", required)?;
         let value = generated_object_field!(&mut object, "value", required)?;
         let withdrawn = generated_object_field!(&mut object, "withdrawn", nullable_optional)?;
@@ -198,6 +202,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowStop {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let skipped = generated_object_field!(&mut object, "skipped", nullable_optional)?;

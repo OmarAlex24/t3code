@@ -15,6 +15,7 @@ impl<'de> serde::Deserialize<'de> for OriginCheckRunListSchemaCheckRunsValueItem
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let title = generated_object_field!(&mut object, "title", nullable_optional)?;
         Ok(Self { title })
     }
@@ -46,6 +47,7 @@ impl<'de> serde::Deserialize<'de> for OriginCheckRunListSchemaCheckRunsValueItem
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let status = generated_object_field!(&mut object, "status", nullable_optional)?;
         let conclusion = generated_object_field!(&mut object, "conclusion", nullable_optional)?;
@@ -79,6 +81,7 @@ impl<'de> serde::Deserialize<'de> for OriginCheckRunListSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let check_runs = generated_object_field!(&mut object, "checkRuns", nullable_optional)?;
         let next_page_token =
             generated_object_field!(&mut object, "nextPageToken", nullable_optional)?;
@@ -102,6 +105,7 @@ impl<'de> serde::Deserialize<'de> for OriginGitRefSchemaObjectValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let sha = generated_object_field!(&mut object, "sha", nullable_optional)?;
         Ok(Self { sha })
     }
@@ -122,6 +126,7 @@ impl<'de> serde::Deserialize<'de> for OriginGitRefSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let object = generated_object_field!(&mut object, "object", nullable_optional)?;
         Ok(Self { object })
     }
@@ -140,6 +145,7 @@ impl<'de> serde::Deserialize<'de> for OriginMergeabilitySchemaBlockersValueItem 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", nullable_optional)?;
         Ok(Self { kind })
     }
@@ -166,6 +172,7 @@ impl<'de> serde::Deserialize<'de> for OriginMergeabilitySchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let verdict = generated_object_field!(&mut object, "verdict", nullable_optional)?;
         let head_sha = generated_object_field!(&mut object, "headSha", nullable_optional)?;
         let blockers = generated_object_field!(&mut object, "blockers", nullable_optional)?;
@@ -189,6 +196,7 @@ impl<'de> serde::Deserialize<'de> for OriginRepositorySchemaOwnerValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let slug = generated_object_field!(&mut object, "slug", required)?;
         Ok(Self { slug })
     }
@@ -230,6 +238,7 @@ impl<'de> serde::Deserialize<'de> for OriginRepositorySchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let full_name = generated_object_field!(&mut object, "fullName", nullable_optional)?;
         let owner = generated_object_field!(&mut object, "owner", nullable_optional)?;
@@ -274,6 +283,7 @@ impl<'de> serde::Deserialize<'de> for OriginReviewListSchemaReviewsValueItemAuth
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", nullable_optional)?;
         let email = generated_object_field!(&mut object, "email", nullable_optional)?;
         let display_name = generated_object_field!(&mut object, "displayName", nullable_optional)?;
@@ -305,6 +315,7 @@ impl<'de> serde::Deserialize<'de> for OriginReviewListSchemaReviewsValueItemAuth
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", nullable_optional)?;
         let display_name = generated_object_field!(&mut object, "displayName", nullable_optional)?;
         Ok(Self { id, display_name })
@@ -331,6 +342,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", nullable_optional)?;
         let display_name = generated_object_field!(&mut object, "displayName", nullable_optional)?;
         Ok(Self { id, display_name })
@@ -358,6 +370,7 @@ impl<'de> serde::Deserialize<'de> for OriginReviewListSchemaReviewsValueItemAuth
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let user = generated_object_field!(&mut object, "user", nullable_optional)?;
         let app = generated_object_field!(&mut object, "app", nullable_optional)?;
         let service_account =
@@ -385,6 +398,7 @@ impl<'de> serde::Deserialize<'de> for OriginReviewListSchemaReviewsValueItemDism
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let dismissed_at = generated_object_field!(&mut object, "dismissedAt", nullable_optional)?;
         Ok(Self { dismissed_at })
     }
@@ -418,6 +432,7 @@ impl<'de> serde::Deserialize<'de> for OriginReviewListSchemaReviewsValueItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let author = generated_object_field!(&mut object, "author", nullable_optional)?;
         let verdict = generated_object_field!(&mut object, "verdict", nullable_optional)?;
@@ -453,6 +468,7 @@ impl<'de> serde::Deserialize<'de> for OriginReviewListSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let reviews = generated_object_field!(&mut object, "reviews", nullable_optional)?;
         let next_page_token =
             generated_object_field!(&mut object, "nextPageToken", nullable_optional)?;

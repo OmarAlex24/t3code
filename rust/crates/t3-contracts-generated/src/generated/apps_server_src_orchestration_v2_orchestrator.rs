@@ -49,6 +49,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorCommandIdConflictError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let command_type = generated_object_field!(&mut object, "commandType", required)?;
@@ -111,6 +112,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorCommandPreviouslyRejectedError
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let command_type = generated_object_field!(&mut object, "commandType", required)?;
@@ -172,6 +174,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorCommandRejectedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let command_type = generated_object_field!(&mut object, "commandType", required)?;
@@ -233,6 +236,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorDispatchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let command_type = generated_object_field!(&mut object, "commandType", required)?;
@@ -290,6 +294,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorDomainEventStreamError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
         Ok(Self { tag, cause })
@@ -342,6 +347,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorProjectionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -401,6 +407,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorProviderAdapterError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let provider_instance_id =
@@ -460,6 +467,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorProviderSelectionBusyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -532,6 +540,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorRuntimeModeAboveCeilingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -596,6 +605,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorSubagentThreadReadOnlyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -666,6 +676,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorThreadAboveModeLimitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -728,6 +739,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorThreadAlreadyExistsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -796,6 +808,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorThreadMovedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;

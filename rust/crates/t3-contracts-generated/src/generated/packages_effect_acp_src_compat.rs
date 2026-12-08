@@ -28,6 +28,7 @@ impl<'de> serde::Deserialize<'de> for ModelInfo {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let model_id = generated_object_field!(&mut object, "modelId", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let description = generated_object_field!(&mut object, "description", nullable_optional)?;
@@ -63,6 +64,7 @@ impl<'de> serde::Deserialize<'de> for SessionModelState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let current_model_id = generated_object_field!(&mut object, "currentModelId", required)?;
         let available_models = generated_object_field!(&mut object, "availableModels", required)?;
         let meta = generated_object_field!(&mut object, "_meta", nullable_optional)?;
@@ -96,6 +98,7 @@ impl<'de> serde::Deserialize<'de> for SetSessionModelRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let model_id = generated_object_field!(&mut object, "modelId", required)?;
         let meta = generated_object_field!(&mut object, "_meta", nullable_optional)?;
@@ -125,6 +128,7 @@ impl<'de> serde::Deserialize<'de> for SetSessionModelResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let meta = generated_object_field!(&mut object, "_meta", nullable_optional)?;
         Ok(Self { meta })
     }

@@ -47,6 +47,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryControlFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let fd = generated_object_field!(&mut object, "fd", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
@@ -105,6 +106,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryControlStalled {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let fd = generated_object_field!(&mut object, "fd", required)?;
         let remaining_bytes = generated_object_field!(&mut object, "remainingBytes", required)?;
@@ -159,6 +161,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryDecodeFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -208,6 +211,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryDescriptorUnavailable {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let mode = generated_object_field!(&mut object, "mode", required)?;
         Ok(Self { tag, mode })
@@ -259,6 +263,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryProtocolMismatch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let expected_version = generated_object_field!(&mut object, "expectedVersion", required)?;
         let received_version = generated_object_field!(&mut object, "receivedVersion", required)?;
@@ -315,6 +320,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryStale {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let fd = generated_object_field!(&mut object, "fd", required)?;
         let stale_after_ms = generated_object_field!(&mut object, "staleAfterMs", required)?;
@@ -369,6 +375,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryStreamClosed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let fd = generated_object_field!(&mut object, "fd", required)?;
         Ok(Self { tag, fd })
@@ -420,6 +427,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryStreamFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let fd = generated_object_field!(&mut object, "fd", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;

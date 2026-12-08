@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for DesktopAppPlatformUnsupportedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
         Ok(Self { tag, platform })
@@ -98,6 +99,7 @@ impl<'de> serde::Deserialize<'de> for DesktopAppRequestFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -154,6 +156,7 @@ impl<'de> serde::Deserialize<'de> for DesktopAppSshUnsupportedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -208,6 +211,7 @@ impl<'de> serde::Deserialize<'de> for DesktopAppUnreachableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let candidate_addresses =
             generated_object_field!(&mut object, "candidateAddresses", required)?;

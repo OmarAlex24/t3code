@@ -4588,11 +4588,13 @@ dependencies = [
 name = "t3-contracts"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "ryu-js",
  "serde",
  "serde_json",
  "t3-parity-harness",
  "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]

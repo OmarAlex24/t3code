@@ -12,6 +12,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskDeleteInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         Ok(Self { id })
     }
@@ -29,6 +30,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskDeleteResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         Ok(Self { id })
     }
@@ -90,6 +92,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let task_id = generated_object_field!(&mut object, "taskId", nullable_optional)?;
@@ -123,6 +126,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskGetWebhookDeliveryInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let delivery_id = generated_object_field!(&mut object, "deliveryId", required)?;
         let accept_any_outcome =
@@ -147,6 +151,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskGetWebhookDeliveryResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let delivery = generated_object_field!(&mut object, "delivery", required)?;
         Ok(Self { delivery })
     }
@@ -184,6 +189,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskListWebhookDeliveriesInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let accept_any_outcome =
             generated_object_field!(&mut object, "acceptAnyOutcome", nullable_optional)?;
@@ -206,6 +212,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskListWebhookDeliveriesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let deliveries = generated_object_field!(&mut object, "deliveries", required)?;
         Ok(Self { deliveries })
     }
@@ -223,6 +230,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskRotateWebhookTokenInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         Ok(Self { id })
     }
@@ -240,6 +248,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskRunNowInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         Ok(Self { id })
     }
@@ -271,6 +280,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskSetEnabledInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let enabled = generated_object_field!(&mut object, "enabled", required)?;
         Ok(Self { id, enabled })
@@ -390,6 +400,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskWebhookDelivery {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let task_id = generated_object_field!(&mut object, "taskId", required)?;
         let received_at = generated_object_field!(&mut object, "receivedAt", required)?;
@@ -489,6 +500,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskWebhookDeliverySummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let task_id = generated_object_field!(&mut object, "taskId", required)?;
         let received_at = generated_object_field!(&mut object, "receivedAt", required)?;
@@ -535,6 +547,7 @@ impl<'de> serde::Deserialize<'de> for ScheduledTaskWebhookEndpoint {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         let has_secret = generated_object_field!(&mut object, "hasSecret", required)?;

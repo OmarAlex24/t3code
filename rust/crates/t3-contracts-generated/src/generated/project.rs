@@ -39,6 +39,7 @@ impl<'de> serde::Deserialize<'de> for ProjectAddedFoldersItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         Ok(Self { path, name })
@@ -102,6 +103,7 @@ impl<'de> serde::Deserialize<'de> for ProjectContentMatch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let line_number = generated_object_field!(&mut object, "lineNumber", required)?;
         let line_content = generated_object_field!(&mut object, "lineContent", required)?;
@@ -129,6 +131,7 @@ impl<'de> serde::Deserialize<'de> for ProjectContentMatchRange {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let start = generated_object_field!(&mut object, "start", required)?;
         let end = generated_object_field!(&mut object, "end", required)?;
         Ok(Self { start, end })
@@ -147,6 +150,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCreateFromThreadInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -164,6 +168,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCreateFromThreadResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { project_id })
     }
@@ -206,6 +211,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCreateNewInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         Ok(Self { name })
     }
@@ -252,6 +258,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCreateNewResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let commit_error = generated_object_field!(&mut object, "commitError", optional_key)?;
@@ -259,6 +266,200 @@ impl<'de> serde::Deserialize<'de> for ProjectCreateNewResult {
             project_id,
             workspace_root,
             commit_error,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProjectCreatePayloadDefaultModelSelectionValueOptionsProjectCreatePayloadDefaultModelSelectionValueOptionsMember2(
+    Vec<crate::generated::model::ProviderOptionSelection>,
+);
+
+impl<'de> serde::Deserialize<'de> for ProjectCreatePayloadDefaultModelSelectionValueOptionsProjectCreatePayloadDefaultModelSelectionValueOptionsMember2 {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+match raw {
+serde_json::Value::Array(values) => serde_json::from_value::<Vec<crate::generated::model::ProviderOptionSelection>>(serde_json::Value::Array(values))
+.map(Self)
+.map_err(<D::Error as serde::de::Error>::custom),
+serde_json::Value::Object(object) => {
+let object = serde_json::from_value::<t3_contracts::forward_compat::JsRecord<serde_json::Value>>(serde_json::Value::Object(object))
+.map_err(<D::Error as serde::de::Error>::custom)?;
+let mut entries = Vec::new();
+for (raw_key, raw_value) in object.entries() {
+let id = t3_contracts::js::js_trim(raw_key).to_string();
+if id.is_empty() {
+continue;
+}
+let value = match raw_value {
+serde_json::Value::String(value) => {
+let trimmed = t3_contracts::js::js_trim(value).to_string();
+if trimmed.is_empty() {
+continue;
+}
+serde_json::Value::String(trimmed)
+}
+serde_json::Value::Bool(value) => serde_json::Value::Bool(*value),
+_ => continue,
+};
+let item = serde_json::from_value::<crate::generated::model::ProviderOptionSelection>(serde_json::json!({ "id": id, "value": value }))
+.map_err(<D::Error as serde::de::Error>::custom)?;
+entries.push(item);
+}
+Ok(Self(entries))
+}
+_ => Err(<D::Error as serde::de::Error>::custom("expected an array or legacy options object")),
+}
+}
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ProjectCreatePayloadDefaultModelSelectionValueOptions {
+    ProjectCreatePayloadDefaultModelSelectionValueOptionsMember1(Vec<crate::generated::model::ProviderOptionSelection>),
+ProjectCreatePayloadDefaultModelSelectionValueOptionsMember2(crate::generated::project::ProjectCreatePayloadDefaultModelSelectionValueOptionsProjectCreatePayloadDefaultModelSelectionValueOptionsMember2),
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectCreatePayloadDefaultModelSelectionValueOptions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            Vec<crate::generated::model::ProviderOptionSelection>,
+        >(raw.clone())
+        {
+            return Ok(Self::ProjectCreatePayloadDefaultModelSelectionValueOptionsMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<crate::generated::project::ProjectCreatePayloadDefaultModelSelectionValueOptionsProjectCreatePayloadDefaultModelSelectionValueOptionsMember2>(raw.clone()) {
+return Ok(Self::ProjectCreatePayloadDefaultModelSelectionValueOptionsMember2(value));
+}
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectCreatePayloadDefaultModelSelectionValue {
+    #[serde(rename = "instanceId")]
+    pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "model")]
+    pub model: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "options")]
+    pub options:
+        Option<crate::generated::project::ProjectCreatePayloadDefaultModelSelectionValueOptions>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectCreatePayloadDefaultModelSelectionValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let instance_id_raw = match object.remove("instanceId") {
+            Some(value) => Some(value),
+            None => object
+                .get("provider")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .map(serde_json::Value::String),
+        }
+        .ok_or_else(|| <D::Error as serde::de::Error>::custom("missing field `instanceId`"))?;
+        let instance_id = serde_json::from_value::<
+            crate::generated::provider_instance::ProviderDriverKind,
+        >(instance_id_raw)
+        .map_err(<D::Error as serde::de::Error>::custom)?;
+        let model = generated_object_field!(&mut object, "model", required)?;
+        let options = match object.remove("options") {
+None | Some(serde_json::Value::Null) => None,
+Some(value) => serde_json::from_value::<Option<crate::generated::project::ProjectCreatePayloadDefaultModelSelectionValueOptions>>(value).map_err(<D::Error as serde::de::Error>::custom)?,
+};
+        Ok(Self {
+            instance_id,
+            model,
+            options,
+        })
+    }
+}
+
+pub type ProjectCreatePayloadDefaultModelSelection =
+    Option<crate::generated::project::ProjectCreatePayloadDefaultModelSelectionValue>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectCreatePayload {
+    #[serde(rename = "title")]
+    pub title: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "workspaceRoot")]
+    pub workspace_root: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "createWorkspaceRootIfMissing")]
+    pub create_workspace_root_if_missing: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "defaultModelSelection")]
+    pub default_model_selection: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectCreatePayloadDefaultModelSelection,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "scripts")]
+    pub scripts: t3_contracts::forward_compat::NullableOptional<
+        Vec<crate::generated::project::ProjectScript>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "trackedFolders")]
+    pub tracked_folders: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectAddedFolders,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectCreatePayload {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let title = generated_object_field!(&mut object, "title", required)?;
+        let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
+        let create_workspace_root_if_missing = generated_object_field!(
+            &mut object,
+            "createWorkspaceRootIfMissing",
+            nullable_optional
+        )?;
+        let default_model_selection =
+            generated_object_field!(&mut object, "defaultModelSelection", nullable_optional)?;
+        let scripts = generated_object_field!(&mut object, "scripts", nullable_optional)?;
+        let tracked_folders =
+            generated_object_field!(&mut object, "trackedFolders", nullable_optional)?;
+        Ok(Self {
+            title,
+            workspace_root,
+            create_workspace_root_if_missing,
+            default_model_selection,
+            scripts,
+            tracked_folders,
         })
     }
 }
@@ -275,6 +476,7 @@ impl<'de> serde::Deserialize<'de> for ProjectEnsureScratchResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { project_id })
     }
@@ -320,6 +522,7 @@ impl<'de> serde::Deserialize<'de> for ProjectEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let ignored = generated_object_field!(&mut object, "ignored", nullable_optional)?;
@@ -337,6 +540,36 @@ pub enum ProjectEntryKind {
     File,
     #[serde(rename = "directory")]
     Directory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProjectFaviconPath(String);
+
+impl<'de> serde::Deserialize<'de> for ProjectFaviconPath {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProjectFaviconPath: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 1024) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProjectFaviconPath: length above 1024",
+            ));
+        }
+        if !(crate::generated::generated_pattern_18(&value)) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProjectFaviconPath: pattern mismatch",
+            ));
+        }
+        Ok(Self(value))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -434,7 +667,7 @@ impl<'de> serde::Deserialize<'de> for ProjectIconOverrideLucideName {
                 "ProjectIconOverrideLucideName: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_13(&value)) {
+        if !(crate::generated::generated_pattern_19(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ProjectIconOverrideLucideName: pattern mismatch",
             ));
@@ -566,6 +799,7 @@ impl<'de> serde::Deserialize<'de> for ProjectIgnoredFile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let byte_length = generated_object_field!(&mut object, "byteLength", required)?;
         Ok(Self { path, byte_length })
@@ -657,6 +891,7 @@ impl<'de> serde::Deserialize<'de> for ProjectListEntriesError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
         let failure = generated_object_field!(&mut object, "failure", nullable_optional)?;
@@ -697,6 +932,7 @@ impl<'de> serde::Deserialize<'de> for ProjectListEntriesInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let directory_path =
             generated_object_field!(&mut object, "directoryPath", nullable_optional)?;
@@ -721,6 +957,7 @@ impl<'de> serde::Deserialize<'de> for ProjectListEntriesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let entries = generated_object_field!(&mut object, "entries", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         Ok(Self { entries, truncated })
@@ -766,6 +1003,7 @@ impl<'de> serde::Deserialize<'de> for ProjectListIgnoredFilesInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let query = generated_object_field!(&mut object, "query", optional_key)?;
         Ok(Self { cwd, query })
@@ -786,6 +1024,7 @@ impl<'de> serde::Deserialize<'de> for ProjectListIgnoredFilesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let files = generated_object_field!(&mut object, "files", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         Ok(Self { files, truncated })
@@ -813,12 +1052,339 @@ impl<'de> serde::Deserialize<'de> for ProjectMonogramText {
                 "ProjectMonogramText: length above 32",
             ));
         }
-        if !(crate::generated::generated_pattern_14(&value)) {
+        if !(crate::generated::generated_pattern_20(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ProjectMonogramText: pattern mismatch",
             ));
         }
         Ok(Self(value))
+    }
+}
+
+pub type ProjectMutationProjectUpdateDefaultModelSelection =
+    Option<crate::generated::project::ProjectCreatePayloadDefaultModelSelectionValue>;
+
+pub type ProjectMutationProjectUpdateProjectIcon =
+    Option<crate::generated::project::ProjectIconOverride>;
+
+pub type ProjectMutationProjectUpdateFaviconPath =
+    Option<t3_contracts::base::TrimmedNonEmptyString>;
+
+pub type ProjectMutationProjectUpdateDefaultThreadEnvMode =
+    Option<crate::generated::environment::ThreadEnvMode>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProjectMutationProjectUpdateTrackedFolders(
+    Vec<crate::generated::project::ProjectAddedFoldersItem>,
+);
+
+impl<'de> serde::Deserialize<'de> for ProjectMutationProjectUpdateTrackedFolders {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::project::ProjectAddedFoldersItem> as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProjectMutationProjectUpdateTrackedFolders: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProjectMutation {
+    ProjectCreate {
+        command_id: t3_contracts::base::TrimmedNonEmptyString,
+        project_id: t3_contracts::base::TrimmedNonEmptyString,
+        title: t3_contracts::base::TrimmedNonEmptyString,
+        workspace_root: t3_contracts::base::TrimmedNonEmptyString,
+        create_workspace_root_if_missing: t3_contracts::forward_compat::NullableOptional<bool>,
+        default_model_selection: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::project::ProjectCreatePayloadDefaultModelSelection,
+        >,
+        scripts: t3_contracts::forward_compat::NullableOptional<
+            Vec<crate::generated::project::ProjectScript>,
+        >,
+        tracked_folders: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::project::ProjectAddedFolders,
+        >,
+    },
+    ProjectUpdate {
+        command_id: t3_contracts::base::TrimmedNonEmptyString,
+        project_id: t3_contracts::base::TrimmedNonEmptyString,
+        title: t3_contracts::forward_compat::NullableOptional<
+            t3_contracts::base::TrimmedNonEmptyString,
+        >,
+        workspace_root: t3_contracts::forward_compat::NullableOptional<
+            t3_contracts::base::TrimmedNonEmptyString,
+        >,
+        default_model_selection: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::project::ProjectMutationProjectUpdateDefaultModelSelection,
+        >,
+        auto_pull: t3_contracts::forward_compat::NullableOptional<bool>,
+        project_icon: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::project::ProjectMutationProjectUpdateProjectIcon,
+        >,
+        favicon_path: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::project::ProjectMutationProjectUpdateFaviconPath,
+        >,
+        default_thread_env_mode: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::project::ProjectMutationProjectUpdateDefaultThreadEnvMode,
+        >,
+        scripts: t3_contracts::forward_compat::NullableOptional<
+            Vec<crate::generated::project::ProjectScript>,
+        >,
+        tracked_folders: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::project::ProjectMutationProjectUpdateTrackedFolders,
+        >,
+        pinned: t3_contracts::forward_compat::NullableOptional<bool>,
+        archived: t3_contracts::forward_compat::NullableOptional<bool>,
+        track_folders: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::project::ProjectAddedFolders,
+        >,
+        untrack_folders:
+            t3_contracts::forward_compat::NullableOptional<Vec<t3_contracts::base::NonBlankString>>,
+    },
+    ProjectDelete {
+        command_id: t3_contracts::base::TrimmedNonEmptyString,
+        project_id: t3_contracts::base::TrimmedNonEmptyString,
+        force: t3_contracts::forward_compat::NullableOptional<bool>,
+    },
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectMutation {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "project.create" => {
+                let command_id = generated_object_field!(&mut object, "commandId", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let title = generated_object_field!(&mut object, "title", required)?;
+                let workspace_root =
+                    generated_object_field!(&mut object, "workspaceRoot", required)?;
+                let create_workspace_root_if_missing = generated_object_field!(
+                    &mut object,
+                    "createWorkspaceRootIfMissing",
+                    nullable_optional
+                )?;
+                let default_model_selection = generated_object_field!(
+                    &mut object,
+                    "defaultModelSelection",
+                    nullable_optional
+                )?;
+                let scripts = generated_object_field!(&mut object, "scripts", nullable_optional)?;
+                let tracked_folders =
+                    generated_object_field!(&mut object, "trackedFolders", nullable_optional)?;
+                Ok(Self::ProjectCreate {
+                    command_id,
+                    project_id,
+                    title,
+                    workspace_root,
+                    create_workspace_root_if_missing,
+                    default_model_selection,
+                    scripts,
+                    tracked_folders,
+                })
+            }
+            "project.update" => {
+                let command_id = generated_object_field!(&mut object, "commandId", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let title = generated_object_field!(&mut object, "title", nullable_optional)?;
+                let workspace_root =
+                    generated_object_field!(&mut object, "workspaceRoot", nullable_optional)?;
+                let default_model_selection = generated_object_field!(
+                    &mut object,
+                    "defaultModelSelection",
+                    nullable_optional
+                )?;
+                let auto_pull =
+                    generated_object_field!(&mut object, "autoPull", nullable_optional)?;
+                let project_icon =
+                    generated_object_field!(&mut object, "projectIcon", nullable_optional)?;
+                let favicon_path =
+                    generated_object_field!(&mut object, "faviconPath", nullable_optional)?;
+                let default_thread_env_mode = generated_object_field!(
+                    &mut object,
+                    "defaultThreadEnvMode",
+                    nullable_optional
+                )?;
+                let scripts = generated_object_field!(&mut object, "scripts", nullable_optional)?;
+                let tracked_folders =
+                    generated_object_field!(&mut object, "trackedFolders", nullable_optional)?;
+                let pinned = generated_object_field!(&mut object, "pinned", nullable_optional)?;
+                let archived = generated_object_field!(&mut object, "archived", nullable_optional)?;
+                let track_folders =
+                    generated_object_field!(&mut object, "trackFolders", nullable_optional)?;
+                let untrack_folders =
+                    generated_object_field!(&mut object, "untrackFolders", nullable_optional)?;
+                Ok(Self::ProjectUpdate {
+                    command_id,
+                    project_id,
+                    title,
+                    workspace_root,
+                    default_model_selection,
+                    auto_pull,
+                    project_icon,
+                    favicon_path,
+                    default_thread_env_mode,
+                    scripts,
+                    tracked_folders,
+                    pinned,
+                    archived,
+                    track_folders,
+                    untrack_folders,
+                })
+            }
+            "project.delete" => {
+                let command_id = generated_object_field!(&mut object, "commandId", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let force = generated_object_field!(&mut object, "force", nullable_optional)?;
+                Ok(Self::ProjectDelete {
+                    command_id,
+                    project_id,
+                    force,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
+    }
+}
+
+impl serde::Serialize for ProjectMutation {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap as _;
+        let mut object = serializer.serialize_map(None)?;
+        match self {
+            Self::ProjectCreate {
+                command_id,
+                project_id,
+                title,
+                workspace_root,
+                create_workspace_root_if_missing,
+                default_model_selection,
+                scripts,
+                tracked_folders,
+            } => {
+                object.serialize_entry("type", "project.create")?;
+                object.serialize_entry("commandId", command_id)?;
+                object.serialize_entry("projectId", project_id)?;
+                object.serialize_entry("title", title)?;
+                object.serialize_entry("workspaceRoot", workspace_root)?;
+                if !create_workspace_root_if_missing.is_absent() {
+                    object.serialize_entry(
+                        "createWorkspaceRootIfMissing",
+                        create_workspace_root_if_missing,
+                    )?;
+                }
+                if !default_model_selection.is_absent() {
+                    object.serialize_entry("defaultModelSelection", default_model_selection)?;
+                }
+                if !scripts.is_absent() {
+                    object.serialize_entry("scripts", scripts)?;
+                }
+                if !tracked_folders.is_absent() {
+                    object.serialize_entry("trackedFolders", tracked_folders)?;
+                }
+            }
+            Self::ProjectUpdate {
+                command_id,
+                project_id,
+                title,
+                workspace_root,
+                default_model_selection,
+                auto_pull,
+                project_icon,
+                favicon_path,
+                default_thread_env_mode,
+                scripts,
+                tracked_folders,
+                pinned,
+                archived,
+                track_folders,
+                untrack_folders,
+            } => {
+                object.serialize_entry("type", "project.update")?;
+                object.serialize_entry("commandId", command_id)?;
+                object.serialize_entry("projectId", project_id)?;
+                if !title.is_absent() {
+                    object.serialize_entry("title", title)?;
+                }
+                if !workspace_root.is_absent() {
+                    object.serialize_entry("workspaceRoot", workspace_root)?;
+                }
+                if !default_model_selection.is_absent() {
+                    object.serialize_entry("defaultModelSelection", default_model_selection)?;
+                }
+                if !auto_pull.is_absent() {
+                    object.serialize_entry("autoPull", auto_pull)?;
+                }
+                if !project_icon.is_absent() {
+                    object.serialize_entry("projectIcon", project_icon)?;
+                }
+                if !favicon_path.is_absent() {
+                    object.serialize_entry("faviconPath", favicon_path)?;
+                }
+                if !default_thread_env_mode.is_absent() {
+                    object.serialize_entry("defaultThreadEnvMode", default_thread_env_mode)?;
+                }
+                if !scripts.is_absent() {
+                    object.serialize_entry("scripts", scripts)?;
+                }
+                if !tracked_folders.is_absent() {
+                    object.serialize_entry("trackedFolders", tracked_folders)?;
+                }
+                if !pinned.is_absent() {
+                    object.serialize_entry("pinned", pinned)?;
+                }
+                if !archived.is_absent() {
+                    object.serialize_entry("archived", archived)?;
+                }
+                if !track_folders.is_absent() {
+                    object.serialize_entry("trackFolders", track_folders)?;
+                }
+                if !untrack_folders.is_absent() {
+                    object.serialize_entry("untrackFolders", untrack_folders)?;
+                }
+            }
+            Self::ProjectDelete {
+                command_id,
+                project_id,
+                force,
+            } => {
+                object.serialize_entry("type", "project.delete")?;
+                object.serialize_entry("commandId", command_id)?;
+                object.serialize_entry("projectId", project_id)?;
+                if !force.is_absent() {
+                    object.serialize_entry("force", force)?;
+                }
+            }
+        }
+        object.end()
     }
 }
 
@@ -873,6 +1439,7 @@ impl<'de> serde::Deserialize<'de> for ProjectMutationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -989,6 +1556,7 @@ impl<'de> serde::Deserialize<'de> for ProjectReadFileError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
         let relative_path =
@@ -1063,6 +1631,7 @@ impl<'de> serde::Deserialize<'de> for ProjectReadFileInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let relative_path = generated_object_field!(&mut object, "relativePath", required)?;
         let allow_missing =
@@ -1105,6 +1674,7 @@ impl<'de> serde::Deserialize<'de> for ProjectReadFileResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let relative_path = generated_object_field!(&mut object, "relativePath", required)?;
         let contents = generated_object_field!(&mut object, "contents", required)?;
         let byte_length = generated_object_field!(&mut object, "byteLength", required)?;
@@ -1173,6 +1743,7 @@ impl<'de> serde::Deserialize<'de> for ProjectScript {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -1315,6 +1886,7 @@ impl<'de> serde::Deserialize<'de> for ProjectSearchContentsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
         let query_length = generated_object_field!(&mut object, "queryLength", nullable_optional)?;
@@ -1417,6 +1989,7 @@ impl<'de> serde::Deserialize<'de> for ProjectSearchContentsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let query = generated_object_field!(&mut object, "query", required)?;
         let limit = generated_object_field!(&mut object, "limit", required)?;
@@ -1454,6 +2027,7 @@ impl<'de> serde::Deserialize<'de> for ProjectSearchContentsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let matches = generated_object_field!(&mut object, "matches", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         let regex_fallback_error =
@@ -1564,6 +2138,7 @@ impl<'de> serde::Deserialize<'de> for ProjectSearchEntriesError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
         let query_length = generated_object_field!(&mut object, "queryLength", nullable_optional)?;
@@ -1668,6 +2243,7 @@ impl<'de> serde::Deserialize<'de> for ProjectSearchEntriesInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let query = generated_object_field!(&mut object, "query", required)?;
         let limit = generated_object_field!(&mut object, "limit", required)?;
@@ -1697,6 +2273,7 @@ impl<'de> serde::Deserialize<'de> for ProjectSearchEntriesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let entries = generated_object_field!(&mut object, "entries", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         Ok(Self { entries, truncated })
@@ -1723,6 +2300,7 @@ impl<'de> serde::Deserialize<'de> for ProjectTrackedFolder {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let discovered = generated_object_field!(&mut object, "discovered", nullable_optional)?;
@@ -1750,6 +2328,128 @@ impl<'de> serde::Deserialize<'de> for ProjectTrackedFolders {
             ));
         }
         Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProjectUpdatePayload {
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "title")]
+    pub title:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "workspaceRoot")]
+    pub workspace_root:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "defaultModelSelection")]
+    pub default_model_selection: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectMutationProjectUpdateDefaultModelSelection,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "autoPull")]
+    pub auto_pull: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "projectIcon")]
+    pub project_icon: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectMutationProjectUpdateProjectIcon,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "faviconPath")]
+    pub favicon_path: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectMutationProjectUpdateFaviconPath,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "defaultThreadEnvMode")]
+    pub default_thread_env_mode: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectMutationProjectUpdateDefaultThreadEnvMode,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "scripts")]
+    pub scripts: t3_contracts::forward_compat::NullableOptional<
+        Vec<crate::generated::project::ProjectScript>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "trackedFolders")]
+    pub tracked_folders: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::project::ProjectMutationProjectUpdateTrackedFolders,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "pinned")]
+    pub pinned: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "archived")]
+    pub archived: t3_contracts::forward_compat::NullableOptional<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectUpdatePayload {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let title = generated_object_field!(&mut object, "title", nullable_optional)?;
+        let workspace_root =
+            generated_object_field!(&mut object, "workspaceRoot", nullable_optional)?;
+        let default_model_selection =
+            generated_object_field!(&mut object, "defaultModelSelection", nullable_optional)?;
+        let auto_pull = generated_object_field!(&mut object, "autoPull", nullable_optional)?;
+        let project_icon = generated_object_field!(&mut object, "projectIcon", nullable_optional)?;
+        let favicon_path = generated_object_field!(&mut object, "faviconPath", nullable_optional)?;
+        let default_thread_env_mode =
+            generated_object_field!(&mut object, "defaultThreadEnvMode", nullable_optional)?;
+        let scripts = generated_object_field!(&mut object, "scripts", nullable_optional)?;
+        let tracked_folders =
+            generated_object_field!(&mut object, "trackedFolders", nullable_optional)?;
+        let pinned = generated_object_field!(&mut object, "pinned", nullable_optional)?;
+        let archived = generated_object_field!(&mut object, "archived", nullable_optional)?;
+        Ok(Self {
+            title,
+            workspace_root,
+            default_model_selection,
+            auto_pull,
+            project_icon,
+            favicon_path,
+            default_thread_env_mode,
+            scripts,
+            tracked_folders,
+            pinned,
+            archived,
+        })
     }
 }
 
@@ -1856,6 +2556,7 @@ impl<'de> serde::Deserialize<'de> for ProjectWriteFileError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
         let relative_path =
@@ -1926,6 +2627,7 @@ impl<'de> serde::Deserialize<'de> for ProjectWriteFileInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let relative_path = generated_object_field!(&mut object, "relativePath", required)?;
         let contents = generated_object_field!(&mut object, "contents", required)?;
@@ -1949,6 +2651,7 @@ impl<'de> serde::Deserialize<'de> for ProjectWriteFileResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let relative_path = generated_object_field!(&mut object, "relativePath", required)?;
         Ok(Self { relative_path })
     }

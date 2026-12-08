@@ -16,6 +16,7 @@ impl<'de> serde::Deserialize<'de> for BrowserProfile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
@@ -44,7 +45,7 @@ impl<'de> serde::Deserialize<'de> for BrowserProfileId {
                 "BrowserProfileId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_4(&value)) {
+        if !(crate::generated::generated_pattern_6(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "BrowserProfileId: pattern mismatch",
             ));

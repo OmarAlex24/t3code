@@ -12,6 +12,7 @@ impl<'de> serde::Deserialize<'de> for Tick {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let scheduled_at = generated_object_field!(&mut object, "scheduledAt", required)?;
         Ok(Self { scheduled_at })
     }
@@ -35,6 +36,7 @@ impl<'de> serde::Deserialize<'de> for WebhookRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let method = generated_object_field!(&mut object, "method", required)?;
         let headers = generated_object_field!(&mut object, "headers", required)?;
         let query = generated_object_field!(&mut object, "query", required)?;

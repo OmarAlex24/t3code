@@ -39,6 +39,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryAcceptUrlAuthInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let elicitation_id = generated_object_field!(&mut object, "elicitationId", required)?;
         Ok(Self {
@@ -60,6 +61,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryAcceptUrlAuthResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let accepted = generated_object_field!(&mut object, "accepted", required)?;
         Ok(Self { accepted })
     }
@@ -172,6 +174,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryConfigurableProviderCurrent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let api_type = generated_object_field!(&mut object, "apiType", required)?;
         let base_url = generated_object_field!(&mut object, "baseUrl", required)?;
         Ok(Self { api_type, base_url })
@@ -197,6 +200,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryConfigurableProvider {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider_id = generated_object_field!(&mut object, "providerId", required)?;
         let supported = generated_object_field!(&mut object, "supported", required)?;
         let required = generated_object_field!(&mut object, "required", required)?;
@@ -251,6 +255,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryDeleteSessionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
@@ -303,6 +308,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryDeleteSessionResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let deleted = generated_object_field!(&mut object, "deleted", required)?;
         Ok(Self { deleted })
     }
@@ -324,6 +330,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryDisableProviderInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let provider_id = generated_object_field!(&mut object, "providerId", required)?;
@@ -376,6 +383,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryDisableProviderResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let disabled = generated_object_field!(&mut object, "disabled", required)?;
         Ok(Self { disabled })
     }
@@ -473,6 +481,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryImportSessionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
@@ -502,6 +511,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryImportSessionResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let imported = generated_object_field!(&mut object, "imported", required)?;
         Ok(Self {
@@ -533,6 +543,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryListProvidersInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self {
@@ -575,6 +586,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryListProvidersResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let providers = generated_object_field!(&mut object, "providers", required)?;
         Ok(Self { providers })
     }
@@ -621,6 +633,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryListSessionsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", optional_key)?;
@@ -644,6 +657,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryLogoutInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         Ok(Self { instance_id })
     }
@@ -690,6 +704,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryLogoutResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let logged_out = generated_object_field!(&mut object, "loggedOut", required)?;
         Ok(Self { logged_out })
     }
@@ -716,7 +731,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryManagedBinaryUninstallInputAgen
                 "AcpRegistryManagedBinaryUninstallInputAgentId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_2(&value)) {
+        if !(crate::generated::generated_pattern_3(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "AcpRegistryManagedBinaryUninstallInputAgentId: pattern mismatch",
             ));
@@ -737,6 +752,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryManagedBinaryUninstallInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let agent_id = generated_object_field!(&mut object, "agentId", required)?;
         Ok(Self { agent_id })
     }
@@ -756,6 +772,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryManagedBinaryUninstallResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let agent_id = generated_object_field!(&mut object, "agentId", required)?;
         let removed = generated_object_field!(&mut object, "removed", required)?;
         Ok(Self { agent_id, removed })
@@ -904,6 +921,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryOperationErrorAuthAction {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let elicitation_id = generated_object_field!(&mut object, "elicitationId", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -983,6 +1001,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryOperationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -1066,6 +1085,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryPrepareInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let agent_id = generated_object_field!(&mut object, "agentId", required)?;
         Ok(Self { agent_id })
     }
@@ -1143,6 +1163,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryPrepareResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let agent_id = generated_object_field!(&mut object, "agentId", required)?;
         let version = generated_object_field!(&mut object, "version", required)?;
         let distribution = generated_object_field!(&mut object, "distribution", required)?;
@@ -1290,6 +1311,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryProbeAuthMethod {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
@@ -1334,6 +1356,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryProbeModel {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
@@ -1508,6 +1531,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResultSessionManagement {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let can_list = generated_object_field!(&mut object, "canList", required)?;
         let can_load = generated_object_field!(&mut object, "canLoad", required)?;
         let can_resume = generated_object_field!(&mut object, "canResume", required)?;
@@ -1570,6 +1594,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let ready = generated_object_field!(&mut object, "ready", required)?;
         let icon = generated_object_field!(&mut object, "icon", required)?;
@@ -1770,6 +1795,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistrySearchAgent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let version = generated_object_field!(&mut object, "version", required)?;
@@ -1861,6 +1887,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistrySearchInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let query = generated_object_field!(&mut object, "query", required)?;
         let limit = generated_object_field!(&mut object, "limit", nullable_optional)?;
         Ok(Self { query, limit })
@@ -1900,8 +1927,144 @@ impl<'de> serde::Deserialize<'de> for AcpRegistrySearchResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let agents = generated_object_field!(&mut object, "agents", required)?;
         Ok(Self { agents })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistrySetProviderInputHeadersValue(String);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistrySetProviderInputHeadersValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 8192) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistrySetProviderInputHeadersValue: length above 8192",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistrySetProviderInputHeadersKey(String);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistrySetProviderInputHeadersKey {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistrySetProviderInputHeadersKey: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "AcpRegistrySetProviderInputHeadersKey: length above 128",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct AcpRegistrySetProviderInputHeaders(
+    t3_contracts::forward_compat::JsRecord<
+        crate::generated::acp_registry::AcpRegistrySetProviderInputHeadersValue,
+    >,
+);
+
+impl<'de> serde::Deserialize<'de> for AcpRegistrySetProviderInputHeaders {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<
+                crate::generated::acp_registry::AcpRegistrySetProviderInputHeadersKey,
+            >(serde_json::Value::String(wire_key.clone()))
+            {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::acp_registry::AcpRegistrySetProviderInputHeadersValue,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AcpRegistrySetProviderInput {
+    #[serde(rename = "instanceId")]
+    pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "projectId")]
+    pub project_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "providerId")]
+    pub provider_id: crate::generated::acp_registry::AcpRegistryConfigurableProviderProviderId,
+    #[serde(rename = "apiType")]
+    pub api_type: crate::generated::acp_registry::AcpRegistryConfigurableProviderSupportedItem,
+    #[serde(rename = "baseUrl")]
+    pub base_url: crate::generated::acp_registry::AcpRegistryConfigurableProviderCurrentBaseUrl,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "headers")]
+    pub headers: Option<crate::generated::acp_registry::AcpRegistrySetProviderInputHeaders>,
+}
+
+impl<'de> serde::Deserialize<'de> for AcpRegistrySetProviderInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
+        let project_id = generated_object_field!(&mut object, "projectId", required)?;
+        let provider_id = generated_object_field!(&mut object, "providerId", required)?;
+        let api_type = generated_object_field!(&mut object, "apiType", required)?;
+        let base_url = generated_object_field!(&mut object, "baseUrl", required)?;
+        let headers = generated_object_field!(&mut object, "headers", optional_key)?;
+        Ok(Self {
+            instance_id,
+            project_id,
+            provider_id,
+            api_type,
+            base_url,
+            headers,
+        })
     }
 }
 
@@ -1946,6 +2109,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistrySetProviderResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let configured = generated_object_field!(&mut object, "configured", required)?;
         Ok(Self { configured })
     }
@@ -1983,6 +2147,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryUrlAuthAction {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let elicitation_id = generated_object_field!(&mut object, "elicitationId", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;

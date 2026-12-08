@@ -77,6 +77,7 @@ impl<'de> serde::Deserialize<'de> for ProjectAlreadyExistsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
@@ -270,6 +271,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCommandIdGenerationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -356,6 +358,7 @@ impl<'de> serde::Deserialize<'de> for ProjectIdentifierEmptyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let identifier = generated_object_field!(&mut object, "identifier", required)?;
@@ -445,6 +448,7 @@ impl<'de> serde::Deserialize<'de> for ProjectLiveServerDeclaredResponseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
@@ -555,6 +559,7 @@ impl<'de> serde::Deserialize<'de> for ProjectLiveServerUndeclaredStatusError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -656,6 +661,7 @@ impl<'de> serde::Deserialize<'de> for ProjectNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let identifier = generated_object_field!(&mut object, "identifier", required)?;
@@ -747,6 +753,7 @@ impl<'de> serde::Deserialize<'de> for ProjectPathEmptyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         Ok(Self { tag, operation })
@@ -827,6 +834,7 @@ impl<'de> serde::Deserialize<'de> for ProjectTitleEmptyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -915,6 +923,7 @@ impl<'de> serde::Deserialize<'de> for ProjectTooManyTrackedFoldersError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let count = generated_object_field!(&mut object, "count", required)?;
@@ -1001,6 +1010,7 @@ impl<'de> serde::Deserialize<'de> for ProjectTrackedFolderEmptyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         Ok(Self { tag, operation })

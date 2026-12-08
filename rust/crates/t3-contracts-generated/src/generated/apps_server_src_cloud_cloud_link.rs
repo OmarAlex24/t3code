@@ -41,6 +41,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkAccountMismatchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -88,6 +89,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkAuthorizationMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -148,6 +150,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkEndpointUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let endpoint_runtime_status =
@@ -248,6 +251,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkInternalError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -300,6 +304,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkNotLinkedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -357,6 +362,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkOriginInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let origin = generated_object_field!(&mut object, "origin", required)?;
         Ok(Self { tag, origin })
@@ -415,6 +421,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkProofRejectedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let request = generated_object_field!(&mut object, "request", required)?;
         Ok(Self { tag, request })
@@ -465,6 +472,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkProofReplayedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let request = generated_object_field!(&mut object, "request", required)?;
         Ok(Self { tag, request })
@@ -530,6 +538,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkRelayConfigInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let field = generated_object_field!(&mut object, "field", required)?;
         Ok(Self { tag, field })
@@ -577,6 +586,7 @@ impl<'de> serde::Deserialize<'de> for CloudLinkTunnelSupersededError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }

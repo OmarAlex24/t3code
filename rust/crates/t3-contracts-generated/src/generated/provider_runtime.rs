@@ -58,6 +58,7 @@ impl<'de> serde::Deserialize<'de> for ThreadTokenUsageSnapshotCost {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let amount = generated_object_field!(&mut object, "amount", required)?;
         let currency = generated_object_field!(&mut object, "currency", required)?;
         Ok(Self { amount, currency })
@@ -187,6 +188,7 @@ impl<'de> serde::Deserialize<'de> for ThreadTokenUsageSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let used_tokens = generated_object_field!(&mut object, "usedTokens", required)?;
         let total_processed_tokens =
             generated_object_field!(&mut object, "totalProcessedTokens", nullable_optional)?;
@@ -499,7 +501,7 @@ impl<'de> serde::Deserialize<'de> for ToolActivityNativeAppReferenceAppIdAppId {
                 "ToolActivityNativeAppReferenceAppIdAppId: length above 512",
             ));
         }
-        if !(crate::generated::generated_pattern_16(&value)) {
+        if !(crate::generated::generated_pattern_23(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ToolActivityNativeAppReferenceAppIdAppId: pattern mismatch",
             ));
@@ -684,6 +686,7 @@ impl<'de> serde::Deserialize<'de> for ToolActivitySource {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let key = generated_object_field!(&mut object, "key", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
@@ -766,6 +769,7 @@ impl<'de> serde::Deserialize<'de> for TurnTokenUsageTurnTokenUsageMember1OtherUs
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let input_tokens = generated_object_field!(&mut object, "inputTokens", required)?;
         let output_tokens = generated_object_field!(&mut object, "outputTokens", required)?;
         Ok(Self {
@@ -869,6 +873,7 @@ impl<'de> serde::Deserialize<'de> for TurnTokenUsageTurnTokenUsageMember1 {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let usage_scope = generated_object_field!(&mut object, "usageScope", required)?;
         let cached_input_tokens =
             generated_object_field!(&mut object, "cachedInputTokens", nullable_optional)?;
@@ -983,6 +988,7 @@ impl<'de> serde::Deserialize<'de> for TurnTokenUsageTurnTokenUsageMember2 {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let usage_scope = generated_object_field!(&mut object, "usageScope", required)?;
         let cached_input_tokens =
             generated_object_field!(&mut object, "cachedInputTokens", nullable_optional)?;
@@ -1066,6 +1072,7 @@ impl<'de> serde::Deserialize<'de> for UserInputQuestionOptionsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let label = generated_object_field!(&mut object, "label", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
         let value = generated_object_field!(&mut object, "value", nullable_optional)?;
@@ -1113,6 +1120,7 @@ impl<'de> serde::Deserialize<'de> for UserInputQuestion {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let header = generated_object_field!(&mut object, "header", required)?;
         let question = generated_object_field!(&mut object, "question", required)?;

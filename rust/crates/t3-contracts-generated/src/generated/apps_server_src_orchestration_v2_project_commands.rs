@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCommandInvariantError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_type = generated_object_field!(&mut object, "commandType", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -101,6 +102,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCommandMissingProjectError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_type = generated_object_field!(&mut object, "commandType", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
@@ -186,6 +188,7 @@ impl<'de> serde::Deserialize<'de> for ProjectWorkspaceConflictError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let conflicting_project_id =

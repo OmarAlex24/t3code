@@ -49,6 +49,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationSearchThreadsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -128,6 +129,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationSearchThreadsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let query = generated_object_field!(&mut object, "query", required)?;
         let limit = generated_object_field!(&mut object, "limit", optional_key)?;
         Ok(Self { query, limit })
@@ -146,6 +148,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationSearchThreadsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let matches = generated_object_field!(&mut object, "matches", required)?;
         Ok(Self { matches })
     }
@@ -272,6 +275,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationThreadSearchMatch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;

@@ -14,6 +14,7 @@ impl<'de> serde::Deserialize<'de> for ManagedEndpointConfirmedOrigin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let config = generated_object_field!(&mut object, "config", required)?;
         let origin = generated_object_field!(&mut object, "origin", required)?;
         Ok(Self { config, origin })

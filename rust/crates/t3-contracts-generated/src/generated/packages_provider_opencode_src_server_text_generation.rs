@@ -71,6 +71,7 @@ impl<'de> serde::Deserialize<'de> for OpenCodeTextGenerationEmptyOutputError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -146,6 +147,7 @@ impl<'de> serde::Deserialize<'de> for OpenCodeTextGenerationPromptRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -243,6 +245,7 @@ impl<'de> serde::Deserialize<'de> for OpenCodeTextGenerationPromptResponseError 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -312,6 +315,7 @@ impl<'de> serde::Deserialize<'de> for OpenCodeTextGenerationSessionPayloadError 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -370,6 +374,7 @@ impl<'de> serde::Deserialize<'de> for OpenCodeTextGenerationSessionRequestError 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;

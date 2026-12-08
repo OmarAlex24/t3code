@@ -48,6 +48,7 @@ impl<'de> serde::Deserialize<'de> for BearerConnectionTarget {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -284,6 +285,7 @@ impl<'de> serde::Deserialize<'de> for PrimaryConnectionTarget {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -345,6 +347,7 @@ impl<'de> serde::Deserialize<'de> for RelayConnectionTarget {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -403,6 +406,7 @@ impl<'de> serde::Deserialize<'de> for SshConnectionTarget {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;

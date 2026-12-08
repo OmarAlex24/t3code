@@ -13,6 +13,11 @@ macro_rules! generated_object_field {
     ($object:expr, $key:expr, optional_key) => {
         t3_contracts::forward_compat::object_guard::optional_key::<_, D::Error>($object, $key)
     };
+    ($object:expr, $key:expr, forward_compatible_optional) => {
+        t3_contracts::forward_compat::object_guard::forward_compatible_optional::<_, D::Error>(
+            $object, $key,
+        )
+    };
     ($object:expr, $key:expr, nullable_optional) => {
         t3_contracts::forward_compat::object_guard::nullable_optional::<_, D::Error>($object, $key)
     };
@@ -33,6 +38,84 @@ pub mod agent_feedback;
 pub mod agent_sessions;
 pub mod agent_tools;
 pub mod application_event;
+pub mod apps_desktop_src_app_chromium_local_storage;
+pub mod apps_desktop_src_app_desktop_app;
+pub mod apps_desktop_src_app_desktop_app_activation;
+pub mod apps_desktop_src_app_desktop_assets;
+pub mod apps_desktop_src_app_desktop_clerk;
+pub mod apps_desktop_src_app_desktop_cli_command;
+pub mod apps_desktop_src_app_desktop_connection_catalog_store;
+pub mod apps_desktop_src_app_desktop_lifecycle;
+pub mod apps_desktop_src_app_desktop_linux_url_handler;
+pub mod apps_desktop_src_app_desktop_user_data;
+pub mod apps_desktop_src_backend_desktop_backend_configuration;
+pub mod apps_desktop_src_backend_desktop_backend_manager;
+pub mod apps_desktop_src_backend_desktop_backend_pool;
+pub mod apps_desktop_src_backend_desktop_local_environment_auth;
+pub mod apps_desktop_src_backend_desktop_network_interfaces;
+pub mod apps_desktop_src_backend_desktop_server_exposure;
+pub mod apps_desktop_src_electron_electron_app;
+pub mod apps_desktop_src_electron_electron_dialog;
+pub mod apps_desktop_src_electron_electron_menu;
+pub mod apps_desktop_src_electron_electron_protocol;
+pub mod apps_desktop_src_electron_electron_safe_storage;
+pub mod apps_desktop_src_electron_electron_theme;
+pub mod apps_desktop_src_electron_electron_updater;
+pub mod apps_desktop_src_electron_electron_window;
+pub mod apps_desktop_src_ipc_desktop_ipc;
+pub mod apps_desktop_src_ipc_methods_ssh_environment;
+pub mod apps_desktop_src_preview_browser_import_browser_import;
+pub mod apps_desktop_src_preview_browser_import_chromium_cookies;
+pub mod apps_desktop_src_preview_browser_import_chromium_keys;
+pub mod apps_desktop_src_preview_browser_import_firefox_cookies;
+pub mod apps_desktop_src_preview_browser_import_safari_cookies;
+pub mod apps_desktop_src_preview_browser_session;
+pub mod apps_desktop_src_preview_loopback_tunnel;
+pub mod apps_desktop_src_preview_manager;
+pub mod apps_desktop_src_preview_passkeys;
+pub mod apps_desktop_src_settings_desktop_app_settings;
+pub mod apps_desktop_src_settings_desktop_client_settings;
+pub mod apps_desktop_src_settings_desktop_saved_environments;
+pub mod apps_desktop_src_shell_desktop_shell_environment;
+pub mod apps_desktop_src_snap_shot_desktop_snap_shot;
+pub mod apps_desktop_src_snap_shot_linux_capture_session;
+pub mod apps_desktop_src_ssh_desktop_ssh_password_prompts;
+pub mod apps_desktop_src_updates_desktop_updates;
+pub mod apps_desktop_src_window_desktop_application_menu;
+pub mod apps_desktop_src_wsl_desktop_wsl_environment;
+pub mod apps_desktop_src_wsl_desktop_wsl_server_tree;
+pub mod apps_mobile_nitro_src_cloud_dpop;
+pub mod apps_mobile_nitro_src_features_settings_environment_update_logic;
+pub mod apps_mobile_nitro_src_state_preferences_logic;
+pub mod apps_mobile_src_connection_migration;
+pub mod apps_mobile_src_features_agent_awareness_live_activity_preferences;
+pub mod apps_mobile_src_features_agent_awareness_notification_permissions;
+pub mod apps_mobile_src_features_agent_awareness_notification_response_consumer;
+pub mod apps_mobile_src_features_agent_awareness_remote_registration;
+pub mod apps_mobile_src_features_cloud_cloud_drafts;
+pub mod apps_mobile_src_features_cloud_dpop;
+pub mod apps_mobile_src_features_cloud_link_environment;
+pub mod apps_mobile_src_features_cloud_managed_relay_token_store;
+pub mod apps_mobile_src_features_cloud_public_config;
+pub mod apps_mobile_src_features_connection_pairing;
+pub mod apps_mobile_src_features_settings_environment_update_check;
+pub mod apps_mobile_src_features_sharing_incoming_share_storage;
+pub mod apps_mobile_src_lib_composer_image_schema;
+pub mod apps_mobile_src_lib_copy_text_with_haptic;
+pub mod apps_mobile_src_lib_open_external_url;
+pub mod apps_mobile_src_native_native_view_resolution_error;
+pub mod apps_mobile_src_persistence_mobile_database;
+pub mod apps_mobile_src_persistence_mobile_preferences;
+pub mod apps_mobile_src_persistence_mobile_secure_storage;
+pub mod apps_mobile_src_persistence_mobile_storage;
+pub mod apps_mobile_src_state_thread_outbox_delivery;
+pub mod apps_mobile_src_state_thread_outbox_manager;
+pub mod apps_mobile_src_state_thread_outbox_storage;
+pub mod apps_mobile_src_state_use_composer_drafts;
+pub mod apps_server_schema_expo_graphql;
+pub mod apps_server_scripts_cli_errors;
+pub mod apps_server_scripts_migrate_dev_db;
+pub mod apps_server_scripts_t3_sqlite_state;
 pub mod apps_server_src_auth_environment_auth;
 pub mod apps_server_src_auth_mcp_oauth;
 pub mod apps_server_src_auth_pairing_grant_store;
@@ -162,6 +245,7 @@ pub mod apps_server_src_project_t3_project_file_loader;
 pub mod apps_server_src_project_thread_workspace_service;
 pub mod apps_server_src_provider_antigravity_installation;
 pub mod apps_server_src_provider_antigravity_provider;
+pub mod apps_server_src_provider_claude_model_manifest;
 pub mod apps_server_src_provider_codex_chat_gpt_models;
 pub mod apps_server_src_provider_codex_installation;
 pub mod apps_server_src_provider_codex_managed_token_protocol;
@@ -203,6 +287,33 @@ pub mod apps_server_src_workspace_workspace_entries;
 pub mod apps_server_src_workspace_workspace_file_system;
 pub mod apps_server_src_workspace_workspace_paths;
 pub mod apps_server_src_workspace_workspace_search_index;
+pub mod apps_web_src_browser_browser_recording;
+pub mod apps_web_src_browser_open_file_in_preview;
+pub mod apps_web_src_browser_preview_webview_config_state;
+pub mod apps_web_src_cloud_connect_onboarding;
+pub mod apps_web_src_cloud_dpop;
+pub mod apps_web_src_cloud_link_environment;
+pub mod apps_web_src_cloud_public_config;
+pub mod apps_web_src_cloud_relay_client_install_dialog;
+pub mod apps_web_src_components_branch_toolbar_logic;
+pub mod apps_web_src_components_chat_view_logic;
+pub mod apps_web_src_components_device_device_fold;
+pub mod apps_web_src_components_diff_worker_pool_provider;
+pub mod apps_web_src_components_files_office_worker_rpc;
+pub mod apps_web_src_components_preview_open_terminal_link_in_preview;
+pub mod apps_web_src_components_pull_request_pull_request_list_preferences;
+pub mod apps_web_src_composer_draft_store;
+pub mod apps_web_src_editor_preferences;
+pub mod apps_web_src_environments_primary_auth;
+pub mod apps_web_src_environments_primary_target;
+pub mod apps_web_src_hooks_use_handle_new_thread;
+pub mod apps_web_src_hooks_use_local_storage;
+pub mod apps_web_src_hooks_use_theme;
+pub mod apps_web_src_hooks_use_thread_actions;
+pub mod apps_web_src_onboarding_welcome_state;
+pub mod apps_web_src_review_comment_context;
+pub mod apps_web_src_state_desktop_update;
+pub mod apps_web_src_theme_palette;
 pub mod assets;
 pub mod auth;
 pub mod background;
@@ -219,10 +330,47 @@ pub mod device;
 pub mod editor;
 pub mod environment;
 pub mod environment_http;
+pub mod evals_mcp_tool_use_device_grading;
+pub mod evals_mcp_tool_use_file_link_grading;
+pub mod evals_mcp_tool_use_secret_grading;
 pub mod filesystem;
 pub mod git;
 pub mod guest_share;
 pub mod guest_stream;
+pub mod infra_relay_src_accounts_account_deletion;
+pub mod infra_relay_src_accounts_account_emails;
+pub mod infra_relay_src_agent_activity_agent_activity_rows;
+pub mod infra_relay_src_agent_activity_apns_client;
+pub mod infra_relay_src_agent_activity_apns_deliveries;
+pub mod infra_relay_src_agent_activity_apns_delivery_jobs;
+pub mod infra_relay_src_agent_activity_apns_delivery_queue;
+pub mod infra_relay_src_agent_activity_apns_jwt;
+pub mod infra_relay_src_agent_activity_delivery_attempts;
+pub mod infra_relay_src_agent_activity_devices;
+pub mod infra_relay_src_agent_activity_fcm_assertion_signer;
+pub mod infra_relay_src_agent_activity_fcm_client;
+pub mod infra_relay_src_agent_activity_fcm_deliveries;
+pub mod infra_relay_src_agent_activity_live_activities;
+pub mod infra_relay_src_auth_dpop_proofs;
+pub mod infra_relay_src_client_config;
+pub mod infra_relay_src_config;
+pub mod infra_relay_src_deployment_config;
+pub mod infra_relay_src_environments_environment_connector;
+pub mod infra_relay_src_environments_environment_credentials;
+pub mod infra_relay_src_environments_environment_linker;
+pub mod infra_relay_src_environments_environment_links;
+pub mod infra_relay_src_environments_environment_publish_signatures;
+pub mod infra_relay_src_environments_managed_endpoint_allocations;
+pub mod infra_relay_src_environments_managed_endpoint_provider;
+pub mod infra_relay_src_environments_managed_tunnel_limits;
+pub mod infra_relay_src_hooks_hook_inbox;
+pub mod infra_relay_src_mobile_telemetry_mobile_telemetry;
+pub mod infra_relay_src_t3chat_t3_chat_accounts;
+pub mod infra_task_cache_src_admission;
+pub mod infra_task_cache_src_cache;
+pub mod infra_task_cache_src_native_clients;
+pub mod infra_task_cache_src_savings;
+pub mod infra_task_cache_src_summary;
 pub mod ipc;
 pub mod issue;
 pub mod keybindings;
@@ -370,6 +518,37 @@ pub mod resource_telemetry;
 pub mod review;
 pub mod rpc;
 pub mod scheduled_task;
+pub mod scripts_build_cli_archive;
+pub mod scripts_build_desktop_artifact;
+pub mod scripts_build_npm_launcher;
+pub mod scripts_dev_runner;
+pub mod scripts_export_android_icons;
+pub mod scripts_export_brand_icons;
+pub mod scripts_lib_dev_memory_limit;
+pub mod scripts_lib_dev_runner_lock;
+pub mod scripts_lib_dev_share;
+pub mod scripts_lib_windows_jsign;
+pub mod scripts_metrics_core_report;
+pub mod scripts_metrics_core_run;
+pub mod scripts_metrics_mobile_cases;
+pub mod scripts_metrics_mobile_report;
+pub mod scripts_metrics_server_report;
+pub mod scripts_metrics_web_probes;
+pub mod scripts_metrics_web_report;
+pub mod scripts_metrics_web_trace;
+pub mod scripts_mobile_audit_diff;
+pub mod scripts_mobile_behavior_device;
+pub mod scripts_mobile_behavior_environment;
+pub mod scripts_mobile_behavior_scenarios;
+pub mod scripts_mobile_native_client;
+pub mod scripts_mobile_native_static_check;
+pub mod scripts_notify_discord_release;
+pub mod scripts_resolve_nightly_release;
+pub mod scripts_resolve_previous_release_tag;
+pub mod scripts_scenarios_shell;
+pub mod scripts_smoke_cli_archive;
+pub mod scripts_sync_reference_repos;
+pub mod scripts_update_release_package_versions;
 pub mod secret_reference;
 pub mod secret_request;
 pub mod server;
@@ -381,6 +560,7 @@ pub mod terminal;
 pub mod thread_metadata_mcp;
 pub mod thread_pull_request;
 pub mod thread_search;
+pub mod thread_tags;
 pub mod thread_title;
 pub mod usage;
 pub mod usage_limit_source_id;
@@ -406,89 +586,132 @@ pub(crate) fn generated_pattern_1(value: &str) -> bool {
 
 pub(crate) fn generated_pattern_2(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z0-9][a-z0-9._-]*$").expect("generated regex must compile")
+        regex::Regex::new("^[a-f0-9]{64}$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_3(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-zA-Z][a-zA-Z0-9_-]*$").expect("generated regex must compile")
+        regex::Regex::new("^[a-z0-9][a-z0-9._-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_4(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[^\\p{Cc}]+$").expect("generated regex must compile")
+        regex::Regex::new("^[a-z][a-z0-9_-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_5(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("(?i-u:^[a-z0-9_-]+$)").expect("generated regex must compile")
+        regex::Regex::new("^[a-zA-Z][a-zA-Z0-9_-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_6(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z][a-z0-9-]{0,39}$").expect("generated regex must compile")
+        regex::Regex::new("^[^\\p{Cc}]+$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_7(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z][a-z0-9-]*$").expect("generated regex must compile")
+        regex::Regex::new("(?i-u:^[a-z0-9_-]+$)").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_8(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("(?i-u:^data:image\\/png;base64,)").expect("generated regex must compile")
+        regex::Regex::new("^[a-z][a-z0-9-]{0,39}$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_9(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("(?i-u:^[a-f0-9-]+$)").expect("generated regex must compile")
+        regex::Regex::new("^[a-zA-Z0-9][a-zA-Z0-9_-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_10(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z0-9][a-z0-9-]*$").expect("generated regex must compile")
+        regex::Regex::new("^https?:\\/\\/[^\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\u{A0}\\u{1680}\\u{2000}-\\u{200A}\\u{2028}\\u{2029}\\u{202F}\\u{205F}\\u{3000}\\u{FEFF}/]+\\/?$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_11(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^https:\\/\\/accounts\\.google\\.com\\/(?:v3\\/)?signin\\/continue\\?[^\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\u{A0}\\u{1680}\\u{2000}-\\u{200A}\\u{2028}\\u{2029}\\u{202F}\\u{205F}\\u{3000}\\u{FEFF}\\p{Cc}\\\\#]+$").expect("generated regex must compile")
+        regex::Regex::new("^[^\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\u{A0}\\u{1680}\\u{2000}-\\u{200A}\\u{2028}\\u{2029}\\u{202F}\\u{205F}\\u{3000}\\u{FEFF}-][^\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\u{A0}\\u{1680}\\u{2000}-\\u{200A}\\u{2028}\\u{2029}\\u{202F}\\u{205F}\\u{3000}\\u{FEFF}]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_12(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("(?i-u:^(?:#[0-9a-f]{3,8}|[a-z]+|(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color)\\([a-z0-9.,%+ /-]+\\))$)").expect("generated regex must compile")
+        regex::Regex::new("^[a-z][a-z0-9-]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_13(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-z0-9]+(?:-[a-z0-9]+)*$").expect("generated regex must compile")
+        regex::Regex::new("(?i-u:^data:image\\/png;base64,)").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
 pub(crate) fn generated_pattern_14(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("(?i-u:^[a-f0-9-]+$)").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_15(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[a-z0-9][a-z0-9-]*$").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_16(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^https:\\/\\/accounts\\.google\\.com\\/(?:v3\\/)?signin\\/continue\\?[^\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\u{A0}\\u{1680}\\u{2000}-\\u{200A}\\u{2028}\\u{2029}\\u{202F}\\u{205F}\\u{3000}\\u{FEFF}\\p{Cc}\\\\#]+$").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_17(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("(?i-u:^(?:#[0-9a-f]{3,8}|[a-z]+|(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color)\\([a-z0-9.,%+ /-]+\\))$)").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_18(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("(?i-u:\\.(?:avif|gif|icns|ico|jpe?g|png|svg|webp)$)")
+            .expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_19(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[a-z0-9]+(?:-[a-z0-9]+)*$").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_20(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}\\u200c\\u200d]*$")
             .expect("generated regex must compile")
@@ -496,55 +719,9 @@ pub(crate) fn generated_pattern_14(value: &str) -> bool {
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_15(value: &str) -> bool {
-    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-zA-Z_][a-zA-Z0-9_]*$").expect("generated regex must compile")
-    });
-    REGEX.is_match(value)
-}
-
-pub(crate) fn generated_pattern_16(value: &str) -> bool {
-    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[A-Za-z0-9._-]+$").expect("generated regex must compile")
-    });
-    REGEX.is_match(value)
-}
-
-pub(crate) fn generated_pattern_17(value: &str) -> bool {
-    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^oaiapp_[A-Za-z0-9_-]+$").expect("generated regex must compile")
-    });
-    REGEX.is_match(value)
-}
-
-pub(crate) fn generated_pattern_18(value: &str) -> bool {
-    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(
-            "^http:\\/\\/(?:127\\.0\\.0\\.1|localhost):[1-9][0-9]{0,4}\\/auth\\/callback$",
-        )
-        .expect("generated regex must compile")
-    });
-    REGEX.is_match(value)
-}
-
-pub(crate) fn generated_pattern_19(value: &str) -> bool {
-    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("(?i-u:^https?:\\/\\/)").expect("generated regex must compile")
-    });
-    REGEX.is_match(value)
-}
-
-pub(crate) fn generated_pattern_20(value: &str) -> bool {
-    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^(?:[0-9a-f]{40}|[0-9a-f]{64}|HEAD)$")
-            .expect("generated regex must compile")
-    });
-    REGEX.is_match(value)
-}
-
 pub(crate) fn generated_pattern_21(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[a-zA-Z0-9][a-zA-Z0-9_-]*$").expect("generated regex must compile")
+        regex::Regex::new("^[a-zA-Z_][a-zA-Z0-9_]*$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
@@ -558,13 +735,74 @@ pub(crate) fn generated_pattern_22(value: &str) -> bool {
 
 pub(crate) fn generated_pattern_23(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[A-Za-z0-9._-]+$").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_24(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^oaiapp_[A-Za-z0-9_-]+$").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_25(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            "^http:\\/\\/(?:127\\.0\\.0\\.1|localhost):[1-9][0-9]{0,4}\\/auth\\/callback$",
+        )
+        .expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_26(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("(?i-u:^https?:\\/\\/)").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_27(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^(?:[0-9a-f]{40}|[0-9a-f]{64}|HEAD)$")
+            .expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_28(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[a-zA-Z][a-zA-Z0-9]{0,63}$").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_29(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
             .expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_24(value: &str) -> bool {
+pub(crate) fn generated_pattern_30(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^(?:(?:system|light|dark)$)").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_31(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^(?:[a-z0-9](?:[a-z0-9-]{0,47})$)")
+            .expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_32(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^(?:latest|nightly|[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$")
             .expect("generated regex must compile")
@@ -572,14 +810,44 @@ pub(crate) fn generated_pattern_24(value: &str) -> bool {
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_25(value: &str) -> bool {
+pub(crate) fn generated_pattern_33(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^([01][0-9]|2[0-3]):[0-5][0-9]$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_26(value: &str) -> bool {
+pub(crate) fn generated_pattern_34(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("(?i-u:^(?:[a-z][a-z0-9+.-]*:\\/\\/))")
+            .expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_35(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("(?i-u:^(?:[!-~]+$))").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_36(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("(?i-u:^(?:openrouter\\/))").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_37(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("(?i-u:^(?:[a-z0-9][a-z0-9.-]*\\/[a-z0-9][a-z0-9._-]*$))")
+            .expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_38(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^gpu:[^\\n\\r\\u{2028}\\u{2029}]+")
             .expect("generated regex must compile")
@@ -587,7 +855,14 @@ pub(crate) fn generated_pattern_26(value: &str) -> bool {
     REGEX.is_match(value)
 }
 
-pub(crate) fn generated_pattern_27(value: &str) -> bool {
+pub(crate) fn generated_pattern_39(value: &str) -> bool {
+    static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[A-Za-z_][A-Za-z0-9_]*$").expect("generated regex must compile")
+    });
+    REGEX.is_match(value)
+}
+
+pub(crate) fn generated_pattern_40(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").expect("generated regex must compile")
     });

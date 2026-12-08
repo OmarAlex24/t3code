@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayAccessTokenScopesUnexpectedErr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let requested_scopes = generated_object_field!(&mut object, "requestedScopes", required)?;
         let granted_scope = generated_object_field!(&mut object, "grantedScope", required)?;
@@ -154,6 +155,7 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayDpopKeyLoadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let key_store = generated_object_field!(&mut object, "keyStore", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -212,6 +214,7 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayDpopProofCreationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let method = generated_object_field!(&mut object, "method", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -375,6 +378,7 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayRequestFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let action = generated_object_field!(&mut object, "action", required)?;
         let transport_failed =
@@ -442,6 +446,7 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayRequestProofCreationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let method = generated_object_field!(&mut object, "method", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -503,6 +508,7 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayRequestTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let activity = generated_object_field!(&mut object, "activity", required)?;
         let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
@@ -563,6 +569,7 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayTokenProofCreationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let method = generated_object_field!(&mut object, "method", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -619,6 +626,7 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayUrlInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let relay_url = generated_object_field!(&mut object, "relayUrl", required)?;
         Ok(Self { tag, relay_url })

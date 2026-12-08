@@ -18,6 +18,7 @@ impl<'de> serde::Deserialize<'de> for McpAppCallToolInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let item_id = generated_object_field!(&mut object, "itemId", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
@@ -61,6 +62,7 @@ impl<'de> serde::Deserialize<'de> for McpAppCallToolResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let content = generated_object_field!(&mut object, "content", required)?;
         let structured_content =
             generated_object_field!(&mut object, "structuredContent", nullable_optional)?;
@@ -91,6 +93,7 @@ impl<'de> serde::Deserialize<'de> for McpAppReadResourceInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let item_id = generated_object_field!(&mut object, "itemId", required)?;
         let uri = generated_object_field!(&mut object, "uri", required)?;
@@ -114,6 +117,7 @@ impl<'de> serde::Deserialize<'de> for McpAppReadResourceResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let contents = generated_object_field!(&mut object, "contents", required)?;
         Ok(Self { contents })
     }
@@ -170,6 +174,7 @@ impl<'de> serde::Deserialize<'de> for McpAppRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -225,6 +230,7 @@ impl<'de> serde::Deserialize<'de> for McpAppToolInfo {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let callable = generated_object_field!(&mut object, "callable", required)?;
         let read_only = generated_object_field!(&mut object, "readOnly", required)?;
         let title = generated_object_field!(&mut object, "title", nullable_optional)?;
@@ -254,6 +260,7 @@ impl<'de> serde::Deserialize<'de> for McpAppToolInfoInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let item_id = generated_object_field!(&mut object, "itemId", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
@@ -295,6 +302,7 @@ impl<'de> serde::Deserialize<'de> for McpAppUpdateModelContextInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let item_id = generated_object_field!(&mut object, "itemId", required)?;
         let conversation_thread_id =

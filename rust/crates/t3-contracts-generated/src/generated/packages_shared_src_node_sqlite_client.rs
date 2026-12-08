@@ -41,6 +41,7 @@ impl<'de> serde::Deserialize<'de> for UnsupportedNodeSqliteOperationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -91,6 +92,7 @@ impl<'de> serde::Deserialize<'de> for UnsupportedNodeSqliteVersionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let node_version = generated_object_field!(&mut object, "nodeVersion", required)?;
         let requirement = generated_object_field!(&mut object, "requirement", required)?;

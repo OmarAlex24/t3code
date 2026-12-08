@@ -200,6 +200,7 @@ impl<'de> serde::Deserialize<'de> for DiscoveredLocalServerTerminal {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
         Ok(Self {
@@ -221,6 +222,7 @@ impl<'de> serde::Deserialize<'de> for DiscoveredLocalServerAgent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -259,6 +261,7 @@ impl<'de> serde::Deserialize<'de> for DiscoveredLocalServer {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let port = generated_object_field!(&mut object, "port", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -329,6 +332,7 @@ impl<'de> serde::Deserialize<'de> for DiscoveredLocalServerList {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let servers = generated_object_field!(&mut object, "servers", required)?;
         let scanned_at = generated_object_field!(&mut object, "scannedAt", required)?;
         let configured_url_probing =
@@ -357,7 +361,7 @@ impl<'de> serde::Deserialize<'de> for HtmlPreviewColor {
                 "HtmlPreviewColor: length above 96",
             ));
         }
-        if !(crate::generated::generated_pattern_12(&value)) {
+        if !(crate::generated::generated_pattern_17(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "HtmlPreviewColor: pattern mismatch",
             ));
@@ -418,6 +422,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAdjustInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let color_scheme = generated_object_field!(&mut object, "colorScheme", nullable_optional)?;
@@ -490,6 +495,7 @@ impl<'de> serde::Deserialize<'de> for PreviewClearProfileError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let profile_id = generated_object_field!(&mut object, "profileId", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -513,6 +519,7 @@ impl<'de> serde::Deserialize<'de> for PreviewClearProfileInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let profile_id = generated_object_field!(&mut object, "profileId", required)?;
         Ok(Self { profile_id })
     }
@@ -537,6 +544,7 @@ impl<'de> serde::Deserialize<'de> for PreviewCloseInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
         Ok(Self { thread_id, tab_id })
@@ -586,6 +594,7 @@ impl<'de> serde::Deserialize<'de> for PreviewControlRequiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         Ok(Self { tag, tab_id })
@@ -626,6 +635,378 @@ impl<'de> serde::Deserialize<'de> for PreviewError {
         Err(<D::Error as serde::de::Error>::custom(
             "data did not match any untagged union variant",
         ))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PreviewEventResizedRequestClear {
+    #[serde(rename = "cookies")]
+    Cookies,
+    #[serde(rename = "cache")]
+    Cache,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewEventResizedRequest {
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "hardReload")]
+    pub hard_reload: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "clear")]
+    pub clear: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewEventResizedRequestClear,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewEventResizedRequest {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let hard_reload = generated_object_field!(&mut object, "hardReload", nullable_optional)?;
+        let clear = generated_object_field!(&mut object, "clear", nullable_optional)?;
+        Ok(Self { hard_reload, clear })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct PreviewEventFailedTitle(String);
+
+impl<'de> serde::Deserialize<'de> for PreviewEventFailedTitle {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 512) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewEventFailedTitle: length above 512",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PreviewEventFailedCode(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for PreviewEventFailedCode {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewEventFailedCode: expected an integer",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewEventFailedDownload {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "fileName")]
+    pub file_name: String,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewEventFailedDownload {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let file_name = generated_object_field!(&mut object, "fileName", required)?;
+        Ok(Self { id, file_name })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PreviewEvent {
+    Opened {
+        thread_id: t3_contracts::base::TrimmedNonEmptyString,
+        tab_id: crate::generated::preview::PreviewTabId,
+        created_at: String,
+        server_epoch: t3_contracts::base::TrimmedNonEmptyString,
+        revision: t3_contracts::base::PositiveInt,
+        snapshot: crate::generated::preview::PreviewSessionSnapshot,
+    },
+    Navigated {
+        thread_id: t3_contracts::base::TrimmedNonEmptyString,
+        tab_id: crate::generated::preview::PreviewTabId,
+        created_at: String,
+        server_epoch: t3_contracts::base::TrimmedNonEmptyString,
+        revision: t3_contracts::base::PositiveInt,
+        snapshot: crate::generated::preview::PreviewSessionSnapshot,
+    },
+    Resized {
+        thread_id: t3_contracts::base::TrimmedNonEmptyString,
+        tab_id: crate::generated::preview::PreviewTabId,
+        created_at: String,
+        server_epoch: t3_contracts::base::TrimmedNonEmptyString,
+        revision: t3_contracts::base::PositiveInt,
+        snapshot: crate::generated::preview::PreviewSessionSnapshot,
+        request: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::preview::PreviewEventResizedRequest,
+        >,
+    },
+    Failed {
+        thread_id: t3_contracts::base::TrimmedNonEmptyString,
+        tab_id: crate::generated::preview::PreviewTabId,
+        created_at: String,
+        server_epoch: t3_contracts::base::TrimmedNonEmptyString,
+        revision: t3_contracts::base::PositiveInt,
+        url: crate::generated::preview::ConfiguredLocalServerUrlsItem,
+        title: crate::generated::preview::PreviewEventFailedTitle,
+        code: crate::generated::preview::PreviewEventFailedCode,
+        description: String,
+        download: t3_contracts::forward_compat::NullableOptional<
+            crate::generated::preview::PreviewEventFailedDownload,
+        >,
+    },
+    Closed {
+        thread_id: t3_contracts::base::TrimmedNonEmptyString,
+        tab_id: crate::generated::preview::PreviewTabId,
+        created_at: String,
+        server_epoch: t3_contracts::base::TrimmedNonEmptyString,
+        revision: t3_contracts::base::PositiveInt,
+    },
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewEvent {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "opened" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let created_at = generated_object_field!(&mut object, "createdAt", required)?;
+                let server_epoch = generated_object_field!(&mut object, "serverEpoch", required)?;
+                let revision = generated_object_field!(&mut object, "revision", required)?;
+                let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
+                Ok(Self::Opened {
+                    thread_id,
+                    tab_id,
+                    created_at,
+                    server_epoch,
+                    revision,
+                    snapshot,
+                })
+            }
+            "navigated" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let created_at = generated_object_field!(&mut object, "createdAt", required)?;
+                let server_epoch = generated_object_field!(&mut object, "serverEpoch", required)?;
+                let revision = generated_object_field!(&mut object, "revision", required)?;
+                let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
+                Ok(Self::Navigated {
+                    thread_id,
+                    tab_id,
+                    created_at,
+                    server_epoch,
+                    revision,
+                    snapshot,
+                })
+            }
+            "resized" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let created_at = generated_object_field!(&mut object, "createdAt", required)?;
+                let server_epoch = generated_object_field!(&mut object, "serverEpoch", required)?;
+                let revision = generated_object_field!(&mut object, "revision", required)?;
+                let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
+                let request = generated_object_field!(&mut object, "request", nullable_optional)?;
+                Ok(Self::Resized {
+                    thread_id,
+                    tab_id,
+                    created_at,
+                    server_epoch,
+                    revision,
+                    snapshot,
+                    request,
+                })
+            }
+            "failed" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let created_at = generated_object_field!(&mut object, "createdAt", required)?;
+                let server_epoch = generated_object_field!(&mut object, "serverEpoch", required)?;
+                let revision = generated_object_field!(&mut object, "revision", required)?;
+                let url = generated_object_field!(&mut object, "url", required)?;
+                let title = generated_object_field!(&mut object, "title", required)?;
+                let code = generated_object_field!(&mut object, "code", required)?;
+                let description = generated_object_field!(&mut object, "description", required)?;
+                let download = generated_object_field!(&mut object, "download", nullable_optional)?;
+                Ok(Self::Failed {
+                    thread_id,
+                    tab_id,
+                    created_at,
+                    server_epoch,
+                    revision,
+                    url,
+                    title,
+                    code,
+                    description,
+                    download,
+                })
+            }
+            "closed" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let created_at = generated_object_field!(&mut object, "createdAt", required)?;
+                let server_epoch = generated_object_field!(&mut object, "serverEpoch", required)?;
+                let revision = generated_object_field!(&mut object, "revision", required)?;
+                Ok(Self::Closed {
+                    thread_id,
+                    tab_id,
+                    created_at,
+                    server_epoch,
+                    revision,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
+    }
+}
+
+impl serde::Serialize for PreviewEvent {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap as _;
+        let mut object = serializer.serialize_map(None)?;
+        match self {
+            Self::Opened {
+                thread_id,
+                tab_id,
+                created_at,
+                server_epoch,
+                revision,
+                snapshot,
+            } => {
+                object.serialize_entry("threadId", thread_id)?;
+                object.serialize_entry("tabId", tab_id)?;
+                object.serialize_entry("createdAt", created_at)?;
+                object.serialize_entry("serverEpoch", server_epoch)?;
+                object.serialize_entry("revision", revision)?;
+                object.serialize_entry("type", "opened")?;
+                object.serialize_entry("snapshot", snapshot)?;
+            }
+            Self::Navigated {
+                thread_id,
+                tab_id,
+                created_at,
+                server_epoch,
+                revision,
+                snapshot,
+            } => {
+                object.serialize_entry("threadId", thread_id)?;
+                object.serialize_entry("tabId", tab_id)?;
+                object.serialize_entry("createdAt", created_at)?;
+                object.serialize_entry("serverEpoch", server_epoch)?;
+                object.serialize_entry("revision", revision)?;
+                object.serialize_entry("type", "navigated")?;
+                object.serialize_entry("snapshot", snapshot)?;
+            }
+            Self::Resized {
+                thread_id,
+                tab_id,
+                created_at,
+                server_epoch,
+                revision,
+                snapshot,
+                request,
+            } => {
+                object.serialize_entry("threadId", thread_id)?;
+                object.serialize_entry("tabId", tab_id)?;
+                object.serialize_entry("createdAt", created_at)?;
+                object.serialize_entry("serverEpoch", server_epoch)?;
+                object.serialize_entry("revision", revision)?;
+                object.serialize_entry("type", "resized")?;
+                object.serialize_entry("snapshot", snapshot)?;
+                if !request.is_absent() {
+                    object.serialize_entry("request", request)?;
+                }
+            }
+            Self::Failed {
+                thread_id,
+                tab_id,
+                created_at,
+                server_epoch,
+                revision,
+                url,
+                title,
+                code,
+                description,
+                download,
+            } => {
+                object.serialize_entry("threadId", thread_id)?;
+                object.serialize_entry("tabId", tab_id)?;
+                object.serialize_entry("createdAt", created_at)?;
+                object.serialize_entry("serverEpoch", server_epoch)?;
+                object.serialize_entry("revision", revision)?;
+                object.serialize_entry("type", "failed")?;
+                object.serialize_entry("url", url)?;
+                object.serialize_entry("title", title)?;
+                object.serialize_entry("code", code)?;
+                object.serialize_entry("description", description)?;
+                if !download.is_absent() {
+                    object.serialize_entry("download", download)?;
+                }
+            }
+            Self::Closed {
+                thread_id,
+                tab_id,
+                created_at,
+                server_epoch,
+                revision,
+            } => {
+                object.serialize_entry("threadId", thread_id)?;
+                object.serialize_entry("tabId", tab_id)?;
+                object.serialize_entry("createdAt", created_at)?;
+                object.serialize_entry("serverEpoch", server_epoch)?;
+                object.serialize_entry("revision", revision)?;
+                object.serialize_entry("type", "closed")?;
+            }
+        }
+        object.end()
     }
 }
 
@@ -694,6 +1075,7 @@ impl<'de> serde::Deserialize<'de> for PreviewInvalidUrlError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let input_length = generated_object_field!(&mut object, "inputLength", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -721,67 +1103,37 @@ impl<'de> serde::Deserialize<'de> for PreviewListInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
-#[serde(transparent)]
-pub struct PreviewNavStatusLoadingTitle(String);
-
-impl<'de> serde::Deserialize<'de> for PreviewNavStatusLoadingTitle {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let value = raw;
-        if !(t3_contracts::js::js_length(&value) <= 512) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "PreviewNavStatusLoadingTitle: length above 512",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
-#[serde(transparent)]
-pub struct PreviewNavStatusLoadFailedCode(t3_contracts::js::JsNumber);
-
-impl<'de> serde::Deserialize<'de> for PreviewNavStatusLoadFailedCode {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
-        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "PreviewNavStatusLoadFailedCode: expected an integer",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct PreviewNavStatusLoadFailedDownload {
-    #[serde(rename = "id")]
-    pub id: String,
-    #[serde(rename = "fileName")]
-    pub file_name: String,
+pub struct PreviewListResult {
+    #[serde(rename = "sessions")]
+    pub sessions: Vec<crate::generated::preview::PreviewSessionSnapshot>,
+    #[serde(rename = "serverEpoch")]
+    pub server_epoch: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "revision")]
+    pub revision: t3_contracts::base::NonNegativeInt,
 }
 
-impl<'de> serde::Deserialize<'de> for PreviewNavStatusLoadFailedDownload {
+impl<'de> serde::Deserialize<'de> for PreviewListResult {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
-        let id = generated_object_field!(&mut object, "id", required)?;
-        let file_name = generated_object_field!(&mut object, "fileName", required)?;
-        Ok(Self { id, file_name })
+
+        let sessions = generated_object_field!(&mut object, "sessions", required)?;
+        let server_epoch = generated_object_field!(&mut object, "serverEpoch", required)?;
+        let revision = generated_object_field!(&mut object, "revision", required)?;
+        Ok(Self {
+            sessions,
+            server_epoch,
+            revision,
+        })
     }
 }
 
@@ -790,19 +1142,19 @@ pub enum PreviewNavStatus {
     Idle {},
     Loading {
         url: crate::generated::preview::ConfiguredLocalServerUrlsItem,
-        title: crate::generated::preview::PreviewNavStatusLoadingTitle,
+        title: crate::generated::preview::PreviewEventFailedTitle,
     },
     Success {
         url: crate::generated::preview::ConfiguredLocalServerUrlsItem,
-        title: crate::generated::preview::PreviewNavStatusLoadingTitle,
+        title: crate::generated::preview::PreviewEventFailedTitle,
     },
     LoadFailed {
         url: crate::generated::preview::ConfiguredLocalServerUrlsItem,
-        title: crate::generated::preview::PreviewNavStatusLoadingTitle,
-        code: crate::generated::preview::PreviewNavStatusLoadFailedCode,
+        title: crate::generated::preview::PreviewEventFailedTitle,
+        code: crate::generated::preview::PreviewEventFailedCode,
         description: String,
         download: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::preview::PreviewNavStatusLoadFailedDownload,
+            crate::generated::preview::PreviewEventFailedDownload,
         >,
     },
 }
@@ -902,6 +1254,93 @@ impl serde::Serialize for PreviewNavStatus {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewOpenInput {
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "url")]
+    pub url: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::ConfiguredLocalServerUrlsItem,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "viewport")]
+    pub viewport: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewViewportSetting,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "profileId")]
+    pub profile_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::browser_profile::BrowserProfileId,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "runtime")]
+    pub runtime:
+        t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewRuntime>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "colorScheme")]
+    pub color_scheme: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewAppearancePreference,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "zoomFactor")]
+    pub zoom_factor: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewZoomFactor,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "reveal")]
+    pub reveal: t3_contracts::forward_compat::NullableOptional<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewOpenInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let url = generated_object_field!(&mut object, "url", nullable_optional)?;
+        let viewport = generated_object_field!(&mut object, "viewport", nullable_optional)?;
+        let profile_id = generated_object_field!(&mut object, "profileId", nullable_optional)?;
+        let runtime = generated_object_field!(&mut object, "runtime", nullable_optional)?;
+        let color_scheme = generated_object_field!(&mut object, "colorScheme", nullable_optional)?;
+        let zoom_factor = generated_object_field!(&mut object, "zoomFactor", nullable_optional)?;
+        let reveal = generated_object_field!(&mut object, "reveal", nullable_optional)?;
+        Ok(Self {
+            thread_id,
+            url,
+            viewport,
+            profile_id,
+            runtime,
+            color_scheme,
+            zoom_factor,
+            reveal,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 #[serde(transparent)]
 pub struct PreviewRenderedViewportSizeWidth(t3_contracts::js::JsNumber);
@@ -964,6 +1403,7 @@ impl<'de> serde::Deserialize<'de> for PreviewRenderedViewportSize {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let width = generated_object_field!(&mut object, "width", required)?;
         let height = generated_object_field!(&mut object, "height", required)?;
         Ok(Self { width, height })
@@ -1013,6 +1453,7 @@ impl<'de> serde::Deserialize<'de> for PreviewReportProfilesInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let profiles = generated_object_field!(&mut object, "profiles", required)?;
         let default_profile_id =
             generated_object_field!(&mut object, "defaultProfileId", required)?;
@@ -1046,6 +1487,7 @@ impl<'de> serde::Deserialize<'de> for PreviewReportStatusInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let nav_status = generated_object_field!(&mut object, "navStatus", required)?;
@@ -1057,6 +1499,34 @@ impl<'de> serde::Deserialize<'de> for PreviewReportStatusInput {
             nav_status,
             can_go_back,
             can_go_forward,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewResizeInput {
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "tabId")]
+    pub tab_id: crate::generated::preview::PreviewTabId,
+    #[serde(rename = "viewport")]
+    pub viewport: crate::generated::preview::PreviewViewportSetting,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewResizeInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+        let viewport = generated_object_field!(&mut object, "viewport", required)?;
+        Ok(Self {
+            thread_id,
+            tab_id,
+            viewport,
         })
     }
 }
@@ -1114,6 +1584,7 @@ impl<'de> serde::Deserialize<'de> for PreviewSessionLookupError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
@@ -1121,6 +1592,152 @@ impl<'de> serde::Deserialize<'de> for PreviewSessionLookupError {
             tag,
             thread_id,
             tab_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewSessionSnapshotRevealRequest {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "force")]
+    pub force: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewSessionSnapshotRevealRequest {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let force = generated_object_field!(&mut object, "force", required)?;
+        Ok(Self { id, force })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewSessionSnapshot {
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "tabId")]
+    pub tab_id: crate::generated::preview::PreviewTabId,
+    #[serde(rename = "navStatus")]
+    pub nav_status: crate::generated::preview::PreviewNavStatus,
+    #[serde(rename = "canGoBack")]
+    pub can_go_back: bool,
+    #[serde(rename = "canGoForward")]
+    pub can_go_forward: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "viewport")]
+    pub viewport: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewViewportSetting,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "colorScheme")]
+    pub color_scheme: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewAppearancePreference,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "zoomFactor")]
+    pub zoom_factor: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewZoomFactor,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "profileId")]
+    pub profile_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::browser_profile::BrowserProfileId,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "runtime")]
+    pub runtime:
+        t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewRuntime>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "headless")]
+    pub headless: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "automationOwner")]
+    pub automation_owner: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "reveal")]
+    pub reveal: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "revealRequest")]
+    pub reveal_request: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewSessionSnapshotRevealRequest,
+    >,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewSessionSnapshot {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+        let nav_status = generated_object_field!(&mut object, "navStatus", required)?;
+        let can_go_back = generated_object_field!(&mut object, "canGoBack", required)?;
+        let can_go_forward = generated_object_field!(&mut object, "canGoForward", required)?;
+        let viewport = generated_object_field!(&mut object, "viewport", nullable_optional)?;
+        let color_scheme = generated_object_field!(&mut object, "colorScheme", nullable_optional)?;
+        let zoom_factor = generated_object_field!(&mut object, "zoomFactor", nullable_optional)?;
+        let profile_id = generated_object_field!(&mut object, "profileId", nullable_optional)?;
+        let runtime = generated_object_field!(&mut object, "runtime", nullable_optional)?;
+        let headless = generated_object_field!(&mut object, "headless", nullable_optional)?;
+        let automation_owner =
+            generated_object_field!(&mut object, "automationOwner", nullable_optional)?;
+        let reveal = generated_object_field!(&mut object, "reveal", nullable_optional)?;
+        let reveal_request =
+            generated_object_field!(&mut object, "revealRequest", nullable_optional)?;
+        let updated_at = generated_object_field!(&mut object, "updatedAt", required)?;
+        Ok(Self {
+            thread_id,
+            tab_id,
+            nav_status,
+            can_go_back,
+            can_go_forward,
+            viewport,
+            color_scheme,
+            zoom_factor,
+            profile_id,
+            runtime,
+            headless,
+            automation_owner,
+            reveal,
+            reveal_request,
+            updated_at,
         })
     }
 }
@@ -1186,6 +1803,7 @@ impl<'de> serde::Deserialize<'de> for PreviewStopLocalServerError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -1207,6 +1825,7 @@ impl<'de> serde::Deserialize<'de> for PreviewStopLocalServerInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pid = generated_object_field!(&mut object, "pid", required)?;
         let port = generated_object_field!(&mut object, "port", required)?;
         Ok(Self { pid, port })
@@ -1235,6 +1854,7 @@ impl<'de> serde::Deserialize<'de> for PreviewStreamHostSetup {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let need = generated_object_field!(&mut object, "need", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         Ok(Self { need, command })
@@ -1302,6 +1922,235 @@ pub enum PreviewViewportPresetId {
     NestHub,
     #[serde(rename = "nest-hub-max")]
     NestHubMax,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PreviewViewportSettingFreeformWidth(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for PreviewViewportSettingFreeformWidth {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewViewportSettingFreeformWidth: expected an integer",
+            ));
+        }
+        if !(value.0 >= 240_f64 && value.0 <= 3840_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewViewportSettingFreeformWidth: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PreviewViewportSettingPresetPresetId {
+    #[serde(rename = "iphone-se")]
+    IphoneSe,
+    #[serde(rename = "iphone-xr")]
+    IphoneXr,
+    #[serde(rename = "iphone-12-pro")]
+    Iphone12Pro,
+    #[serde(rename = "iphone-14-pro-max")]
+    Iphone14ProMax,
+    #[serde(rename = "pixel-7")]
+    Pixel7,
+    #[serde(rename = "samsung-galaxy-s8-plus")]
+    SamsungGalaxyS8Plus,
+    #[serde(rename = "samsung-galaxy-s20-ultra")]
+    SamsungGalaxyS20Ultra,
+    #[serde(rename = "ipad-mini")]
+    IpadMini,
+    #[serde(rename = "ipad-air")]
+    IpadAir,
+    #[serde(rename = "ipad-pro")]
+    IpadPro,
+    #[serde(rename = "surface-pro-7")]
+    SurfacePro7,
+    #[serde(rename = "surface-duo")]
+    SurfaceDuo,
+    #[serde(rename = "galaxy-z-fold-5")]
+    GalaxyZFold5,
+    #[serde(rename = "asus-zenbook-fold")]
+    AsusZenbookFold,
+    #[serde(rename = "samsung-galaxy-a51-71")]
+    SamsungGalaxyA5171,
+    #[serde(rename = "nest-hub")]
+    NestHub,
+    #[serde(rename = "nest-hub-max")]
+    NestHubMax,
+    #[serde(rename = "desktop-1920x1080")]
+    Desktop1920x1080,
+    #[serde(rename = "desktop-1440x900")]
+    Desktop1440x900,
+    #[serde(rename = "laptop-1366x768")]
+    Laptop1366x768,
+    #[serde(rename = "laptop-1280x800")]
+    Laptop1280x800,
+    #[serde(rename = "ipad-pro-11")]
+    IpadPro11,
+    #[serde(rename = "iphone-15-pro")]
+    Iphone15Pro,
+    #[serde(rename = "pixel-8")]
+    Pixel8,
+    #[serde(rename = "galaxy-s24")]
+    GalaxyS24,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PreviewViewportSetting {
+    Fill {},
+    Freeform {
+        width: crate::generated::preview::PreviewViewportSettingFreeformWidth,
+        height: crate::generated::preview::PreviewViewportSettingFreeformWidth,
+    },
+    Preset {
+        width: crate::generated::preview::PreviewViewportSettingFreeformWidth,
+        height: crate::generated::preview::PreviewViewportSettingFreeformWidth,
+        preset_id: crate::generated::preview::PreviewViewportSettingPresetPresetId,
+    },
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewViewportSetting {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("_tag") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `_tag`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `_tag`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "fill" => Ok(Self::Fill {}),
+            "freeform" => {
+                if !(match (
+                    object.get("width").and_then(serde_json::Value::as_f64),
+                    object.get("height").and_then(serde_json::Value::as_f64),
+                ) {
+                    (Some(width), Some(height)) => width * height <= 8_294_400.0,
+                    _ => true,
+                }) {
+                    return Err(<D::Error as serde::de::Error>::custom(
+                        "PreviewViewportSettingFreeform: viewport area too large",
+                    ));
+                }
+                let width = generated_object_field!(&mut object, "width", required)?;
+                let height = generated_object_field!(&mut object, "height", required)?;
+                Ok(Self::Freeform { width, height })
+            }
+            "preset" => {
+                if !(match (
+                    object.get("width").and_then(serde_json::Value::as_f64),
+                    object.get("height").and_then(serde_json::Value::as_f64),
+                ) {
+                    (Some(width), Some(height)) => width * height <= 8_294_400.0,
+                    _ => true,
+                }) {
+                    return Err(<D::Error as serde::de::Error>::custom(
+                        "PreviewViewportSettingPreset: viewport area too large",
+                    ));
+                }
+                let width = generated_object_field!(&mut object, "width", required)?;
+                let height = generated_object_field!(&mut object, "height", required)?;
+                let preset_id = generated_object_field!(&mut object, "presetId", required)?;
+                Ok(Self::Preset {
+                    width,
+                    height,
+                    preset_id,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `_tag` variant: {}",
+                tag
+            ))),
+        }
+    }
+}
+
+impl serde::Serialize for PreviewViewportSetting {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap as _;
+        let mut object = serializer.serialize_map(None)?;
+        match self {
+            Self::Fill {} => {
+                object.serialize_entry("_tag", "fill")?;
+            }
+            Self::Freeform { width, height } => {
+                object.serialize_entry("_tag", "freeform")?;
+                object.serialize_entry("width", width)?;
+                object.serialize_entry("height", height)?;
+            }
+            Self::Preset {
+                width,
+                height,
+                preset_id,
+            } => {
+                object.serialize_entry("_tag", "preset")?;
+                object.serialize_entry("width", width)?;
+                object.serialize_entry("height", height)?;
+                object.serialize_entry("presetId", preset_id)?;
+            }
+        }
+        object.end()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewViewportSize {
+    #[serde(rename = "width")]
+    pub width: crate::generated::preview::PreviewViewportSettingFreeformWidth,
+    #[serde(rename = "height")]
+    pub height: crate::generated::preview::PreviewViewportSettingFreeformWidth,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewViewportSize {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let width = generated_object_field!(&mut object, "width", required)?;
+        let height = generated_object_field!(&mut object, "height", required)?;
+        let value = Self { width, height };
+        let serde_json::Value::Object(object) =
+            serde_json::to_value(&value).map_err(<D::Error as serde::de::Error>::custom)?
+        else {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewViewportSize: expected an object",
+            ));
+        };
+        if !(match (
+            object.get("width").and_then(serde_json::Value::as_f64),
+            object.get("height").and_then(serde_json::Value::as_f64),
+        ) {
+            (Some(width), Some(height)) => width * height <= 8_294_400.0,
+            _ => true,
+        }) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewViewportSize: viewport area too large",
+            ));
+        }
+        Ok(value)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

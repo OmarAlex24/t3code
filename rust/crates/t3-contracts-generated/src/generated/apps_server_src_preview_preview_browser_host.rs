@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for PreviewBrowserLibrariesError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let setup_command = generated_object_field!(&mut object, "setupCommand", required)?;
         let libraries = generated_object_field!(&mut object, "libraries", required)?;
@@ -98,6 +99,7 @@ impl<'de> serde::Deserialize<'de> for PreviewBrowserRootError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -146,6 +148,7 @@ impl<'de> serde::Deserialize<'de> for PreviewBrowserSandboxError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let setup_command = generated_object_field!(&mut object, "setupCommand", required)?;
         Ok(Self { tag, setup_command })

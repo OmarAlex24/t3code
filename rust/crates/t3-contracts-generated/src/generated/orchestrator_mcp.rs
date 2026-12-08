@@ -26,6 +26,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpCapabilitiesResultFeatures 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let app_owned_subagents =
             generated_object_field!(&mut object, "appOwnedSubagents", required)?;
         let async_polling = generated_object_field!(&mut object, "asyncPolling", required)?;
@@ -86,6 +87,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpCapabilitiesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let parent_thread_id = generated_object_field!(&mut object, "parentThreadId", required)?;
         let inherited_provider_instance_id =
             generated_object_field!(&mut object, "inheritedProviderInstanceId", required)?;
@@ -106,6 +108,31 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpCapabilitiesResult {
             providers,
             features,
         })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpClientRequestId(String);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpClientRequestId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpClientRequestId: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 256) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpClientRequestId: length above 256",
+            ));
+        }
+        Ok(Self(value))
     }
 }
 
@@ -142,6 +169,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpCreatedThread {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let link = generated_object_field!(&mut object, "link", nullable_optional)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
@@ -312,6 +340,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpCreateThreadsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let threads = generated_object_field!(&mut object, "threads", required)?;
         Ok(Self { threads })
     }
@@ -353,6 +382,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpDelegateTaskResultRemoteChi
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -412,6 +442,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpDelegateTaskResultPendingAp
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
@@ -519,6 +550,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpDelegateTaskResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let task_id = generated_object_field!(&mut object, "taskId", required)?;
         let child_thread_id = generated_object_field!(&mut object, "childThreadId", required)?;
         let remote_child = generated_object_field!(&mut object, "remoteChild", nullable_optional)?;
@@ -596,6 +628,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpDeleteScheduledTaskResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let scheduled_task_id = generated_object_field!(&mut object, "scheduledTaskId", required)?;
         let deleted = generated_object_field!(&mut object, "deleted", required)?;
         Ok(Self {
@@ -638,6 +671,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpEnvironmentLink {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -651,6 +685,80 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpEnvironmentLink {
             access,
             expires_at,
             last_error,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestratorMcpEnvironmentLinkInput {
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "environmentId")]
+    pub environment_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "url")]
+    pub url:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "hint")]
+    pub hint:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "reason")]
+    pub reason:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "requestedAccess")]
+    pub requested_access:
+        t3_contracts::forward_compat::NullableOptional<crate::generated::auth::AuthMcpClientAccess>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "clientRequestId")]
+    pub client_request_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestrator_mcp::OrchestratorMcpClientRequestId,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpEnvironmentLinkInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let environment_id =
+            generated_object_field!(&mut object, "environmentId", nullable_optional)?;
+        let url = generated_object_field!(&mut object, "url", nullable_optional)?;
+        let hint = generated_object_field!(&mut object, "hint", nullable_optional)?;
+        let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
+        let requested_access =
+            generated_object_field!(&mut object, "requestedAccess", nullable_optional)?;
+        let client_request_id =
+            generated_object_field!(&mut object, "clientRequestId", nullable_optional)?;
+        Ok(Self {
+            environment_id,
+            url,
+            hint,
+            reason,
+            requested_access,
+            client_request_id,
         })
     }
 }
@@ -671,6 +779,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpEnvironmentLinksResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let links = generated_object_field!(&mut object, "links", required)?;
         let not_listed = generated_object_field!(&mut object, "notListed", required)?;
@@ -698,6 +807,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpEnvironmentUnlinkResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let removed = generated_object_field!(&mut object, "removed", required)?;
         let ended_there = generated_object_field!(&mut object, "endedThere", required)?;
@@ -790,6 +900,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpFailure {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -841,6 +952,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpImportedMessage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let role = generated_object_field!(&mut object, "role", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
         let created_at = generated_object_field!(&mut object, "createdAt", required)?;
@@ -936,6 +1048,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpModelOption {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let values = generated_object_field!(&mut object, "values", required)?;
         let default = generated_object_field!(&mut object, "default", nullable_optional)?;
@@ -1010,6 +1123,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpProviderCapabilityModelsIte
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", nullable_optional)?;
         let options = generated_object_field!(&mut object, "options", nullable_optional)?;
@@ -1064,6 +1178,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpProviderCapability {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider_instance_id =
             generated_object_field!(&mut object, "providerInstanceId", required)?;
         let driver_kind = generated_object_field!(&mut object, "driverKind", required)?;
@@ -1150,6 +1265,67 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpRuntimeMode {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpTaskCancelInputReason(String);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpTaskCancelInputReason {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 2000) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpTaskCancelInputReason: length above 2000",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestratorMcpTaskCancelInput {
+    #[serde(rename = "taskId")]
+    pub task_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "reason")]
+    pub reason: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestrator_mcp::OrchestratorMcpTaskCancelInputReason,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "clientRequestId")]
+    pub client_request_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestrator_mcp::OrchestratorMcpClientRequestId,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpTaskCancelInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let task_id = generated_object_field!(&mut object, "taskId", required)?;
+        let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
+        let client_request_id =
+            generated_object_field!(&mut object, "clientRequestId", nullable_optional)?;
+        Ok(Self {
+            task_id,
+            reason,
+            client_request_id,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum OrchestratorMcpTaskCancelResultStatus {
     #[serde(rename = "cancel_requested")]
@@ -1178,6 +1354,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpTaskCancelResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let task_id = generated_object_field!(&mut object, "taskId", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         Ok(Self { task_id, status })
@@ -1212,6 +1389,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpTaskStatusInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let task_id = generated_object_field!(&mut object, "taskId", required)?;
         Ok(Self { task_id })
     }
@@ -1306,6 +1484,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadBackgroundTask {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let task_id = generated_object_field!(&mut object, "taskId", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let description = generated_object_field!(&mut object, "description", nullable_optional)?;
@@ -1474,6 +1653,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadDetail {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -1614,6 +1794,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadHandoffResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -1623,6 +1804,462 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadHandoffResult {
             environment_id,
             label,
             message,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpThreadImportInputSourceHandoffId(String);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputSourceHandoffId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputSourceHandoffId: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputSourceHandoffId: length above 128",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestratorMcpThreadImportInputSource {
+    #[serde(rename = "environmentId")]
+    pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "handoffId")]
+    pub handoff_id:
+        crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputSourceHandoffId,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputSource {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let handoff_id = generated_object_field!(&mut object, "handoffId", required)?;
+        Ok(Self {
+            environment_id,
+            thread_id,
+            handoff_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpThreadImportInputTitle(String);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputTitle {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputTitle: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 512) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputTitle: length above 512",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpThreadImportInputModelSelectionOptionsOrchestratorMcpThreadImportInputModelSelectionOptionsMember2(
+    Vec<crate::generated::model::ProviderOptionSelection>,
+);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputModelSelectionOptionsOrchestratorMcpThreadImportInputModelSelectionOptionsMember2 {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+match raw {
+serde_json::Value::Array(values) => serde_json::from_value::<Vec<crate::generated::model::ProviderOptionSelection>>(serde_json::Value::Array(values))
+.map(Self)
+.map_err(<D::Error as serde::de::Error>::custom),
+serde_json::Value::Object(object) => {
+let object = serde_json::from_value::<t3_contracts::forward_compat::JsRecord<serde_json::Value>>(serde_json::Value::Object(object))
+.map_err(<D::Error as serde::de::Error>::custom)?;
+let mut entries = Vec::new();
+for (raw_key, raw_value) in object.entries() {
+let id = t3_contracts::js::js_trim(raw_key).to_string();
+if id.is_empty() {
+continue;
+}
+let value = match raw_value {
+serde_json::Value::String(value) => {
+let trimmed = t3_contracts::js::js_trim(value).to_string();
+if trimmed.is_empty() {
+continue;
+}
+serde_json::Value::String(trimmed)
+}
+serde_json::Value::Bool(value) => serde_json::Value::Bool(*value),
+_ => continue,
+};
+let item = serde_json::from_value::<crate::generated::model::ProviderOptionSelection>(serde_json::json!({ "id": id, "value": value }))
+.map_err(<D::Error as serde::de::Error>::custom)?;
+entries.push(item);
+}
+Ok(Self(entries))
+}
+_ => Err(<D::Error as serde::de::Error>::custom("expected an array or legacy options object")),
+}
+}
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum OrchestratorMcpThreadImportInputModelSelectionOptions {
+    OrchestratorMcpThreadImportInputModelSelectionOptionsMember1(Vec<crate::generated::model::ProviderOptionSelection>),
+OrchestratorMcpThreadImportInputModelSelectionOptionsMember2(crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputModelSelectionOptionsOrchestratorMcpThreadImportInputModelSelectionOptionsMember2),
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputModelSelectionOptions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            Vec<crate::generated::model::ProviderOptionSelection>,
+        >(raw.clone())
+        {
+            return Ok(Self::OrchestratorMcpThreadImportInputModelSelectionOptionsMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputModelSelectionOptionsOrchestratorMcpThreadImportInputModelSelectionOptionsMember2>(raw.clone()) {
+return Ok(Self::OrchestratorMcpThreadImportInputModelSelectionOptionsMember2(value));
+}
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestratorMcpThreadImportInputModelSelection {
+    #[serde(rename = "instanceId")]
+    pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "model")]
+    pub model: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "options")]
+    pub options: Option<
+        crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputModelSelectionOptions,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputModelSelection {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let instance_id_raw = match object.remove("instanceId") {
+            Some(value) => Some(value),
+            None => object
+                .get("provider")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .map(serde_json::Value::String),
+        }
+        .ok_or_else(|| <D::Error as serde::de::Error>::custom("missing field `instanceId`"))?;
+        let instance_id = serde_json::from_value::<
+            crate::generated::provider_instance::ProviderDriverKind,
+        >(instance_id_raw)
+        .map_err(<D::Error as serde::de::Error>::custom)?;
+        let model = generated_object_field!(&mut object, "model", required)?;
+        let options = match object.remove("options") {
+None | Some(serde_json::Value::Null) => None,
+Some(value) => serde_json::from_value::<Option<crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputModelSelectionOptions>>(value).map_err(<D::Error as serde::de::Error>::custom)?,
+};
+        Ok(Self {
+            instance_id,
+            model,
+            options,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpThreadImportInputBundleAttachmentId(String);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputBundleAttachmentId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputBundleAttachmentId: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 256) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputBundleAttachmentId: length above 256",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpThreadImportInputBundleTip(String);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputBundleTip {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputBundleTip: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputBundleTip: length above 64",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpThreadImportInputBundleSnapshot(String);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputBundleSnapshot {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputBundleSnapshot: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputBundleSnapshot: length above 64",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestratorMcpThreadImportInputBundle {
+    #[serde(rename = "attachmentId")]
+    pub attachment_id:
+        crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputBundleAttachmentId,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "branch")]
+    pub branch: Option<t3_contracts::base::GitRefName>,
+    #[serde(rename = "tip")]
+    pub tip: crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputBundleTip,
+    #[serde(rename = "snapshot")]
+    pub snapshot:
+        crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputBundleSnapshot,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputBundle {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let attachment_id = generated_object_field!(&mut object, "attachmentId", required)?;
+        let branch = generated_object_field!(&mut object, "branch", required)?;
+        let tip = generated_object_field!(&mut object, "tip", required)?;
+        let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
+        Ok(Self {
+            attachment_id,
+            branch,
+            tip,
+            snapshot,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpThreadImportInputMessages(
+    Vec<crate::generated::orchestrator_mcp::OrchestratorMcpImportedMessage>,
+);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputMessages {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::orchestrator_mcp::OrchestratorMcpImportedMessage> as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 2000) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputMessages: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestratorMcpThreadImportInputContinuationPrompt(String);
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInputContinuationPrompt {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputContinuationPrompt: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 120000) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "OrchestratorMcpThreadImportInputContinuationPrompt: length above 120000",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrchestratorMcpThreadImportInput {
+    #[serde(rename = "source")]
+    pub source: crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputSource,
+    #[serde(rename = "projectId")]
+    pub project_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "title")]
+    pub title: crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputTitle,
+    #[serde(rename = "modelSelection")]
+    pub model_selection:
+        crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputModelSelection,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "runtimeMode")]
+    pub runtime_mode: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_policy::RuntimeMode,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "interactionMode")]
+    pub interaction_mode: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_policy::ProviderInteractionMode,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "worktreePath")]
+    pub worktree_path:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "branch")]
+    pub branch: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::GitRefName>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "bundle")]
+    pub bundle: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputBundle,
+    >,
+    #[serde(rename = "messages")]
+    pub messages: crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputMessages,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "continuationPrompt")]
+    pub continuation_prompt: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::orchestrator_mcp::OrchestratorMcpThreadImportInputContinuationPrompt,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let source = generated_object_field!(&mut object, "source", required)?;
+        let project_id = generated_object_field!(&mut object, "projectId", required)?;
+        let title = generated_object_field!(&mut object, "title", required)?;
+        let model_selection = generated_object_field!(&mut object, "modelSelection", required)?;
+        let runtime_mode = generated_object_field!(&mut object, "runtimeMode", nullable_optional)?;
+        let interaction_mode =
+            generated_object_field!(&mut object, "interactionMode", nullable_optional)?;
+        let worktree_path =
+            generated_object_field!(&mut object, "worktreePath", nullable_optional)?;
+        let branch = generated_object_field!(&mut object, "branch", nullable_optional)?;
+        let bundle = generated_object_field!(&mut object, "bundle", nullable_optional)?;
+        let messages = generated_object_field!(&mut object, "messages", required)?;
+        let continuation_prompt =
+            generated_object_field!(&mut object, "continuationPrompt", nullable_optional)?;
+        Ok(Self {
+            source,
+            project_id,
+            title,
+            model_selection,
+            runtime_mode,
+            interaction_mode,
+            worktree_path,
+            branch,
+            bundle,
+            messages,
+            continuation_prompt,
         })
     }
 }
@@ -1646,6 +2283,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadImportResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let created = generated_object_field!(&mut object, "created", required)?;
@@ -1778,6 +2416,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadInterruptResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -1913,6 +2552,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadListItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -2008,6 +2648,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadListResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let current_thread_id = generated_object_field!(&mut object, "currentThreadId", required)?;
         let threads = generated_object_field!(&mut object, "threads", required)?;
@@ -2051,6 +2692,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadPullRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -2110,6 +2752,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadReadResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread = generated_object_field!(&mut object, "thread", required)?;
         let recent_runs = generated_object_field!(&mut object, "recentRuns", required)?;
         let items = generated_object_field!(&mut object, "items", required)?;
@@ -2166,6 +2809,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadRun {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let ordinal = generated_object_field!(&mut object, "ordinal", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -2236,6 +2880,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadSendResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let link = generated_object_field!(&mut object, "link", nullable_optional)?;
         let message_id = generated_object_field!(&mut object, "messageId", required)?;
@@ -2396,6 +3041,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadTimelineItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let position = generated_object_field!(&mut object, "position", required)?;
         let visibility = generated_object_field!(&mut object, "visibility", required)?;
         let source_thread_id = generated_object_field!(&mut object, "sourceThreadId", required)?;
@@ -2451,6 +3097,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadWaitResultResultRun {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         Ok(Self { run_id, status })
@@ -2496,6 +3143,7 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadWaitResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;

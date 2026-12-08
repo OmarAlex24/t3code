@@ -46,6 +46,7 @@ impl<'de> serde::Deserialize<'de> for EventStoreAppendEventsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let event_count = generated_object_field!(&mut object, "eventCount", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -107,6 +108,7 @@ impl<'de> serde::Deserialize<'de> for EventStoreReadEventsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let after_sequence =
             generated_object_field!(&mut object, "afterSequence", nullable_optional)?;

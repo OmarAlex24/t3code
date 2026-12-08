@@ -60,6 +60,7 @@ impl<'de> serde::Deserialize<'de> for ServerEnvironmentIdPersistenceError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id_path =

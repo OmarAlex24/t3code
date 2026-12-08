@@ -18,6 +18,7 @@ impl<'de> serde::Deserialize<'de> for ReviewBranchCommitsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let base_ref = generated_object_field!(&mut object, "baseRef", nullable_optional)?;
         Ok(Self { cwd, base_ref })
@@ -40,6 +41,7 @@ impl<'de> serde::Deserialize<'de> for ReviewBranchCommitsResultCommitsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let sha = generated_object_field!(&mut object, "sha", required)?;
         let subject = generated_object_field!(&mut object, "subject", required)?;
         let committed_at = generated_object_field!(&mut object, "committedAt", required)?;
@@ -65,6 +67,7 @@ impl<'de> serde::Deserialize<'de> for ReviewBranchCommitsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let commits = generated_object_field!(&mut object, "commits", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         Ok(Self { commits, truncated })
@@ -131,6 +134,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffFileContentsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let source_kind = generated_object_field!(&mut object, "sourceKind", required)?;
         let change_type = generated_object_field!(&mut object, "changeType", required)?;
@@ -164,6 +168,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffFileContentsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let old_contents = generated_object_field!(&mut object, "oldContents", required)?;
         let new_contents = generated_object_field!(&mut object, "newContents", required)?;
         Ok(Self {
@@ -213,6 +218,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffFileStat {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let previous_path = generated_object_field!(&mut object, "previousPath", required)?;
         let change_type = generated_object_field!(&mut object, "changeType", optional_key)?;
@@ -228,6 +234,33 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffFileStat {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ReviewDiffPreviewError {
+    ReviewDiffPreviewErrorMember1(crate::generated::vcs::VcsError),
+    ReviewDiffPreviewErrorMember2(crate::generated::git::GitCommandError),
+}
+
+impl<'de> serde::Deserialize<'de> for ReviewDiffPreviewError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::vcs::VcsError>(raw.clone()) {
+            return Ok(Self::ReviewDiffPreviewErrorMember1(value));
+        }
+        if let Ok(value) =
+            serde_json::from_value::<crate::generated::git::GitCommandError>(raw.clone())
+        {
+            return Ok(Self::ReviewDiffPreviewErrorMember2(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct ReviewDiffPreviewInputMergeBase(String);
@@ -239,7 +272,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffPreviewInputMergeBase {
     {
         let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
         let value = raw;
-        if !(crate::generated::generated_pattern_20(&value)) {
+        if !(crate::generated::generated_pattern_27(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ReviewDiffPreviewInputMergeBase: pattern mismatch",
             ));
@@ -290,6 +323,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffPreviewInputFile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let previous_path = generated_object_field!(&mut object, "previousPath", required)?;
         let source_kind = generated_object_field!(&mut object, "sourceKind", required)?;
@@ -377,6 +411,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffPreviewInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let base_ref = generated_object_field!(&mut object, "baseRef", nullable_optional)?;
         let merge_base = generated_object_field!(&mut object, "mergeBase", optional_key)?;
@@ -434,6 +469,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffPreviewResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let generated_at = generated_object_field!(&mut object, "generatedAt", required)?;
         let sources = generated_object_field!(&mut object, "sources", required)?;
@@ -526,6 +562,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDiffPreviewSource {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;

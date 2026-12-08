@@ -33,6 +33,7 @@ impl<'de> serde::Deserialize<'de> for ThreadSearchScope {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_ids_by_environment =
             generated_object_field!(&mut object, "projectIdsByEnvironment", optional_key)?;
         let environment_labels =

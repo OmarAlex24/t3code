@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeCliFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -95,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeCliMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { tag, host })
@@ -148,6 +150,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeCliTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
@@ -204,6 +207,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeNotSignedInError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { tag, host })

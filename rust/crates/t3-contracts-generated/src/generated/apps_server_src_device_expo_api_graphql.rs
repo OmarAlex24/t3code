@@ -15,6 +15,7 @@ impl<'de> serde::Deserialize<'de> for Account {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let apps_paginated = generated_object_field!(&mut object, "appsPaginated", required)?;
         Ok(Self {
@@ -36,6 +37,7 @@ impl<'de> serde::Deserialize<'de> for AccountAppsConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let edges = generated_object_field!(&mut object, "edges", required)?;
         Ok(Self { edges })
     }
@@ -53,6 +55,7 @@ impl<'de> serde::Deserialize<'de> for AccountAppsEdge {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let node = generated_object_field!(&mut object, "node", required)?;
         Ok(Self { node })
     }
@@ -92,6 +95,7 @@ impl<'de> serde::Deserialize<'de> for ActorOther {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let accounts = generated_object_field!(&mut object, "accounts", required)?;
         Ok(Self { typename, accounts })
@@ -149,6 +153,7 @@ impl<'de> serde::Deserialize<'de> for AgentDeviceRunSessionRemoteConfig {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let agent_device_remote_session_url =
             generated_object_field!(&mut object, "agentDeviceRemoteSessionUrl", required)?;
@@ -178,6 +183,7 @@ impl<'de> serde::Deserialize<'de> for AppDeviceRunSessionEdge {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let node = generated_object_field!(&mut object, "node", required)?;
         Ok(Self { node })
     }
@@ -196,6 +202,7 @@ impl<'de> serde::Deserialize<'de> for AppDeviceRunSessionsConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let edges = generated_object_field!(&mut object, "edges", required)?;
         Ok(Self { edges })
     }
@@ -213,6 +220,7 @@ impl<'de> serde::Deserialize<'de> for AppQuery {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let by_id = generated_object_field!(&mut object, "byId", required)?;
         Ok(Self { by_id })
     }
@@ -231,6 +239,7 @@ impl<'de> serde::Deserialize<'de> for ByIdApp {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device_run_sessions_paginated =
             generated_object_field!(&mut object, "deviceRunSessionsPaginated", required)?;
         Ok(Self {
@@ -300,6 +309,7 @@ impl<'de> serde::Deserialize<'de> for ByIdDeviceRunSession {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let remote_config = generated_object_field!(&mut object, "remoteConfig", required)?;
@@ -323,6 +333,7 @@ impl<'de> serde::Deserialize<'de> for CreateDeviceRunSessionDeviceRunSession {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         Ok(Self { id })
     }
@@ -340,6 +351,7 @@ impl<'de> serde::Deserialize<'de> for DeviceRunSessionQuery {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let by_id = generated_object_field!(&mut object, "byId", required)?;
         Ok(Self { by_id })
     }
@@ -377,6 +389,7 @@ impl<'de> serde::Deserialize<'de> for DeviceRunSessionRemoteConfigOther {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         Ok(Self { typename })
     }
@@ -412,6 +425,7 @@ impl<'de> serde::Deserialize<'de> for EnsureDeviceRunSessionStoppedDeviceRunSess
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         Ok(Self { id, status })
@@ -432,6 +446,7 @@ impl<'de> serde::Deserialize<'de> for NodeApp {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let full_name = generated_object_field!(&mut object, "fullName", required)?;
         Ok(Self { id, full_name })
@@ -472,6 +487,7 @@ impl<'de> serde::Deserialize<'de> for NodeDeviceRunSession {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
@@ -525,6 +541,7 @@ impl<'de> serde::Deserialize<'de> for Robot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let first_name = generated_object_field!(&mut object, "firstName", required)?;
         let accounts = generated_object_field!(&mut object, "accounts", required)?;
@@ -581,6 +598,7 @@ impl<'de> serde::Deserialize<'de> for SSOUser {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let username = generated_object_field!(&mut object, "username", required)?;
         let accounts = generated_object_field!(&mut object, "accounts", required)?;
@@ -606,6 +624,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let create_device_run_session =
             generated_object_field!(&mut object, "createDeviceRunSession", required)?;
         Ok(Self {
@@ -628,6 +647,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ensure_device_run_session_stopped =
             generated_object_field!(&mut object, "ensureDeviceRunSessionStopped", required)?;
         Ok(Self {
@@ -681,6 +701,7 @@ impl<'de> serde::Deserialize<'de> for User {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let username = generated_object_field!(&mut object, "username", required)?;
         let accounts = generated_object_field!(&mut object, "accounts", required)?;

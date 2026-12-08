@@ -21,7 +21,7 @@ impl<'de> serde::Deserialize<'de> for ChatAttachmentId {
                 "ChatAttachmentId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_5(&value)) {
+        if !(crate::generated::generated_pattern_7(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ChatAttachmentId: pattern mismatch",
             ));
@@ -171,6 +171,7 @@ impl<'de> serde::Deserialize<'de> for ChatFileAttachment {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
@@ -229,6 +230,7 @@ impl<'de> serde::Deserialize<'de> for PastedTextAttachmentSource {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -283,6 +285,7 @@ impl<'de> serde::Deserialize<'de> for PersistChatAttachmentsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -412,6 +415,7 @@ impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeBounds {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let x = generated_object_field!(&mut object, "x", required)?;
         let y = generated_object_field!(&mut object, "y", required)?;
         let width = generated_object_field!(&mut object, "width", required)?;
@@ -501,6 +505,7 @@ impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNodeState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let active = generated_object_field!(&mut object, "active", nullable_optional)?;
         let busy = generated_object_field!(&mut object, "busy", nullable_optional)?;
         let checked = generated_object_field!(&mut object, "checked", nullable_optional)?;
@@ -644,6 +649,7 @@ impl<'de> serde::Deserialize<'de> for SnapShotAccessibilityNode {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let role = generated_object_field!(&mut object, "role", required)?;
         let name = generated_object_field!(&mut object, "name", optional_key)?;
         let value = generated_object_field!(&mut object, "value", optional_key)?;

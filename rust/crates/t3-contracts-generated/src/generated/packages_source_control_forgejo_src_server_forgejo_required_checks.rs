@@ -18,6 +18,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoBranchStatusChecks {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enable_status_check =
             generated_object_field!(&mut object, "enable_status_check", nullable_optional)?;
         let status_check_contexts =

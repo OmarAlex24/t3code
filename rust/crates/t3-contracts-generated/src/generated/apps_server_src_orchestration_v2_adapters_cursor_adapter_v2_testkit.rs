@@ -109,6 +109,7 @@ impl<'de> serde::Deserialize<'de> for CursorReplayExhaustedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -171,6 +172,7 @@ impl<'de> serde::Deserialize<'de> for CursorReplayFrameMismatchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -233,6 +235,7 @@ impl<'de> serde::Deserialize<'de> for CursorReplayIncompleteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -293,6 +296,7 @@ impl<'de> serde::Deserialize<'de> for CursorReplayRuntimeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -358,6 +362,7 @@ impl<'de> serde::Deserialize<'de> for CursorReplayTranscriptDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", nullable_optional)?;
         let protocol = generated_object_field!(&mut object, "protocol", nullable_optional)?;

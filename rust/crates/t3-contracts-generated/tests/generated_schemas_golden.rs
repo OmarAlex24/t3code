@@ -52,6 +52,1094 @@ where
 }
 
 #[test]
+fn generated_apps_desktop_src_app_chromium_local_storage_chromium_local_storage_read_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_chromium_local_storage::ChromiumLocalStorageReadError>("apps/desktop/src/app/chromiumLocalStorage.ts#ChromiumLocalStorageReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_app_desktop_backend_port_unavailable_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_app::DesktopBackendPortUnavailableError>("apps/desktop/src/app/DesktopApp.ts#DesktopBackendPortUnavailableError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_app_desktop_development_backend_port_required_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_app::DesktopDevelopmentBackendPortRequiredError>("apps/desktop/src/app/DesktopApp.ts#DesktopDevelopmentBackendPortRequiredError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_app_activation_desktop_app_activation_start_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_app_activation::DesktopAppActivationStartError>("apps/desktop/src/app/DesktopAppActivation.ts#DesktopAppActivationStartError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_assets_desktop_asset_probe_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_assets::DesktopAssetProbeError>("apps/desktop/src/app/DesktopAssets.ts#DesktopAssetProbeError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_clerk_desktop_clerk_bridge_cleanup_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_clerk::DesktopClerkBridgeCleanupError>("apps/desktop/src/app/DesktopClerk.ts#DesktopClerkBridgeCleanupError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_clerk_desktop_clerk_bridge_initialization_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_clerk::DesktopClerkBridgeInitializationError>("apps/desktop/src/app/DesktopClerk.ts#DesktopClerkBridgeInitializationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_cli_command_desktop_cli_command_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_cli_command::DesktopCliCommandError>("apps/desktop/src/app/DesktopCliCommand.ts#DesktopCliCommandError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_connection_catalog_store_desktop_connection_catalog_store_decode_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_connection_catalog_store::DesktopConnectionCatalogStoreDecodeError>("apps/desktop/src/app/DesktopConnectionCatalogStore.ts#DesktopConnectionCatalogStoreDecodeError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_connection_catalog_store_desktop_connection_catalog_store_document_decode_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_connection_catalog_store::DesktopConnectionCatalogStoreDocumentDecodeError>("apps/desktop/src/app/DesktopConnectionCatalogStore.ts#DesktopConnectionCatalogStoreDocumentDecodeError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_connection_catalog_store_desktop_connection_catalog_store_migration_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_connection_catalog_store::DesktopConnectionCatalogStoreMigrationError>("apps/desktop/src/app/DesktopConnectionCatalogStore.ts#DesktopConnectionCatalogStoreMigrationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_connection_catalog_store_desktop_connection_catalog_store_protection_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_connection_catalog_store::DesktopConnectionCatalogStoreProtectionError>("apps/desktop/src/app/DesktopConnectionCatalogStore.ts#DesktopConnectionCatalogStoreProtectionError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_connection_catalog_store_desktop_connection_catalog_store_read_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_connection_catalog_store::DesktopConnectionCatalogStoreReadError>("apps/desktop/src/app/DesktopConnectionCatalogStore.ts#DesktopConnectionCatalogStoreReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_connection_catalog_store_desktop_connection_catalog_store_write_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_connection_catalog_store::DesktopConnectionCatalogStoreWriteError>("apps/desktop/src/app/DesktopConnectionCatalogStore.ts#DesktopConnectionCatalogStoreWriteError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_lifecycle_desktop_lifecycle_relaunch_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_lifecycle::DesktopLifecycleRelaunchError>("apps/desktop/src/app/DesktopLifecycle.ts#DesktopLifecycleRelaunchError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_linux_url_handler_desktop_linux_url_handler_cache_refresh_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_linux_url_handler::DesktopLinuxUrlHandlerCacheRefreshError>("apps/desktop/src/app/DesktopLinuxUrlHandler.ts#DesktopLinuxUrlHandlerCacheRefreshError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_linux_url_handler_desktop_linux_url_handler_registration_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_linux_url_handler::DesktopLinuxUrlHandlerRegistrationError>("apps/desktop/src/app/DesktopLinuxUrlHandler.ts#DesktopLinuxUrlHandlerRegistrationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_app_desktop_user_data_desktop_user_data_initialization_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_app_desktop_user_data::DesktopUserDataInitializationError>("apps/desktop/src/app/DesktopUserData.ts#DesktopUserDataInitializationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_configuration_desktop_backend_observability_settings_read_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_configuration::DesktopBackendObservabilitySettingsReadError>("apps/desktop/src/backend/DesktopBackendConfiguration.ts#DesktopBackendObservabilitySettingsReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_manager_backend_process_bootstrap_encode_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_manager::BackendProcessBootstrapEncodeError>("apps/desktop/src/backend/DesktopBackendManager.ts#BackendProcessBootstrapEncodeError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_manager_backend_process_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_manager::BackendProcessError>("apps/desktop/src/backend/DesktopBackendManager.ts#BackendProcessError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_manager_backend_process_exit_status_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_manager::BackendProcessExitStatusError>("apps/desktop/src/backend/DesktopBackendManager.ts#BackendProcessExitStatusError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_manager_backend_process_output_handling_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_manager::BackendProcessOutputHandlingError>("apps/desktop/src/backend/DesktopBackendManager.ts#BackendProcessOutputHandlingError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_manager_backend_process_output_read_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_manager::BackendProcessOutputReadError>("apps/desktop/src/backend/DesktopBackendManager.ts#BackendProcessOutputReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_manager_backend_process_spawn_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_manager::BackendProcessSpawnError>("apps/desktop/src/backend/DesktopBackendManager.ts#BackendProcessSpawnError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_manager_backend_readiness_timeout_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_manager::BackendReadinessTimeoutError>("apps/desktop/src/backend/DesktopBackendManager.ts#BackendReadinessTimeoutError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_pool_desktop_backend_pool_cannot_unregister_primary_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_pool::DesktopBackendPoolCannotUnregisterPrimaryError>("apps/desktop/src/backend/DesktopBackendPool.ts#DesktopBackendPoolCannotUnregisterPrimaryError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_backend_pool_desktop_backend_pool_instance_already_registered_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_backend_pool::DesktopBackendPoolInstanceAlreadyRegisteredError>("apps/desktop/src/backend/DesktopBackendPool.ts#DesktopBackendPoolInstanceAlreadyRegisteredError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_local_environment_auth_desktop_local_environment_auth_backend_not_configured_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_local_environment_auth::DesktopLocalEnvironmentAuthBackendNotConfiguredError>("apps/desktop/src/backend/DesktopLocalEnvironmentAuth.ts#DesktopLocalEnvironmentAuthBackendNotConfiguredError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_local_environment_auth_desktop_local_environment_auth_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_local_environment_auth::DesktopLocalEnvironmentAuthError>("apps/desktop/src/backend/DesktopLocalEnvironmentAuth.ts#DesktopLocalEnvironmentAuthError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_local_environment_auth_desktop_local_environment_auth_session_bootstrap_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_local_environment_auth::DesktopLocalEnvironmentAuthSessionBootstrapError>("apps/desktop/src/backend/DesktopLocalEnvironmentAuth.ts#DesktopLocalEnvironmentAuthSessionBootstrapError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_network_interfaces_desktop_network_interfaces_read_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_network_interfaces::DesktopNetworkInterfacesReadError>("apps/desktop/src/backend/DesktopNetworkInterfaces.ts#DesktopNetworkInterfacesReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_backend_desktop_server_exposure_desktop_server_exposure_no_network_address_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_backend_desktop_server_exposure::DesktopServerExposureNoNetworkAddressError>("apps/desktop/src/backend/DesktopServerExposure.ts#DesktopServerExposureNoNetworkAddressError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_app_electron_app_metadata_read_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_app::ElectronAppMetadataReadError>("apps/desktop/src/electron/ElectronApp.ts#ElectronAppMetadataReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_app_electron_app_when_ready_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_app::ElectronAppWhenReadyError>("apps/desktop/src/electron/ElectronApp.ts#ElectronAppWhenReadyError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_dialog_electron_dialog_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_dialog::ElectronDialogError>("apps/desktop/src/electron/ElectronDialog.ts#ElectronDialogError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_dialog_electron_dialog_pick_files_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_dialog::ElectronDialogPickFilesError>("apps/desktop/src/electron/ElectronDialog.ts#ElectronDialogPickFilesError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_dialog_electron_dialog_pick_folder_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_dialog::ElectronDialogPickFolderError>("apps/desktop/src/electron/ElectronDialog.ts#ElectronDialogPickFolderError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_dialog_electron_dialog_show_error_box_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_dialog::ElectronDialogShowErrorBoxError>("apps/desktop/src/electron/ElectronDialog.ts#ElectronDialogShowErrorBoxError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_dialog_electron_dialog_show_message_box_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_dialog::ElectronDialogShowMessageBoxError>("apps/desktop/src/electron/ElectronDialog.ts#ElectronDialogShowMessageBoxError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_menu_electron_menu_operation_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_menu::ElectronMenuOperationError>("apps/desktop/src/electron/ElectronMenu.ts#ElectronMenuOperationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_protocol_electron_protocol_registration_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_protocol::ElectronProtocolRegistrationError>("apps/desktop/src/electron/ElectronProtocol.ts#ElectronProtocolRegistrationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_protocol_electron_protocol_unregistration_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_protocol::ElectronProtocolUnregistrationError>("apps/desktop/src/electron/ElectronProtocol.ts#ElectronProtocolUnregistrationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_safe_storage_electron_safe_storage_availability_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_safe_storage::ElectronSafeStorageAvailabilityError>("apps/desktop/src/electron/ElectronSafeStorage.ts#ElectronSafeStorageAvailabilityError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_safe_storage_electron_safe_storage_decrypt_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_safe_storage::ElectronSafeStorageDecryptError>("apps/desktop/src/electron/ElectronSafeStorage.ts#ElectronSafeStorageDecryptError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_safe_storage_electron_safe_storage_encrypt_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_safe_storage::ElectronSafeStorageEncryptError>("apps/desktop/src/electron/ElectronSafeStorage.ts#ElectronSafeStorageEncryptError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_safe_storage_electron_safe_storage_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_safe_storage::ElectronSafeStorageError>("apps/desktop/src/electron/ElectronSafeStorage.ts#ElectronSafeStorageError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_theme_electron_theme_set_source_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_theme::ElectronThemeSetSourceError>("apps/desktop/src/electron/ElectronTheme.ts#ElectronThemeSetSourceError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_updater_electron_updater_check_for_updates_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_updater::ElectronUpdaterCheckForUpdatesError>("apps/desktop/src/electron/ElectronUpdater.ts#ElectronUpdaterCheckForUpdatesError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_updater_electron_updater_download_update_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_updater::ElectronUpdaterDownloadUpdateError>("apps/desktop/src/electron/ElectronUpdater.ts#ElectronUpdaterDownloadUpdateError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_updater_electron_updater_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_updater::ElectronUpdaterError>("apps/desktop/src/electron/ElectronUpdater.ts#ElectronUpdaterError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_updater_electron_updater_quit_and_install_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_updater::ElectronUpdaterQuitAndInstallError>("apps/desktop/src/electron/ElectronUpdater.ts#ElectronUpdaterQuitAndInstallError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_window_electron_window_create_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_window::ElectronWindowCreateError>("apps/desktop/src/electron/ElectronWindow.ts#ElectronWindowCreateError");
+}
+
+#[test]
+fn generated_apps_desktop_src_electron_electron_window_electron_window_operation_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_electron_electron_window::ElectronWindowOperationError>("apps/desktop/src/electron/ElectronWindow.ts#ElectronWindowOperationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ipc_desktop_ipc_desktop_ipc_error() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_desktop_src_ipc_desktop_ipc::DesktopIpcError,
+    >("apps/desktop/src/ipc/DesktopIpc.ts#DesktopIpcError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ipc_desktop_ipc_desktop_ipc_registration_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ipc_desktop_ipc::DesktopIpcRegistrationError>("apps/desktop/src/ipc/DesktopIpc.ts#DesktopIpcRegistrationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ipc_desktop_ipc_desktop_ipc_unregistration_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ipc_desktop_ipc::DesktopIpcUnregistrationError>("apps/desktop/src/ipc/DesktopIpc.ts#DesktopIpcUnregistrationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ipc_desktop_ipc_desktop_ipc_untrusted_sender_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ipc_desktop_ipc::DesktopIpcUntrustedSenderError>("apps/desktop/src/ipc/DesktopIpc.ts#DesktopIpcUntrustedSenderError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ipc_methods_ssh_environment_desktop_ssh_environment_request_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ipc_methods_ssh_environment::DesktopSshEnvironmentRequestError>("apps/desktop/src/ipc/methods/sshEnvironment.ts#DesktopSshEnvironmentRequestError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_browser_import_browser_cookie_write_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_browser_import::BrowserCookieWriteError>("apps/desktop/src/preview/BrowserImport/BrowserImport.ts#BrowserCookieWriteError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_browser_import_browser_import_failed_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_browser_import::BrowserImportFailedError>("apps/desktop/src/preview/BrowserImport/BrowserImport.ts#BrowserImportFailedError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_browser_import_browser_import_policy_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_browser_import::BrowserImportPolicyError>("apps/desktop/src/preview/BrowserImport/BrowserImport.ts#BrowserImportPolicyError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_chromium_cookies_chromium_cookie_read_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_chromium_cookies::ChromiumCookieReadError>("apps/desktop/src/preview/BrowserImport/ChromiumCookies.ts#ChromiumCookieReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_chromium_cookies_chromium_cookie_read_reason()
+{
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_chromium_cookies::ChromiumCookieReadReason>("apps/desktop/src/preview/BrowserImport/ChromiumCookies.ts#ChromiumCookieReadReason");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_chromium_keys_chromium_key_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_chromium_keys::ChromiumKeyError>("apps/desktop/src/preview/BrowserImport/ChromiumKeys.ts#ChromiumKeyError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_chromium_keys_chromium_key_failure() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_chromium_keys::ChromiumKeyFailure>("apps/desktop/src/preview/BrowserImport/ChromiumKeys.ts#ChromiumKeyFailure");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_firefox_cookies_firefox_cookie_read_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_firefox_cookies::FirefoxCookieReadError>("apps/desktop/src/preview/BrowserImport/FirefoxCookies.ts#FirefoxCookieReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_safari_cookies_safari_cookie_read_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_safari_cookies::SafariCookieReadError>("apps/desktop/src/preview/BrowserImport/SafariCookies.ts#SafariCookieReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_import_safari_cookies_safari_cookie_read_failure() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_import_safari_cookies::SafariCookieReadFailure>("apps/desktop/src/preview/BrowserImport/SafariCookies.ts#SafariCookieReadFailure");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_session_browser_session_cache_clear_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_session::BrowserSessionCacheClearError>("apps/desktop/src/preview/BrowserSession.ts#BrowserSessionCacheClearError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_session_browser_session_creation_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_session::BrowserSessionCreationError>("apps/desktop/src/preview/BrowserSession.ts#BrowserSessionCreationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_browser_session_browser_session_storage_clear_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_browser_session::BrowserSessionStorageClearError>("apps/desktop/src/preview/BrowserSession.ts#BrowserSessionStorageClearError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_loopback_tunnel_loopback_tunnel_forward_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_loopback_tunnel::LoopbackTunnelForwardError>("apps/desktop/src/preview/LoopbackTunnel.ts#LoopbackTunnelForwardError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_loopback_tunnel_loopback_tunnel_route_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_loopback_tunnel::LoopbackTunnelRouteError>("apps/desktop/src/preview/LoopbackTunnel.ts#LoopbackTunnelRouteError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_loopback_tunnel_loopback_tunnel_same_machine_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_loopback_tunnel::LoopbackTunnelSameMachineError>("apps/desktop/src/preview/LoopbackTunnel.ts#LoopbackTunnelSameMachineError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_loopback_tunnel_loopback_tunnel_unavailable_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_loopback_tunnel::LoopbackTunnelUnavailableError>("apps/desktop/src/preview/LoopbackTunnel.ts#LoopbackTunnelUnavailableError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_artifact_image_load_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewArtifactImageLoadError>("apps/desktop/src/preview/Manager.ts#PreviewArtifactImageLoadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_artifact_path_outside_directory_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewArtifactPathOutsideDirectoryError>("apps/desktop/src/preview/Manager.ts#PreviewArtifactPathOutsideDirectoryError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_artifact_too_large_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewArtifactTooLargeError>("apps/desktop/src/preview/Manager.ts#PreviewArtifactTooLargeError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_artifact_unavailable_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewArtifactUnavailableError>("apps/desktop/src/preview/Manager.ts#PreviewArtifactUnavailableError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_automation_debugger_attached_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewAutomationDebuggerAttachedError>("apps/desktop/src/preview/Manager.ts#PreviewAutomationDebuggerAttachedError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_automation_dev_tools_open_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewAutomationDevToolsOpenError>("apps/desktop/src/preview/Manager.ts#PreviewAutomationDevToolsOpenError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_automation_evaluation_detail_kind() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewAutomationEvaluationDetailKind>("apps/desktop/src/preview/Manager.ts#PreviewAutomationEvaluationDetailKind");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_automation_selector_kind() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewAutomationSelectorKind>("apps/desktop/src/preview/Manager.ts#PreviewAutomationSelectorKind");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_main_window_closed_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewMainWindowClosedError>("apps/desktop/src/preview/Manager.ts#PreviewMainWindowClosedError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_manager_error() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewManagerError,
+    >("apps/desktop/src/preview/Manager.ts#PreviewManagerError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_operation_error() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewOperationError,
+    >("apps/desktop/src/preview/Manager.ts#PreviewOperationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_recording_arm_conflict_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewRecordingArmConflictError>("apps/desktop/src/preview/Manager.ts#PreviewRecordingArmConflictError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_recording_capture_unavailable_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewRecordingCaptureUnavailableError>("apps/desktop/src/preview/Manager.ts#PreviewRecordingCaptureUnavailableError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_tab_not_found_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewTabNotFoundError>("apps/desktop/src/preview/Manager.ts#PreviewTabNotFoundError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_web_contents_not_found_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewWebContentsNotFoundError>("apps/desktop/src/preview/Manager.ts#PreviewWebContentsNotFoundError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_manager_preview_webview_not_initialized_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_manager::PreviewWebviewNotInitializedError>("apps/desktop/src/preview/Manager.ts#PreviewWebviewNotInitializedError");
+}
+
+#[test]
+fn generated_apps_desktop_src_preview_passkeys_preview_passkeys_configure_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_preview_passkeys::PreviewPasskeysConfigureError>("apps/desktop/src/preview/Passkeys.ts#PreviewPasskeysConfigureError");
+}
+
+#[test]
+fn generated_apps_desktop_src_settings_desktop_app_settings_desktop_settings_write_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_settings_desktop_app_settings::DesktopSettingsWriteError>("apps/desktop/src/settings/DesktopAppSettings.ts#DesktopSettingsWriteError");
+}
+
+#[test]
+fn generated_apps_desktop_src_settings_desktop_app_settings_desktop_window_bounds_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_settings_desktop_app_settings::DesktopWindowBoundsSchema>("apps/desktop/src/settings/DesktopAppSettings.ts#DesktopWindowBoundsSchema");
+}
+
+#[test]
+fn generated_apps_desktop_src_settings_desktop_client_settings_desktop_client_settings_read_error()
+{
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_settings_desktop_client_settings::DesktopClientSettingsReadError>("apps/desktop/src/settings/DesktopClientSettings.ts#DesktopClientSettingsReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_settings_desktop_client_settings_desktop_client_settings_write_error()
+{
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_settings_desktop_client_settings::DesktopClientSettingsWriteError>("apps/desktop/src/settings/DesktopClientSettings.ts#DesktopClientSettingsWriteError");
+}
+
+#[test]
+fn generated_apps_desktop_src_settings_desktop_saved_environments_desktop_saved_environments_document_decode_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_settings_desktop_saved_environments::DesktopSavedEnvironmentsDocumentDecodeError>("apps/desktop/src/settings/DesktopSavedEnvironments.ts#DesktopSavedEnvironmentsDocumentDecodeError");
+}
+
+#[test]
+fn generated_apps_desktop_src_settings_desktop_saved_environments_desktop_saved_environment_secret_decode_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_settings_desktop_saved_environments::DesktopSavedEnvironmentSecretDecodeError>("apps/desktop/src/settings/DesktopSavedEnvironments.ts#DesktopSavedEnvironmentSecretDecodeError");
+}
+
+#[test]
+fn generated_apps_desktop_src_settings_desktop_saved_environments_desktop_saved_environment_secret_protection_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_settings_desktop_saved_environments::DesktopSavedEnvironmentSecretProtectionError>("apps/desktop/src/settings/DesktopSavedEnvironments.ts#DesktopSavedEnvironmentSecretProtectionError");
+}
+
+#[test]
+fn generated_apps_desktop_src_settings_desktop_saved_environments_desktop_saved_environments_read_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_settings_desktop_saved_environments::DesktopSavedEnvironmentsReadError>("apps/desktop/src/settings/DesktopSavedEnvironments.ts#DesktopSavedEnvironmentsReadError");
+}
+
+#[test]
+fn generated_apps_desktop_src_shell_desktop_shell_environment_desktop_shell_environment_command_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_shell_desktop_shell_environment::DesktopShellEnvironmentCommandError>("apps/desktop/src/shell/DesktopShellEnvironment.ts#DesktopShellEnvironmentCommandError");
+}
+
+#[test]
+fn generated_apps_desktop_src_shell_desktop_shell_environment_desktop_shell_environment_command_timeout_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_shell_desktop_shell_environment::DesktopShellEnvironmentCommandTimeoutError>("apps/desktop/src/shell/DesktopShellEnvironment.ts#DesktopShellEnvironmentCommandTimeoutError");
+}
+
+#[test]
+fn generated_apps_desktop_src_snap_shot_desktop_snap_shot_desktop_snap_shot_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_snap_shot_desktop_snap_shot::DesktopSnapShotError>("apps/desktop/src/snapShot/DesktopSnapShot.ts#DesktopSnapShotError");
+}
+
+#[test]
+fn generated_apps_desktop_src_snap_shot_desktop_snap_shot_desktop_snap_shot_setup_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_snap_shot_desktop_snap_shot::DesktopSnapShotSetupError>("apps/desktop/src/snapShot/DesktopSnapShot.ts#DesktopSnapShotSetupError");
+}
+
+#[test]
+fn generated_apps_desktop_src_snap_shot_linux_capture_session_capture_setup_required_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_snap_shot_linux_capture_session::CaptureSetupRequiredError>("apps/desktop/src/snapShot/linuxCaptureSession.ts#CaptureSetupRequiredError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_password_prompt_cancellation()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPasswordPromptCancellation>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPasswordPromptCancellation");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_prompt_cancelled_error()
+{
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPromptCancelledError>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPromptCancelledError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_prompt_expired_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPromptExpiredError>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPromptExpiredError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_prompt_invalid_request_id_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPromptInvalidRequestIdError>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPromptInvalidRequestIdError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_prompt_presentation_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPromptPresentationError>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPromptPresentationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_prompt_request_id_generation_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPromptRequestIdGenerationError>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPromptRequestIdGenerationError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_prompt_service_stopped_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPromptServiceStoppedError>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPromptServiceStoppedError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_prompt_timed_out_error()
+{
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPromptTimedOutError>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPromptTimedOutError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_prompt_window_closed_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPromptWindowClosedError>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPromptWindowClosedError");
+}
+
+#[test]
+fn generated_apps_desktop_src_ssh_desktop_ssh_password_prompts_desktop_ssh_prompt_window_unavailable_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_ssh_desktop_ssh_password_prompts::DesktopSshPromptWindowUnavailableError>("apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts#DesktopSshPromptWindowUnavailableError");
+}
+
+#[test]
+fn generated_apps_desktop_src_updates_desktop_updates_desktop_update_action_in_progress_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_updates_desktop_updates::DesktopUpdateActionInProgressError>("apps/desktop/src/updates/DesktopUpdates.ts#DesktopUpdateActionInProgressError");
+}
+
+#[test]
+fn generated_apps_desktop_src_updates_desktop_updates_desktop_update_channel_managed_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_updates_desktop_updates::DesktopUpdateChannelManagedError>("apps/desktop/src/updates/DesktopUpdates.ts#DesktopUpdateChannelManagedError");
+}
+
+#[test]
+fn generated_apps_desktop_src_updates_desktop_updates_desktop_update_event_handling_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_updates_desktop_updates::DesktopUpdateEventHandlingError>("apps/desktop/src/updates/DesktopUpdates.ts#DesktopUpdateEventHandlingError");
+}
+
+#[test]
+fn generated_apps_desktop_src_updates_desktop_updates_desktop_update_poller_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_updates_desktop_updates::DesktopUpdatePollerError>("apps/desktop/src/updates/DesktopUpdates.ts#DesktopUpdatePollerError");
+}
+
+#[test]
+fn generated_apps_desktop_src_updates_desktop_updates_desktop_updater_reported_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_updates_desktop_updates::DesktopUpdaterReportedError>("apps/desktop/src/updates/DesktopUpdates.ts#DesktopUpdaterReportedError");
+}
+
+#[test]
+fn generated_apps_desktop_src_updates_desktop_updates_desktop_update_unexpected_action_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_updates_desktop_updates::DesktopUpdateUnexpectedActionError>("apps/desktop/src/updates/DesktopUpdates.ts#DesktopUpdateUnexpectedActionError");
+}
+
+#[test]
+fn generated_apps_desktop_src_window_desktop_application_menu_desktop_application_menu_action_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_window_desktop_application_menu::DesktopApplicationMenuActionError>("apps/desktop/src/window/DesktopApplicationMenu.ts#DesktopApplicationMenuActionError");
+}
+
+#[test]
+fn generated_apps_desktop_src_wsl_desktop_wsl_environment_desktop_wsl_distro_list_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_wsl_desktop_wsl_environment::DesktopWslDistroListError>("apps/desktop/src/wsl/DesktopWslEnvironment.ts#DesktopWslDistroListError");
+}
+
+#[test]
+fn generated_apps_desktop_src_wsl_desktop_wsl_server_tree_desktop_wsl_server_tree_extract_error() {
+    check_schema::<t3_contracts_generated::generated::apps_desktop_src_wsl_desktop_wsl_server_tree::DesktopWslServerTreeExtractError>("apps/desktop/src/wsl/DesktopWslServerTree.ts#DesktopWslServerTreeExtractError");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_cloud_dpop_cloud_dpop_error() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_mobile_nitro_src_cloud_dpop::CloudDpopError,
+    >("apps/mobile-nitro/src/cloud/dpop.ts#CloudDpopError");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_features_settings_environment_update_logic_release() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_features_settings_environment_update_logic::Release>("apps/mobile-nitro/src/features/settings/environmentUpdate.logic.ts#Release");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_android_navigation_style() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::AndroidNavigationStyle>("apps/mobile-nitro/src/state/preferences.logic.ts#AndroidNavigationStyle");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_composer_enter_behavior() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::ComposerEnterBehavior>("apps/mobile-nitro/src/state/preferences.logic.ts#ComposerEnterBehavior");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_follow_up_behavior() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::FollowUpBehavior>("apps/mobile-nitro/src/state/preferences.logic.ts#FollowUpBehavior");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_issue_saved_view() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::IssueSavedView>("apps/mobile-nitro/src/state/preferences.logic.ts#IssueSavedView");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_microphone_entry_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::MicrophoneEntrySchema>("apps/mobile-nitro/src/state/preferences.logic.ts#MicrophoneEntrySchema");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_microphone_kind_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::MicrophoneKindSchema>("apps/mobile-nitro/src/state/preferences.logic.ts#MicrophoneKindSchema");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_mobile_font_id() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::MobileFontId>("apps/mobile-nitro/src/state/preferences.logic.ts#MobileFontId");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_mobile_mono_font_id() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::MobileMonoFontId>("apps/mobile-nitro/src/state/preferences.logic.ts#MobileMonoFontId");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_theme_id() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::ThemeId,
+    >("apps/mobile-nitro/src/state/preferences.logic.ts#ThemeId");
+}
+
+#[test]
+fn generated_apps_mobile_nitro_src_state_preferences_logic_theme_preference() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_nitro_src_state_preferences_logic::ThemePreference>("apps/mobile-nitro/src/state/preferences.logic.ts#ThemePreference");
+}
+
+#[test]
+fn generated_apps_mobile_src_connection_migration_legacy_connection_migration_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_connection_migration::LegacyConnectionMigrationError>("apps/mobile/src/connection/migration.ts#LegacyConnectionMigrationError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_agent_awareness_live_activity_preferences_live_activity_environment_update_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_agent_awareness_live_activity_preferences::LiveActivityEnvironmentUpdateError>("apps/mobile/src/features/agent-awareness/liveActivityPreferences.ts#LiveActivityEnvironmentUpdateError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_agent_awareness_notification_permissions_notification_permission_read_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_agent_awareness_notification_permissions::NotificationPermissionReadError>("apps/mobile/src/features/agent-awareness/notificationPermissions.ts#NotificationPermissionReadError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_agent_awareness_notification_permissions_notification_permission_request_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_agent_awareness_notification_permissions::NotificationPermissionRequestError>("apps/mobile/src/features/agent-awareness/notificationPermissions.ts#NotificationPermissionRequestError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_agent_awareness_notification_response_consumer_notification_navigation_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_agent_awareness_notification_response_consumer::NotificationNavigationError>("apps/mobile/src/features/agent-awareness/notificationResponseConsumer.ts#NotificationNavigationError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_agent_awareness_remote_registration_agent_awareness_operation_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_agent_awareness_remote_registration::AgentAwarenessOperationError>("apps/mobile/src/features/agent-awareness/remoteRegistration.ts#AgentAwarenessOperationError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_cloud_cloud_drafts_cloud_draft_archive_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_cloud_cloud_drafts::CloudDraftArchiveError>("apps/mobile/src/features/cloud/cloud-drafts.ts#CloudDraftArchiveError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_cloud_dpop_cloud_dpop_error() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_mobile_src_features_cloud_dpop::CloudDpopError,
+    >("apps/mobile/src/features/cloud/dpop.ts#CloudDpopError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_cloud_link_environment_cloud_environment_link_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_cloud_link_environment::CloudEnvironmentLinkError>("apps/mobile/src/features/cloud/linkEnvironment.ts#CloudEnvironmentLinkError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_cloud_managed_relay_token_store_managed_relay_token_store_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_cloud_managed_relay_token_store::ManagedRelayTokenStoreError>("apps/mobile/src/features/cloud/managedRelayTokenStore.ts#ManagedRelayTokenStoreError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_cloud_public_config_cloud_public_config_missing_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_cloud_public_config::CloudPublicConfigMissingError>("apps/mobile/src/features/cloud/publicConfig.ts#CloudPublicConfigMissingError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_connection_pairing_pairing_qr_payload_empty_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_connection_pairing::PairingQrPayloadEmptyError>("apps/mobile/src/features/connection/pairing.ts#PairingQrPayloadEmptyError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_settings_environment_update_check_environment_update_check_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_settings_environment_update_check::EnvironmentUpdateCheckError>("apps/mobile/src/features/settings/environmentUpdateCheck.ts#EnvironmentUpdateCheckError");
+}
+
+#[test]
+fn generated_apps_mobile_src_features_sharing_incoming_share_storage_incoming_share_storage_error()
+{
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_features_sharing_incoming_share_storage::IncomingShareStorageError>("apps/mobile/src/features/sharing/incoming-share-storage.ts#IncomingShareStorageError");
+}
+
+#[test]
+fn generated_apps_mobile_src_lib_composer_image_schema_draft_composer_file_attachment_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_lib_composer_image_schema::DraftComposerFileAttachmentSchema>("apps/mobile/src/lib/composer-image-schema.ts#DraftComposerFileAttachmentSchema");
+}
+
+#[test]
+fn generated_apps_mobile_src_lib_copy_text_with_haptic_copy_text_clipboard_write_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_lib_copy_text_with_haptic::CopyTextClipboardWriteError>("apps/mobile/src/lib/copyTextWithHaptic.ts#CopyTextClipboardWriteError");
+}
+
+#[test]
+fn generated_apps_mobile_src_lib_copy_text_with_haptic_copy_text_haptic_feedback_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_lib_copy_text_with_haptic::CopyTextHapticFeedbackError>("apps/mobile/src/lib/copyTextWithHaptic.ts#CopyTextHapticFeedbackError");
+}
+
+#[test]
+fn generated_apps_mobile_src_lib_open_external_url_external_url_open_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_lib_open_external_url::ExternalUrlOpenError>("apps/mobile/src/lib/openExternalUrl.ts#ExternalUrlOpenError");
+}
+
+#[test]
+fn generated_apps_mobile_src_native_native_view_resolution_error_native_view_resolution_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_native_native_view_resolution_error::NativeViewResolutionError>("apps/mobile/src/native/nativeViewResolutionError.ts#NativeViewResolutionError");
+}
+
+#[test]
+fn generated_apps_mobile_src_persistence_mobile_database_client_cache_kind() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_persistence_mobile_database::ClientCacheKind>("apps/mobile/src/persistence/mobile-database.ts#ClientCacheKind");
+}
+
+#[test]
+fn generated_apps_mobile_src_persistence_mobile_database_mobile_database_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_persistence_mobile_database::MobileDatabaseError>("apps/mobile/src/persistence/mobile-database.ts#MobileDatabaseError");
+}
+
+#[test]
+fn generated_apps_mobile_src_persistence_mobile_preferences_issue_saved_view() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_persistence_mobile_preferences::IssueSavedView>("apps/mobile/src/persistence/mobile-preferences.ts#IssueSavedView");
+}
+
+#[test]
+fn generated_apps_mobile_src_persistence_mobile_preferences_mobile_preferences_load_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_persistence_mobile_preferences::MobilePreferencesLoadError>("apps/mobile/src/persistence/mobile-preferences.ts#MobilePreferencesLoadError");
+}
+
+#[test]
+fn generated_apps_mobile_src_persistence_mobile_preferences_mobile_preferences_save_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_persistence_mobile_preferences::MobilePreferencesSaveError>("apps/mobile/src/persistence/mobile-preferences.ts#MobilePreferencesSaveError");
+}
+
+#[test]
+fn generated_apps_mobile_src_persistence_mobile_secure_storage_mobile_secure_storage_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_persistence_mobile_secure_storage::MobileSecureStorageError>("apps/mobile/src/persistence/mobile-secure-storage.ts#MobileSecureStorageError");
+}
+
+#[test]
+fn generated_apps_mobile_src_persistence_mobile_storage_mobile_device_id_generation_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_persistence_mobile_storage::MobileDeviceIdGenerationError>("apps/mobile/src/persistence/mobile-storage.ts#MobileDeviceIdGenerationError");
+}
+
+#[test]
+fn generated_apps_mobile_src_persistence_mobile_storage_mobile_storage_decode_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_persistence_mobile_storage::MobileStorageDecodeError>("apps/mobile/src/persistence/mobile-storage.ts#MobileStorageDecodeError");
+}
+
+#[test]
+fn generated_apps_mobile_src_persistence_mobile_storage_mobile_storage_encode_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_persistence_mobile_storage::MobileStorageEncodeError>("apps/mobile/src/persistence/mobile-storage.ts#MobileStorageEncodeError");
+}
+
+#[test]
+fn generated_apps_mobile_src_state_thread_outbox_manager_thread_outbox_manager_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_state_thread_outbox_manager::ThreadOutboxManagerError>("apps/mobile/src/state/thread-outbox-manager.ts#ThreadOutboxManagerError");
+}
+
+#[test]
+fn generated_apps_mobile_src_state_thread_outbox_storage_thread_outbox_storage_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_state_thread_outbox_storage::ThreadOutboxStorageError>("apps/mobile/src/state/thread-outbox-storage.ts#ThreadOutboxStorageError");
+}
+
+#[test]
+fn generated_apps_mobile_src_state_thread_outbox_delivery_delivery_retry() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_state_thread_outbox_delivery::DeliveryRetry>("apps/mobile/src/state/threadOutboxDelivery.ts#DeliveryRetry");
+}
+
+#[test]
+fn generated_apps_mobile_src_state_use_composer_drafts_composer_draft_persistence_error() {
+    check_schema::<t3_contracts_generated::generated::apps_mobile_src_state_use_composer_drafts::ComposerDraftPersistenceError>("apps/mobile/src/state/use-composer-drafts.ts#ComposerDraftPersistenceError");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_app_platform() {
+    check_schema::<t3_contracts_generated::generated::apps_server_schema_expo_graphql::AppPlatform>(
+        "apps/server/schema/expo.graphql.ts#AppPlatform",
+    );
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_create_android_device_run_session_input() {
+    check_schema::<t3_contracts_generated::generated::apps_server_schema_expo_graphql::CreateAndroidDeviceRunSessionInput>("apps/server/schema/expo.graphql.ts#CreateAndroidDeviceRunSessionInput");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_create_device_run_session_input() {
+    check_schema::<t3_contracts_generated::generated::apps_server_schema_expo_graphql::CreateDeviceRunSessionInput>("apps/server/schema/expo.graphql.ts#CreateDeviceRunSessionInput");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_create_ios_device_run_session_input() {
+    check_schema::<t3_contracts_generated::generated::apps_server_schema_expo_graphql::CreateIosDeviceRunSessionInput>("apps/server/schema/expo.graphql.ts#CreateIosDeviceRunSessionInput");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_device_run_session_egress() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_server_schema_expo_graphql::DeviceRunSessionEgress,
+    >("apps/server/schema/expo.graphql.ts#DeviceRunSessionEgress");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_device_run_session_filter_input() {
+    check_schema::<t3_contracts_generated::generated::apps_server_schema_expo_graphql::DeviceRunSessionFilterInput>("apps/server/schema/expo.graphql.ts#DeviceRunSessionFilterInput");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_device_run_session_request_origin() {
+    check_schema::<t3_contracts_generated::generated::apps_server_schema_expo_graphql::DeviceRunSessionRequestOrigin>("apps/server/schema/expo.graphql.ts#DeviceRunSessionRequestOrigin");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_device_run_session_resource_class() {
+    check_schema::<t3_contracts_generated::generated::apps_server_schema_expo_graphql::DeviceRunSessionResourceClass>("apps/server/schema/expo.graphql.ts#DeviceRunSessionResourceClass");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_device_run_session_status() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_server_schema_expo_graphql::DeviceRunSessionStatus,
+    >("apps/server/schema/expo.graphql.ts#DeviceRunSessionStatus");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_device_run_session_type() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_server_schema_expo_graphql::DeviceRunSessionType,
+    >("apps/server/schema/expo.graphql.ts#DeviceRunSessionType");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_id() {
+    check_schema::<String>("apps/server/schema/expo.graphql.ts#ID");
+}
+
+#[test]
+fn generated_apps_server_schema_expo_graphql_int() {
+    check_schema::<t3_contracts_generated::generated::apps_server_schema_expo_graphql::Int>(
+        "apps/server/schema/expo.graphql.ts#Int",
+    );
+}
+
+#[test]
+fn generated_apps_server_scripts_cli_errors_server_cli_bootstrap_too_large_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_cli_errors::ServerCliBootstrapTooLargeError>("apps/server/scripts/cliErrors.ts#ServerCliBootstrapTooLargeError");
+}
+
+#[test]
+fn generated_apps_server_scripts_cli_errors_server_cli_build_asset_missing_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_cli_errors::ServerCliBuildAssetMissingError>("apps/server/scripts/cliErrors.ts#ServerCliBuildAssetMissingError");
+}
+
+#[test]
+fn generated_apps_server_scripts_cli_errors_server_cli_command_exit_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_cli_errors::ServerCliCommandExitError>("apps/server/scripts/cliErrors.ts#ServerCliCommandExitError");
+}
+
+#[test]
+fn generated_apps_server_scripts_cli_errors_server_cli_development_icon_source_missing_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_cli_errors::ServerCliDevelopmentIconSourceMissingError>("apps/server/scripts/cliErrors.ts#ServerCliDevelopmentIconSourceMissingError");
+}
+
+#[test]
+fn generated_apps_server_scripts_cli_errors_server_cli_development_icon_target_missing_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_cli_errors::ServerCliDevelopmentIconTargetMissingError>("apps/server/scripts/cliErrors.ts#ServerCliDevelopmentIconTargetMissingError");
+}
+
+#[test]
+fn generated_apps_server_scripts_cli_errors_server_cli_executable_import_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_cli_errors::ServerCliExecutableImportError>("apps/server/scripts/cliErrors.ts#ServerCliExecutableImportError");
+}
+
+#[test]
+fn generated_apps_server_scripts_migrate_dev_db_migrate_dev_db_destination_busy_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_migrate_dev_db::MigrateDevDbDestinationBusyError>("apps/server/scripts/migrate-dev-db.ts#MigrateDevDbDestinationBusyError");
+}
+
+#[test]
+fn generated_apps_server_scripts_migrate_dev_db_migrate_dev_db_legacy_source_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_migrate_dev_db::MigrateDevDbLegacySourceError>("apps/server/scripts/migrate-dev-db.ts#MigrateDevDbLegacySourceError");
+}
+
+#[test]
+fn generated_apps_server_scripts_migrate_dev_db_migrate_dev_db_not_in_worktree_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_migrate_dev_db::MigrateDevDbNotInWorktreeError>("apps/server/scripts/migrate-dev-db.ts#MigrateDevDbNotInWorktreeError");
+}
+
+#[test]
+fn generated_apps_server_scripts_migrate_dev_db_migrate_dev_db_phase_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_migrate_dev_db::MigrateDevDbPhaseError>("apps/server/scripts/migrate-dev-db.ts#MigrateDevDbPhaseError");
+}
+
+#[test]
+fn generated_apps_server_scripts_migrate_dev_db_migrate_dev_db_resumable_work_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_migrate_dev_db::MigrateDevDbResumableWorkError>("apps/server/scripts/migrate-dev-db.ts#MigrateDevDbResumableWorkError");
+}
+
+#[test]
+fn generated_apps_server_scripts_migrate_dev_db_migrate_dev_db_server_running_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_migrate_dev_db::MigrateDevDbServerRunningError>("apps/server/scripts/migrate-dev-db.ts#MigrateDevDbServerRunningError");
+}
+
+#[test]
+fn generated_apps_server_scripts_migrate_dev_db_migrate_dev_db_shared_home_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_migrate_dev_db::MigrateDevDbSharedHomeError>("apps/server/scripts/migrate-dev-db.ts#MigrateDevDbSharedHomeError");
+}
+
+#[test]
+fn generated_apps_server_scripts_migrate_dev_db_migrate_dev_db_source_is_destination_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_migrate_dev_db::MigrateDevDbSourceIsDestinationError>("apps/server/scripts/migrate-dev-db.ts#MigrateDevDbSourceIsDestinationError");
+}
+
+#[test]
+fn generated_apps_server_scripts_migrate_dev_db_migrate_dev_db_source_missing_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_migrate_dev_db::MigrateDevDbSourceMissingError>("apps/server/scripts/migrate-dev-db.ts#MigrateDevDbSourceMissingError");
+}
+
+#[test]
+fn generated_apps_server_scripts_t3_sqlite_state_sqlite_state_database_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_t3_sqlite_state::SqliteStateDatabaseError>("apps/server/scripts/t3-sqlite-state.ts#SqliteStateDatabaseError");
+}
+
+#[test]
+fn generated_apps_server_scripts_t3_sqlite_state_sqlite_state_database_missing_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_t3_sqlite_state::SqliteStateDatabaseMissingError>("apps/server/scripts/t3-sqlite-state.ts#SqliteStateDatabaseMissingError");
+}
+
+#[test]
+fn generated_apps_server_scripts_t3_sqlite_state_sqlite_state_empty_sql_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_t3_sqlite_state::SqliteStateEmptySqlError>("apps/server/scripts/t3-sqlite-state.ts#SqliteStateEmptySqlError");
+}
+
+#[test]
+fn generated_apps_server_scripts_t3_sqlite_state_sqlite_state_missing_sql_source_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_t3_sqlite_state::SqliteStateMissingSqlSourceError>("apps/server/scripts/t3-sqlite-state.ts#SqliteStateMissingSqlSourceError");
+}
+
+#[test]
+fn generated_apps_server_scripts_t3_sqlite_state_sqlite_state_multiple_sql_sources_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_t3_sqlite_state::SqliteStateMultipleSqlSourcesError>("apps/server/scripts/t3-sqlite-state.ts#SqliteStateMultipleSqlSourcesError");
+}
+
+#[test]
+fn generated_apps_server_scripts_t3_sqlite_state_sqlite_state_operation() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_t3_sqlite_state::SqliteStateOperation>("apps/server/scripts/t3-sqlite-state.ts#SqliteStateOperation");
+}
+
+#[test]
+fn generated_apps_server_scripts_t3_sqlite_state_sqlite_state_shared_home_mutation_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_t3_sqlite_state::SqliteStateSharedHomeMutationError>("apps/server/scripts/t3-sqlite-state.ts#SqliteStateSharedHomeMutationError");
+}
+
+#[test]
+fn generated_apps_server_scripts_t3_sqlite_state_sqlite_state_sql_file_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_scripts_t3_sqlite_state::SqliteStateSqlFileError>("apps/server/scripts/t3-sqlite-state.ts#SqliteStateSqlFileError");
+}
+
+#[test]
 fn generated_apps_server_src_auth_environment_auth_server_auth_authenticated_access_token_issue_error()
  {
     check_schema::<t3_contracts_generated::generated::apps_server_src_auth_environment_auth::ServerAuthAuthenticatedAccessTokenIssueError>("apps/server/src/auth/EnvironmentAuth.ts#ServerAuthAuthenticatedAccessTokenIssueError");
@@ -227,6 +1315,13 @@ fn generated_apps_server_src_auth_mcp_oauth_mcp_oauth_page_error() {
     check_schema::<
         t3_contracts_generated::generated::apps_server_src_auth_mcp_oauth::McpOAuthPageError,
     >("apps/server/src/auth/McpOAuth.ts#McpOAuthPageError");
+}
+
+#[test]
+fn generated_apps_server_src_auth_mcp_oauth_mcp_oauth_redirect_error() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_server_src_auth_mcp_oauth::McpOAuthRedirectError,
+    >("apps/server/src/auth/McpOAuth.ts#McpOAuthRedirectError");
 }
 
 #[test]
@@ -1370,6 +2465,13 @@ fn generated_apps_server_src_feedback_feedback_report_feedback_awaiting_approval
 }
 
 #[test]
+fn generated_apps_server_src_feedback_feedback_report_feedback_input() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_server_src_feedback_feedback_report::FeedbackInput,
+    >("apps/server/src/feedback/FeedbackReport.ts#FeedbackInput");
+}
+
+#[test]
 fn generated_apps_server_src_feedback_feedback_report_feedback_limit_error() {
     check_schema::<t3_contracts_generated::generated::apps_server_src_feedback_feedback_report::FeedbackLimitError>("apps/server/src/feedback/FeedbackReport.ts#FeedbackLimitError");
 }
@@ -1385,13 +2487,30 @@ fn generated_apps_server_src_feedback_feedback_report_feedback_off_error() {
 }
 
 #[test]
+fn generated_apps_server_src_feedback_feedback_report_feedback_report() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_server_src_feedback_feedback_report::FeedbackReport,
+    >("apps/server/src/feedback/FeedbackReport.ts#FeedbackReport");
+}
+
+#[test]
 fn generated_apps_server_src_feedback_feedback_report_feedback_storage_error() {
     check_schema::<t3_contracts_generated::generated::apps_server_src_feedback_feedback_report::FeedbackStorageError>("apps/server/src/feedback/FeedbackReport.ts#FeedbackStorageError");
 }
 
 #[test]
+fn generated_apps_server_src_feedback_feedback_report_feedback_submit_result() {
+    check_schema::<t3_contracts_generated::generated::apps_server_src_feedback_feedback_report::FeedbackSubmitResult>("apps/server/src/feedback/FeedbackReport.ts#FeedbackSubmitResult");
+}
+
+#[test]
 fn generated_apps_server_src_feedback_feedback_service_feedback_approval_error() {
     check_schema::<t3_contracts_generated::generated::apps_server_src_feedback_feedback_service::FeedbackApprovalError>("apps/server/src/feedback/FeedbackService.ts#FeedbackApprovalError");
+}
+
+#[test]
+fn generated_apps_server_src_git_git_manager_git_pull_request_not_opened_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_src_git_git_manager::GitPullRequestNotOpenedError>("apps/server/src/git/GitManager.ts#GitPullRequestNotOpenedError");
 }
 
 #[test]
@@ -1648,8 +2767,18 @@ fn generated_apps_server_src_mcp_toolkits_pull_requests_tools_pull_request_threa
 }
 
 #[test]
+fn generated_apps_server_src_mcp_toolkits_pull_requests_tools_pull_request_tool_error() {
+    check_schema::<t3_contracts_generated::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestToolError>("apps/server/src/mcp/toolkits/pullRequests/tools.ts#PullRequestToolError");
+}
+
+#[test]
 fn generated_apps_server_src_mcp_toolkits_pull_requests_tools_pull_request_unlink_failed_error() {
     check_schema::<t3_contracts_generated::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestUnlinkFailedError>("apps/server/src/mcp/toolkits/pullRequests/tools.ts#PullRequestUnlinkFailedError");
+}
+
+#[test]
+fn generated_apps_server_src_mcp_toolkits_pull_requests_tools_read_pull_request_guide_result() {
+    check_schema::<t3_contracts_generated::generated::apps_server_src_mcp_toolkits_pull_requests_tools::ReadPullRequestGuideResult>("apps/server/src/mcp/toolkits/pullRequests/tools.ts#ReadPullRequestGuideResult");
 }
 
 #[test]
@@ -3021,6 +4150,16 @@ fn generated_apps_server_src_provider_antigravity_provider_antigravity_probe_inc
 }
 
 #[test]
+fn generated_apps_server_src_provider_claude_model_manifest_claude_code_profile_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_server_src_provider_claude_model_manifest::ClaudeCodeProfileSchema>("apps/server/src/provider/ClaudeModelManifest.ts#ClaudeCodeProfileSchema");
+}
+
+#[test]
+fn generated_apps_server_src_provider_claude_model_manifest_claude_profile_adapter_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_server_src_provider_claude_model_manifest::ClaudeProfileAdapterSchema>("apps/server/src/provider/ClaudeModelManifest.ts#ClaudeProfileAdapterSchema");
+}
+
+#[test]
 fn generated_apps_server_src_provider_codex_chat_gpt_models_chat_gpt_catalog_error() {
     check_schema::<t3_contracts_generated::generated::apps_server_src_provider_codex_chat_gpt_models::ChatGptCatalogError>("apps/server/src/provider/CodexChatGptModels.ts#ChatGptCatalogError");
 }
@@ -3625,6 +4764,821 @@ fn generated_apps_server_src_workspace_workspace_search_index_workspace_search_i
 }
 
 #[test]
+fn generated_apps_web_src_browser_browser_recording_browser_recording_capture_timeout_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_browser_recording::BrowserRecordingCaptureTimeoutError>("apps/web/src/browser/browserRecording.ts#BrowserRecordingCaptureTimeoutError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_browser_recording_browser_recording_conflict_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_browser_recording::BrowserRecordingConflictError>("apps/web/src/browser/browserRecording.ts#BrowserRecordingConflictError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_browser_recording_browser_recording_format_unavailable_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_browser_recording::BrowserRecordingFormatUnavailableError>("apps/web/src/browser/browserRecording.ts#BrowserRecordingFormatUnavailableError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_browser_recording_browser_recording_operation_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_browser_recording::BrowserRecordingOperationError>("apps/web/src/browser/browserRecording.ts#BrowserRecordingOperationError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_browser_recording_browser_recording_start_cancelled_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_browser_recording::BrowserRecordingStartCancelledError>("apps/web/src/browser/browserRecording.ts#BrowserRecordingStartCancelledError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_browser_recording_browser_recording_unavailable_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_browser_recording::BrowserRecordingUnavailableError>("apps/web/src/browser/browserRecording.ts#BrowserRecordingUnavailableError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_open_file_in_preview_browser_preview_unavailable_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_open_file_in_preview::BrowserPreviewUnavailableError>("apps/web/src/browser/openFileInPreview.ts#BrowserPreviewUnavailableError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_open_file_in_preview_browser_settings_read_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_open_file_in_preview::BrowserSettingsReadError>("apps/web/src/browser/openFileInPreview.ts#BrowserSettingsReadError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_preview_webview_config_state_preview_webview_bridge_unavailable_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_preview_webview_config_state::PreviewWebviewBridgeUnavailableError>("apps/web/src/browser/previewWebviewConfigState.ts#PreviewWebviewBridgeUnavailableError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_preview_webview_config_state_preview_webview_config_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_preview_webview_config_state::PreviewWebviewConfigError>("apps/web/src/browser/previewWebviewConfigState.ts#PreviewWebviewConfigError");
+}
+
+#[test]
+fn generated_apps_web_src_browser_preview_webview_config_state_preview_webview_config_load_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_browser_preview_webview_config_state::PreviewWebviewConfigLoadError>("apps/web/src/browser/previewWebviewConfigState.ts#PreviewWebviewConfigLoadError");
+}
+
+#[test]
+fn generated_apps_web_src_cloud_connect_onboarding_connect_onboarding_opt_out_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_cloud_connect_onboarding::ConnectOnboardingOptOutSchema>("apps/web/src/cloud/connectOnboarding.ts#ConnectOnboardingOptOutSchema");
+}
+
+#[test]
+fn generated_apps_web_src_cloud_dpop_browser_dpop_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_cloud_dpop::BrowserDpopError>(
+        "apps/web/src/cloud/dpop.ts#BrowserDpopError",
+    );
+}
+
+#[test]
+fn generated_apps_web_src_cloud_link_environment_cloud_environment_link_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_cloud_link_environment::CloudEnvironmentLinkError>("apps/web/src/cloud/linkEnvironment.ts#CloudEnvironmentLinkError");
+}
+
+#[test]
+fn generated_apps_web_src_cloud_public_config_cloud_public_config_missing_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_cloud_public_config::CloudPublicConfigMissingError>("apps/web/src/cloud/publicConfig.ts#CloudPublicConfigMissingError");
+}
+
+#[test]
+fn generated_apps_web_src_cloud_relay_client_install_dialog_relay_client_install_confirmation_conflict_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_cloud_relay_client_install_dialog::RelayClientInstallConfirmationConflictError>("apps/web/src/cloud/relayClientInstallDialog.ts#RelayClientInstallConfirmationConflictError");
+}
+
+#[test]
+fn generated_apps_web_src_components_branch_toolbar_logic_env_mode() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_web_src_components_branch_toolbar_logic::EnvMode,
+    >("apps/web/src/components/BranchToolbar.logic.ts#EnvMode");
+}
+
+#[test]
+fn generated_apps_web_src_components_chat_view_logic_last_invoked_script_by_project_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_components_chat_view_logic::LastInvokedScriptByProjectSchema>("apps/web/src/components/ChatView.logic.ts#LastInvokedScriptByProjectSchema");
+}
+
+#[test]
+fn generated_apps_web_src_components_device_device_fold_android_fold_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_components_device_device_fold::AndroidFoldError>("apps/web/src/components/device/deviceFold.ts#AndroidFoldError");
+}
+
+#[test]
+fn generated_apps_web_src_components_diff_worker_pool_provider_diff_worker_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_components_diff_worker_pool_provider::DiffWorkerError>("apps/web/src/components/DiffWorkerPoolProvider.tsx#DiffWorkerError");
+}
+
+#[test]
+fn generated_apps_web_src_components_files_office_worker_rpc_superseded_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_components_files_office_worker_rpc::SupersededError>("apps/web/src/components/files/office/worker-rpc.ts#SupersededError");
+}
+
+#[test]
+fn generated_apps_web_src_components_preview_open_terminal_link_in_preview_terminal_link_preview_open_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_components_preview_open_terminal_link_in_preview::TerminalLinkPreviewOpenError>("apps/web/src/components/preview/openTerminalLinkInPreview.ts#TerminalLinkPreviewOpenError");
+}
+
+#[test]
+fn generated_apps_web_src_components_pull_request_pull_request_list_preferences_pull_request_list_preferences_schema()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_components_pull_request_pull_request_list_preferences::PullRequestListPreferencesSchema>("apps/web/src/components/pullRequest/pullRequestListPreferences.ts#PullRequestListPreferencesSchema");
+}
+
+#[test]
+fn generated_apps_web_src_components_pull_request_pull_request_list_preferences_pull_request_list_sort()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_components_pull_request_pull_request_list_preferences::PullRequestListSort>("apps/web/src/components/pullRequest/pullRequestListPreferences.ts#PullRequestListSort");
+}
+
+#[test]
+fn generated_apps_web_src_composer_draft_store_draft_id() {
+    check_schema::<String>("apps/web/src/composerDraftStore.ts#DraftId");
+}
+
+#[test]
+fn generated_apps_web_src_composer_draft_store_persisted_composer_draft_file_attachment() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_composer_draft_store::PersistedComposerDraftFileAttachment>("apps/web/src/composerDraftStore.ts#PersistedComposerDraftFileAttachment");
+}
+
+#[test]
+fn generated_apps_web_src_composer_draft_store_persisted_composer_file_attachment() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_composer_draft_store::PersistedComposerFileAttachment>("apps/web/src/composerDraftStore.ts#PersistedComposerFileAttachment");
+}
+
+#[test]
+fn generated_apps_web_src_editor_preferences_preferred_editor_environment_required_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_editor_preferences::PreferredEditorEnvironmentRequiredError>("apps/web/src/editorPreferences.ts#PreferredEditorEnvironmentRequiredError");
+}
+
+#[test]
+fn generated_apps_web_src_editor_preferences_preferred_editor_unavailable_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_editor_preferences::PreferredEditorUnavailableError>("apps/web/src/editorPreferences.ts#PreferredEditorUnavailableError");
+}
+
+#[test]
+fn generated_apps_web_src_environments_primary_auth_primary_environment_auth_session_timeout_error()
+{
+    check_schema::<t3_contracts_generated::generated::apps_web_src_environments_primary_auth::PrimaryEnvironmentAuthSessionTimeoutError>("apps/web/src/environments/primary/auth.ts#PrimaryEnvironmentAuthSessionTimeoutError");
+}
+
+#[test]
+fn generated_apps_web_src_environments_primary_auth_primary_environment_pairing_credential_rejected_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_environments_primary_auth::PrimaryEnvironmentPairingCredentialRejectedError>("apps/web/src/environments/primary/auth.ts#PrimaryEnvironmentPairingCredentialRejectedError");
+}
+
+#[test]
+fn generated_apps_web_src_environments_primary_auth_primary_environment_pairing_credential_required_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_environments_primary_auth::PrimaryEnvironmentPairingCredentialRequiredError>("apps/web/src/environments/primary/auth.ts#PrimaryEnvironmentPairingCredentialRequiredError");
+}
+
+#[test]
+fn generated_apps_web_src_environments_primary_auth_primary_environment_request_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_environments_primary_auth::PrimaryEnvironmentRequestError>("apps/web/src/environments/primary/auth.ts#PrimaryEnvironmentRequestError");
+}
+
+#[test]
+fn generated_apps_web_src_environments_primary_target_desktop_environment_bootstrap_incomplete_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_environments_primary_target::DesktopEnvironmentBootstrapIncompleteError>("apps/web/src/environments/primary/target.ts#DesktopEnvironmentBootstrapIncompleteError");
+}
+
+#[test]
+fn generated_apps_web_src_environments_primary_target_primary_environment_disabled_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_environments_primary_target::PrimaryEnvironmentDisabledError>("apps/web/src/environments/primary/target.ts#PrimaryEnvironmentDisabledError");
+}
+
+#[test]
+fn generated_apps_web_src_environments_primary_target_primary_environment_protocol_unsupported_error()
+ {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_environments_primary_target::PrimaryEnvironmentProtocolUnsupportedError>("apps/web/src/environments/primary/target.ts#PrimaryEnvironmentProtocolUnsupportedError");
+}
+
+#[test]
+fn generated_apps_web_src_environments_primary_target_primary_environment_url_invalid_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_environments_primary_target::PrimaryEnvironmentUrlInvalidError>("apps/web/src/environments/primary/target.ts#PrimaryEnvironmentUrlInvalidError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_handle_new_thread_last_used_project_key_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_handle_new_thread::lastUsedProjectKeySchema>("apps/web/src/hooks/useHandleNewThread.ts#lastUsedProjectKeySchema");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_local_storage_local_storage_operation_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_local_storage::LocalStorageOperationError>("apps/web/src/hooks/useLocalStorage.ts#LocalStorageOperationError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_theme_desktop_theme_sync_error() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_web_src_hooks_use_theme::DesktopThemeSyncError,
+    >("apps/web/src/hooks/useTheme.ts#DesktopThemeSyncError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_theme_theme_storage_error() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_web_src_hooks_use_theme::ThemeStorageError,
+    >("apps/web/src/hooks/useTheme.ts#ThemeStorageError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_thread_actions_thread_active_reorder_unsupported_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_thread_actions::ThreadActiveReorderUnsupportedError>("apps/web/src/hooks/useThreadActions.ts#ThreadActiveReorderUnsupportedError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_thread_actions_thread_archive_blocked_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_thread_actions::ThreadArchiveBlockedError>("apps/web/src/hooks/useThreadActions.ts#ThreadArchiveBlockedError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_thread_actions_thread_auto_settle_opt_out_unsupported_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_thread_actions::ThreadAutoSettleOptOutUnsupportedError>("apps/web/src/hooks/useThreadActions.ts#ThreadAutoSettleOptOutUnsupportedError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_thread_actions_thread_pinning_unsupported_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_thread_actions::ThreadPinningUnsupportedError>("apps/web/src/hooks/useThreadActions.ts#ThreadPinningUnsupportedError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_thread_actions_thread_pin_reorder_unsupported_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_thread_actions::ThreadPinReorderUnsupportedError>("apps/web/src/hooks/useThreadActions.ts#ThreadPinReorderUnsupportedError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_thread_actions_thread_settlement_unsupported_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_thread_actions::ThreadSettlementUnsupportedError>("apps/web/src/hooks/useThreadActions.ts#ThreadSettlementUnsupportedError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_thread_actions_thread_snooze_blocked_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_thread_actions::ThreadSnoozeBlockedError>("apps/web/src/hooks/useThreadActions.ts#ThreadSnoozeBlockedError");
+}
+
+#[test]
+fn generated_apps_web_src_hooks_use_thread_actions_thread_snooze_unsupported_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_hooks_use_thread_actions::ThreadSnoozeUnsupportedError>("apps/web/src/hooks/useThreadActions.ts#ThreadSnoozeUnsupportedError");
+}
+
+#[test]
+fn generated_apps_web_src_onboarding_welcome_state_stored_welcome_import_selection() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_onboarding_welcome_state::StoredWelcomeImportSelection>("apps/web/src/onboarding/welcomeState.ts#StoredWelcomeImportSelection");
+}
+
+#[test]
+fn generated_apps_web_src_onboarding_welcome_state_welcome_import_selection() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_onboarding_welcome_state::WelcomeImportSelection>("apps/web/src/onboarding/welcomeState.ts#WelcomeImportSelection");
+}
+
+#[test]
+fn generated_apps_web_src_review_comment_context_review_comment_context_schema() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_review_comment_context::ReviewCommentContextSchema>("apps/web/src/reviewCommentContext.ts#ReviewCommentContextSchema");
+}
+
+#[test]
+fn generated_apps_web_src_state_desktop_update_desktop_update_state_read_error() {
+    check_schema::<t3_contracts_generated::generated::apps_web_src_state_desktop_update::DesktopUpdateStateReadError>("apps/web/src/state/desktopUpdate.ts#DesktopUpdateStateReadError");
+}
+
+#[test]
+fn generated_apps_web_src_theme_palette_theme_library_storage_error() {
+    check_schema::<
+        t3_contracts_generated::generated::apps_web_src_theme_palette::ThemeLibraryStorageError,
+    >("apps/web/src/themePalette.ts#ThemeLibraryStorageError");
+}
+
+#[test]
+fn generated_apps_web_src_theme_palette_theme_preference() {
+    check_schema::<String>("apps/web/src/themePalette.ts#ThemePreference");
+}
+
+#[test]
+fn generated_evals_mcp_tool_use_device_grading_device_expect() {
+    check_schema::<
+        t3_contracts_generated::generated::evals_mcp_tool_use_device_grading::DeviceExpect,
+    >("evals/mcp-tool-use/device-grading.ts#DeviceExpect");
+}
+
+#[test]
+fn generated_evals_mcp_tool_use_file_link_grading_file_links_expect() {
+    check_schema::<
+        t3_contracts_generated::generated::evals_mcp_tool_use_file_link_grading::FileLinksExpect,
+    >("evals/mcp-tool-use/file-link-grading.ts#FileLinksExpect");
+}
+
+#[test]
+fn generated_evals_mcp_tool_use_secret_grading_secret_expect() {
+    check_schema::<
+        t3_contracts_generated::generated::evals_mcp_tool_use_secret_grading::SecretExpect,
+    >("evals/mcp-tool-use/secret-grading.ts#SecretExpect");
+}
+
+#[test]
+fn generated_infra_relay_src_accounts_account_deletion_account_deletion_failed() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_accounts_account_deletion::AccountDeletionFailed>("infra/relay/src/accounts/AccountDeletion.ts#AccountDeletionFailed");
+}
+
+#[test]
+fn generated_infra_relay_src_accounts_account_deletion_account_deletion_queue_failed() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_accounts_account_deletion::AccountDeletionQueueFailed>("infra/relay/src/accounts/AccountDeletion.ts#AccountDeletionQueueFailed");
+}
+
+#[test]
+fn generated_infra_relay_src_accounts_account_emails_account_email_failed() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_accounts_account_emails::AccountEmailFailed>("infra/relay/src/accounts/AccountEmails.ts#AccountEmailFailed");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_agent_activity_rows_agent_activity_row_delete_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_agent_activity_rows::AgentActivityRowDeletePersistenceError>("infra/relay/src/agentActivity/AgentActivityRows.ts#AgentActivityRowDeletePersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_agent_activity_rows_agent_activity_row_list_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_agent_activity_rows::AgentActivityRowListPersistenceError>("infra/relay/src/agentActivity/AgentActivityRows.ts#AgentActivityRowListPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_agent_activity_rows_agent_activity_row_prune_terminal_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_agent_activity_rows::AgentActivityRowPruneTerminalPersistenceError>("infra/relay/src/agentActivity/AgentActivityRows.ts#AgentActivityRowPruneTerminalPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_agent_activity_rows_agent_activity_row_upsert_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_agent_activity_rows::AgentActivityRowUpsertPersistenceError>("infra/relay/src/agentActivity/AgentActivityRows.ts#AgentActivityRowUpsertPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_client_apns_http_request_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_client::ApnsHttpRequestError>("infra/relay/src/agentActivity/ApnsClient.ts#ApnsHttpRequestError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_deliveries_apns_delivery_job_claim_in_flight() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_deliveries::ApnsDeliveryJobClaimInFlight>("infra/relay/src/agentActivity/ApnsDeliveries.ts#ApnsDeliveryJobClaimInFlight");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_deliveries_apns_delivery_transport_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_deliveries::ApnsDeliveryTransportError>("infra/relay/src/agentActivity/ApnsDeliveries.ts#ApnsDeliveryTransportError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_created_at_invalid()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobCreatedAtInvalid>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobCreatedAtInvalid");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_expired() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobExpired>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobExpired");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_expires_at_invalid()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobExpiresAtInvalid>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobExpiresAtInvalid");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_invalid() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobInvalid>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobInvalid");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_live_activity_aggregate_missing()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobLiveActivityAggregateMissing>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobLiveActivityAggregateMissing");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_live_activity_notification_unexpected()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobLiveActivityNotificationUnexpected>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobLiveActivityNotificationUnexpected");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_payload() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobPayload>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobPayload");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_push_notification_aggregate_unexpected()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobPushNotificationAggregateUnexpected>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobPushNotificationAggregateUnexpected");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_push_notification_missing()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobPushNotificationMissing>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobPushNotificationMissing");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_queue_payload_invalid()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobQueuePayloadInvalid>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobQueuePayloadInvalid");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_signature_invalid()
+{
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobSignatureInvalid>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobSignatureInvalid");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_time_window_invalid()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobTimeWindowInvalid>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobTimeWindowInvalid");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_time_window_too_long()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobTimeWindowTooLong>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobTimeWindowTooLong");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_delivery_job_verification_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsDeliveryJobVerificationError>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsDeliveryJobVerificationError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_live_activity_alert() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsLiveActivityAlert>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsLiveActivityAlert");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_apns_notification_payload() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::ApnsNotificationPayload>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#ApnsNotificationPayload");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_jobs_signed_apns_delivery_job() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_jobs::SignedApnsDeliveryJob>("infra/relay/src/agentActivity/apnsDeliveryJobs.ts#SignedApnsDeliveryJob");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_delivery_queue_apns_delivery_queue_send_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_delivery_queue::ApnsDeliveryQueueSendError>("infra/relay/src/agentActivity/ApnsDeliveryQueue.ts#ApnsDeliveryQueueSendError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_jwt_apns_jwt_encoding_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_jwt::ApnsJwtEncodingError>("infra/relay/src/agentActivity/apnsJwt.ts#ApnsJwtEncodingError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_apns_jwt_apns_jwt_signing_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_apns_jwt::ApnsJwtSigningError>("infra/relay/src/agentActivity/apnsJwt.ts#ApnsJwtSigningError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_delivery_attempts_delivery_attempt_record_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_delivery_attempts::DeliveryAttemptRecordPersistenceError>("infra/relay/src/agentActivity/DeliveryAttempts.ts#DeliveryAttemptRecordPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_devices_device_list_persistence_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_devices::DeviceListPersistenceError>("infra/relay/src/agentActivity/Devices.ts#DeviceListPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_devices_device_registration_persistence_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_devices::DeviceRegistrationPersistenceError>("infra/relay/src/agentActivity/Devices.ts#DeviceRegistrationPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_devices_device_unregistration_persistence_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_devices::DeviceUnregistrationPersistenceError>("infra/relay/src/agentActivity/Devices.ts#DeviceUnregistrationPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_fcm_assertion_signer_fcm_assertion_signing_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_fcm_assertion_signer::FcmAssertionSigningError>("infra/relay/src/agentActivity/FcmAssertionSigner.ts#FcmAssertionSigningError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_fcm_client_fcm_client_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_fcm_client::FcmClientError>("infra/relay/src/agentActivity/FcmClient.ts#FcmClientError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_fcm_deliveries_fcm_delivery_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_fcm_deliveries::FcmDeliveryError>("infra/relay/src/agentActivity/FcmDeliveries.ts#FcmDeliveryError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_fcm_deliveries_fcm_delivery_job() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_fcm_deliveries::FcmDeliveryJob>("infra/relay/src/agentActivity/FcmDeliveries.ts#FcmDeliveryJob");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_live_activities_live_activity_delivery_mark_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_live_activities::LiveActivityDeliveryMarkPersistenceError>("infra/relay/src/agentActivity/LiveActivities.ts#LiveActivityDeliveryMarkPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_live_activities_live_activity_idle_target_list_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_live_activities::LiveActivityIdleTargetListPersistenceError>("infra/relay/src/agentActivity/LiveActivities.ts#LiveActivityIdleTargetListPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_live_activities_live_activity_registration_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_live_activities::LiveActivityRegistrationPersistenceError>("infra/relay/src/agentActivity/LiveActivities.ts#LiveActivityRegistrationPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_agent_activity_live_activities_live_activity_target_list_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_agent_activity_live_activities::LiveActivityTargetListPersistenceError>("infra/relay/src/agentActivity/LiveActivities.ts#LiveActivityTargetListPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_auth_dpop_proofs_dpop_proof_failure_code() {
+    check_schema::<
+        t3_contracts_generated::generated::infra_relay_src_auth_dpop_proofs::DpopProofFailureCode,
+    >("infra/relay/src/auth/DpopProofs.ts#DpopProofFailureCode");
+}
+
+#[test]
+fn generated_infra_relay_src_auth_dpop_proofs_dpop_proof_rejected() {
+    check_schema::<
+        t3_contracts_generated::generated::infra_relay_src_auth_dpop_proofs::DpopProofRejected,
+    >("infra/relay/src/auth/DpopProofs.ts#DpopProofRejected");
+}
+
+#[test]
+fn generated_infra_relay_src_auth_dpop_proofs_dpop_proof_replay_persistence_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_auth_dpop_proofs::DpopProofReplayPersistenceError>("infra/relay/src/auth/DpopProofs.ts#DpopProofReplayPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_client_config_env_value_not_single_line_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_client_config::EnvValueNotSingleLineError>("infra/relay/src/clientConfig.ts#EnvValueNotSingleLineError");
+}
+
+#[test]
+fn generated_infra_relay_src_client_config_relay_url_unavailable_error() {
+    check_schema::<
+        t3_contracts_generated::generated::infra_relay_src_client_config::RelayUrlUnavailableError,
+    >("infra/relay/src/clientConfig.ts#RelayUrlUnavailableError");
+}
+
+#[test]
+fn generated_infra_relay_src_config_apns_environment() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_config::ApnsEnvironment>(
+        "infra/relay/src/Config.ts#ApnsEnvironment",
+    );
+}
+
+#[test]
+fn generated_infra_relay_src_config_managed_endpoint_cleanup_mode() {
+    check_schema::<
+        t3_contracts_generated::generated::infra_relay_src_config::ManagedEndpointCleanupMode,
+    >("infra/relay/src/Config.ts#ManagedEndpointCleanupMode");
+}
+
+#[test]
+fn generated_infra_relay_src_deployment_config_relay_public_domain_label_too_long_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_deployment_config::RelayPublicDomainLabelTooLongError>("infra/relay/src/deploymentConfig.ts#RelayPublicDomainLabelTooLongError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_connector_environment_connect_not_authorized()
+{
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_connector::EnvironmentConnectNotAuthorized>("infra/relay/src/environments/EnvironmentConnector.ts#EnvironmentConnectNotAuthorized");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_connector_environment_mint_request_failed() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_connector::EnvironmentMintRequestFailed>("infra/relay/src/environments/EnvironmentConnector.ts#EnvironmentMintRequestFailed");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_connector_environment_mint_request_timed_out()
+{
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_connector::EnvironmentMintRequestTimedOut>("infra/relay/src/environments/EnvironmentConnector.ts#EnvironmentMintRequestTimedOut");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_connector_environment_mint_response_invalid()
+{
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_connector::EnvironmentMintResponseInvalid>("infra/relay/src/environments/EnvironmentConnector.ts#EnvironmentMintResponseInvalid");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_credentials_environment_credential_authenticate_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_credentials::EnvironmentCredentialAuthenticatePersistenceError>("infra/relay/src/environments/EnvironmentCredentials.ts#EnvironmentCredentialAuthenticatePersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_credentials_environment_credential_create_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_credentials::EnvironmentCredentialCreatePersistenceError>("infra/relay/src/environments/EnvironmentCredentials.ts#EnvironmentCredentialCreatePersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_credentials_environment_credential_revoke_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_credentials::EnvironmentCredentialRevokePersistenceError>("infra/relay/src/environments/EnvironmentCredentials.ts#EnvironmentCredentialRevokePersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_linker_environment_link_proof_expired() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_linker::EnvironmentLinkProofExpired>("infra/relay/src/environments/EnvironmentLinker.ts#EnvironmentLinkProofExpired");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_linker_environment_link_proof_invalid() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_linker::EnvironmentLinkProofInvalid>("infra/relay/src/environments/EnvironmentLinker.ts#EnvironmentLinkProofInvalid");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_links_environment_link_environment_lookup_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_links::EnvironmentLinkEnvironmentLookupPersistenceError>("infra/relay/src/environments/EnvironmentLinks.ts#EnvironmentLinkEnvironmentLookupPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_links_environment_link_list_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_links::EnvironmentLinkListPersistenceError>("infra/relay/src/environments/EnvironmentLinks.ts#EnvironmentLinkListPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_links_environment_link_lookup_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_links::EnvironmentLinkLookupPersistenceError>("infra/relay/src/environments/EnvironmentLinks.ts#EnvironmentLinkLookupPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_links_environment_link_revoke_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_links::EnvironmentLinkRevokePersistenceError>("infra/relay/src/environments/EnvironmentLinks.ts#EnvironmentLinkRevokePersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_links_environment_link_upsert_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_links::EnvironmentLinkUpsertPersistenceError>("infra/relay/src/environments/EnvironmentLinks.ts#EnvironmentLinkUpsertPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_links_environment_link_user_list_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_links::EnvironmentLinkUserListPersistenceError>("infra/relay/src/environments/EnvironmentLinks.ts#EnvironmentLinkUserListPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_publish_signatures_environment_publish_signature_expired()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_publish_signatures::EnvironmentPublishSignatureExpired>("infra/relay/src/environments/EnvironmentPublishSignatures.ts#EnvironmentPublishSignatureExpired");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_environment_publish_signatures_environment_publish_signature_invalid()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_environment_publish_signatures::EnvironmentPublishSignatureInvalid>("infra/relay/src/environments/EnvironmentPublishSignatures.ts#EnvironmentPublishSignatureInvalid");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_endpoint_allocations_managed_endpoint_allocation_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_endpoint_allocations::ManagedEndpointAllocationPersistenceError>("infra/relay/src/environments/ManagedEndpointAllocations.ts#ManagedEndpointAllocationPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_endpoint_provider_cloudflare_api_paused() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_endpoint_provider::CloudflareApiPaused>("infra/relay/src/environments/ManagedEndpointProvider.ts#CloudflareApiPaused");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_endpoint_provider_managed_endpoint_deprovisioning_failed()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_endpoint_provider::ManagedEndpointDeprovisioningFailed>("infra/relay/src/environments/ManagedEndpointProvider.ts#ManagedEndpointDeprovisioningFailed");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_endpoint_provider_managed_endpoint_dns_client_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_endpoint_provider::ManagedEndpointDnsClientError>("infra/relay/src/environments/ManagedEndpointProvider.ts#ManagedEndpointDnsClientError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_endpoint_provider_managed_endpoint_origin_not_allowed()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_endpoint_provider::ManagedEndpointOriginNotAllowed>("infra/relay/src/environments/ManagedEndpointProvider.ts#ManagedEndpointOriginNotAllowed");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_endpoint_provider_managed_endpoint_provisioning_failed()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_endpoint_provider::ManagedEndpointProvisioningFailed>("infra/relay/src/environments/ManagedEndpointProvider.ts#ManagedEndpointProvisioningFailed");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_endpoint_provider_managed_endpoint_provisioning_not_configured()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_endpoint_provider::ManagedEndpointProvisioningNotConfigured>("infra/relay/src/environments/ManagedEndpointProvider.ts#ManagedEndpointProvisioningNotConfigured");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_endpoint_provider_managed_endpoint_tunnel_client_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_endpoint_provider::ManagedEndpointTunnelClientError>("infra/relay/src/environments/ManagedEndpointProvider.ts#ManagedEndpointTunnelClientError");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_tunnel_limits_managed_tunnel_limit_exceeded() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_tunnel_limits::ManagedTunnelLimitExceeded>("infra/relay/src/environments/ManagedTunnelLimits.ts#ManagedTunnelLimitExceeded");
+}
+
+#[test]
+fn generated_infra_relay_src_environments_managed_tunnel_limits_managed_tunnel_limit_persistence_error()
+ {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_environments_managed_tunnel_limits::ManagedTunnelLimitPersistenceError>("infra/relay/src/environments/ManagedTunnelLimits.ts#ManagedTunnelLimitPersistenceError");
+}
+
+#[test]
+fn generated_infra_relay_src_hooks_hook_inbox_hook_inbox_error() {
+    check_schema::<
+        t3_contracts_generated::generated::infra_relay_src_hooks_hook_inbox::HookInboxError,
+    >("infra/relay/src/hooks/HookInbox.ts#HookInboxError");
+}
+
+#[test]
+fn generated_infra_relay_src_mobile_telemetry_mobile_telemetry_source_map_object_error() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_mobile_telemetry_mobile_telemetry::SourceMapObjectError>("infra/relay/src/mobileTelemetry/MobileTelemetry.ts#SourceMapObjectError");
+}
+
+#[test]
+fn generated_infra_relay_src_t3chat_t3_chat_accounts_clerk_user_lookup_failed() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_t3chat_t3_chat_accounts::ClerkUserLookupFailed>("infra/relay/src/t3chat/T3ChatAccounts.ts#ClerkUserLookupFailed");
+}
+
+#[test]
+fn generated_infra_relay_src_t3chat_t3_chat_accounts_t3_chat_not_configured() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_t3chat_t3_chat_accounts::T3ChatNotConfigured>("infra/relay/src/t3chat/T3ChatAccounts.ts#T3ChatNotConfigured");
+}
+
+#[test]
+fn generated_infra_relay_src_t3chat_t3_chat_accounts_t3_chat_request_failed() {
+    check_schema::<t3_contracts_generated::generated::infra_relay_src_t3chat_t3_chat_accounts::T3ChatRequestFailed>("infra/relay/src/t3chat/T3ChatAccounts.ts#T3ChatRequestFailed");
+}
+
+#[test]
+fn generated_infra_task_cache_src_admission_admission_rejected() {
+    check_schema::<
+        t3_contracts_generated::generated::infra_task_cache_src_admission::AdmissionRejected,
+    >("infra/task-cache/src/Admission.ts#AdmissionRejected");
+}
+
+#[test]
+fn generated_infra_task_cache_src_cache_cache_error() {
+    check_schema::<t3_contracts_generated::generated::infra_task_cache_src_cache::CacheError>(
+        "infra/task-cache/src/Cache.ts#CacheError",
+    );
+}
+
+#[test]
+fn generated_infra_task_cache_src_native_clients_native_clients_error() {
+    check_schema::<
+        t3_contracts_generated::generated::infra_task_cache_src_native_clients::NativeClientsError,
+    >("infra/task-cache/src/NativeClients.ts#NativeClientsError");
+}
+
+#[test]
+fn generated_infra_task_cache_src_savings_savings_error() {
+    check_schema::<t3_contracts_generated::generated::infra_task_cache_src_savings::SavingsError>(
+        "infra/task-cache/src/Savings.ts#SavingsError",
+    );
+}
+
+#[test]
+fn generated_infra_task_cache_src_summary_summary() {
+    check_schema::<t3_contracts_generated::generated::infra_task_cache_src_summary::Summary>(
+        "infra/task-cache/src/Summary.ts#Summary",
+    );
+}
+
+#[test]
 fn generated_packages_client_runtime_src_authorization_token_store_remote_dpop_access_token() {
     check_schema::<t3_contracts_generated::generated::packages_client_runtime_src_authorization_token_store::RemoteDpopAccessToken>("packages/client-runtime/src/authorization/tokenStore.ts#RemoteDpopAccessToken");
 }
@@ -4211,6 +6165,13 @@ fn generated_acp_registry_acp_registry_search_result() {
 }
 
 #[test]
+fn generated_acp_registry_acp_registry_set_provider_input() {
+    check_schema::<t3_contracts_generated::generated::acp_registry::AcpRegistrySetProviderInput>(
+        "packages/contracts/src/acpRegistry.ts#AcpRegistrySetProviderInput",
+    );
+}
+
+#[test]
 fn generated_acp_registry_acp_registry_set_provider_result() {
     check_schema::<t3_contracts_generated::generated::acp_registry::AcpRegistrySetProviderResult>(
         "packages/contracts/src/acpRegistry.ts#AcpRegistrySetProviderResult",
@@ -4365,6 +6326,13 @@ fn generated_agent_tools_agent_mcp_server_source() {
 }
 
 #[test]
+fn generated_agent_tools_agent_tools_list() {
+    check_schema::<t3_contracts_generated::generated::agent_tools::AgentToolsList>(
+        "packages/contracts/src/agentTools.ts#AgentToolsList",
+    );
+}
+
+#[test]
 fn generated_agent_tools_agent_tools_list_error() {
     check_schema::<t3_contracts_generated::generated::agent_tools::AgentToolsListError>(
         "packages/contracts/src/agentTools.ts#AgentToolsListError",
@@ -4379,9 +6347,23 @@ fn generated_agent_tools_agent_tools_list_input() {
 }
 
 #[test]
+fn generated_agent_tools_agent_tools_mcp_server() {
+    check_schema::<t3_contracts_generated::generated::agent_tools::AgentToolsMcpServer>(
+        "packages/contracts/src/agentTools.ts#AgentToolsMcpServer",
+    );
+}
+
+#[test]
 fn generated_agent_tools_agent_tools_skill() {
     check_schema::<t3_contracts_generated::generated::agent_tools::AgentToolsSkill>(
         "packages/contracts/src/agentTools.ts#AgentToolsSkill",
+    );
+}
+
+#[test]
+fn generated_agent_tools_disabled_skills_project_override() {
+    check_schema::<t3_contracts_generated::generated::agent_tools::DisabledSkillsProjectOverride>(
+        "packages/contracts/src/agentTools.ts#DisabledSkillsProjectOverride",
     );
 }
 
@@ -4400,6 +6382,13 @@ fn generated_agent_tools_mcp_server_config() {
 }
 
 #[test]
+fn generated_agent_tools_mcp_server_name() {
+    check_schema::<t3_contracts_generated::generated::agent_tools::McpServerName>(
+        "packages/contracts/src/agentTools.ts#McpServerName",
+    );
+}
+
+#[test]
 fn generated_agent_tools_mcp_server_oauth() {
     check_schema::<t3_contracts_generated::generated::agent_tools::McpServerOAuth>(
         "packages/contracts/src/agentTools.ts#McpServerOAuth",
@@ -4414,6 +6403,20 @@ fn generated_agent_tools_mcp_server_project_override() {
 }
 
 #[test]
+fn generated_agent_tools_mcp_server_project_overrides() {
+    check_schema::<t3_contracts_generated::generated::agent_tools::McpServerProjectOverrides>(
+        "packages/contracts/src/agentTools.ts#McpServerProjectOverrides",
+    );
+}
+
+#[test]
+fn generated_agent_tools_mcp_servers() {
+    check_schema::<t3_contracts_generated::generated::agent_tools::McpServers>(
+        "packages/contracts/src/agentTools.ts#McpServers",
+    );
+}
+
+#[test]
 fn generated_agent_tools_mcp_server_transport() {
     check_schema::<t3_contracts_generated::generated::agent_tools::McpServerTransport>(
         "packages/contracts/src/agentTools.ts#McpServerTransport",
@@ -4424,6 +6427,13 @@ fn generated_agent_tools_mcp_server_transport() {
 fn generated_agent_tools_mcp_stdio_transport() {
     check_schema::<t3_contracts_generated::generated::agent_tools::McpStdioTransport>(
         "packages/contracts/src/agentTools.ts#McpStdioTransport",
+    );
+}
+
+#[test]
+fn generated_agent_tools_thread_tool_overrides() {
+    check_schema::<t3_contracts_generated::generated::agent_tools::ThreadToolOverrides>(
+        "packages/contracts/src/agentTools.ts#ThreadToolOverrides",
     );
 }
 
@@ -4456,9 +6466,72 @@ fn generated_application_event_orchestration_client_origin() {
 }
 
 #[test]
+fn generated_assets_asset_access_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetAccessError>(
+        "packages/contracts/src/assets.ts#AssetAccessError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_attachment_not_found_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetAttachmentNotFoundError>(
+        "packages/contracts/src/assets.ts#AssetAttachmentNotFoundError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_create_url_input() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetCreateUrlInput>(
+        "packages/contracts/src/assets.ts#AssetCreateUrlInput",
+    );
+}
+
+#[test]
 fn generated_assets_asset_image_dimensions() {
     check_schema::<t3_contracts_generated::generated::assets::AssetImageDimensions>(
         "packages/contracts/src/assets.ts#AssetImageDimensions",
+    );
+}
+
+#[test]
+fn generated_assets_asset_preview_type_validation_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetPreviewTypeValidationError>(
+        "packages/contracts/src/assets.ts#AssetPreviewTypeValidationError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_project_favicon_inspection_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetProjectFaviconInspectionError>(
+        "packages/contracts/src/assets.ts#AssetProjectFaviconInspectionError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_project_favicon_not_found_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetProjectFaviconNotFoundError>(
+        "packages/contracts/src/assets.ts#AssetProjectFaviconNotFoundError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_project_favicon_resolution_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetProjectFaviconResolutionError>(
+        "packages/contracts/src/assets.ts#AssetProjectFaviconResolutionError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_resource() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetResource>(
+        "packages/contracts/src/assets.ts#AssetResource",
+    );
+}
+
+#[test]
+fn generated_assets_asset_signing_key_load_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetSigningKeyLoadError>(
+        "packages/contracts/src/assets.ts#AssetSigningKeyLoadError",
     );
 }
 
@@ -4467,6 +6540,55 @@ fn generated_assets_asset_source_control_media_url_validation_error() {
     check_schema::<
         t3_contracts_generated::generated::assets::AssetSourceControlMediaUrlValidationError,
     >("packages/contracts/src/assets.ts#AssetSourceControlMediaUrlValidationError");
+}
+
+#[test]
+fn generated_assets_asset_workspace_asset_inspection_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetWorkspaceAssetInspectionError>(
+        "packages/contracts/src/assets.ts#AssetWorkspaceAssetInspectionError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_workspace_asset_not_found_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetWorkspaceAssetNotFoundError>(
+        "packages/contracts/src/assets.ts#AssetWorkspaceAssetNotFoundError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_workspace_context_not_found_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetWorkspaceContextNotFoundError>(
+        "packages/contracts/src/assets.ts#AssetWorkspaceContextNotFoundError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_workspace_context_resolution_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetWorkspaceContextResolutionError>(
+        "packages/contracts/src/assets.ts#AssetWorkspaceContextResolutionError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_workspace_path_validation_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetWorkspacePathValidationError>(
+        "packages/contracts/src/assets.ts#AssetWorkspacePathValidationError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_workspace_resolution_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetWorkspaceResolutionError>(
+        "packages/contracts/src/assets.ts#AssetWorkspaceResolutionError",
+    );
+}
+
+#[test]
+fn generated_assets_asset_workspace_root_normalization_error() {
+    check_schema::<t3_contracts_generated::generated::assets::AssetWorkspaceRootNormalizationError>(
+        "packages/contracts/src/assets.ts#AssetWorkspaceRootNormalizationError",
+    );
 }
 
 #[test]
@@ -4498,9 +6620,23 @@ fn generated_assets_native_app_icon_reference() {
 }
 
 #[test]
+fn generated_auth_auth_access_snapshot() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthAccessSnapshot>(
+        "packages/contracts/src/auth.ts#AuthAccessSnapshot",
+    );
+}
+
+#[test]
 fn generated_auth_auth_access_stream_client_removed_event() {
     check_schema::<t3_contracts_generated::generated::auth::AuthAccessStreamClientRemovedEvent>(
         "packages/contracts/src/auth.ts#AuthAccessStreamClientRemovedEvent",
+    );
+}
+
+#[test]
+fn generated_auth_auth_access_stream_client_upserted_event() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthAccessStreamClientUpsertedEvent>(
+        "packages/contracts/src/auth.ts#AuthAccessStreamClientUpsertedEvent",
     );
 }
 
@@ -4512,9 +6648,30 @@ fn generated_auth_auth_access_stream_error() {
 }
 
 #[test]
+fn generated_auth_auth_access_stream_event() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthAccessStreamEvent>(
+        "packages/contracts/src/auth.ts#AuthAccessStreamEvent",
+    );
+}
+
+#[test]
 fn generated_auth_auth_access_stream_pairing_link_removed_event() {
     check_schema::<t3_contracts_generated::generated::auth::AuthAccessStreamPairingLinkRemovedEvent>(
         "packages/contracts/src/auth.ts#AuthAccessStreamPairingLinkRemovedEvent",
+    );
+}
+
+#[test]
+fn generated_auth_auth_access_stream_pairing_link_upserted_event() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthAccessStreamPairingLinkUpsertedEvent>(
+        "packages/contracts/src/auth.ts#AuthAccessStreamPairingLinkUpsertedEvent",
+    );
+}
+
+#[test]
+fn generated_auth_auth_access_stream_snapshot_event() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthAccessStreamSnapshotEvent>(
+        "packages/contracts/src/auth.ts#AuthAccessStreamSnapshotEvent",
     );
 }
 
@@ -4547,6 +6704,13 @@ fn generated_auth_auth_browser_session_request() {
 }
 
 #[test]
+fn generated_auth_auth_browser_session_result() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthBrowserSessionResult>(
+        "packages/contracts/src/auth.ts#AuthBrowserSessionResult",
+    );
+}
+
+#[test]
 fn generated_auth_auth_client_metadata() {
     check_schema::<t3_contracts_generated::generated::auth::AuthClientMetadata>(
         "packages/contracts/src/auth.ts#AuthClientMetadata",
@@ -4564,6 +6728,13 @@ fn generated_auth_auth_client_metadata_device_type() {
 fn generated_auth_auth_client_presentation_metadata() {
     check_schema::<t3_contracts_generated::generated::auth::AuthClientPresentationMetadata>(
         "packages/contracts/src/auth.ts#AuthClientPresentationMetadata",
+    );
+}
+
+#[test]
+fn generated_auth_auth_client_session() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthClientSession>(
+        "packages/contracts/src/auth.ts#AuthClientSession",
     );
 }
 
@@ -4617,6 +6788,13 @@ fn generated_auth_auth_mcp_approval_decision() {
 }
 
 #[test]
+fn generated_auth_auth_mcp_approval_decision_request() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthMcpApprovalDecisionRequest>(
+        "packages/contracts/src/auth.ts#AuthMcpApprovalDecisionRequest",
+    );
+}
+
+#[test]
 fn generated_auth_auth_mcp_approval_details() {
     check_schema::<t3_contracts_generated::generated::auth::AuthMcpApprovalDetails>(
         "packages/contracts/src/auth.ts#AuthMcpApprovalDetails",
@@ -4634,6 +6812,13 @@ fn generated_auth_auth_mcp_approval_error() {
 fn generated_auth_auth_mcp_approval_redirect() {
     check_schema::<t3_contracts_generated::generated::auth::AuthMcpApprovalRedirect>(
         "packages/contracts/src/auth.ts#AuthMcpApprovalRedirect",
+    );
+}
+
+#[test]
+fn generated_auth_auth_mcp_authorization_request() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthMcpAuthorizationRequest>(
+        "packages/contracts/src/auth.ts#AuthMcpAuthorizationRequest",
     );
 }
 
@@ -4659,6 +6844,13 @@ fn generated_auth_auth_mcp_registration_error() {
 }
 
 #[test]
+fn generated_auth_auth_mcp_revoke_request() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthMcpRevokeRequest>(
+        "packages/contracts/src/auth.ts#AuthMcpRevokeRequest",
+    );
+}
+
+#[test]
 fn generated_auth_auth_mcp_token_error() {
     check_schema::<t3_contracts_generated::generated::auth::AuthMcpTokenError>(
         "packages/contracts/src/auth.ts#AuthMcpTokenError",
@@ -4666,9 +6858,23 @@ fn generated_auth_auth_mcp_token_error() {
 }
 
 #[test]
+fn generated_auth_auth_mcp_token_request() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthMcpTokenRequest>(
+        "packages/contracts/src/auth.ts#AuthMcpTokenRequest",
+    );
+}
+
+#[test]
 fn generated_auth_auth_mcp_token_result() {
     check_schema::<t3_contracts_generated::generated::auth::AuthMcpTokenResult>(
         "packages/contracts/src/auth.ts#AuthMcpTokenResult",
+    );
+}
+
+#[test]
+fn generated_auth_auth_pairing_link() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthPairingLink>(
+        "packages/contracts/src/auth.ts#AuthPairingLink",
     );
 }
 
@@ -4694,6 +6900,13 @@ fn generated_auth_auth_revoke_connect_device_result() {
 }
 
 #[test]
+fn generated_auth_auth_session_state() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthSessionState>(
+        "packages/contracts/src/auth.ts#AuthSessionState",
+    );
+}
+
+#[test]
 fn generated_auth_auth_token_exchange_request() {
     check_schema::<t3_contracts_generated::generated::auth::AuthTokenExchangeRequest>(
         "packages/contracts/src/auth.ts#AuthTokenExchangeRequest",
@@ -4704,6 +6917,13 @@ fn generated_auth_auth_token_exchange_request() {
 fn generated_auth_auth_web_socket_ticket_params() {
     check_schema::<t3_contracts_generated::generated::auth::AuthWebSocketTicketParams>(
         "packages/contracts/src/auth.ts#AuthWebSocketTicketParams",
+    );
+}
+
+#[test]
+fn generated_auth_auth_web_socket_ticket_result() {
+    check_schema::<t3_contracts_generated::generated::auth::AuthWebSocketTicketResult>(
+        "packages/contracts/src/auth.ts#AuthWebSocketTicketResult",
     );
 }
 
@@ -5341,6 +7561,13 @@ fn generated_device_device_host_status() {
 }
 
 #[test]
+fn generated_device_device_host_statuses() {
+    check_schema::<t3_contracts_generated::generated::device::DeviceHostStatuses>(
+        "packages/contracts/src/device.ts#DeviceHostStatuses",
+    );
+}
+
+#[test]
 fn generated_device_device_host_summary() {
     check_schema::<t3_contracts_generated::generated::device::DeviceHostSummary>(
         "packages/contracts/src/device.ts#DeviceHostSummary",
@@ -5495,6 +7722,13 @@ fn generated_device_device_tool_error() {
 }
 
 #[test]
+fn generated_device_device_tool_list_result() {
+    check_schema::<t3_contracts_generated::generated::device::DeviceToolListResult>(
+        "packages/contracts/src/device.ts#DeviceToolListResult",
+    );
+}
+
+#[test]
 fn generated_device_device_tool_open_input() {
     check_schema::<t3_contracts_generated::generated::device::DeviceToolOpenInput>(
         "packages/contracts/src/device.ts#DeviceToolOpenInput",
@@ -5540,6 +7774,48 @@ fn generated_device_device_tool_version() {
 fn generated_device_device_tool_versions() {
     check_schema::<t3_contracts_generated::generated::device::DeviceToolVersions>(
         "packages/contracts/src/device.ts#DeviceToolVersions",
+    );
+}
+
+#[test]
+fn generated_device_eas_device_host_config() {
+    check_schema::<t3_contracts_generated::generated::device::EasDeviceHostConfig>(
+        "packages/contracts/src/device.ts#EasDeviceHostConfig",
+    );
+}
+
+#[test]
+fn generated_device_eas_device_host_configs() {
+    check_schema::<t3_contracts_generated::generated::device::EasDeviceHostConfigs>(
+        "packages/contracts/src/device.ts#EasDeviceHostConfigs",
+    );
+}
+
+#[test]
+fn generated_device_simlock_device_host_config() {
+    check_schema::<t3_contracts_generated::generated::device::SimlockDeviceHostConfig>(
+        "packages/contracts/src/device.ts#SimlockDeviceHostConfig",
+    );
+}
+
+#[test]
+fn generated_device_simlock_device_host_configs() {
+    check_schema::<t3_contracts_generated::generated::device::SimlockDeviceHostConfigs>(
+        "packages/contracts/src/device.ts#SimlockDeviceHostConfigs",
+    );
+}
+
+#[test]
+fn generated_device_ssh_device_host_config() {
+    check_schema::<t3_contracts_generated::generated::device::SshDeviceHostConfig>(
+        "packages/contracts/src/device.ts#SshDeviceHostConfig",
+    );
+}
+
+#[test]
+fn generated_device_ssh_device_host_configs() {
+    check_schema::<t3_contracts_generated::generated::device::SshDeviceHostConfigs>(
+        "packages/contracts/src/device.ts#SshDeviceHostConfigs",
     );
 }
 
@@ -5645,6 +7921,27 @@ fn generated_editor_remote_open_target_kind() {
 fn generated_environment_environment_machine_kind() {
     check_schema::<t3_contracts_generated::generated::environment::EnvironmentMachineKind>(
         "packages/contracts/src/environment.ts#EnvironmentMachineKind",
+    );
+}
+
+#[test]
+fn generated_environment_execution_environment_capabilities() {
+    check_schema::<t3_contracts_generated::generated::environment::ExecutionEnvironmentCapabilities>(
+        "packages/contracts/src/environment.ts#ExecutionEnvironmentCapabilities",
+    );
+}
+
+#[test]
+fn generated_environment_execution_environment_descriptor() {
+    check_schema::<t3_contracts_generated::generated::environment::ExecutionEnvironmentDescriptor>(
+        "packages/contracts/src/environment.ts#ExecutionEnvironmentDescriptor",
+    );
+}
+
+#[test]
+fn generated_environment_execution_environment_platform() {
+    check_schema::<t3_contracts_generated::generated::environment::ExecutionEnvironmentPlatform>(
+        "packages/contracts/src/environment.ts#ExecutionEnvironmentPlatform",
     );
 }
 
@@ -5998,6 +8295,13 @@ fn generated_git_git_action_progress_stream() {
 }
 
 #[test]
+fn generated_git_git_command_error() {
+    check_schema::<t3_contracts_generated::generated::git::GitCommandError>(
+        "packages/contracts/src/git.ts#GitCommandError",
+    );
+}
+
+#[test]
 fn generated_git_git_command_failure_reason() {
     check_schema::<t3_contracts_generated::generated::git::GitCommandFailureReason>(
         "packages/contracts/src/git.ts#GitCommandFailureReason",
@@ -6008,6 +8312,13 @@ fn generated_git_git_command_failure_reason() {
 fn generated_git_git_manager_error() {
     check_schema::<t3_contracts_generated::generated::git::GitManagerError>(
         "packages/contracts/src/git.ts#GitManagerError",
+    );
+}
+
+#[test]
+fn generated_git_git_manager_service_error() {
+    check_schema::<t3_contracts_generated::generated::git::GitManagerServiceError>(
+        "packages/contracts/src/git.ts#GitManagerServiceError",
     );
 }
 
@@ -6292,6 +8603,13 @@ fn generated_ipc_desktop_apple_speech_result_schema() {
 }
 
 #[test]
+fn generated_ipc_desktop_apple_speech_transcribe_input_schema() {
+    check_schema::<t3_contracts_generated::generated::ipc::DesktopAppleSpeechTranscribeInputSchema>(
+        "packages/contracts/src/ipc.ts#DesktopAppleSpeechTranscribeInputSchema",
+    );
+}
+
+#[test]
 fn generated_ipc_desktop_app_stage_label_schema() {
     check_schema::<t3_contracts_generated::generated::ipc::DesktopAppStageLabelSchema>(
         "packages/contracts/src/ipc.ts#DesktopAppStageLabelSchema",
@@ -6351,6 +8669,13 @@ fn generated_ipc_desktop_discovered_ssh_host_schema() {
 fn generated_ipc_desktop_environment_bootstrap_schema() {
     check_schema::<t3_contracts_generated::generated::ipc::DesktopEnvironmentBootstrapSchema>(
         "packages/contracts/src/ipc.ts#DesktopEnvironmentBootstrapSchema",
+    );
+}
+
+#[test]
+fn generated_ipc_desktop_media_read_schema() {
+    check_schema::<t3_contracts_generated::generated::ipc::DesktopMediaReadSchema>(
+        "packages/contracts/src/ipc.ts#DesktopMediaReadSchema",
     );
 }
 
@@ -6484,6 +8809,13 @@ fn generated_ipc_desktop_preview_recording_artifact_schema() {
 fn generated_ipc_desktop_preview_recording_input_schema() {
     check_schema::<t3_contracts_generated::generated::ipc::DesktopPreviewRecordingInputSchema>(
         "packages/contracts/src/ipc.ts#DesktopPreviewRecordingInputSchema",
+    );
+}
+
+#[test]
+fn generated_ipc_desktop_preview_recording_save_input_schema() {
+    check_schema::<t3_contracts_generated::generated::ipc::DesktopPreviewRecordingSaveInputSchema>(
+        "packages/contracts/src/ipc.ts#DesktopPreviewRecordingSaveInputSchema",
     );
 }
 
@@ -6631,6 +8963,13 @@ fn generated_ipc_desktop_snap_shot_setup_action() {
 fn generated_ipc_desktop_snap_shot_shortcut_availability() {
     check_schema::<t3_contracts_generated::generated::ipc::DesktopSnapShotShortcutAvailability>(
         "packages/contracts/src/ipc.ts#DesktopSnapShotShortcutAvailability",
+    );
+}
+
+#[test]
+fn generated_ipc_desktop_snap_shot_state() {
+    check_schema::<t3_contracts_generated::generated::ipc::DesktopSnapShotState>(
+        "packages/contracts/src/ipc.ts#DesktopSnapShotState",
     );
 }
 
@@ -7034,6 +9373,13 @@ fn generated_issue_issue_linked_threads_result() {
 }
 
 #[test]
+fn generated_issue_issue_list_cursors() {
+    check_schema::<t3_contracts_generated::generated::issue::IssueListCursors>(
+        "packages/contracts/src/issue.ts#IssueListCursors",
+    );
+}
+
+#[test]
 fn generated_issue_issue_list_entry() {
     check_schema::<t3_contracts_generated::generated::issue::IssueListEntry>(
         "packages/contracts/src/issue.ts#IssueListEntry",
@@ -7041,9 +9387,23 @@ fn generated_issue_issue_list_entry() {
 }
 
 #[test]
+fn generated_issue_issue_list_input() {
+    check_schema::<t3_contracts_generated::generated::issue::IssueListInput>(
+        "packages/contracts/src/issue.ts#IssueListInput",
+    );
+}
+
+#[test]
 fn generated_issue_issue_list_project_error() {
     check_schema::<t3_contracts_generated::generated::issue::IssueListProjectError>(
         "packages/contracts/src/issue.ts#IssueListProjectError",
+    );
+}
+
+#[test]
+fn generated_issue_issue_list_result() {
+    check_schema::<t3_contracts_generated::generated::issue::IssueListResult>(
+        "packages/contracts/src/issue.ts#IssueListResult",
     );
 }
 
@@ -7163,6 +9523,13 @@ fn generated_issue_issue_tracker_connection() {
 fn generated_issue_issue_tracker_connection_error() {
     check_schema::<t3_contracts_generated::generated::issue::IssueTrackerConnectionError>(
         "packages/contracts/src/issue.ts#IssueTrackerConnectionError",
+    );
+}
+
+#[test]
+fn generated_issue_issue_tracker_connection_list() {
+    check_schema::<t3_contracts_generated::generated::issue::IssueTrackerConnectionList>(
+        "packages/contracts/src/issue.ts#IssueTrackerConnectionList",
     );
 }
 
@@ -7300,9 +9667,30 @@ fn generated_managed_policy_managed_policy_setting() {
 }
 
 #[test]
+fn generated_managed_policy_managed_policy_summary() {
+    check_schema::<t3_contracts_generated::generated::managed_policy::ManagedPolicySummary>(
+        "packages/contracts/src/managedPolicy.ts#ManagedPolicySummary",
+    );
+}
+
+#[test]
+fn generated_managed_policy_managed_policy_summary_limits() {
+    check_schema::<t3_contracts_generated::generated::managed_policy::ManagedPolicySummaryLimits>(
+        "packages/contracts/src/managedPolicy.ts#ManagedPolicySummaryLimits",
+    );
+}
+
+#[test]
 fn generated_managed_policy_managed_provider_instance() {
     check_schema::<t3_contracts_generated::generated::managed_policy::ManagedProviderInstance>(
         "packages/contracts/src/managedPolicy.ts#ManagedProviderInstance",
+    );
+}
+
+#[test]
+fn generated_managed_policy_managed_provider_limits() {
+    check_schema::<t3_contracts_generated::generated::managed_policy::ManagedProviderLimits>(
+        "packages/contracts/src/managedPolicy.ts#ManagedProviderLimits",
     );
 }
 
@@ -7440,6 +9828,13 @@ fn generated_model_model_capabilities() {
 }
 
 #[test]
+fn generated_model_model_capability_profiles() {
+    check_schema::<t3_contracts_generated::generated::model::ModelCapabilityProfiles>(
+        "packages/contracts/src/model.ts#ModelCapabilityProfiles",
+    );
+}
+
+#[test]
 fn generated_model_provider_option_choice() {
     check_schema::<t3_contracts_generated::generated::model::ProviderOptionChoice>(
         "packages/contracts/src/model.ts#ProviderOptionChoice",
@@ -7464,6 +9859,13 @@ fn generated_model_provider_option_descriptor_type() {
 fn generated_model_provider_option_selection() {
     check_schema::<t3_contracts_generated::generated::model::ProviderOptionSelection>(
         "packages/contracts/src/model.ts#ProviderOptionSelection",
+    );
+}
+
+#[test]
+fn generated_model_provider_option_selections() {
+    check_schema::<t3_contracts_generated::generated::model::ProviderOptionSelections>(
+        "packages/contracts/src/model.ts#ProviderOptionSelections",
     );
 }
 
@@ -7891,6 +10293,13 @@ fn generated_orchestration_v2_orchestration_v2_link_request_status() {
 }
 
 #[test]
+fn generated_orchestration_v2_orchestration_v2_model_switch() {
+    check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2ModelSwitch>(
+        "packages/contracts/src/orchestrationV2.ts#OrchestrationV2ModelSwitch",
+    );
+}
+
+#[test]
 fn generated_orchestration_v2_orchestration_v2_native_child_step() {
     check_schema::<
         t3_contracts_generated::generated::orchestration_v2::OrchestrationV2NativeChildStep,
@@ -8039,6 +10448,11 @@ fn generated_orchestration_v2_orchestration_v2_provider_session_json() {
 }
 
 #[test]
+fn generated_orchestration_v2_orchestration_v2_provider_thread_native_metadata() {
+    check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2ProviderThreadNativeMetadata>("packages/contracts/src/orchestrationV2.ts#OrchestrationV2ProviderThreadNativeMetadata");
+}
+
+#[test]
 fn generated_orchestration_v2_orchestration_v2_provider_turn() {
     check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2ProviderTurn>(
         "packages/contracts/src/orchestrationV2.ts#OrchestrationV2ProviderTurn",
@@ -8072,6 +10486,13 @@ fn generated_orchestration_v2_orchestration_v2_restart_cancelled_background_work
 }
 
 #[test]
+fn generated_orchestration_v2_orchestration_v2_run() {
+    check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2Run>(
+        "packages/contracts/src/orchestrationV2.ts#OrchestrationV2Run",
+    );
+}
+
+#[test]
 fn generated_orchestration_v2_orchestration_v2_run_attempt() {
     check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2RunAttempt>(
         "packages/contracts/src/orchestrationV2.ts#OrchestrationV2RunAttempt",
@@ -8088,6 +10509,13 @@ fn generated_orchestration_v2_orchestration_v2_run_attempt_json() {
 #[test]
 fn generated_orchestration_v2_orchestration_v2_run_background_work_cancelled() {
     check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2RunBackgroundWorkCancelled>("packages/contracts/src/orchestrationV2.ts#OrchestrationV2RunBackgroundWorkCancelled");
+}
+
+#[test]
+fn generated_orchestration_v2_orchestration_v2_run_json() {
+    check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2RunJson>(
+        "packages/contracts/src/orchestrationV2.ts#OrchestrationV2RunJson",
+    );
 }
 
 #[test]
@@ -8222,10 +10650,24 @@ fn generated_orchestration_v2_orchestration_v2_streaming_capabilities() {
 }
 
 #[test]
+fn generated_orchestration_v2_orchestration_v2_subagent() {
+    check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2Subagent>(
+        "packages/contracts/src/orchestrationV2.ts#OrchestrationV2Subagent",
+    );
+}
+
+#[test]
 fn generated_orchestration_v2_orchestration_v2_subagent_capabilities() {
     check_schema::<
         t3_contracts_generated::generated::orchestration_v2::OrchestrationV2SubagentCapabilities,
     >("packages/contracts/src/orchestrationV2.ts#OrchestrationV2SubagentCapabilities");
+}
+
+#[test]
+fn generated_orchestration_v2_orchestration_v2_subagent_json() {
+    check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2SubagentJson>(
+        "packages/contracts/src/orchestrationV2.ts#OrchestrationV2SubagentJson",
+    );
 }
 
 #[test]
@@ -8318,6 +10760,27 @@ fn generated_orchestration_v2_orchestration_v2_thread_opens() {
     check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2ThreadOpens>(
         "packages/contracts/src/orchestrationV2.ts#OrchestrationV2ThreadOpens",
     );
+}
+
+#[test]
+fn generated_orchestration_v2_orchestration_v2_thread_titles() {
+    check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2ThreadTitles>(
+        "packages/contracts/src/orchestrationV2.ts#OrchestrationV2ThreadTitles",
+    );
+}
+
+#[test]
+fn generated_orchestration_v2_orchestration_v2_thread_visit() {
+    check_schema::<t3_contracts_generated::generated::orchestration_v2::OrchestrationV2ThreadVisit>(
+        "packages/contracts/src/orchestrationV2.ts#OrchestrationV2ThreadVisit",
+    );
+}
+
+#[test]
+fn generated_orchestration_v2_orchestration_v2_thread_visit_json() {
+    check_schema::<
+        t3_contracts_generated::generated::orchestration_v2::OrchestrationV2ThreadVisitJson,
+    >("packages/contracts/src/orchestrationV2.ts#OrchestrationV2ThreadVisitJson");
 }
 
 #[test]
@@ -8440,6 +10903,13 @@ fn generated_orchestrator_mcp_orchestrator_mcp_capabilities_result() {
 }
 
 #[test]
+fn generated_orchestrator_mcp_orchestrator_mcp_client_request_id() {
+    check_schema::<
+        t3_contracts_generated::generated::orchestrator_mcp::OrchestratorMcpClientRequestId,
+    >("packages/contracts/src/orchestratorMcp.ts#OrchestratorMcpClientRequestId");
+}
+
+#[test]
 fn generated_orchestrator_mcp_orchestrator_mcp_created_thread() {
     check_schema::<t3_contracts_generated::generated::orchestrator_mcp::OrchestratorMcpCreatedThread>(
         "packages/contracts/src/orchestratorMcp.ts#OrchestratorMcpCreatedThread",
@@ -8484,6 +10954,13 @@ fn generated_orchestrator_mcp_orchestrator_mcp_environment_link() {
     check_schema::<
         t3_contracts_generated::generated::orchestrator_mcp::OrchestratorMcpEnvironmentLink,
     >("packages/contracts/src/orchestratorMcp.ts#OrchestratorMcpEnvironmentLink");
+}
+
+#[test]
+fn generated_orchestrator_mcp_orchestrator_mcp_environment_link_input() {
+    check_schema::<
+        t3_contracts_generated::generated::orchestrator_mcp::OrchestratorMcpEnvironmentLinkInput,
+    >("packages/contracts/src/orchestratorMcp.ts#OrchestratorMcpEnvironmentLinkInput");
 }
 
 #[test]
@@ -8543,6 +11020,13 @@ fn generated_orchestrator_mcp_orchestrator_mcp_runtime_mode() {
 }
 
 #[test]
+fn generated_orchestrator_mcp_orchestrator_mcp_task_cancel_input() {
+    check_schema::<
+        t3_contracts_generated::generated::orchestrator_mcp::OrchestratorMcpTaskCancelInput,
+    >("packages/contracts/src/orchestratorMcp.ts#OrchestratorMcpTaskCancelInput");
+}
+
+#[test]
 fn generated_orchestrator_mcp_orchestrator_mcp_task_cancel_result() {
     check_schema::<
         t3_contracts_generated::generated::orchestrator_mcp::OrchestratorMcpTaskCancelResult,
@@ -8587,6 +11071,13 @@ fn generated_orchestrator_mcp_orchestrator_mcp_thread_handoff_result() {
     check_schema::<
         t3_contracts_generated::generated::orchestrator_mcp::OrchestratorMcpThreadHandoffResult,
     >("packages/contracts/src/orchestratorMcp.ts#OrchestratorMcpThreadHandoffResult");
+}
+
+#[test]
+fn generated_orchestrator_mcp_orchestrator_mcp_thread_import_input() {
+    check_schema::<
+        t3_contracts_generated::generated::orchestrator_mcp::OrchestratorMcpThreadImportInput,
+    >("packages/contracts/src/orchestratorMcp.ts#OrchestratorMcpThreadImportInput");
 }
 
 #[test]
@@ -8744,6 +11235,13 @@ fn generated_peer_link_peer_link_remove_result() {
 }
 
 #[test]
+fn generated_peer_link_peer_link_request_answer_input() {
+    check_schema::<t3_contracts_generated::generated::peer_link::PeerLinkRequestAnswerInput>(
+        "packages/contracts/src/peerLink.ts#PeerLinkRequestAnswerInput",
+    );
+}
+
+#[test]
 fn generated_peer_link_peer_link_request_error() {
     check_schema::<t3_contracts_generated::generated::peer_link::PeerLinkRequestError>(
         "packages/contracts/src/peerLink.ts#PeerLinkRequestError",
@@ -8891,6 +11389,13 @@ fn generated_preview_preview_error() {
 }
 
 #[test]
+fn generated_preview_preview_event() {
+    check_schema::<t3_contracts_generated::generated::preview::PreviewEvent>(
+        "packages/contracts/src/preview.ts#PreviewEvent",
+    );
+}
+
+#[test]
 fn generated_preview_preview_invalid_url_error() {
     check_schema::<t3_contracts_generated::generated::preview::PreviewInvalidUrlError>(
         "packages/contracts/src/preview.ts#PreviewInvalidUrlError",
@@ -8905,9 +11410,23 @@ fn generated_preview_preview_list_input() {
 }
 
 #[test]
+fn generated_preview_preview_list_result() {
+    check_schema::<t3_contracts_generated::generated::preview::PreviewListResult>(
+        "packages/contracts/src/preview.ts#PreviewListResult",
+    );
+}
+
+#[test]
 fn generated_preview_preview_nav_status() {
     check_schema::<t3_contracts_generated::generated::preview::PreviewNavStatus>(
         "packages/contracts/src/preview.ts#PreviewNavStatus",
+    );
+}
+
+#[test]
+fn generated_preview_preview_open_input() {
+    check_schema::<t3_contracts_generated::generated::preview::PreviewOpenInput>(
+        "packages/contracts/src/preview.ts#PreviewOpenInput",
     );
 }
 
@@ -8933,6 +11452,13 @@ fn generated_preview_preview_report_status_input() {
 }
 
 #[test]
+fn generated_preview_preview_resize_input() {
+    check_schema::<t3_contracts_generated::generated::preview::PreviewResizeInput>(
+        "packages/contracts/src/preview.ts#PreviewResizeInput",
+    );
+}
+
+#[test]
 fn generated_preview_preview_runtime() {
     check_schema::<t3_contracts_generated::generated::preview::PreviewRuntime>(
         "packages/contracts/src/preview.ts#PreviewRuntime",
@@ -8943,6 +11469,13 @@ fn generated_preview_preview_runtime() {
 fn generated_preview_preview_session_lookup_error() {
     check_schema::<t3_contracts_generated::generated::preview::PreviewSessionLookupError>(
         "packages/contracts/src/preview.ts#PreviewSessionLookupError",
+    );
+}
+
+#[test]
+fn generated_preview_preview_session_snapshot() {
+    check_schema::<t3_contracts_generated::generated::preview::PreviewSessionSnapshot>(
+        "packages/contracts/src/preview.ts#PreviewSessionSnapshot",
     );
 }
 
@@ -8978,6 +11511,20 @@ fn generated_preview_preview_tab_id() {
 fn generated_preview_preview_viewport_preset_id() {
     check_schema::<t3_contracts_generated::generated::preview::PreviewViewportPresetId>(
         "packages/contracts/src/preview.ts#PreviewViewportPresetId",
+    );
+}
+
+#[test]
+fn generated_preview_preview_viewport_setting() {
+    check_schema::<t3_contracts_generated::generated::preview::PreviewViewportSetting>(
+        "packages/contracts/src/preview.ts#PreviewViewportSetting",
+    );
+}
+
+#[test]
+fn generated_preview_preview_viewport_size() {
+    check_schema::<t3_contracts_generated::generated::preview::PreviewViewportSize>(
+        "packages/contracts/src/preview.ts#PreviewViewportSize",
     );
 }
 
@@ -9219,6 +11766,13 @@ fn generated_preview_automation_preview_automation_request_queue_closed_error() 
 }
 
 #[test]
+fn generated_preview_automation_preview_automation_resize_result() {
+    check_schema::<
+        t3_contracts_generated::generated::preview_automation::PreviewAutomationResizeResult,
+    >("packages/contracts/src/previewAutomation.ts#PreviewAutomationResizeResult");
+}
+
+#[test]
 fn generated_preview_automation_preview_automation_response() {
     check_schema::<t3_contracts_generated::generated::preview_automation::PreviewAutomationResponse>(
         "packages/contracts/src/previewAutomation.ts#PreviewAutomationResponse",
@@ -9277,6 +11831,13 @@ fn generated_preview_automation_preview_automation_snapshot_stage() {
     check_schema::<
         t3_contracts_generated::generated::preview_automation::PreviewAutomationSnapshotStage,
     >("packages/contracts/src/previewAutomation.ts#PreviewAutomationSnapshotStage");
+}
+
+#[test]
+fn generated_preview_automation_preview_automation_status() {
+    check_schema::<t3_contracts_generated::generated::preview_automation::PreviewAutomationStatus>(
+        "packages/contracts/src/previewAutomation.ts#PreviewAutomationStatus",
+    );
 }
 
 #[test]
@@ -9402,6 +11963,13 @@ fn generated_project_project_create_new_result() {
 }
 
 #[test]
+fn generated_project_project_create_payload() {
+    check_schema::<t3_contracts_generated::generated::project::ProjectCreatePayload>(
+        "packages/contracts/src/project.ts#ProjectCreatePayload",
+    );
+}
+
+#[test]
 fn generated_project_project_ensure_scratch_result() {
     check_schema::<t3_contracts_generated::generated::project::ProjectEnsureScratchResult>(
         "packages/contracts/src/project.ts#ProjectEnsureScratchResult",
@@ -9507,6 +12075,13 @@ fn generated_project_project_monogram_text() {
 }
 
 #[test]
+fn generated_project_project_mutation() {
+    check_schema::<t3_contracts_generated::generated::project::ProjectMutation>(
+        "packages/contracts/src/project.ts#ProjectMutation",
+    );
+}
+
+#[test]
 fn generated_project_project_mutation_error() {
     check_schema::<t3_contracts_generated::generated::project::ProjectMutationError>(
         "packages/contracts/src/project.ts#ProjectMutationError",
@@ -9601,6 +12176,13 @@ fn generated_project_project_tracked_folder() {
 fn generated_project_project_tracked_folders() {
     check_schema::<t3_contracts_generated::generated::project::ProjectTrackedFolders>(
         "packages/contracts/src/project.ts#ProjectTrackedFolders",
+    );
+}
+
+#[test]
+fn generated_project_project_update_payload() {
+    check_schema::<t3_contracts_generated::generated::project::ProjectUpdatePayload>(
+        "packages/contracts/src/project.ts#ProjectUpdatePayload",
     );
 }
 
@@ -9724,6 +12306,13 @@ fn generated_provider_mcp_gateway_unavailable_reason() {
 }
 
 #[test]
+fn generated_provider_mcp_server_icons() {
+    check_schema::<t3_contracts_generated::generated::provider::McpServerIcons>(
+        "packages/contracts/src/provider.ts#McpServerIcons",
+    );
+}
+
+#[test]
 fn generated_provider_provider_mcp_sign_in_complete_input() {
     check_schema::<t3_contracts_generated::generated::provider::ProviderMcpSignInCompleteInput>(
         "packages/contracts/src/provider.ts#ProviderMcpSignInCompleteInput",
@@ -9780,8 +12369,36 @@ fn generated_provider_provider_upload_feedback_result() {
 }
 
 #[test]
+fn generated_provider_instance_provider_instance_config() {
+    check_schema::<t3_contracts_generated::generated::provider_instance::ProviderInstanceConfig>(
+        "packages/contracts/src/providerInstance.ts#ProviderInstanceConfig",
+    );
+}
+
+#[test]
+fn generated_provider_instance_provider_instance_config_map() {
+    check_schema::<t3_contracts_generated::generated::provider_instance::ProviderInstanceConfigMap>(
+        "packages/contracts/src/providerInstance.ts#ProviderInstanceConfigMap",
+    );
+}
+
+#[test]
+fn generated_provider_instance_provider_instance_environment() {
+    check_schema::<t3_contracts_generated::generated::provider_instance::ProviderInstanceEnvironment>(
+        "packages/contracts/src/providerInstance.ts#ProviderInstanceEnvironment",
+    );
+}
+
+#[test]
 fn generated_provider_instance_provider_instance_environment_variable_name() {
     check_schema::<t3_contracts_generated::generated::provider_instance::ProviderInstanceEnvironmentVariableName>("packages/contracts/src/providerInstance.ts#ProviderInstanceEnvironmentVariableName");
+}
+
+#[test]
+fn generated_provider_instance_provider_instance_mutation() {
+    check_schema::<t3_contracts_generated::generated::provider_instance::ProviderInstanceMutation>(
+        "packages/contracts/src/providerInstance.ts#ProviderInstanceMutation",
+    );
 }
 
 #[test]
@@ -9918,6 +12535,13 @@ fn generated_provider_setup_chat_gpt_handoff_input() {
 }
 
 #[test]
+fn generated_provider_setup_chat_gpt_handoff_state() {
+    check_schema::<t3_contracts_generated::generated::provider_setup::ChatGptHandoffState>(
+        "packages/contracts/src/providerSetup.ts#ChatGptHandoffState",
+    );
+}
+
+#[test]
 fn generated_provider_setup_chat_gpt_import_profile_input() {
     check_schema::<t3_contracts_generated::generated::provider_setup::ChatGptImportProfileInput>(
         "packages/contracts/src/providerSetup.ts#ChatGptImportProfileInput",
@@ -9981,9 +12605,30 @@ fn generated_provider_setup_provider_auth_remove_method_input() {
 }
 
 #[test]
+fn generated_provider_setup_provider_auth_respond_input() {
+    check_schema::<t3_contracts_generated::generated::provider_setup::ProviderAuthRespondInput>(
+        "packages/contracts/src/providerSetup.ts#ProviderAuthRespondInput",
+    );
+}
+
+#[test]
+fn generated_provider_setup_provider_auth_response() {
+    check_schema::<t3_contracts_generated::generated::provider_setup::ProviderAuthResponse>(
+        "packages/contracts/src/providerSetup.ts#ProviderAuthResponse",
+    );
+}
+
+#[test]
 fn generated_provider_setup_provider_auth_start_input() {
     check_schema::<t3_contracts_generated::generated::provider_setup::ProviderAuthStartInput>(
         "packages/contracts/src/providerSetup.ts#ProviderAuthStartInput",
+    );
+}
+
+#[test]
+fn generated_provider_setup_provider_auth_state() {
+    check_schema::<t3_contracts_generated::generated::provider_setup::ProviderAuthState>(
+        "packages/contracts/src/providerSetup.ts#ProviderAuthState",
     );
 }
 
@@ -10072,10 +12717,31 @@ fn generated_provider_usage_limits_server_provider_reset_credit_option() {
 }
 
 #[test]
+fn generated_provider_usage_limits_server_provider_reset_credits() {
+    check_schema::<
+        t3_contracts_generated::generated::provider_usage_limits::ServerProviderResetCredits,
+    >("packages/contracts/src/providerUsageLimits.ts#ServerProviderResetCredits");
+}
+
+#[test]
+fn generated_provider_usage_limits_server_provider_usage_limits() {
+    check_schema::<
+        t3_contracts_generated::generated::provider_usage_limits::ServerProviderUsageLimits,
+    >("packages/contracts/src/providerUsageLimits.ts#ServerProviderUsageLimits");
+}
+
+#[test]
 fn generated_provider_usage_limits_server_provider_usage_window() {
     check_schema::<
         t3_contracts_generated::generated::provider_usage_limits::ServerProviderUsageWindow,
     >("packages/contracts/src/providerUsageLimits.ts#ServerProviderUsageWindow");
+}
+
+#[test]
+fn generated_provider_usage_limits_usage_limit_source_account() {
+    check_schema::<t3_contracts_generated::generated::provider_usage_limits::UsageLimitSourceAccount>(
+        "packages/contracts/src/providerUsageLimits.ts#UsageLimitSourceAccount",
+    );
 }
 
 #[test]
@@ -10087,6 +12753,20 @@ fn generated_provider_usage_limits_usage_limit_source_consume_reset_credit_input
 fn generated_provider_usage_limits_usage_limit_source_error() {
     check_schema::<t3_contracts_generated::generated::provider_usage_limits::UsageLimitSourceError>(
         "packages/contracts/src/providerUsageLimits.ts#UsageLimitSourceError",
+    );
+}
+
+#[test]
+fn generated_provider_usage_limits_usage_limit_source_snapshot() {
+    check_schema::<
+        t3_contracts_generated::generated::provider_usage_limits::UsageLimitSourceSnapshot,
+    >("packages/contracts/src/providerUsageLimits.ts#UsageLimitSourceSnapshot");
+}
+
+#[test]
+fn generated_provider_usage_limits_usage_limits_report() {
+    check_schema::<t3_contracts_generated::generated::provider_usage_limits::UsageLimitsReport>(
+        "packages/contracts/src/providerUsageLimits.ts#UsageLimitsReport",
     );
 }
 
@@ -10122,6 +12802,13 @@ fn generated_pull_request_pull_request_actor() {
 fn generated_pull_request_pull_request_base_comparison() {
     check_schema::<t3_contracts_generated::generated::pull_request::PullRequestBaseComparison>(
         "packages/contracts/src/pullRequest.ts#PullRequestBaseComparison",
+    );
+}
+
+#[test]
+fn generated_pull_request_pull_request_capabilities() {
+    check_schema::<t3_contracts_generated::generated::pull_request::PullRequestCapabilities>(
+        "packages/contracts/src/pullRequest.ts#PullRequestCapabilities",
     );
 }
 
@@ -10336,6 +13023,13 @@ fn generated_pull_request_pull_request_linked_threads_result() {
 }
 
 #[test]
+fn generated_pull_request_pull_request_list_cursors() {
+    check_schema::<t3_contracts_generated::generated::pull_request::PullRequestListCursors>(
+        "packages/contracts/src/pullRequest.ts#PullRequestListCursors",
+    );
+}
+
+#[test]
 fn generated_pull_request_pull_request_list_entry() {
     check_schema::<t3_contracts_generated::generated::pull_request::PullRequestListEntry>(
         "packages/contracts/src/pullRequest.ts#PullRequestListEntry",
@@ -10350,9 +13044,23 @@ fn generated_pull_request_pull_request_list_filters() {
 }
 
 #[test]
+fn generated_pull_request_pull_request_list_input() {
+    check_schema::<t3_contracts_generated::generated::pull_request::PullRequestListInput>(
+        "packages/contracts/src/pullRequest.ts#PullRequestListInput",
+    );
+}
+
+#[test]
 fn generated_pull_request_pull_request_list_project_error() {
     check_schema::<t3_contracts_generated::generated::pull_request::PullRequestListProjectError>(
         "packages/contracts/src/pullRequest.ts#PullRequestListProjectError",
+    );
+}
+
+#[test]
+fn generated_pull_request_pull_request_list_result() {
+    check_schema::<t3_contracts_generated::generated::pull_request::PullRequestListResult>(
+        "packages/contracts/src/pullRequest.ts#PullRequestListResult",
     );
 }
 
@@ -10413,6 +13121,13 @@ fn generated_pull_request_pull_request_omitted_file_stat() {
 }
 
 #[test]
+fn generated_pull_request_pull_request_operation_error() {
+    check_schema::<t3_contracts_generated::generated::pull_request::PullRequestOperationError>(
+        "packages/contracts/src/pullRequest.ts#PullRequestOperationError",
+    );
+}
+
+#[test]
 fn generated_pull_request_pull_request_overview_thread() {
     check_schema::<t3_contracts_generated::generated::pull_request::PullRequestOverviewThread>(
         "packages/contracts/src/pullRequest.ts#PullRequestOverviewThread",
@@ -10423,6 +13138,13 @@ fn generated_pull_request_pull_request_overview_thread() {
 fn generated_pull_request_pull_request_preview() {
     check_schema::<t3_contracts_generated::generated::pull_request::PullRequestPreview>(
         "packages/contracts/src/pullRequest.ts#PullRequestPreview",
+    );
+}
+
+#[test]
+fn generated_pull_request_pull_request_provider_summary() {
+    check_schema::<t3_contracts_generated::generated::pull_request::PullRequestProviderSummary>(
+        "packages/contracts/src/pullRequest.ts#PullRequestProviderSummary",
     );
 }
 
@@ -10472,6 +13194,13 @@ fn generated_pull_request_pull_request_reference_sigil() {
 fn generated_pull_request_pull_request_report_state_input() {
     check_schema::<t3_contracts_generated::generated::pull_request::PullRequestReportStateInput>(
         "packages/contracts/src/pullRequest.ts#PullRequestReportStateInput",
+    );
+}
+
+#[test]
+fn generated_pull_request_pull_request_review_capabilities() {
+    check_schema::<t3_contracts_generated::generated::pull_request::PullRequestReviewCapabilities>(
+        "packages/contracts/src/pullRequest.ts#PullRequestReviewCapabilities",
     );
 }
 
@@ -10658,6 +13387,13 @@ fn generated_pull_request_pull_request_thread_resolution_input() {
 }
 
 #[test]
+fn generated_pull_request_pull_request_unavailable_error() {
+    check_schema::<t3_contracts_generated::generated::pull_request::PullRequestUnavailableError>(
+        "packages/contracts/src/pullRequest.ts#PullRequestUnavailableError",
+    );
+}
+
+#[test]
 fn generated_pull_request_pull_request_unavailable_reason() {
     check_schema::<t3_contracts_generated::generated::pull_request::PullRequestUnavailableReason>(
         "packages/contracts/src/pullRequest.ts#PullRequestUnavailableReason",
@@ -10686,10 +13422,24 @@ fn generated_pull_request_pull_request_viewed_files_store() {
 }
 
 #[test]
+fn generated_pull_request_pull_request_viewer_permissions() {
+    check_schema::<t3_contracts_generated::generated::pull_request::PullRequestViewerPermissions>(
+        "packages/contracts/src/pullRequest.ts#PullRequestViewerPermissions",
+    );
+}
+
+#[test]
 fn generated_pull_request_pull_request_visibility() {
     check_schema::<t3_contracts_generated::generated::pull_request::PullRequestVisibility>(
         "packages/contracts/src/pullRequest.ts#PullRequestVisibility",
     );
+}
+
+#[test]
+fn generated_pull_request_review_guide_pull_request_review_guide() {
+    check_schema::<
+        t3_contracts_generated::generated::pull_request_review_guide::PullRequestReviewGuide,
+    >("packages/contracts/src/pullRequestReviewGuide.ts#PullRequestReviewGuide");
 }
 
 #[test]
@@ -10709,6 +13459,13 @@ fn generated_pull_request_review_guide_pull_request_review_guide_note() {
     check_schema::<
         t3_contracts_generated::generated::pull_request_review_guide::PullRequestReviewGuideNote,
     >("packages/contracts/src/pullRequestReviewGuide.ts#PullRequestReviewGuideNote");
+}
+
+#[test]
+fn generated_pull_request_review_guide_pull_request_review_guide_result() {
+    check_schema::<
+        t3_contracts_generated::generated::pull_request_review_guide::PullRequestReviewGuideResult,
+    >("packages/contracts/src/pullRequestReviewGuide.ts#PullRequestReviewGuideResult");
 }
 
 #[test]
@@ -10985,6 +13742,20 @@ fn generated_relay_relay_environment_endpoint_unavailable_reason() {
 }
 
 #[test]
+fn generated_relay_relay_environment_health_response() {
+    check_schema::<t3_contracts_generated::generated::relay::RelayEnvironmentHealthResponse>(
+        "packages/contracts/src/relay.ts#RelayEnvironmentHealthResponse",
+    );
+}
+
+#[test]
+fn generated_relay_relay_environment_health_response_proof_payload() {
+    check_schema::<
+        t3_contracts_generated::generated::relay::RelayEnvironmentHealthResponseProofPayload,
+    >("packages/contracts/src/relay.ts#RelayEnvironmentHealthResponseProofPayload");
+}
+
+#[test]
 fn generated_relay_relay_environment_link_challenge_request() {
     check_schema::<t3_contracts_generated::generated::relay::RelayEnvironmentLinkChallengeRequest>(
         "packages/contracts/src/relay.ts#RelayEnvironmentLinkChallengeRequest",
@@ -11048,6 +13819,13 @@ fn generated_relay_relay_environment_link_proof_invalid_reason() {
 }
 
 #[test]
+fn generated_relay_relay_environment_link_proof_payload() {
+    check_schema::<t3_contracts_generated::generated::relay::RelayEnvironmentLinkProofPayload>(
+        "packages/contracts/src/relay.ts#RelayEnvironmentLinkProofPayload",
+    );
+}
+
+#[test]
 fn generated_relay_relay_environment_link_response() {
     check_schema::<t3_contracts_generated::generated::relay::RelayEnvironmentLinkResponse>(
         "packages/contracts/src/relay.ts#RelayEnvironmentLinkResponse",
@@ -11087,6 +13865,13 @@ fn generated_relay_relay_environment_mint_response_proof_payload() {
     check_schema::<
         t3_contracts_generated::generated::relay::RelayEnvironmentMintResponseProofPayload,
     >("packages/contracts/src/relay.ts#RelayEnvironmentMintResponseProofPayload");
+}
+
+#[test]
+fn generated_relay_relay_environment_status_response() {
+    check_schema::<t3_contracts_generated::generated::relay::RelayEnvironmentStatusResponse>(
+        "packages/contracts/src/relay.ts#RelayEnvironmentStatusResponse",
+    );
 }
 
 #[test]
@@ -11852,6 +14637,13 @@ fn generated_review_review_diff_file_stat() {
 }
 
 #[test]
+fn generated_review_review_diff_preview_error() {
+    check_schema::<t3_contracts_generated::generated::review::ReviewDiffPreviewError>(
+        "packages/contracts/src/review.ts#ReviewDiffPreviewError",
+    );
+}
+
+#[test]
 fn generated_review_review_diff_preview_input() {
     check_schema::<t3_contracts_generated::generated::review::ReviewDiffPreviewInput>(
         "packages/contracts/src/review.ts#ReviewDiffPreviewInput",
@@ -12062,9 +14854,30 @@ fn generated_server_desktop_update_commit_input() {
 }
 
 #[test]
+fn generated_server_environment_theme() {
+    check_schema::<t3_contracts_generated::generated::server::EnvironmentTheme>(
+        "packages/contracts/src/server.ts#EnvironmentTheme",
+    );
+}
+
+#[test]
 fn generated_server_environment_theme_color() {
     check_schema::<t3_contracts_generated::generated::server::EnvironmentThemeColor>(
         "packages/contracts/src/server.ts#EnvironmentThemeColor",
+    );
+}
+
+#[test]
+fn generated_server_environment_theme_file() {
+    check_schema::<t3_contracts_generated::generated::server::EnvironmentThemeFile>(
+        "packages/contracts/src/server.ts#EnvironmentThemeFile",
+    );
+}
+
+#[test]
+fn generated_server_environment_theme_id() {
+    check_schema::<t3_contracts_generated::generated::server::EnvironmentThemeId>(
+        "packages/contracts/src/server.ts#EnvironmentThemeId",
     );
 }
 
@@ -12111,6 +14924,20 @@ fn generated_server_provider_runtime_mode_limits_input() {
 }
 
 #[test]
+fn generated_server_provider_runtime_mode_limits_result() {
+    check_schema::<t3_contracts_generated::generated::server::ProviderRuntimeModeLimitsResult>(
+        "packages/contracts/src/server.ts#ProviderRuntimeModeLimitsResult",
+    );
+}
+
+#[test]
+fn generated_server_server_config_environment_themes_updated_payload() {
+    check_schema::<
+        t3_contracts_generated::generated::server::ServerConfigEnvironmentThemesUpdatedPayload,
+    >("packages/contracts/src/server.ts#ServerConfigEnvironmentThemesUpdatedPayload");
+}
+
+#[test]
 fn generated_server_server_config_issue() {
     check_schema::<t3_contracts_generated::generated::server::ServerConfigIssue>(
         "packages/contracts/src/server.ts#ServerConfigIssue",
@@ -12118,10 +14945,59 @@ fn generated_server_server_config_issue() {
 }
 
 #[test]
+fn generated_server_server_config_provider_status_deltas_payload() {
+    check_schema::<
+        t3_contracts_generated::generated::server::ServerConfigProviderStatusDeltasPayload,
+    >("packages/contracts/src/server.ts#ServerConfigProviderStatusDeltasPayload");
+}
+
+#[test]
+fn generated_server_server_config_provider_statuses_payload() {
+    check_schema::<t3_contracts_generated::generated::server::ServerConfigProviderStatusesPayload>(
+        "packages/contracts/src/server.ts#ServerConfigProviderStatusesPayload",
+    );
+}
+
+#[test]
+fn generated_server_server_config_stream_environment_themes_updated_event() {
+    check_schema::<
+        t3_contracts_generated::generated::server::ServerConfigStreamEnvironmentThemesUpdatedEvent,
+    >("packages/contracts/src/server.ts#ServerConfigStreamEnvironmentThemesUpdatedEvent");
+}
+
+#[test]
 fn generated_server_server_config_stream_host_pressure_updated_event() {
     check_schema::<
         t3_contracts_generated::generated::server::ServerConfigStreamHostPressureUpdatedEvent,
     >("packages/contracts/src/server.ts#ServerConfigStreamHostPressureUpdatedEvent");
+}
+
+#[test]
+fn generated_server_server_config_stream_provider_status_deltas_event() {
+    check_schema::<
+        t3_contracts_generated::generated::server::ServerConfigStreamProviderStatusDeltasEvent,
+    >("packages/contracts/src/server.ts#ServerConfigStreamProviderStatusDeltasEvent");
+}
+
+#[test]
+fn generated_server_server_config_stream_provider_statuses_event() {
+    check_schema::<
+        t3_contracts_generated::generated::server::ServerConfigStreamProviderStatusesEvent,
+    >("packages/contracts/src/server.ts#ServerConfigStreamProviderStatusesEvent");
+}
+
+#[test]
+fn generated_server_server_config_stream_usage_limit_sources_updated_event() {
+    check_schema::<
+        t3_contracts_generated::generated::server::ServerConfigStreamUsageLimitSourcesUpdatedEvent,
+    >("packages/contracts/src/server.ts#ServerConfigStreamUsageLimitSourcesUpdatedEvent");
+}
+
+#[test]
+fn generated_server_server_config_usage_limit_sources_updated_payload() {
+    check_schema::<
+        t3_contracts_generated::generated::server::ServerConfigUsageLimitSourcesUpdatedPayload,
+    >("packages/contracts/src/server.ts#ServerConfigUsageLimitSourcesUpdatedPayload");
 }
 
 #[test]
@@ -12160,10 +15036,45 @@ fn generated_server_server_lifecycle_legacy_thread_migration_payload() {
 }
 
 #[test]
+fn generated_server_server_lifecycle_ready_payload() {
+    check_schema::<t3_contracts_generated::generated::server::ServerLifecycleReadyPayload>(
+        "packages/contracts/src/server.ts#ServerLifecycleReadyPayload",
+    );
+}
+
+#[test]
+fn generated_server_server_lifecycle_stream_event() {
+    check_schema::<t3_contracts_generated::generated::server::ServerLifecycleStreamEvent>(
+        "packages/contracts/src/server.ts#ServerLifecycleStreamEvent",
+    );
+}
+
+#[test]
 fn generated_server_server_lifecycle_stream_legacy_thread_migration_event() {
     check_schema::<
         t3_contracts_generated::generated::server::ServerLifecycleStreamLegacyThreadMigrationEvent,
     >("packages/contracts/src/server.ts#ServerLifecycleStreamLegacyThreadMigrationEvent");
+}
+
+#[test]
+fn generated_server_server_lifecycle_stream_ready_event() {
+    check_schema::<t3_contracts_generated::generated::server::ServerLifecycleStreamReadyEvent>(
+        "packages/contracts/src/server.ts#ServerLifecycleStreamReadyEvent",
+    );
+}
+
+#[test]
+fn generated_server_server_lifecycle_stream_welcome_event() {
+    check_schema::<t3_contracts_generated::generated::server::ServerLifecycleStreamWelcomeEvent>(
+        "packages/contracts/src/server.ts#ServerLifecycleStreamWelcomeEvent",
+    );
+}
+
+#[test]
+fn generated_server_server_lifecycle_welcome_payload() {
+    check_schema::<t3_contracts_generated::generated::server::ServerLifecycleWelcomePayload>(
+        "packages/contracts/src/server.ts#ServerLifecycleWelcomePayload",
+    );
 }
 
 #[test]
@@ -12272,6 +15183,13 @@ fn generated_server_server_process_signal() {
 }
 
 #[test]
+fn generated_server_server_provider() {
+    check_schema::<t3_contracts_generated::generated::server::ServerProvider>(
+        "packages/contracts/src/server.ts#ServerProvider",
+    );
+}
+
+#[test]
 fn generated_server_server_provider_auth() {
     check_schema::<t3_contracts_generated::generated::server::ServerProviderAuth>(
         "packages/contracts/src/server.ts#ServerProviderAuth",
@@ -12314,6 +15232,13 @@ fn generated_server_server_provider_continuation() {
 }
 
 #[test]
+fn generated_server_server_provider_delta() {
+    check_schema::<t3_contracts_generated::generated::server::ServerProviderDelta>(
+        "packages/contracts/src/server.ts#ServerProviderDelta",
+    );
+}
+
+#[test]
 fn generated_server_server_provider_model() {
     check_schema::<t3_contracts_generated::generated::server::ServerProviderModel>(
         "packages/contracts/src/server.ts#ServerProviderModel",
@@ -12352,6 +15277,13 @@ fn generated_server_server_provider_state() {
 fn generated_server_server_provider_sub_provider() {
     check_schema::<t3_contracts_generated::generated::server::ServerProviderSubProvider>(
         "packages/contracts/src/server.ts#ServerProviderSubProvider",
+    );
+}
+
+#[test]
+fn generated_server_server_provider_updated_payload() {
+    check_schema::<t3_contracts_generated::generated::server::ServerProviderUpdatedPayload>(
+        "packages/contracts/src/server.ts#ServerProviderUpdatedPayload",
     );
 }
 
@@ -12499,6 +15431,13 @@ fn generated_server_server_trace_diagnostics_log_event() {
 fn generated_server_server_trace_diagnostics_recent_failure() {
     check_schema::<t3_contracts_generated::generated::server::ServerTraceDiagnosticsRecentFailure>(
         "packages/contracts/src/server.ts#ServerTraceDiagnosticsRecentFailure",
+    );
+}
+
+#[test]
+fn generated_server_server_trace_diagnostics_result() {
+    check_schema::<t3_contracts_generated::generated::server::ServerTraceDiagnosticsResult>(
+        "packages/contracts/src/server.ts#ServerTraceDiagnosticsResult",
     );
 }
 
@@ -12699,6 +15638,13 @@ fn generated_settings_list_text_generator_models_result() {
 }
 
 #[test]
+fn generated_settings_load_balancing_weights() {
+    check_schema::<t3_contracts_generated::generated::settings::LoadBalancingWeights>(
+        "packages/contracts/src/settings.ts#LoadBalancingWeights",
+    );
+}
+
+#[test]
 fn generated_settings_model_favorite() {
     check_schema::<t3_contracts_generated::generated::settings::ModelFavorite>(
         "packages/contracts/src/settings.ts#ModelFavorite",
@@ -12737,6 +15683,13 @@ fn generated_settings_project_provider_instance_override() {
 fn generated_settings_prompt_font_size() {
     check_schema::<t3_contracts_generated::generated::settings::PromptFontSize>(
         "packages/contracts/src/settings.ts#PromptFontSize",
+    );
+}
+
+#[test]
+fn generated_settings_provider_model_preferences() {
+    check_schema::<t3_contracts_generated::generated::settings::ProviderModelPreferences>(
+        "packages/contracts/src/settings.ts#ProviderModelPreferences",
     );
 }
 
@@ -12825,9 +15778,23 @@ fn generated_settings_side_thread_open_target() {
 }
 
 #[test]
+fn generated_settings_snap_shot_key_chord() {
+    check_schema::<t3_contracts_generated::generated::settings::SnapShotKeyChord>(
+        "packages/contracts/src/settings.ts#SnapShotKeyChord",
+    );
+}
+
+#[test]
 fn generated_settings_snap_shot_modifier() {
     check_schema::<t3_contracts_generated::generated::settings::SnapShotModifier>(
         "packages/contracts/src/settings.ts#SnapShotModifier",
+    );
+}
+
+#[test]
+fn generated_settings_snap_shot_shortcut() {
+    check_schema::<t3_contracts_generated::generated::settings::SnapShotShortcut>(
+        "packages/contracts/src/settings.ts#SnapShotShortcut",
     );
 }
 
@@ -12961,6 +15928,13 @@ fn generated_settings_voice_microphone_entry() {
 fn generated_settings_voice_shortcut_mode() {
     check_schema::<t3_contracts_generated::generated::settings::VoiceShortcutMode>(
         "packages/contracts/src/settings.ts#VoiceShortcutMode",
+    );
+}
+
+#[test]
+fn generated_settings_voice_transcription_destination() {
+    check_schema::<t3_contracts_generated::generated::settings::VoiceTranscriptionDestination>(
+        "packages/contracts/src/settings.ts#VoiceTranscriptionDestination",
     );
 }
 
@@ -13224,6 +16198,13 @@ fn generated_source_control_vcs_discovery_item() {
 }
 
 #[test]
+fn generated_speech_cloud_speech_api_key() {
+    check_schema::<t3_contracts_generated::generated::speech::CloudSpeechApiKey>(
+        "packages/contracts/src/speech.ts#CloudSpeechApiKey",
+    );
+}
+
+#[test]
 fn generated_speech_cloud_speech_error() {
     check_schema::<t3_contracts_generated::generated::speech::CloudSpeechError>(
         "packages/contracts/src/speech.ts#CloudSpeechError",
@@ -13234,6 +16215,20 @@ fn generated_speech_cloud_speech_error() {
 fn generated_speech_cloud_speech_keys() {
     check_schema::<t3_contracts_generated::generated::speech::CloudSpeechKeys>(
         "packages/contracts/src/speech.ts#CloudSpeechKeys",
+    );
+}
+
+#[test]
+fn generated_speech_cloud_speech_model_id() {
+    check_schema::<t3_contracts_generated::generated::speech::CloudSpeechModelId>(
+        "packages/contracts/src/speech.ts#CloudSpeechModelId",
+    );
+}
+
+#[test]
+fn generated_speech_cloud_speech_models() {
+    check_schema::<t3_contracts_generated::generated::speech::CloudSpeechModels>(
+        "packages/contracts/src/speech.ts#CloudSpeechModels",
     );
 }
 
@@ -13343,6 +16338,13 @@ fn generated_speech_speech_stream_text() {
 }
 
 #[test]
+fn generated_terminal_terminal_attach_input() {
+    check_schema::<t3_contracts_generated::generated::terminal::TerminalAttachInput>(
+        "packages/contracts/src/terminal.ts#TerminalAttachInput",
+    );
+}
+
+#[test]
 fn generated_terminal_terminal_attach_stream_event() {
     check_schema::<t3_contracts_generated::generated::terminal::TerminalAttachStreamEvent>(
         "packages/contracts/src/terminal.ts#TerminalAttachStreamEvent",
@@ -13423,6 +16425,13 @@ fn generated_terminal_terminal_not_running_error() {
 fn generated_terminal_terminal_observe_input() {
     check_schema::<t3_contracts_generated::generated::terminal::TerminalObserveInput>(
         "packages/contracts/src/terminal.ts#TerminalObserveInput",
+    );
+}
+
+#[test]
+fn generated_terminal_terminal_open_input() {
+    check_schema::<t3_contracts_generated::generated::terminal::TerminalOpenInput>(
+        "packages/contracts/src/terminal.ts#TerminalOpenInput",
     );
 }
 
@@ -13616,6 +16625,13 @@ fn generated_thread_search_orchestration_thread_search_source() {
 }
 
 #[test]
+fn generated_thread_tags_stored_thread_tags() {
+    check_schema::<t3_contracts_generated::generated::thread_tags::StoredThreadTags>(
+        "packages/contracts/src/threadTags.ts#StoredThreadTags",
+    );
+}
+
+#[test]
 fn generated_thread_title_last_thread_title_regeneration() {
     check_schema::<t3_contracts_generated::generated::thread_title::LastThreadTitleRegeneration>(
         "packages/contracts/src/threadTitle.ts#LastThreadTitleRegeneration",
@@ -13745,6 +16761,13 @@ fn generated_usage_usage_source_fingerprint() {
 fn generated_usage_usage_source_status() {
     check_schema::<t3_contracts_generated::generated::usage::UsageSourceStatus>(
         "packages/contracts/src/usage.ts#UsageSourceStatus",
+    );
+}
+
+#[test]
+fn generated_usage_usage_summary() {
+    check_schema::<t3_contracts_generated::generated::usage::UsageSummary>(
+        "packages/contracts/src/usage.ts#UsageSummary",
     );
 }
 
@@ -19078,4 +22101,782 @@ fn generated_packages_tailscale_src_tailscale_tailscale_status_parse_error() {
 #[test]
 fn generated_packages_tailscale_src_tailscale_tailscale_stderr_diagnostic() {
     check_schema::<t3_contracts_generated::generated::packages_tailscale_src_tailscale::TailscaleStderrDiagnostic>("packages/tailscale/src/tailscale.ts#TailscaleStderrDiagnostic");
+}
+
+#[test]
+fn generated_scripts_build_cli_archive_cli_archive_command_failed_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_build_cli_archive::CliArchiveCommandFailedError,
+    >("scripts/build-cli-archive.ts#CliArchiveCommandFailedError");
+}
+
+#[test]
+fn generated_scripts_build_cli_archive_cli_archive_input_missing_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_build_cli_archive::CliArchiveInputMissingError,
+    >("scripts/build-cli-archive.ts#CliArchiveInputMissingError");
+}
+
+#[test]
+fn generated_scripts_build_cli_archive_cli_archive_linux_arm64_page_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_build_cli_archive::CliArchiveLinuxArm64PageError,
+    >("scripts/build-cli-archive.ts#CliArchiveLinuxArm64PageError");
+}
+
+#[test]
+fn generated_scripts_build_cli_archive_cli_archive_notarization_rejected_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_cli_archive::CliArchiveNotarizationRejectedError>("scripts/build-cli-archive.ts#CliArchiveNotarizationRejectedError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_build_command_failed_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_build_desktop_artifact::BuildCommandFailedError,
+    >("scripts/build-desktop-artifact.ts#BuildCommandFailedError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_bundled_client_assets_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::BundledClientAssetsMissingError>("scripts/build-desktop-artifact.ts#BundledClientAssetsMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_bundle_not_self_contained_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::BundleNotSelfContainedError>("scripts/build-desktop-artifact.ts#BundleNotSelfContainedError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_clerk_passkey_native_package_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::ClerkPasskeyNativePackageMissingError>("scripts/build-desktop-artifact.ts#ClerkPasskeyNativePackageMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_desktop_build_already_running_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::DesktopBuildAlreadyRunningError>("scripts/build-desktop-artifact.ts#DesktopBuildAlreadyRunningError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_desktop_build_artifact_copy_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::DesktopBuildArtifactCopyError>("scripts/build-desktop-artifact.ts#DesktopBuildArtifactCopyError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_desktop_build_dependency_resolution_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::DesktopBuildDependencyResolutionError>("scripts/build-desktop-artifact.ts#DesktopBuildDependencyResolutionError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_desktop_build_dist_directory_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::DesktopBuildDistDirectoryMissingError>("scripts/build-desktop-artifact.ts#DesktopBuildDistDirectoryMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_desktop_build_manifest_restore_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::DesktopBuildManifestRestoreError>("scripts/build-desktop-artifact.ts#DesktopBuildManifestRestoreError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_desktop_build_no_artifacts_produced_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::DesktopBuildNoArtifactsProducedError>("scripts/build-desktop-artifact.ts#DesktopBuildNoArtifactsProducedError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_desktop_dmg_background_source_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::DesktopDmgBackgroundSourceMissingError>("scripts/build-desktop-artifact.ts#DesktopDmgBackgroundSourceMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_desktop_icon_source_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::DesktopIconSourceMissingError>("scripts/build-desktop-artifact.ts#DesktopIconSourceMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_externalized_bundle_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_build_desktop_artifact::ExternalizedBundleError,
+    >("scripts/build-desktop-artifact.ts#ExternalizedBundleError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_inlined_external_package_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::InlinedExternalPackageError>("scripts/build-desktop-artifact.ts#InlinedExternalPackageError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_inlined_native_package_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::InlinedNativePackageError>("scripts/build-desktop-artifact.ts#InlinedNativePackageError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_invalid_apple_team_id_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_build_desktop_artifact::InvalidAppleTeamIdError,
+    >("scripts/build-desktop-artifact.ts#InvalidAppleTeamIdError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_invalid_mac_passkey_publishable_key_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::InvalidMacPasskeyPublishableKeyError>("scripts/build-desktop-artifact.ts#InvalidMacPasskeyPublishableKeyError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_invalid_mac_passkey_rp_domain_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::InvalidMacPasskeyRpDomainError>("scripts/build-desktop-artifact.ts#InvalidMacPasskeyRpDomainError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_invalid_mac_passkey_rp_domain_reason() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::InvalidMacPasskeyRpDomainReason>("scripts/build-desktop-artifact.ts#InvalidMacPasskeyRpDomainReason");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_invalid_mock_update_server_port_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::InvalidMockUpdateServerPortError>("scripts/build-desktop-artifact.ts#InvalidMockUpdateServerPortError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_keyring_native_package_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::KeyringNativePackageMissingError>("scripts/build-desktop-artifact.ts#KeyringNativePackageMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_linux_browser_secret_host_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::LinuxBrowserSecretHostError>("scripts/build-desktop-artifact.ts#LinuxBrowserSecretHostError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_linux_desktop_build_prerequisites_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::LinuxDesktopBuildPrerequisitesMissingError>("scripts/build-desktop-artifact.ts#LinuxDesktopBuildPrerequisitesMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_linux_icon_resize_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_build_desktop_artifact::LinuxIconResizeError,
+    >("scripts/build-desktop-artifact.ts#LinuxIconResizeError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_linux_packaged_app_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::LinuxPackagedAppMissingError>("scripts/build-desktop-artifact.ts#LinuxPackagedAppMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_linux_packaged_payload_validation_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::LinuxPackagedPayloadValidationError>("scripts/build-desktop-artifact.ts#LinuxPackagedPayloadValidationError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_mac_desktop_build_prerequisites_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MacDesktopBuildPrerequisitesMissingError>("scripts/build-desktop-artifact.ts#MacDesktopBuildPrerequisitesMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_mac_packaged_app_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MacPackagedAppMissingError>("scripts/build-desktop-artifact.ts#MacPackagedAppMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_mac_passkey_signing_configuration_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MacPasskeySigningConfigurationError>("scripts/build-desktop-artifact.ts#MacPasskeySigningConfigurationError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_mac_passkey_signing_configuration_resolution_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MacPasskeySigningConfigurationResolutionError>("scripts/build-desktop-artifact.ts#MacPasskeySigningConfigurationResolutionError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_mac_provisioning_profile_not_found_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MacProvisioningProfileNotFoundError>("scripts/build-desktop-artifact.ts#MacProvisioningProfileNotFoundError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_missing_desktop_build_input_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MissingDesktopBuildInputError>("scripts/build-desktop-artifact.ts#MissingDesktopBuildInputError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_missing_mac_passkey_domain_configuration_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MissingMacPasskeyDomainConfigurationError>("scripts/build-desktop-artifact.ts#MissingMacPasskeyDomainConfigurationError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_missing_mac_passkey_provisioning_profile_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MissingMacPasskeyProvisioningProfileError>("scripts/build-desktop-artifact.ts#MissingMacPasskeyProvisioningProfileError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_missing_mac_passkey_rp_domain_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MissingMacPasskeyRpDomainError>("scripts/build-desktop-artifact.ts#MissingMacPasskeyRpDomainError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_missing_server_production_dependencies_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::MissingServerProductionDependenciesError>("scripts/build-desktop-artifact.ts#MissingServerProductionDependenciesError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_resource_monitor_build_output_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::ResourceMonitorBuildOutputMissingError>("scripts/build-desktop-artifact.ts#ResourceMonitorBuildOutputMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_unsupported_desktop_build_architecture_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::UnsupportedDesktopBuildArchitectureError>("scripts/build-desktop-artifact.ts#UnsupportedDesktopBuildArchitectureError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_unsupported_desktop_build_platform_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::UnsupportedDesktopBuildPlatformError>("scripts/build-desktop-artifact.ts#UnsupportedDesktopBuildPlatformError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_unsupported_host_build_platform_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::UnsupportedHostBuildPlatformError>("scripts/build-desktop-artifact.ts#UnsupportedHostBuildPlatformError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_windows_desktop_build_prerequisites_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::WindowsDesktopBuildPrerequisitesMissingError>("scripts/build-desktop-artifact.ts#WindowsDesktopBuildPrerequisitesMissingError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_windows_packaged_payload_validation_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::WindowsPackagedPayloadValidationError>("scripts/build-desktop-artifact.ts#WindowsPackagedPayloadValidationError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_windows_primary_native_probe_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::WindowsPrimaryNativeProbeError>("scripts/build-desktop-artifact.ts#WindowsPrimaryNativeProbeError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_windows_server_sidecar_pack_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::WindowsServerSidecarPackError>("scripts/build-desktop-artifact.ts#WindowsServerSidecarPackError");
+}
+
+#[test]
+fn generated_scripts_build_desktop_artifact_wsl_runtime_archive_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_desktop_artifact::WslRuntimeArchiveMissingError>("scripts/build-desktop-artifact.ts#WslRuntimeArchiveMissingError");
+}
+
+#[test]
+fn generated_scripts_build_npm_launcher_npm_launcher_command_failed_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_build_npm_launcher::NpmLauncherCommandFailedError>("scripts/build-npm-launcher.ts#NpmLauncherCommandFailedError");
+}
+
+#[test]
+fn generated_scripts_dev_runner_dev_runner_built_needs_share_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_dev_runner::DevRunnerBuiltNeedsShareError,
+    >("scripts/dev-runner.ts#DevRunnerBuiltNeedsShareError");
+}
+
+#[test]
+fn generated_scripts_dev_runner_dev_runner_configuration_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_dev_runner::DevRunnerConfigurationError,
+    >("scripts/dev-runner.ts#DevRunnerConfigurationError");
+}
+
+#[test]
+fn generated_scripts_dev_runner_dev_runner_host_not_proxiable_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_dev_runner::DevRunnerHostNotProxiableError,
+    >("scripts/dev-runner.ts#DevRunnerHostNotProxiableError");
+}
+
+#[test]
+fn generated_scripts_dev_runner_dev_runner_invalid_port_offset_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_dev_runner::DevRunnerInvalidPortOffsetError,
+    >("scripts/dev-runner.ts#DevRunnerInvalidPortOffsetError");
+}
+
+#[test]
+fn generated_scripts_dev_runner_dev_runner_port_exhausted_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_dev_runner::DevRunnerPortExhaustedError,
+    >("scripts/dev-runner.ts#DevRunnerPortExhaustedError");
+}
+
+#[test]
+fn generated_scripts_dev_runner_dev_runner_process_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_dev_runner::DevRunnerProcessError>(
+        "scripts/dev-runner.ts#DevRunnerProcessError",
+    );
+}
+
+#[test]
+fn generated_scripts_dev_runner_dev_runner_process_exit_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_dev_runner::DevRunnerProcessExitError>(
+        "scripts/dev-runner.ts#DevRunnerProcessExitError",
+    );
+}
+
+#[test]
+fn generated_scripts_export_android_icons_android_icon_render_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_export_android_icons::AndroidIconRenderError,
+    >("scripts/export-android-icons.ts#AndroidIconRenderError");
+}
+
+#[test]
+fn generated_scripts_export_brand_icons_icon_export_assets_stale_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_export_brand_icons::IconExportAssetsStaleError,
+    >("scripts/export-brand-icons.ts#IconExportAssetsStaleError");
+}
+
+#[test]
+fn generated_scripts_export_brand_icons_icon_export_command_failed_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_export_brand_icons::IconExportCommandFailedError,
+    >("scripts/export-brand-icons.ts#IconExportCommandFailedError");
+}
+
+#[test]
+fn generated_scripts_export_brand_icons_icon_export_encoding_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_export_brand_icons::IconExportEncodingError,
+    >("scripts/export-brand-icons.ts#IconExportEncodingError");
+}
+
+#[test]
+fn generated_scripts_export_brand_icons_icon_export_file_system_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_export_brand_icons::IconExportFileSystemError,
+    >("scripts/export-brand-icons.ts#IconExportFileSystemError");
+}
+
+#[test]
+fn generated_scripts_export_brand_icons_icon_export_process_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_export_brand_icons::IconExportProcessError,
+    >("scripts/export-brand-icons.ts#IconExportProcessError");
+}
+
+#[test]
+fn generated_scripts_export_brand_icons_icon_export_rendition_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_export_brand_icons::IconExportRenditionError,
+    >("scripts/export-brand-icons.ts#IconExportRenditionError");
+}
+
+#[test]
+fn generated_scripts_export_brand_icons_icon_export_source_missing_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_export_brand_icons::IconExportSourceMissingError,
+    >("scripts/export-brand-icons.ts#IconExportSourceMissingError");
+}
+
+#[test]
+fn generated_scripts_export_brand_icons_icon_export_tool_resolution_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_export_brand_icons::IconExportToolResolutionError>("scripts/export-brand-icons.ts#IconExportToolResolutionError");
+}
+
+#[test]
+fn generated_scripts_lib_dev_memory_limit_dev_runner_memory_limit_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_lib_dev_memory_limit::DevRunnerMemoryLimitError,
+    >("scripts/lib/dev-memory-limit.ts#DevRunnerMemoryLimitError");
+}
+
+#[test]
+fn generated_scripts_lib_dev_runner_lock_dev_runner_lock_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_lib_dev_runner_lock::DevRunnerLockError,
+    >("scripts/lib/dev-runner-lock.ts#DevRunnerLockError");
+}
+
+#[test]
+fn generated_scripts_lib_dev_runner_lock_dev_runner_state_dir_in_use_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_lib_dev_runner_lock::DevRunnerStateDirInUseError,
+    >("scripts/lib/dev-runner-lock.ts#DevRunnerStateDirInUseError");
+}
+
+#[test]
+fn generated_scripts_lib_dev_share_dev_serve_failed_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_lib_dev_share::DevServeFailedError>(
+        "scripts/lib/dev-share.ts#DevServeFailedError",
+    );
+}
+
+#[test]
+fn generated_scripts_lib_dev_share_dev_serve_port_taken_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_lib_dev_share::DevServePortTakenError>(
+        "scripts/lib/dev-share.ts#DevServePortTakenError",
+    );
+}
+
+#[test]
+fn generated_scripts_lib_dev_share_tailnet_name_missing_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_lib_dev_share::TailnetNameMissingError>(
+        "scripts/lib/dev-share.ts#TailnetNameMissingError",
+    );
+}
+
+#[test]
+fn generated_scripts_lib_dev_share_tailscale_unavailable_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_lib_dev_share::TailscaleUnavailableError,
+    >("scripts/lib/dev-share.ts#TailscaleUnavailableError");
+}
+
+#[test]
+fn generated_scripts_lib_windows_jsign_jsign_failed_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_lib_windows_jsign::JsignFailedError>(
+        "scripts/lib/windows-jsign.ts#JsignFailedError",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_core_report_count() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_core_report::Count>(
+        "scripts/metrics/core/report.ts#Count",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_core_report_floors() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_core_report::Floors>(
+        "scripts/metrics/core/report.ts#Floors",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_core_report_machine_state() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_core_report::MachineState>(
+        "scripts/metrics/core/report.ts#MachineState",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_core_run_metrics_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_core_run::MetricsError>(
+        "scripts/metrics/core/run.ts#MetricsError",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_mobile_cases_case_failure() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_mobile_cases::CaseFailure>(
+        "scripts/metrics/mobile/cases.ts#CaseFailure",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_mobile_report_mobile_metrics() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_mobile_report::MobileMetrics>(
+        "scripts/metrics/mobile/report.ts#MobileMetrics",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_server_report_cpu_profile() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_server_report::CpuProfile>(
+        "scripts/metrics/server/report.ts#CpuProfile",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_server_report_heap_growth() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_server_report::HeapGrowth>(
+        "scripts/metrics/server/report.ts#HeapGrowth",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_server_report_heap_profile() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_server_report::HeapProfile>(
+        "scripts/metrics/server/report.ts#HeapProfile",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_server_report_heap_snapshot() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_server_report::HeapSnapshot>(
+        "scripts/metrics/server/report.ts#HeapSnapshot",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_server_report_measured() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_server_report::Measured>(
+        "scripts/metrics/server/report.ts#Measured",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_server_report_retainer_growth() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_server_report::RetainerGrowth>(
+        "scripts/metrics/server/report.ts#RetainerGrowth",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_server_report_server_metrics() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_server_report::ServerMetrics>(
+        "scripts/metrics/server/report.ts#ServerMetrics",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_web_probes_census() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_web_probes::Census>(
+        "scripts/metrics/web/probes.ts#Census",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_web_probes_probe_reading() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_web_probes::ProbeReading>(
+        "scripts/metrics/web/probes.ts#ProbeReading",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_web_report_client_metrics() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_web_report::ClientMetrics>(
+        "scripts/metrics/web/report.ts#ClientMetrics",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_web_trace_call_site() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_web_trace::CallSite>(
+        "scripts/metrics/web/trace.ts#CallSite",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_web_trace_trace() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_web_trace::Trace>(
+        "scripts/metrics/web/trace.ts#Trace",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_web_trace_trace_event() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_web_trace::TraceEvent>(
+        "scripts/metrics/web/trace.ts#TraceEvent",
+    );
+}
+
+#[test]
+fn generated_scripts_metrics_web_trace_trace_step() {
+    check_schema::<t3_contracts_generated::generated::scripts_metrics_web_trace::TraceStep>(
+        "scripts/metrics/web/trace.ts#TraceStep",
+    );
+}
+
+#[test]
+fn generated_scripts_mobile_audit_diff_agent_device_envelope_schema() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_mobile_audit_diff::AgentDeviceEnvelopeSchema,
+    >("scripts/mobile-audit/diff.ts#AgentDeviceEnvelopeSchema");
+}
+
+#[test]
+fn generated_scripts_mobile_audit_diff_audit_capture_schema() {
+    check_schema::<t3_contracts_generated::generated::scripts_mobile_audit_diff::AuditCaptureSchema>(
+        "scripts/mobile-audit/diff.ts#AuditCaptureSchema",
+    );
+}
+
+#[test]
+fn generated_scripts_mobile_audit_diff_audit_payload_schema() {
+    check_schema::<t3_contracts_generated::generated::scripts_mobile_audit_diff::AuditPayloadSchema>(
+        "scripts/mobile-audit/diff.ts#AuditPayloadSchema",
+    );
+}
+
+#[test]
+fn generated_scripts_mobile_audit_diff_audit_platform_schema() {
+    check_schema::<t3_contracts_generated::generated::scripts_mobile_audit_diff::AuditPlatformSchema>(
+        "scripts/mobile-audit/diff.ts#AuditPlatformSchema",
+    );
+}
+
+#[test]
+fn generated_scripts_mobile_audit_diff_raw_snapshot_data_schema() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_mobile_audit_diff::RawSnapshotDataSchema,
+    >("scripts/mobile-audit/diff.ts#RawSnapshotDataSchema");
+}
+
+#[test]
+fn generated_scripts_mobile_behavior_device_device_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_mobile_behavior_device::DeviceError>(
+        "scripts/mobile-behavior/device.ts#DeviceError",
+    );
+}
+
+#[test]
+fn generated_scripts_mobile_behavior_environment_environment_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_mobile_behavior_environment::EnvironmentError,
+    >("scripts/mobile-behavior/environment.ts#EnvironmentError");
+}
+
+#[test]
+fn generated_scripts_mobile_behavior_scenarios_scenario_failure() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_mobile_behavior_scenarios::ScenarioFailure,
+    >("scripts/mobile-behavior/scenarios.ts#ScenarioFailure");
+}
+
+#[test]
+fn generated_scripts_mobile_native_client_native_client_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_mobile_native_client::NativeClientError,
+    >("scripts/mobile-native-client.ts#NativeClientError");
+}
+
+#[test]
+fn generated_scripts_mobile_native_static_check_native_static_check_command_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_mobile_native_static_check::NativeStaticCheckCommandError>("scripts/mobile-native-static-check.ts#NativeStaticCheckCommandError");
+}
+
+#[test]
+fn generated_scripts_mobile_native_static_check_native_static_check_missing_tool_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_mobile_native_static_check::NativeStaticCheckMissingToolError>("scripts/mobile-native-static-check.ts#NativeStaticCheckMissingToolError");
+}
+
+#[test]
+fn generated_scripts_mobile_native_static_check_native_static_check_process_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_mobile_native_static_check::NativeStaticCheckProcessError>("scripts/mobile-native-static-check.ts#NativeStaticCheckProcessError");
+}
+
+#[test]
+fn generated_scripts_mobile_native_static_check_native_static_check_source_discovery_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_mobile_native_static_check::NativeStaticCheckSourceDiscoveryError>("scripts/mobile-native-static-check.ts#NativeStaticCheckSourceDiscoveryError");
+}
+
+#[test]
+fn generated_scripts_notify_discord_release_discord_release_webhook_configuration_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_notify_discord_release::DiscordReleaseWebhookConfigurationError>("scripts/notify-discord-release.ts#DiscordReleaseWebhookConfigurationError");
+}
+
+#[test]
+fn generated_scripts_notify_discord_release_discord_release_webhook_request_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_notify_discord_release::DiscordReleaseWebhookRequestError>("scripts/notify-discord-release.ts#DiscordReleaseWebhookRequestError");
+}
+
+#[test]
+fn generated_scripts_notify_discord_release_discord_release_webhook_response_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_notify_discord_release::DiscordReleaseWebhookResponseError>("scripts/notify-discord-release.ts#DiscordReleaseWebhookResponseError");
+}
+
+#[test]
+fn generated_scripts_resolve_nightly_release_invalid_desktop_package_version_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_resolve_nightly_release::InvalidDesktopPackageVersionError>("scripts/resolve-nightly-release.ts#InvalidDesktopPackageVersionError");
+}
+
+#[test]
+fn generated_scripts_resolve_nightly_release_nightly_release_desktop_package_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_resolve_nightly_release::NightlyReleaseDesktopPackageError>("scripts/resolve-nightly-release.ts#NightlyReleaseDesktopPackageError");
+}
+
+#[test]
+fn generated_scripts_resolve_nightly_release_nightly_release_git_hub_output_append_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_resolve_nightly_release::NightlyReleaseGitHubOutputAppendError>("scripts/resolve-nightly-release.ts#NightlyReleaseGitHubOutputAppendError");
+}
+
+#[test]
+fn generated_scripts_resolve_nightly_release_nightly_release_git_hub_output_config_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_resolve_nightly_release::NightlyReleaseGitHubOutputConfigError>("scripts/resolve-nightly-release.ts#NightlyReleaseGitHubOutputConfigError");
+}
+
+#[test]
+fn generated_scripts_resolve_nightly_release_prerelease_channel() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_resolve_nightly_release::PrereleaseChannel,
+    >("scripts/resolve-nightly-release.ts#PrereleaseChannel");
+}
+
+#[test]
+fn generated_scripts_resolve_previous_release_tag_invalid_release_tag_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_resolve_previous_release_tag::InvalidReleaseTagError>("scripts/resolve-previous-release-tag.ts#InvalidReleaseTagError");
+}
+
+#[test]
+fn generated_scripts_resolve_previous_release_tag_previous_release_tag_git_hub_output_append_error()
+{
+    check_schema::<t3_contracts_generated::generated::scripts_resolve_previous_release_tag::PreviousReleaseTagGitHubOutputAppendError>("scripts/resolve-previous-release-tag.ts#PreviousReleaseTagGitHubOutputAppendError");
+}
+
+#[test]
+fn generated_scripts_resolve_previous_release_tag_previous_release_tag_git_hub_output_config_error()
+{
+    check_schema::<t3_contracts_generated::generated::scripts_resolve_previous_release_tag::PreviousReleaseTagGitHubOutputConfigError>("scripts/resolve-previous-release-tag.ts#PreviousReleaseTagGitHubOutputConfigError");
+}
+
+#[test]
+fn generated_scripts_resolve_previous_release_tag_release_tag_list_process_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_resolve_previous_release_tag::ReleaseTagListProcessError>("scripts/resolve-previous-release-tag.ts#ReleaseTagListProcessError");
+}
+
+#[test]
+fn generated_scripts_resolve_previous_release_tag_release_tag_list_process_exit_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_resolve_previous_release_tag::ReleaseTagListProcessExitError>("scripts/resolve-previous-release-tag.ts#ReleaseTagListProcessExitError");
+}
+
+#[test]
+fn generated_scripts_scenarios_shell_scenario_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_scenarios_shell::ScenarioError>(
+        "scripts/scenarios/shell.ts#ScenarioError",
+    );
+}
+
+#[test]
+fn generated_scripts_smoke_cli_archive_cli_archive_smoke_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_smoke_cli_archive::CliArchiveSmokeError,
+    >("scripts/smoke-cli-archive.ts#CliArchiveSmokeError");
+}
+
+#[test]
+fn generated_scripts_sync_reference_repos_reference_repo_file_system_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_sync_reference_repos::ReferenceRepoFileSystemError>("scripts/sync-reference-repos.ts#ReferenceRepoFileSystemError");
+}
+
+#[test]
+fn generated_scripts_sync_reference_repos_reference_repo_git_error() {
+    check_schema::<
+        t3_contracts_generated::generated::scripts_sync_reference_repos::ReferenceRepoGitError,
+    >("scripts/sync-reference-repos.ts#ReferenceRepoGitError");
+}
+
+#[test]
+fn generated_scripts_sync_reference_repos_reference_repo_selection_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_sync_reference_repos::ReferenceRepoSelectionError>("scripts/sync-reference-repos.ts#ReferenceRepoSelectionError");
+}
+
+#[test]
+fn generated_scripts_sync_reference_repos_reference_repo_version_resolution_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_sync_reference_repos::ReferenceRepoVersionResolutionError>("scripts/sync-reference-repos.ts#ReferenceRepoVersionResolutionError");
+}
+
+#[test]
+fn generated_scripts_sync_reference_repos_reference_repo_version_source_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_sync_reference_repos::ReferenceRepoVersionSourceError>("scripts/sync-reference-repos.ts#ReferenceRepoVersionSourceError");
+}
+
+#[test]
+fn generated_scripts_update_release_package_versions_release_git_hub_output_configuration_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_update_release_package_versions::ReleaseGitHubOutputConfigurationError>("scripts/update-release-package-versions.ts#ReleaseGitHubOutputConfigurationError");
+}
+
+#[test]
+fn generated_scripts_update_release_package_versions_release_git_hub_output_write_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_update_release_package_versions::ReleaseGitHubOutputWriteError>("scripts/update-release-package-versions.ts#ReleaseGitHubOutputWriteError");
+}
+
+#[test]
+fn generated_scripts_update_release_package_versions_release_package_manifest_error() {
+    check_schema::<t3_contracts_generated::generated::scripts_update_release_package_versions::ReleasePackageManifestError>("scripts/update-release-package-versions.ts#ReleasePackageManifestError");
 }

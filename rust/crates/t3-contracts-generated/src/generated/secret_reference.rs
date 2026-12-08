@@ -21,7 +21,7 @@ impl<'de> serde::Deserialize<'de> for SecretProviderSlug {
                 "SecretProviderSlug: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_21(&value)) {
+        if !(crate::generated::generated_pattern_9(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "SecretProviderSlug: pattern mismatch",
             ));
@@ -44,6 +44,7 @@ impl<'de> serde::Deserialize<'de> for SecretReference {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let reference = generated_object_field!(&mut object, "reference", required)?;
         Ok(Self {

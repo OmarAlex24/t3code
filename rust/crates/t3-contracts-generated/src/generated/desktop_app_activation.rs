@@ -98,6 +98,7 @@ impl<'de> serde::Deserialize<'de> for DesktopAppActivationFailure {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
         let ok = generated_object_field!(&mut object, "ok", required)?;
@@ -201,6 +202,7 @@ impl<'de> serde::Deserialize<'de> for DesktopAppActivationRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
@@ -329,6 +331,7 @@ impl<'de> serde::Deserialize<'de> for DesktopAppActivationSuccess {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
         let ok = generated_object_field!(&mut object, "ok", required)?;

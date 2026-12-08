@@ -28,6 +28,7 @@ impl<'de> serde::Deserialize<'de> for PeerLink {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let urls = generated_object_field!(&mut object, "urls", required)?;
@@ -63,6 +64,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkClientPairingCredential {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let credential = generated_object_field!(&mut object, "credential", required)?;
         let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
         Ok(Self {
@@ -84,6 +86,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkClientPairingInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         Ok(Self { environment_id })
     }
@@ -101,6 +104,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkClientPairingRequestLink {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let access = generated_object_field!(&mut object, "access", required)?;
         Ok(Self { access })
     }
@@ -127,6 +131,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkClientPairingRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let scopes = generated_object_field!(&mut object, "scopes", required)?;
         let client_label = generated_object_field!(&mut object, "clientLabel", required)?;
         let link = generated_object_field!(&mut object, "link", optional_key)?;
@@ -321,6 +326,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkCreateInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let url = generated_object_field!(&mut object, "url", required)?;
         let alternate_urls = generated_object_field!(&mut object, "alternateUrls", optional_key)?;
         let pairing_code = generated_object_field!(&mut object, "pairingCode", required)?;
@@ -420,6 +426,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -449,6 +456,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkLinkPairingInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let access = generated_object_field!(&mut object, "access", required)?;
         Ok(Self {
@@ -472,6 +480,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkName {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         Ok(Self {
@@ -493,6 +502,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkRemoveInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         Ok(Self { environment_id })
     }
@@ -517,11 +527,145 @@ impl<'de> serde::Deserialize<'de> for PeerLinkRemoveResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let removed = generated_object_field!(&mut object, "removed", required)?;
         let ended_there = generated_object_field!(&mut object, "endedThere", optional_key)?;
         Ok(Self {
             removed,
             ended_there,
+        })
+    }
+}
+
+pub type PeerLinkRequestAnswerInputAnswerLinkUrls = Vec<t3_contracts::base::TrimmedNonEmptyString>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PeerLinkRequestAnswerInputAnswer {
+    Link {
+        environment_id:
+            Option<crate::generated::peer_link::PeerLinkCreateInputExpectedEnvironmentId>,
+        label: Option<crate::generated::peer_link::PeerLinkCreateInputExpectedEnvironmentId>,
+        urls: crate::generated::peer_link::PeerLinkRequestAnswerInputAnswerLinkUrls,
+        access: crate::generated::auth::AuthMcpClientAccess,
+        pairing_code: t3_contracts::base::TrimmedNonEmptyString,
+    },
+    UseExisting {
+        environment_id: t3_contracts::base::TrimmedNonEmptyString,
+    },
+    Decline {},
+}
+
+impl<'de> serde::Deserialize<'de> for PeerLinkRequestAnswerInputAnswer {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "link" => {
+                let environment_id =
+                    generated_object_field!(&mut object, "environmentId", optional_key)?;
+                let label = generated_object_field!(&mut object, "label", optional_key)?;
+                let urls = generated_object_field!(&mut object, "urls", required)?;
+                let access = generated_object_field!(&mut object, "access", required)?;
+                let pairing_code = generated_object_field!(&mut object, "pairingCode", required)?;
+                Ok(Self::Link {
+                    environment_id,
+                    label,
+                    urls,
+                    access,
+                    pairing_code,
+                })
+            }
+            "use-existing" => {
+                let environment_id =
+                    generated_object_field!(&mut object, "environmentId", required)?;
+                Ok(Self::UseExisting { environment_id })
+            }
+            "decline" => Ok(Self::Decline {}),
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
+    }
+}
+
+impl serde::Serialize for PeerLinkRequestAnswerInputAnswer {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap as _;
+        let mut object = serializer.serialize_map(None)?;
+        match self {
+            Self::Link {
+                environment_id,
+                label,
+                urls,
+                access,
+                pairing_code,
+            } => {
+                object.serialize_entry("type", "link")?;
+                if let Some(value) = environment_id {
+                    object.serialize_entry("environmentId", value)?;
+                }
+                if let Some(value) = label {
+                    object.serialize_entry("label", value)?;
+                }
+                object.serialize_entry("urls", urls)?;
+                object.serialize_entry("access", access)?;
+                object.serialize_entry("pairingCode", pairing_code)?;
+            }
+            Self::UseExisting { environment_id } => {
+                object.serialize_entry("type", "use-existing")?;
+                object.serialize_entry("environmentId", environment_id)?;
+            }
+            Self::Decline {} => {
+                object.serialize_entry("type", "decline")?;
+            }
+        }
+        object.end()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PeerLinkRequestAnswerInput {
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "turnItemId")]
+    pub turn_item_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "answer")]
+    pub answer: crate::generated::peer_link::PeerLinkRequestAnswerInputAnswer,
+}
+
+impl<'de> serde::Deserialize<'de> for PeerLinkRequestAnswerInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let turn_item_id = generated_object_field!(&mut object, "turnItemId", required)?;
+        let answer = generated_object_field!(&mut object, "answer", required)?;
+        Ok(Self {
+            thread_id,
+            turn_item_id,
+            answer,
         })
     }
 }
@@ -576,6 +720,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let cause = generated_object_field!(&mut object, "cause", optional_key)?;
@@ -635,6 +780,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkSummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let urls = generated_object_field!(&mut object, "urls", required)?;
@@ -674,6 +820,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkThreadHistoryInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -699,6 +846,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkThreadInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self {
@@ -730,6 +878,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkThreadItemInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let item_id = generated_object_field!(&mut object, "itemId", required)?;
@@ -816,6 +965,7 @@ impl<'de> serde::Deserialize<'de> for PeerLinkThreadReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -895,6 +1045,7 @@ impl<'de> serde::Deserialize<'de> for ThreadHandoffError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;

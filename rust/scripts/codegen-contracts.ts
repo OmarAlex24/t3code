@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import { register as registerModuleLoader } from "node:module";
 
 import {
   ROOT,
@@ -36,11 +37,65 @@ const snapshot = /^https?:/.test(snapshotSource)
   : JSON.parse(NodeFS.readFileSync(snapshotSource, "utf8"));
 
 const everdoc = new Map();
+const schemaExportNames = new Map();
 for (const entity of snapshot.entities) {
   if (entity.kind === "schema") {
     everdoc.set(`${entity.name}\0${entity.source.path}`, entity);
+    if (typeof entity.source?.path === "string" && typeof entity.source?.symbol === "string") {
+      const names = schemaExportNames.get(entity.source.path) ?? new Set();
+      names.add(entity.source.symbol);
+      schemaExportNames.set(entity.source.path, names);
+    }
   }
 }
+
+// The loader only models module-resolution and host-platform edges. Schema declarations themselves
+// are still evaluated from repository source; internal top-level schemas are exported by a source
+// transform so module namespaces can expose the real objects.
+// The map travels as loader `data`, so concurrent runs never share a file.
+registerModuleLoader("./codegen-loader.mjs", import.meta.url, {
+  data: {
+    schemaExportMap: Object.fromEntries(
+      [...schemaExportNames.entries()].map(([source, names]) => [source, [...names].sort()]),
+    ),
+  },
+});
+
+// Browser and React Native modules often touch host globals at module scope. These no-op globals
+// are process hosts only; they never participate in schema validation or generated output.
+globalThis.__T3_CODEGEN_IMPORT_META_ENV__ ??= { MODE: "production", DEV: false, PROD: true };
+globalThis.window ??= globalThis;
+globalThis.self ??= globalThis;
+globalThis.navigator ??= { userAgent: "t3-codegen" };
+globalThis.localStorage ??= {
+  getItem: () => null,
+  setItem: () => undefined,
+  removeItem: () => undefined,
+  clear: () => undefined,
+};
+globalThis.addEventListener ??= () => undefined;
+globalThis.removeEventListener ??= () => undefined;
+globalThis.postMessage ??= () => undefined;
+globalThis.close ??= () => undefined;
+globalThis.requestAnimationFrame ??= (callback) => setTimeout(callback, 0);
+globalThis.cancelAnimationFrame ??= (id) => clearTimeout(id);
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+const emptyClassList = { add: () => undefined, remove: () => undefined, toggle: () => undefined, contains: () => false };
+const emptyStyle = () => ({ setProperty: () => undefined, removeProperty: () => undefined, getPropertyValue: () => "" });
+globalThis.document ??= {
+  documentElement: { dataset: {}, style: emptyStyle(), classList: emptyClassList },
+  body: { dataset: {}, style: emptyStyle(), classList: emptyClassList, appendChild: () => undefined, prepend: () => undefined },
+  createElement: () => ({ style: emptyStyle(), dataset: {}, classList: emptyClassList, setAttribute: () => undefined, appendChild: () => undefined }),
+  createElementNS: () => ({ style: emptyStyle(), dataset: {}, classList: emptyClassList, setAttribute: () => undefined, appendChild: () => undefined }),
+  getElementById: () => null,
+  querySelector: () => null,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+};
 
 const base = await repoModule(`${CONTRACTS_SOURCE}/baseSchemas.ts`);
 
@@ -54,6 +109,8 @@ const knownTransformations = new Map(
     [gitRefTransformation, "gitRef"],
   ].filter(([transformation]) => transformation !== undefined),
 );
+const specialTransformations = new Map();
+
 const nonBlankCheck = base.TrimmedNonEmptyString.ast.checks?.[0];
 const gitRefNonBlankCheck = base.GitRefName.ast.checks?.at(-1);
 const knownChecks = new Map(
@@ -64,6 +121,7 @@ const knownChecks = new Map(
 );
 
 const Option = await fromServer("effect/Option");
+const SchemaIssue = await fromServer("effect/SchemaIssue");
 
 const ENTITY_ID_NAMES = new Set([
   "ThreadId",
@@ -154,7 +212,20 @@ const sourcePathSet = new Set();
 for (const entity of snapshot.entities) {
   if (entity.kind !== "schema" || typeof entity.source?.path !== "string") continue;
   const source = entity.source.path;
-  if (!source.startsWith("packages/") && !source.startsWith("apps/server/src/")) continue;
+  const scannedSource =
+    source.startsWith("packages/") ||
+    source.startsWith("apps/server/src/") ||
+    source.startsWith("apps/web/src/") ||
+    source.startsWith("apps/desktop/src/") ||
+    source.startsWith("apps/mobile/src/") ||
+    source.startsWith("apps/mobile-nitro/src/") ||
+    source.startsWith("infra/relay/src/") ||
+    source.startsWith("infra/task-cache/src/") ||
+    source.startsWith("apps/server/scripts/") ||
+    source.startsWith("apps/server/schema/") ||
+    source.startsWith("scripts/") ||
+    source.startsWith("evals/");
+  if (!scannedSource) continue;
   if (!/\.(ts|tsx)$/.test(source) || source.endsWith(".test.ts") || source.endsWith(".test.tsx"))
     continue;
   if (!NodeFS.existsSync(NodePath.join(ROOT, source))) continue;
@@ -204,6 +275,100 @@ for (const source of sourceFiles) {
   }
 }
 entries.sort((a, b) => a.key.localeCompare(b.key));
+
+function registerCustomCheck(source, name, kind, checkIndex = -1) {
+  const entry = entries.find((candidate) => candidate.source === source && candidate.name === name);
+  const checks = entry?.ast?.checks ?? [];
+  const check = checkIndex < 0 ? checks.at(checkIndex) : checks[checkIndex];
+  if (check) knownChecks.set(check, kind);
+}
+
+// These registrations use object identity from the evaluated repository schemas. They do not
+// pattern-match arbitrary user code; every kind has a Rust implementation below.
+registerCustomCheck(
+  "packages/contracts/src/orchestratorMcp.ts",
+  "OrchestratorMcpClientRequestId",
+  "pairedSurrogates",
+);
+registerCustomCheck(
+  "packages/contracts/src/threadMetadataMcp.ts",
+  "ThreadMetadataClientRequestId",
+  "pairedSurrogates",
+);
+registerCustomCheck(
+  "packages/contracts/src/orchestratorMcp.ts",
+  "PastedSecretValue",
+  "nonEmptyString",
+);
+registerCustomCheck(
+  "packages/contracts/src/device.ts",
+  "ConfiguredDeviceHostId",
+  "reservedLocalHostId",
+);
+for (const name of ["SshDeviceHostConfigs", "EasDeviceHostConfigs", "SimlockDeviceHostConfigs"]) {
+  registerCustomCheck("packages/contracts/src/device.ts", name, "uniqueArrayId");
+}
+registerCustomCheck("packages/contracts/src/device.ts", "EasDeviceHostConfig", "easIdleBelowSession");
+registerCustomCheck("packages/contracts/src/settings.ts", "SnapShotKeyChord", "snapshotModifier");
+registerCustomCheck(
+  "packages/contracts/src/orchestratorMcp.ts",
+  "RequestSecretFields",
+  "uniqueArrayName",
+);
+registerCustomCheck("packages/contracts/src/preview.ts", "PreviewViewportSize", "previewViewportArea");
+
+function registerSpecialTransformation(source, name, kind, select) {
+  const entry = entries.find((candidate) => candidate.source === source && candidate.name === name);
+  const transformation = select?.(entry?.ast);
+  if (transformation) specialTransformations.set(transformation, kind);
+}
+
+// ModelSelection is imported by many contract objects but is not itself an everdoc entity.
+// Register the real schema object directly so nested uses still use the exact compatibility transform.
+{
+  const module = await repoModule("packages/contracts/src/modelSelection.ts");
+  const transformation = module.ModelSelection?.ast?.encoding?.[0]?.transformation;
+  if (transformation) specialTransformations.set(transformation, "modelSelection");
+}
+registerSpecialTransformation(
+  "packages/contracts/src/model.ts",
+  "ProviderOptionSelections",
+  "legacyProviderOptionSelections",
+  (ast) =>
+    (ast?.types ?? []).find((member) =>
+      String(member?.encoding?.[0]?.transformation?.decode?.transform ?? "").includes(
+        "coerceLegacyOptionsObjectToArray",
+      ),
+    )?.encoding?.[0]?.transformation,
+);
+registerSpecialTransformation(
+  "packages/contracts/src/providerInstance.ts",
+  "ProviderInstanceEnvironmentVariable",
+  "providerInstanceEnvironmentVariable",
+  (ast) => ast?.encoding?.[0]?.transformation,
+);
+
+// ConfiguredDeviceHostId is intentionally private; register the exact check object through its
+// exported host schemas rather than matching source text.
+for (const hostName of ["SshDeviceHostConfig", "EasDeviceHostConfig", "SimlockDeviceHostConfig"]) {
+  const entry = entries.find(
+    (candidate) => candidate.source === "packages/contracts/src/device.ts" && candidate.name === hostName,
+  );
+  const idChecks = entry?.ast?.propertySignatures?.find((property) => property.name === "id")?.type
+    ?.checks;
+  const reserved = (idChecks ?? []).find((check) => !check?.annotations?.representation?.id && !check?.annotations?.expected);
+  if (reserved) knownChecks.set(reserved, "reservedLocalHostId");
+}
+
+{
+  const entry = entries.find(
+    (candidate) => candidate.source === "packages/contracts/src/agentTools.ts" && candidate.name === "McpServerName",
+  );
+  const reserved = (entry?.ast?.checks ?? []).find(
+    (check) => !check?.annotations?.representation?.id && !check?.annotations?.expected,
+  );
+  if (reserved) knownChecks.set(reserved, "reservedMcpServerName");
+}
 
 const groups = new Map();
 for (const entry of entries) {
@@ -358,10 +523,50 @@ function variantName(literal, used) {
 }
 
 const STRING_PATTERN_INCOMPATIBLE = [/\(\?!/, /\(\?=/, /\(\?</, /\\[1-9]/];
+
+function parseLeadingNegativeLookahead(source) {
+  if (!source.startsWith("^(?!")) return null;
+  let depth = 1;
+  let inClass = false;
+  for (let index = 4; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === "\\") {
+      index += 1;
+      continue;
+    }
+    if (char === "[") inClass = true;
+    else if (char === "]" && inClass) inClass = false;
+    else if (!inClass && char === "(") depth += 1;
+    else if (!inClass && char === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        const inner = source.slice(4, index);
+        const rest = source.slice(index + 1);
+        if (!inner || !rest) return null;
+        return {
+          negative: `^(?:${inner})`,
+          positive: `^(?:${rest})`,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function simplePatternCompatible(source) {
+  return !STRING_PATTERN_INCOMPATIBLE.some((pattern) => pattern.test(source));
+}
+
 function patternCompatible(payload) {
   if (!payload || typeof payload.source !== "string") return false;
   if (!/^[iu]*$/.test(payload.flags ?? "")) return false;
-  return !STRING_PATTERN_INCOMPATIBLE.some((pattern) => pattern.test(payload.source));
+  if (simplePatternCompatible(payload.source)) return true;
+  const lookahead = parseLeadingNegativeLookahead(payload.source);
+  return (
+    lookahead !== null &&
+    simplePatternCompatible(lookahead.negative) &&
+    simplePatternCompatible(lookahead.positive)
+  );
 }
 
 function lenientGraphqlEnumCheck(check) {
@@ -388,12 +593,21 @@ function checkSupport(check, tag) {
     return (check.checks ?? []).every((nested) => checkSupport(nested, tag));
   }
   if (lenientGraphqlEnumCheck(check) || otherTypenameExclusions(check)) return tag === "String";
-  if (knownChecks.has(check)) return tag === "String";
+  const known = knownChecks.get(check);
+  if (known === "jsNonBlank" || known === "gitRefNonBlank" || known === "pairedSurrogates" || known === "nonEmptyString" || known === "reservedLocalHostId" || known === "reservedMcpServerName") {
+    return tag === "String";
+  }
+  if (known === "uniqueArrayId" || known === "uniqueArrayName") return tag === "Arrays";
+  if (known === "easIdleBelowSession" || known === "snapshotModifier" || known === "previewViewportArea") {
+    return tag === "Objects";
+  }
   const id = check?.annotations?.representation?.id;
   const payload = check?.annotations?.representation?.payload;
   if (!id) return false;
   if (tag === "String") {
     if (id === "effect/schema/isMaxLength" || id === "effect/schema/isMinLength") return true;
+    if (id === "effect/schema/isMaxCodePoints" || id === "effect/schema/isMinCodePoints") return true;
+    if (id === "effect/schema/isUUID") return true;
     if (id === "effect/schema/isPattern") return patternCompatible(payload);
     return id === "effect/schema/isTrimmed";
   }
@@ -410,6 +624,9 @@ function checkSupport(check, tag) {
   }
   if (tag === "Arrays") {
     return id === "effect/schema/isMaxLength" || id === "effect/schema/isMinLength";
+  }
+  if (tag === "Objects") {
+    return id === "effect/schema/isMaxProperties";
   }
   return false;
 }
@@ -432,6 +649,11 @@ function defectTransformKind(ast) {
 function knownTransformKind(ast) {
   if (ast.encoding?.length !== 1) return null;
   return knownTransformations.get(ast.encoding[0]?.transformation) ?? null;
+}
+
+function specialTransformKind(ast) {
+  if (ast.encoding?.length !== 1) return null;
+  return specialTransformations.get(ast.encoding[0]?.transformation) ?? null;
 }
 
 function stripUndefinedFromOptional(ast) {
@@ -520,7 +742,110 @@ function nullOrOptionInner(ast) {
   return nullOrWire ? (ast.typeParameters?.[0] ?? null) : null;
 }
 
+// `Schema.catchDecoding(() => Effect.succeedSome(fallback))`: any decode failure becomes the
+// fallback. The middleware is run, not pattern-matched: it must pass successes through untouched
+// and recover a failure to the same JSON value every time.
+const catchDecodingCache = new WeakMap();
+function catchDecodingInfo(ast) {
+  if (!ast || typeof ast !== "object") return null;
+  if (catchDecodingCache.has(ast)) return catchDecodingCache.get(ast);
+  let result = null;
+  const link = ast.encoding?.length === 1 ? ast.encoding[0] : null;
+  const transformation = link?.transformation;
+  if (transformation?._tag === "Middleware" && link.to && !link.to.encoding?.length) {
+    try {
+      const sentinel = Symbol("catch-decoding-sentinel");
+      const passed = Effect.runSync(transformation.decode(Effect.succeed(Option.some(sentinel)), {}));
+      const failed = () =>
+        Effect.runSync(
+          transformation.decode(Effect.fail(new SchemaIssue.InvalidValue(Option.none())), {}),
+        );
+      const first = failed();
+      const second = failed();
+      const encoded = Effect.succeed(Option.some(sentinel));
+      if (
+        passed?._tag === "Some" &&
+        passed.value === sentinel &&
+        transformation.encode(encoded, {}) === encoded &&
+        first?._tag === "Some" &&
+        second?._tag === "Some"
+      ) {
+        const fallback = wire(first.value);
+        if (wellFormed(fallback) && stableJson(fallback) === stableJson(wire(second.value))) {
+          result = { inner: link.to, text: stableJson(fallback) };
+        }
+      }
+    } catch {
+      result = null;
+    }
+  }
+  catchDecodingCache.set(ast, result);
+  return result;
+}
+
+function forwardCompatibleOptionalInfo(ast) {
+  if (ast?._tag !== "Union" || ast.encoding?.length !== 1) return null;
+  const link = ast.encoding[0];
+  const decode = link?.transformation?.decode;
+  const encode = link?.transformation?.encode;
+  const decodeSource = decode?.transform?.toString() ?? "";
+  const encodeSource = encode?.transform?.toString() ?? "";
+  if (
+    link.to?._tag !== "Unknown" ||
+    decode?._tag !== "TransformOptional" ||
+    encode?._tag !== "TransformOptional" ||
+    !decodeSource.includes("Option.isSome(decodeValue(raw.value))") ||
+    !decodeSource.includes("Option.some(raw.value") ||
+    !encodeSource.includes("raw.value !== undefined")
+  ) {
+    return null;
+  }
+  const elements = (ast.types ?? []).filter((member) => member._tag !== "Undefined");
+  if (elements.length !== 1 || !(ast.types ?? []).some((member) => member._tag === "Undefined")) {
+    return null;
+  }
+  return { element: elements[0] };
+}
+
+function forwardCompatibleArrayInfo(ast) {
+  if (ast?._tag !== "Arrays" || ast.encoding?.length !== 1) return null;
+  const link = ast.encoding[0];
+  const decode = link?.transformation?.decode;
+  const encode = link?.transformation?.encode;
+  const decodeSource = decode?.transform?.toString() ?? "";
+  const encodeSource = encode?.transform?.toString() ?? "";
+  const filtersUnknown =
+    decode?._tag === "Transform" &&
+    encode?._tag === "Transform" &&
+    decodeSource.includes("values.filter((value) => value !== undefined)") &&
+    encodeSource.includes("values.filter((value) => value !== undefined)");
+  if (!filtersUnknown || link.to?._tag !== "Arrays" || (link.to.rest?.length ?? 0) !== 1) return null;
+  const wireElement = link.to.rest[0];
+  if (wireElement?._tag !== "Union") return null;
+  const elements = (wireElement.types ?? []).filter((member) => member._tag !== "Undefined");
+  if (elements.length !== 1 || !(wireElement.types ?? []).some((member) => member._tag === "Undefined")) {
+    return null;
+  }
+  return { element: elements[0] };
+}
+
+const analyzeActiveByRoot = new WeakMap();
 function analyzeNode(ast, rootAst) {
+  let active = analyzeActiveByRoot.get(rootAst);
+  if (!active) {
+    active = new Set();
+    analyzeActiveByRoot.set(rootAst, active);
+  }
+  if (active.has(ast)) return { ok: true, reason: "recursive", deps: [] };
+  active.add(ast);
+  try {
+    return analyzeNodeInner(ast, rootAst);
+  } finally {
+    active.delete(ast);
+  }
+}
+
+function analyzeNodeInner(ast, rootAst) {
   const fail = (reason, deps = []) => ({ ok: false, reason, deps });
   if (!ast) return fail("missing-ast");
   if (manualTypes.has(ast)) return { ok: true, reason: "manual", deps: [] };
@@ -539,6 +864,15 @@ function analyzeNode(ast, rootAst) {
       const innerResult = analyzeNode(inner, rootAst);
       return innerResult.ok ? { ok: true, reason: "option", deps: innerResult.deps } : innerResult;
     }
+    if (representation === "effect/schema/Redacted") {
+      const inner = ast.typeParameters?.[0];
+      if (!inner) return fail("declaration:redacted-missing-type");
+      const innerResult = analyzeNode(inner, rootAst);
+      return innerResult.ok ? { ok: true, reason: "redacted", deps: innerResult.deps } : innerResult;
+    }
+    if (representation === "effect/schema/Uint8Array" || representation === "effect/schema/URL") {
+      return { ok: true, reason: "builtin", deps: [] };
+    }
     const wireTarget = constructorWireTarget(ast);
     if (!wireTarget)
       return fail(`declaration:${representation ?? ast.annotations?.identifier ?? "opaque"}`);
@@ -548,9 +882,28 @@ function analyzeNode(ast, rootAst) {
   const decodingDefault = decodingDefaultInfo(ast);
   if (decodingDefault) return analyzeNode(decodingDefault.core, rootAst);
 
+  const catchDecoding = catchDecodingInfo(ast);
+  if (catchDecoding) {
+    const result = analyzeNode(catchDecoding.inner, rootAst);
+    return result.ok ? { ok: true, reason: "catch-decoding", deps: result.deps } : result;
+  }
+
+  const forwardCompatibleOptional = forwardCompatibleOptionalInfo(ast);
+  if (forwardCompatibleOptional) {
+    const result = analyzeNode(forwardCompatibleOptional.element, rootAst);
+    return result.ok ? { ok: true, reason: "forward-compatible-optional", deps: result.deps } : result;
+  }
+
+  const forwardCompatibleArray = forwardCompatibleArrayInfo(ast);
+  if (forwardCompatibleArray) {
+    const result = analyzeNode(forwardCompatibleArray.element, rootAst);
+    return result.ok ? { ok: true, reason: "forward-compatible-array", deps: result.deps } : result;
+  }
+
   if (
     ast.encoding?.length &&
     !(ast._tag === "String" && knownTransformKind(ast)) &&
+    !specialTransformKind(ast) &&
     !defectTransformKind(ast)
   ) {
     const decode = ast.encoding[0]?.transformation?.decode?._tag ?? "?";
@@ -593,28 +946,25 @@ function analyzeNode(ast, rootAst) {
       if ((ast.propertySignatures?.length ?? 0) > 0 && (ast.indexSignatures?.length ?? 0) > 0) {
         return fail("objects:mixed-index-signature");
       }
-      if ((ast.checks?.length ?? 0) > 0) return fail("objects:refined");
       for (const property of ast.propertySignatures ?? []) {
         const result = child(property.type);
         if (!result.ok) return { ...result, deps: [...result.deps, ...deps] };
       }
       for (const index of ast.indexSignatures ?? []) {
-        if (
-          index.parameter?._tag !== "String" ||
-          index.parameter.encoding ||
-          index.parameter.checks?.length
-        ) {
+        if (index.parameter?._tag !== "String") {
           return fail("objects:refined-record-key");
         }
+        const keyResult = child(index.parameter);
+        if (!keyResult.ok) return { ...keyResult, deps: [...keyResult.deps, ...deps] };
         const result = child(index.type);
         if (!result.ok) return { ...result, deps: [...result.deps, ...deps] };
       }
       return { ok: true, reason: "object", deps };
     }
     case "Arrays": {
-      if ((ast.elements?.length ?? 0) !== 0 || (ast.rest?.length ?? 0) !== 1) {
-        return fail("arrays:tuple");
-      }
+      if ((ast.rest?.length ?? 0) !== 1) return fail("arrays:tuple");
+      const homogeneousNonEmpty = (ast.elements ?? []).every((element) => element === ast.rest[0]);
+      if ((ast.elements?.length ?? 0) !== 0 && !homogeneousNonEmpty) return fail("arrays:tuple");
       const result = child(ast.rest[0]);
       return result.ok
         ? { ok: true, reason: "array", deps }
@@ -712,6 +1062,7 @@ function sampleString(ast, variant) {
     "foo,bar",
     "refs/heads/main",
     "0123456789abcdef0123456789abcdef01234567",
+    "018cc251-f400-7100-8100-000000000000",
     "HEAD",
     "sk_test",
     "value-1",
@@ -730,8 +1081,21 @@ function sampleString(ast, variant) {
       if (knownChecks.get(check) === "jsNonBlank" && candidate.trim().length === 0) valid = false;
       if (knownChecks.get(check) === "gitRefNonBlank" && candidate.trim().length === 0)
         valid = false;
+      if (knownChecks.get(check) === "nonEmptyString" && candidate.length === 0) valid = false;
+      if (knownChecks.get(check) === "reservedLocalHostId" && candidate === "local") valid = false;
       if (id === "effect/schema/isMinLength" && candidate.length < payload.minLength) valid = false;
       if (id === "effect/schema/isMaxLength" && candidate.length > payload.maxLength) valid = false;
+      if (id === "effect/schema/isMaxCodePoints" && [...candidate].length > payload.maxCodePoints)
+        valid = false;
+      if (id === "effect/schema/isMinCodePoints" && [...candidate].length < payload.minCodePoints)
+        valid = false;
+      if (id === "effect/schema/isUUID") {
+        const version = payload.version ?? null;
+        const uuidPattern = version
+          ? new RegExp(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-${version}[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$`)
+          : /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$/;
+        if (!uuidPattern.test(candidate)) valid = false;
+      }
       if (
         id === "effect/schema/isPattern" &&
         !new RegExp(payload.source, payload.flags).test(candidate)
@@ -822,11 +1186,20 @@ function sampleNode(ast, variant = 0, depth = 0) {
     if (representation === "effect/schema/DateTimeUtc") return "2026-01-02T03:04:05.678Z";
     if (representation === "effect/schema/Json")
       return variant === 0 ? { key: "value" } : ["value"];
+    if (representation === "effect/schema/Redacted") {
+      return sampleNode(ast.typeParameters[0], variant, depth + 1);
+    }
+    if (representation === "effect/schema/Uint8Array") return "AQID";
+    if (representation === "effect/schema/URL") return "https://example.com/";
     if (representation === "effect/schema/Option") {
       return { _tag: "Some", value: sampleNode(ast.typeParameters[0], variant, depth + 1) };
     }
     const wireTarget = constructorWireTarget(ast);
     if (wireTarget) return sampleNode(wireTarget, variant, depth + 1);
+  }
+  const forwardCompatibleArray = forwardCompatibleArrayInfo(ast);
+  if (forwardCompatibleArray) {
+    return variant === 0 ? [] : [sampleNode(forwardCompatibleArray.element, variant, depth + 1)];
   }
   const decodingDefault = decodingDefaultInfo(ast);
   if (decodingDefault) return sampleNode(decodingDefault.core, variant, depth + 1);
@@ -846,18 +1219,23 @@ function sampleNode(ast, variant = 0, depth = 0) {
     case "Literal":
       return ast.literal;
     case "Arrays": {
+      const inherentMinLength = (ast.elements ?? []).every((element) => element === ast.rest[0])
+        ? (ast.elements ?? []).length
+        : 0;
       const minLength = (ast.checks ?? []).reduce((minimum, check) => {
         const id = check?.annotations?.representation?.id;
         const payload = check?.annotations?.representation?.payload;
         return id === "effect/schema/isMinLength" ? Math.max(minimum, payload.minLength) : minimum;
-      }, 0);
+      }, inherentMinLength);
       if (minLength === 0 && variant === 0) return [];
       return [sampleNode(ast.rest[0], variant, depth + 1)];
     }
     case "Objects": {
       if ((ast.indexSignatures?.length ?? 0) > 0) {
         if (variant === 0) return {};
-        return { key: sampleNode(ast.indexSignatures[0].type, variant, depth + 1) };
+        const key = sampleNode(ast.indexSignatures[0].parameter, variant, depth + 1);
+        if (typeof key !== "string") throw new Error("cannot sample non-string record key");
+        return { [key]: sampleNode(ast.indexSignatures[0].type, variant, depth + 1) };
       }
       const object = {};
       for (const property of ast.propertySignatures ?? []) {
@@ -1168,14 +1546,22 @@ function typeUse(ast, suggestedName, state) {
   if (defectTransformKind(ast)) return "t3_contracts::js::DefectJson";
   const decodingDefault = decodingDefaultInfo(ast);
   if (decodingDefault) return typeUse(decodingDefault.core, suggestedName, state);
+  if (forwardCompatibleArrayInfo(ast)) return namedType(ast, suggestedName, state);
+  if (specialTransformKind(ast)) return namedType(ast, suggestedName, state);
   const primitive = primitiveTypeUse(ast);
   if (primitive) return primitive;
   if (canonicalByAst.has(ast)) return rustTypePath(canonicalByAst.get(ast));
+  if (catchDecodingInfo(ast)) return namedType(ast, suggestedName, state);
   if (ast._tag === "Declaration") {
     const representation = declarationRepresentation(ast);
     if (representation === "effect/schema/Json") return "serde_json::Value";
     if (representation === "effect/schema/DateTimeUtc")
       return "t3_contracts::datetime::DateTimeUtc";
+    if (representation === "effect/schema/Redacted") {
+      return typeUse(ast.typeParameters[0], `${suggestedName}Value`, state);
+    }
+    if (representation === "effect/schema/Uint8Array") return "t3_contracts::js::JsUint8Array";
+    if (representation === "effect/schema/URL") return "t3_contracts::js::JsUrl";
     if (representation === "effect/schema/Option") {
       const inner = typeUse(ast.typeParameters[0], `${suggestedName}Value`, state);
       return nullOrOptionInner(ast)
@@ -1184,7 +1570,7 @@ function typeUse(ast, suggestedName, state) {
     }
   }
   if (!ast.encoding?.length && (ast.checks?.length ?? 0) === 0) {
-    if (ast._tag === "Arrays") {
+    if (ast._tag === "Arrays" && (ast.elements?.length ?? 0) === 0) {
       return `Vec<${typeUse(ast.rest[0], `${suggestedName}Item`, state)}>`;
     }
     if (
@@ -1192,13 +1578,15 @@ function typeUse(ast, suggestedName, state) {
       (ast.indexSignatures?.length ?? 0) === 1 &&
       (ast.propertySignatures?.length ?? 0) === 0
     ) {
-      return `t3_contracts::forward_compat::JsRecord<${typeUse(ast.indexSignatures[0].type, `${suggestedName}Value`, state)}>`;
+      if (plainRecordKey(ast.indexSignatures[0].parameter)) {
+        return `t3_contracts::forward_compat::JsRecord<${typeUse(ast.indexSignatures[0].type, `${suggestedName}Value`, state)}>`;
+      }
     }
   }
   if (
     ast._tag === "Arrays" &&
-    (ast.elements?.length ?? 0) === 0 &&
-    (ast.checks?.length ?? 0) === 0
+    (ast.checks?.length ?? 0) === 0 &&
+    (ast.elements?.length ?? 0) === 0
   ) {
     return `Vec<${typeUse(ast.rest[0], `${suggestedName}Item`, state)}>`;
   }
@@ -1206,6 +1594,10 @@ function typeUse(ast, suggestedName, state) {
     return `Box<${typeUse(ast.thunk(), `${suggestedName}Nested`, state)}>`;
   }
   return namedType(ast, suggestedName, state);
+}
+
+function plainRecordKey(ast) {
+  return ast?._tag === "String" && !ast.encoding?.length && (ast.checks?.length ?? 0) === 0;
 }
 
 function namedType(ast, suggestedName, state) {
@@ -1220,6 +1612,10 @@ function namedType(ast, suggestedName, state) {
 }
 
 function fieldPlan(ast) {
+  const forwardCompatibleOptional = forwardCompatibleOptionalInfo(ast);
+  if (forwardCompatibleOptional) {
+    return { mode: "forwardCompatibleOptional", core: forwardCompatibleOptional.element };
+  }
   return splitOptional(ast);
 }
 
@@ -1228,7 +1624,13 @@ function serdeTypeForField(plan, suggestedName, state) {
   if (plan.mode === "decodingDefault") return inner;
   if (plan.mode === "nullableOptional")
     return `t3_contracts::forward_compat::NullableOptional<${inner}>`;
-  if (plan.mode === "optionalKey" || plan.mode === "requiredNullable") return `Option<${inner}>`;
+  if (
+    plan.mode === "optionalKey" ||
+    plan.mode === "requiredNullable" ||
+    plan.mode === "forwardCompatibleOptional"
+  ) {
+    return `Option<${inner}>`;
+  }
   return inner;
 }
 
@@ -1239,6 +1641,11 @@ function fieldAttributes(plan) {
   if (plan.mode === "nullableOptional") {
     return [
       '#[serde(default, skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent")]',
+    ];
+  }
+  if (plan.mode === "forwardCompatibleOptional") {
+    return [
+      '#[serde(default, with = "t3_contracts::forward_compat::forward_compatible_optional", skip_serializing_if = "Option::is_none")]',
     ];
   }
   if (plan.mode === "optionalKey") {
@@ -1287,8 +1694,10 @@ function emitStructFields(properties, state, parentName, includePub = true, skip
   return fields;
 }
 
-function renderStructField(field) {
-  const lines = [...field.attributes, `#[serde(rename = ${rustString(field.wireName)})]`];
+function renderStructField(field, includeSerdeAttributes = true) {
+  const lines = includeSerdeAttributes
+    ? [...field.attributes, `#[serde(rename = ${rustString(field.wireName)})]`]
+    : [];
   const visibility = field.includePub ? "pub " : "";
   lines.push(`${visibility}${field.ident}: ${field.type},`);
   return lines.join("\n");
@@ -1297,6 +1706,7 @@ function renderStructField(field) {
 function objectFieldHelper(plan) {
   if (plan.mode === "nullableOptional") return "nullable_optional";
   if (plan.mode === "optionalKey") return "optional_key";
+  if (plan.mode === "forwardCompatibleOptional") return "forward_compatible_optional";
   return "required";
 }
 
@@ -1309,6 +1719,7 @@ function objectFieldHelperArguments(plan) {
 function emitObjectDefinition(name, ast, state) {
   const fields = emitStructFields(ast.propertySignatures ?? [], state, name);
   const body = fields.length ? fields.map((field) => renderStructField(field)).join("\n") : "";
+  const validations = validationLines(ast, "object", name).join("\n");
   const decodes = fields
     .map((field) => {
       const helperArguments = objectFieldHelperArguments(field.plan);
@@ -1317,6 +1728,19 @@ function emitObjectDefinition(name, ast, state) {
     .join("\n");
   const initializers = fields.map((field) => `${field.ident},`).join("\n");
   const objectBinding = fields.length === 0 ? "_object" : "mut object";
+  // Struct checks see the decoded value, so they run after field defaults are applied.
+  const result = validations
+    ? `let value = Self {
+${initializers}
+};
+let serde_json::Value::Object(object) = serde_json::to_value(&value).map_err(<D::Error as serde::de::Error>::custom)? else {
+return Err(<D::Error as serde::de::Error>::custom(${rustString(`${name}: expected an object`)}));
+};
+${validations}
+Ok(value)`
+    : `Ok(Self {
+${initializers}
+})`;
   return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ${name} {
 ${body}
@@ -1328,10 +1752,9 @@ where
 D: serde::Deserializer<'de>,
 {
 let ${objectBinding} = generated_object_guard!(deserializer)?;
+
 ${decodes}
-Ok(Self {
-${initializers}
-})
+${result}
 }
 }
 
@@ -1401,7 +1824,62 @@ function validationLines(ast, valueExpr, errorPrefix) {
         `!t3_contracts::base::trim_ascii_whitespace(&${valueExpr}).is_empty()`,
         `${errorPrefix}: blank string`,
       );
-    else if (id === "effect/schema/isMaxLength" && ast._tag === "String") {
+    else if (known === "pairedSurrogates") {
+      // Rust strings cannot contain unpaired surrogates, so serde's String decoding already enforces this.
+    } else if (known === "nonEmptyString") {
+      pushCheck(`!${valueExpr}.is_empty()`, `${errorPrefix}: empty string`);
+    } else if (known === "reservedLocalHostId") {
+      pushCheck(`${valueExpr} != "local"`, `${errorPrefix}: reserved local host id`);
+    } else if (known === "reservedMcpServerName") {
+      pushCheck(
+        `${valueExpr} != "t3-code" && ${valueExpr} != "t3-code-direct"`,
+        `${errorPrefix}: reserved MCP server name`,
+      );
+    } else if (known === "uniqueArrayId" || known === "uniqueArrayName") {
+      const field = known === "uniqueArrayId" ? "id" : "name";
+      pushCheck(
+        `{
+let mut seen = std::collections::HashSet::new();
+${valueExpr}.iter().all(|item| {
+let key = serde_json::to_value(&item.${field})
+.ok()
+.and_then(|value| value.as_str().map(str::to_owned))
+.unwrap_or_default();
+seen.insert(key)
+})
+}`,
+        `${errorPrefix}: duplicate ${field}`,
+      );
+    } else if (known === "easIdleBelowSession") {
+      pushCheck(
+        `match (
+${valueExpr}.get("idleMinutes").and_then(serde_json::Value::as_f64),
+${valueExpr}.get("maxSessionMinutes").and_then(serde_json::Value::as_f64),
+) {
+(Some(idle), Some(maximum)) => idle < maximum,
+_ => true,
+}`,
+        `${errorPrefix}: idle minutes must be smaller than session minutes`,
+      );
+    } else if (known === "snapshotModifier") {
+      pushCheck(
+        `["metaKey", "ctrlKey", "shiftKey", "altKey", "modKey"]
+.iter()
+.any(|key| ${valueExpr}.get(*key).and_then(serde_json::Value::as_bool).unwrap_or(false))`,
+        `${errorPrefix}: snapshot shortcut requires a modifier`,
+      );
+    } else if (known === "previewViewportArea") {
+      pushCheck(
+        `match (
+${valueExpr}.get("width").and_then(serde_json::Value::as_f64),
+${valueExpr}.get("height").and_then(serde_json::Value::as_f64),
+) {
+(Some(width), Some(height)) => width * height <= 8_294_400.0,
+_ => true,
+}`,
+        `${errorPrefix}: viewport area too large`,
+      );
+    } else if (id === "effect/schema/isMaxLength" && ast._tag === "String") {
       pushCheck(
         `t3_contracts::js::js_length(&${valueExpr}) <= ${payload.maxLength}`,
         `${errorPrefix}: length above ${payload.maxLength}`,
@@ -1412,15 +1890,43 @@ function validationLines(ast, valueExpr, errorPrefix) {
         `${errorPrefix}: length below ${payload.minLength}`,
       );
     } else if (id === "effect/schema/isPattern") {
-      const patternIndex = registerPattern(payload);
-      pushCheck(
-        `crate::generated::generated_pattern_${patternIndex}(&${valueExpr})`,
-        `${errorPrefix}: pattern mismatch`,
-      );
+      const lookahead = parseLeadingNegativeLookahead(payload.source);
+      if (lookahead && !simplePatternCompatible(payload.source)) {
+        const negativeIndex = registerPattern({ source: lookahead.negative, flags: payload.flags ?? "" });
+        const positiveIndex = registerPattern({ source: lookahead.positive, flags: payload.flags ?? "" });
+        pushCheck(
+          `!crate::generated::generated_pattern_${negativeIndex}(&${valueExpr}) && crate::generated::generated_pattern_${positiveIndex}(&${valueExpr})`,
+          `${errorPrefix}: pattern mismatch`,
+        );
+      } else {
+        const patternIndex = registerPattern(payload);
+        pushCheck(
+          `crate::generated::generated_pattern_${patternIndex}(&${valueExpr})`,
+          `${errorPrefix}: pattern mismatch`,
+        );
+      }
     } else if (id === "effect/schema/isTrimmed") {
       pushCheck(
         `${valueExpr} == t3_contracts::js::js_trim(&${valueExpr})`,
         `${errorPrefix}: not trimmed`,
+      );
+    } else if (id === "effect/schema/isUUID") {
+      const version = payload.version === null || payload.version === undefined
+        ? "None"
+        : `Some(${payload.version})`;
+      pushCheck(
+        `t3_contracts::js::is_uuid(&${valueExpr}, ${version})`,
+        `${errorPrefix}: invalid UUID`,
+      );
+    } else if (id === "effect/schema/isMaxCodePoints") {
+      pushCheck(
+        `t3_contracts::js::code_point_length(&${valueExpr}) <= ${payload.maxCodePoints}`,
+        `${errorPrefix}: code points above ${payload.maxCodePoints}`,
+      );
+    } else if (id === "effect/schema/isMinCodePoints") {
+      pushCheck(
+        `t3_contracts::js::code_point_length(&${valueExpr}) >= ${payload.minCodePoints}`,
+        `${errorPrefix}: code points below ${payload.minCodePoints}`,
       );
     } else if (id === "effect/schema/isInt") {
       pushCheck(
@@ -1454,6 +1960,11 @@ function validationLines(ast, valueExpr, errorPrefix) {
       );
     } else if (id === "effect/schema/isFinite") {
       pushCheck(`${valueExpr}.is_finite()`, `${errorPrefix}: not finite`);
+    } else if (id === "effect/schema/isMaxProperties" && ast._tag === "Objects") {
+      pushCheck(
+        `${valueExpr}.len() <= ${payload.maxProperties}`,
+        `${errorPrefix}: too many properties`,
+      );
     } else if (
       (id === "effect/schema/isMaxLength" || id === "effect/schema/isMinLength") &&
       ast._tag === "Arrays"
@@ -1502,7 +2013,13 @@ function emitNumberNewtype(name, ast) {
 
 function emitArrayNewtype(name, ast, state) {
   const inner = typeUse(ast.rest[0], `${name}Item`, state);
-  const validations = validationLines(ast, "value", name).join("\n");
+  const inherentMinimum = (ast.elements ?? []).every((element) => element === ast.rest[0])
+    ? (ast.elements ?? []).length
+    : 0;
+  const inherentValidation = inherentMinimum
+    ? `if !(value.len() >= ${inherentMinimum}) {\nreturn Err(<D::Error as serde::de::Error>::custom(${rustString(`${name}: invalid length`)}));\n}`
+    : "";
+  const validations = [inherentValidation, ...validationLines(ast, "value", name)].filter(Boolean).join("\n");
   return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]\n#[serde(transparent)]\npub struct ${name}(Vec<${inner}>);\n\nimpl<'de> serde::Deserialize<'de> for ${name} {\nfn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\nwhere\nD: serde::Deserializer<'de>,\n{\nlet value = <Vec<${inner}> as serde::Deserialize>::deserialize(deserializer)?;\n${validations}\nOk(Self(value))\n}\n}\n`;
 }
 
@@ -1549,6 +2066,7 @@ ${fields.map((field) => `${field.ident}: ${field.type},`).join("\n")}
     variantFields.push({
       variant,
       literal: memberInfo.literal,
+      member: memberInfo.member,
       fields,
       wireFields,
       discriminantOptional,
@@ -1609,7 +2127,8 @@ return Err(<D::Error as serde::de::Error>::custom(${invalidTagMessage}));
 None => ${rustString(defaultTag)}.to_string(),
 };`;
   const decodeArms = variantFields
-    .map(({ variant, literal, fields, wireFields, discriminantOptional }) => {
+    .map(({ variant, literal, fields, wireFields, discriminantOptional, member }) => {
+      const validations = validationLines(member, "object", `${name}${variant}`).join("\n");
       const decodes = wireFields
         .map(
           (field) =>
@@ -1628,6 +2147,7 @@ None => ${rustString(defaultTag)}.to_string(),
         })
         .join(" ");
       return `${rustString(literal)} => {
+${validations}
 ${decodes}
 Ok(Self::${variant} { ${initializers} })
 },`;
@@ -1699,9 +2219,245 @@ function emitDefinition(name, inputAst, state) {
   if (defectTransformKind(ast)) return `pub type ${name} = t3_contracts::js::DefectJson;\n`;
   const decodingDefault = decodingDefaultInfo(ast);
   if (decodingDefault) return emitDefinition(name, decodingDefault.core, state);
+  const catchDecoding = catchDecodingInfo(ast);
+  if (catchDecoding) {
+    const inner = typeUse(catchDecoding.inner, `${name}Value`, state);
+    return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ${name}(${inner});
+
+impl<'de> serde::Deserialize<'de> for ${name} {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+match serde_json::from_value::<${inner}>(raw) {
+Ok(value) => Ok(Self(value)),
+Err(_) => serde_json::from_str::<${inner}>(${rustString(catchDecoding.text)})
+.map(Self)
+.map_err(<D::Error as serde::de::Error>::custom),
+}
+}
+}
+`;
+  }
+  const specialTransform = specialTransformKind(ast);
+  if (specialTransform === "legacyProviderOptionSelections") {
+    const inner = typeUse(ast.rest[0], `${name}Item`, state);
+    return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ${name}(Vec<${inner}>);
+
+impl<'de> serde::Deserialize<'de> for ${name} {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+match raw {
+serde_json::Value::Array(values) => serde_json::from_value::<Vec<${inner}>>(serde_json::Value::Array(values))
+.map(Self)
+.map_err(<D::Error as serde::de::Error>::custom),
+serde_json::Value::Object(object) => {
+let object = serde_json::from_value::<t3_contracts::forward_compat::JsRecord<serde_json::Value>>(serde_json::Value::Object(object))
+.map_err(<D::Error as serde::de::Error>::custom)?;
+let mut entries = Vec::new();
+for (raw_key, raw_value) in object.entries() {
+let id = t3_contracts::js::js_trim(raw_key).to_string();
+if id.is_empty() {
+continue;
+}
+let value = match raw_value {
+serde_json::Value::String(value) => {
+let trimmed = t3_contracts::js::js_trim(value).to_string();
+if trimmed.is_empty() {
+continue;
+}
+serde_json::Value::String(trimmed)
+}
+serde_json::Value::Bool(value) => serde_json::Value::Bool(*value),
+_ => continue,
+};
+let item = serde_json::from_value::<${inner}>(serde_json::json!({ "id": id, "value": value }))
+.map_err(<D::Error as serde::de::Error>::custom)?;
+entries.push(item);
+}
+Ok(Self(entries))
+}
+_ => Err(<D::Error as serde::de::Error>::custom("expected an array or legacy options object")),
+}
+}
+}
+`;
+  }
+  if (specialTransform === "modelSelection" || specialTransform === "providerInstanceEnvironmentVariable") {
+    const fields = emitStructFields(ast.propertySignatures ?? [], state, name);
+    const body = fields
+      .map((field) => renderStructField(field, specialTransform !== "providerInstanceEnvironmentVariable"))
+      .join("\n");
+    const fieldByName = Object.fromEntries(fields.map((field) => [field.wireName, field]));
+    let decodes = "";
+    let initializers = "";
+    if (specialTransform === "modelSelection") {
+      decodes = `let instance_id_raw = match object.remove("instanceId") {
+Some(value) => Some(value),
+None => object.get("provider").and_then(serde_json::Value::as_str).map(str::to_owned).map(serde_json::Value::String),
+}
+.ok_or_else(|| <D::Error as serde::de::Error>::custom("missing field \`instanceId\`"))?;
+let ${fieldByName.instanceId.ident} = serde_json::from_value::<${fieldByName.instanceId.type}>(instance_id_raw).map_err(<D::Error as serde::de::Error>::custom)?;
+let ${fieldByName.model.ident} = generated_object_field!(&mut object, "model", required)?;
+let ${fieldByName.options.ident} = match object.remove("options") {
+None | Some(serde_json::Value::Null) => None,
+Some(value) => serde_json::from_value::<${fieldByName.options.type}>(value).map_err(<D::Error as serde::de::Error>::custom)?,
+};`;
+      initializers = `${fieldByName.instanceId.ident}, ${fieldByName.model.ident}, ${fieldByName.options.ident},`;
+    } else {
+      // The stored wire form: `value` is a defaulted string, `sensitive` a defaulted boolean, and a
+      // secret reference travels only in `secret`, which forces `sensitive` on decode.
+      const storedFields = Object.fromEntries(
+        (ast.encoding?.[0]?.to?.propertySignatures ?? []).map((property) => [property.name, property]),
+      );
+      const storedPlan = (key) => {
+        if (!storedFields[key]) throw new Error(`${name}: stored field ${key} is missing`);
+        return fieldPlan(storedFields[key].type);
+      };
+      const valuePlan = storedPlan("value");
+      const sensitivePlan = storedPlan("sensitive");
+      const secretPlan = storedPlan("secret");
+      if (valuePlan.mode !== "decodingDefault" || sensitivePlan.mode !== "decodingDefault" || secretPlan.mode !== "optionalKey") {
+        throw new Error(`${name}: unexpected stored field shape`);
+      }
+      const storedValueType = typeUse(valuePlan.core, `${name}StoredValue`, state);
+      const secretType = typeUse(secretPlan.core, `${name}Secret`, state);
+      decodes = `let ${fieldByName.name.ident} = generated_object_field!(&mut object, "name", required)?;
+let stored_value: ${storedValueType} = generated_object_field!(&mut object, "value", ${objectFieldHelperArguments(valuePlan)})?;
+let stored_sensitive: bool = generated_object_field!(&mut object, "sensitive", ${objectFieldHelperArguments(sensitivePlan)})?;
+let ${fieldByName.valueRedacted.ident} = generated_object_field!(&mut object, "valueRedacted", optional_key)?;
+let secret: Option<${secretType}> = generated_object_field!(&mut object, "secret", optional_key)?;
+let (wire_value, ${fieldByName.sensitive.ident}) = match secret {
+Some(secret) => (serde_json::to_value(secret), true),
+None => (serde_json::to_value(stored_value), stored_sensitive),
+};
+let ${fieldByName.value.ident} = wire_value
+.and_then(serde_json::from_value::<${fieldByName.value.type}>)
+.map_err(<D::Error as serde::de::Error>::custom)?;`;
+      initializers = fields.map((field) => `${field.ident},`).join(" ");
+    }
+    const serializeImpl =
+      specialTransform === "providerInstanceEnvironmentVariable"
+        ? `
+impl serde::Serialize for ${name} {
+fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+where
+S: serde::Serializer,
+{
+let canonical_value = serde_json::to_value(&self.${fieldByName.value.ident}).map_err(serde::ser::Error::custom)?;
+let is_string = canonical_value.is_string();
+let mut object = serde_json::Map::new();
+object.insert("name".to_string(), serde_json::to_value(&self.${fieldByName.name.ident}).map_err(serde::ser::Error::custom)?);
+object.insert(
+"value".to_string(),
+if is_string { canonical_value.clone() } else { serde_json::Value::String(String::new()) },
+);
+object.insert("sensitive".to_string(), serde_json::Value::Bool(self.${fieldByName.sensitive.ident}));
+if let Some(value_redacted) = &self.${fieldByName.valueRedacted.ident} {
+object.insert("valueRedacted".to_string(), serde_json::Value::Bool(*value_redacted));
+}
+if !is_string {
+object.insert("secret".to_string(), canonical_value);
+}
+serde::Serialize::serialize(&object, serializer)
+}
+}
+`
+        : "";
+    const derive = specialTransform === "providerInstanceEnvironmentVariable"
+      ? "#[derive(Debug, Clone, PartialEq)]"
+      : "#[derive(Debug, Clone, PartialEq, serde::Serialize)]";
+    return `${derive}
+pub struct ${name} {
+${body}
+}
+${serializeImpl}
+
+impl<'de> serde::Deserialize<'de> for ${name} {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let mut object = generated_object_guard!(deserializer)?;
+${decodes}
+Ok(Self {
+${initializers}
+})
+}
+}
+`;
+  }
+  const forwardCompatibleArray = forwardCompatibleArrayInfo(ast);
+  if (forwardCompatibleArray) {
+    const inner = typeUse(forwardCompatibleArray.element, `${name}Item`, state);
+    return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ${name}(Vec<${inner}>);
+
+impl<'de> serde::Deserialize<'de> for ${name} {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+Ok(Self(
+raw
+.into_iter()
+.filter_map(|value| serde_json::from_value::<${inner}>(value).ok())
+.collect(),
+))
+}
+}
+`;
+  }
   if (ast._tag === "Objects") {
     if ((ast.indexSignatures?.length ?? 0) === 1 && (ast.propertySignatures?.length ?? 0) === 0) {
-      return `pub type ${name} = t3_contracts::forward_compat::JsRecord<${typeUse(ast.indexSignatures[0].type, `${name}Value`, state)}>;\n`;
+      const index = ast.indexSignatures[0];
+      const valueType = typeUse(index.type, `${name}Value`, state);
+      const recordValidations = validationLines(ast, "out.entries()", name).join("\n");
+      if (plainRecordKey(index.parameter) && !recordValidations) {
+        return `pub type ${name} = t3_contracts::forward_compat::JsRecord<${valueType}>;\n`;
+      }
+      const keyType = typeUse(index.parameter, `${name}Key`, state);
+      const invalidKey = index.parameter.encoding?.length
+        ? `return Err(<D::Error as serde::de::Error>::custom(format!("invalid record key: {}", _error)));`
+        : "continue;";
+      return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ${name}(t3_contracts::forward_compat::JsRecord<${valueType}>);
+
+impl<'de> serde::Deserialize<'de> for ${name} {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+for (wire_key, wire_value) in raw.entries() {
+let key = match serde_json::from_value::<${keyType}>(serde_json::Value::String(wire_key.clone())) {
+Ok(key) => match serde_json::to_value(key) {
+Ok(serde_json::Value::String(key)) => key,
+_ => return Err(<D::Error as serde::de::Error>::custom("record key did not encode as a string")),
+},
+Err(_error) => {
+${invalidKey}
+}
+};
+let value = serde_json::from_value::<${valueType}>(wire_value.clone()).map_err(<D::Error as serde::de::Error>::custom)?;
+out.insert_replacing(key, value);
+}
+${recordValidations ? `${recordValidations}\n` : ""}Ok(Self(out))
+}
+}
+`;
     }
     return emitObjectDefinition(name, ast, state);
   }
@@ -1751,6 +2507,13 @@ function emitDefinition(name, inputAst, state) {
     if (representation === "effect/schema/DateTimeUtc")
       return `pub type ${name} = t3_contracts::datetime::DateTimeUtc;\n`;
     if (representation === "effect/schema/Json") return `pub type ${name} = serde_json::Value;\n`;
+    if (representation === "effect/schema/Redacted") {
+      return `pub type ${name} = ${typeUse(ast.typeParameters[0], `${name}Value`, state)};\n`;
+    }
+    if (representation === "effect/schema/Uint8Array") {
+      return `pub type ${name} = t3_contracts::js::JsUint8Array;\n`;
+    }
+    if (representation === "effect/schema/URL") return `pub type ${name} = t3_contracts::js::JsUrl;\n`;
     if (representation === "effect/schema/Option") {
       return `pub type ${name} = t3_contracts::forward_compat::EffectOption<${typeUse(ast.typeParameters[0], `${name}Value`, state)}>;\n`;
     }
@@ -1812,6 +2575,11 @@ macro_rules! generated_object_field {
   };
   ($object:expr, $key:expr, optional_key) => {
     t3_contracts::forward_compat::object_guard::optional_key::<_, D::Error>($object, $key)
+  };
+  ($object:expr, $key:expr, forward_compatible_optional) => {
+    t3_contracts::forward_compat::object_guard::forward_compatible_optional::<_, D::Error>(
+      $object, $key,
+    )
   };
   ($object:expr, $key:expr, nullable_optional) => {
     t3_contracts::forward_compat::object_guard::nullable_optional::<_, D::Error>($object, $key)
@@ -1922,3 +2690,4 @@ if (importFailures.length > 0) {
 console.log(`wrote ${NodePath.join(GENERATED_RUST, "mod.rs")}`);
 console.log(`wrote ${GENERATED_TEST}`);
 console.log(`wrote ${NodePath.join(GOLDEN, GOLDEN_RELATIVE)}`);
+process.exit(0);

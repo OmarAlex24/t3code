@@ -46,6 +46,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterCapabilitiesError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -101,6 +102,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterCloseSessionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_session_id =
@@ -163,6 +165,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterEnsureThreadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -230,6 +233,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterEventStreamError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_session_id =
@@ -297,6 +301,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterForkThreadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -361,6 +366,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterInterruptError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -426,6 +432,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterInterruptTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -522,6 +529,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterOpenSessionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_session_id =
@@ -601,6 +609,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterProtocolError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -666,6 +675,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterReadThreadSnapshotError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -730,6 +740,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterResumeThreadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_session_id =
@@ -798,6 +809,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterRollbackThreadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -863,6 +875,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterRuntimeRequestResponseError
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -919,6 +932,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterSessionStoppedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         Ok(Self { tag, driver })
@@ -972,6 +986,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterSteerDeclinedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -1036,6 +1051,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterSteerRunError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -1097,6 +1113,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterSteerRunUnsupportedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -1158,6 +1175,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterThreadInUseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -1229,6 +1247,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterTurnStartError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -1376,6 +1395,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterV2RuntimePolicy {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let runtime_mode = generated_object_field!(&mut object, "runtimeMode", required)?;
         let interaction_mode = generated_object_field!(&mut object, "interactionMode", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -1414,6 +1434,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterV2RuntimeWorkspaceFoldersIt
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let is_git_repository = generated_object_field!(&mut object, "isGitRepository", required)?;
@@ -1439,6 +1460,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterV2RuntimeWorkspace {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let folders = generated_object_field!(&mut object, "folders", required)?;
         let extra_roots = generated_object_field!(&mut object, "extraRoots", required)?;
         Ok(Self {
@@ -1509,6 +1531,7 @@ impl<'de> serde::Deserialize<'de> for ProviderCompactionUnsupportedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =
@@ -1566,6 +1589,7 @@ impl<'de> serde::Deserialize<'de> for ProviderResumeUnsupportedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider_thread_id =

@@ -26,6 +26,7 @@ impl<'de> serde::Deserialize<'de> for StoredPullRequestRoutingPermission {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let connection_key = generated_object_field!(&mut object, "connectionKey", required)?;
         let permission = generated_object_field!(&mut object, "permission", required)?;

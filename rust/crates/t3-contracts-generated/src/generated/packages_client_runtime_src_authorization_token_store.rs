@@ -29,6 +29,7 @@ impl<'de> serde::Deserialize<'de> for RemoteDpopAccessToken {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let account_id = generated_object_field!(&mut object, "accountId", optional_key)?;
         let label = generated_object_field!(&mut object, "label", required)?;

@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for TelemetryAnonymousIdGenerationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let file_path = generated_object_field!(&mut object, "filePath", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -101,6 +102,7 @@ impl<'de> serde::Deserialize<'de> for TelemetryAnonymousIdPersistenceError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let file_path = generated_object_field!(&mut object, "filePath", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;

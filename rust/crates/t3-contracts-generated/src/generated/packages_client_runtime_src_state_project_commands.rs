@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for ScratchProjectNotLoadedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { tag, project_id })

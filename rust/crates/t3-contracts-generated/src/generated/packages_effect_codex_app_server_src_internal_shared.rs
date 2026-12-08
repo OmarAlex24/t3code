@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for JsonRpcResponseEnvelopeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let code = generated_object_field!(&mut object, "code", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let data = generated_object_field!(&mut object, "data", nullable_optional)?;
@@ -74,6 +75,7 @@ impl<'de> serde::Deserialize<'de> for JsonRpcResponseEnvelope {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let result = generated_object_field!(&mut object, "result", nullable_optional)?;
         let error = generated_object_field!(&mut object, "error", nullable_optional)?;

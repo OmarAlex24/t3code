@@ -56,6 +56,7 @@ impl<'de> serde::Deserialize<'de> for HttpQuotaAccountWindowsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -95,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for HttpQuotaAccount {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let provider_instance_id =
@@ -152,6 +154,7 @@ impl<'de> serde::Deserialize<'de> for HttpQuotaResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let accounts = generated_object_field!(&mut object, "accounts", required)?;
         Ok(Self { version, accounts })
@@ -179,6 +182,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let credit_id = generated_object_field!(&mut object, "creditId", nullable_optional)?;
         Ok(Self {
@@ -247,6 +251,7 @@ impl<'de> serde::Deserialize<'de> for ProviderConsumeResetCreditResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let outcome = generated_object_field!(&mut object, "outcome", required)?;
         let warning = generated_object_field!(&mut object, "warning", nullable_optional)?;
         Ok(Self { outcome, warning })
@@ -265,6 +270,7 @@ impl<'de> serde::Deserialize<'de> for ProviderUsageLimitsUpdate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let windows = generated_object_field!(&mut object, "windows", required)?;
         Ok(Self { windows })
     }
@@ -294,6 +300,7 @@ impl<'de> serde::Deserialize<'de> for ServerProviderResetCreditOption {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let credit_id = generated_object_field!(&mut object, "creditId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
@@ -305,6 +312,275 @@ impl<'de> serde::Deserialize<'de> for ServerProviderResetCreditOption {
             description,
             available_count,
             expires_at,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ServerProviderResetCreditsOptions(
+    Vec<crate::generated::provider_usage_limits::ServerProviderResetCreditOption>,
+);
+
+impl<'de> serde::Deserialize<'de> for ServerProviderResetCreditsOptions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                        crate::generated::provider_usage_limits::ServerProviderResetCreditOption,
+                    >(value)
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerProviderResetCredits {
+    #[serde(rename = "availableCount")]
+    pub available_count: t3_contracts::base::NonNegativeInt,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "nextExpiresAt")]
+    pub next_expires_at: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "nextCreditId")]
+    pub next_credit_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "options")]
+    pub options: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_usage_limits::ServerProviderResetCreditsOptions,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerProviderResetCredits {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let available_count = generated_object_field!(&mut object, "availableCount", required)?;
+        let next_expires_at =
+            generated_object_field!(&mut object, "nextExpiresAt", nullable_optional)?;
+        let next_credit_id =
+            generated_object_field!(&mut object, "nextCreditId", nullable_optional)?;
+        let options = generated_object_field!(&mut object, "options", nullable_optional)?;
+        Ok(Self {
+            available_count,
+            next_expires_at,
+            next_credit_id,
+            options,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ServerProviderUsageLimitsWindows(
+    Vec<crate::generated::provider_usage_limits::ServerProviderUsageWindow>,
+);
+
+impl<'de> serde::Deserialize<'de> for ServerProviderUsageLimitsWindows {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                        crate::generated::provider_usage_limits::ServerProviderUsageWindow,
+                    >(value)
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerProviderUsageLimitsExternalUsage {
+    #[serde(rename = "label")]
+    pub label: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "url")]
+    pub url: t3_contracts::base::TrimmedNonEmptyString,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerProviderUsageLimitsExternalUsage {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let label = generated_object_field!(&mut object, "label", required)?;
+        let url = generated_object_field!(&mut object, "url", required)?;
+        Ok(Self { label, url })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ServerProviderUsageLimitsNeedsUsageAccess;
+
+impl serde::Serialize for ServerProviderUsageLimitsNeedsUsageAccess {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_bool(true)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ServerProviderUsageLimitsNeedsUsageAccess {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!(true) {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "true"
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ServerProviderUsageLimitsUnavailableReason {
+    #[serde(rename = "unsupported")]
+    Unsupported,
+    #[serde(rename = "probeFailed")]
+    ProbeFailed,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerProviderUsageLimitsUnavailable {
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::provider_usage_limits::ServerProviderUsageLimitsUnavailableReason,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "message")]
+    pub message:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerProviderUsageLimitsUnavailable {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let message = generated_object_field!(&mut object, "message", nullable_optional)?;
+        Ok(Self { reason, message })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServerProviderUsageLimits {
+    #[serde(rename = "checkedAt")]
+    pub checked_at: String,
+    #[serde(rename = "windows")]
+    pub windows: crate::generated::provider_usage_limits::ServerProviderUsageLimitsWindows,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "zeroSpendCap")]
+    pub zero_spend_cap: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "credentialFingerprint")]
+    pub credential_fingerprint:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "resetCredits")]
+    pub reset_credits: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_usage_limits::ServerProviderResetCredits,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "externalUsage")]
+    pub external_usage: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_usage_limits::ServerProviderUsageLimitsExternalUsage,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "needsUsageAccess")]
+    pub needs_usage_access: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_usage_limits::ServerProviderUsageLimitsNeedsUsageAccess,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "unavailable")]
+    pub unavailable: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_usage_limits::ServerProviderUsageLimitsUnavailable,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for ServerProviderUsageLimits {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let checked_at = generated_object_field!(&mut object, "checkedAt", required)?;
+        let windows = generated_object_field!(&mut object, "windows", required)?;
+        let zero_spend_cap =
+            generated_object_field!(&mut object, "zeroSpendCap", nullable_optional)?;
+        let credential_fingerprint =
+            generated_object_field!(&mut object, "credentialFingerprint", nullable_optional)?;
+        let reset_credits =
+            generated_object_field!(&mut object, "resetCredits", nullable_optional)?;
+        let external_usage =
+            generated_object_field!(&mut object, "externalUsage", nullable_optional)?;
+        let needs_usage_access =
+            generated_object_field!(&mut object, "needsUsageAccess", nullable_optional)?;
+        let unavailable = generated_object_field!(&mut object, "unavailable", nullable_optional)?;
+        Ok(Self {
+            checked_at,
+            windows,
+            zero_spend_cap,
+            credential_fingerprint,
+            reset_credits,
+            external_usage,
+            needs_usage_access,
+            unavailable,
         })
     }
 }
@@ -357,6 +633,7 @@ impl<'de> serde::Deserialize<'de> for ServerProviderUsageWindow {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -380,6 +657,71 @@ impl<'de> serde::Deserialize<'de> for ServerProviderUsageWindow {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct UsageLimitSourceAccount {
+    #[serde(rename = "id")]
+    pub id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "driver")]
+    pub driver: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "email")]
+    pub email:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "plan")]
+    pub plan:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "workspaceId")]
+    pub workspace_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "models")]
+    pub models: t3_contracts::forward_compat::NullableOptional<
+        Vec<t3_contracts::base::TrimmedNonEmptyString>,
+    >,
+    #[serde(rename = "usageLimits")]
+    pub usage_limits: crate::generated::provider_usage_limits::ServerProviderUsageLimits,
+}
+
+impl<'de> serde::Deserialize<'de> for UsageLimitSourceAccount {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let driver = generated_object_field!(&mut object, "driver", required)?;
+        let email = generated_object_field!(&mut object, "email", nullable_optional)?;
+        let plan = generated_object_field!(&mut object, "plan", nullable_optional)?;
+        let workspace_id = generated_object_field!(&mut object, "workspaceId", nullable_optional)?;
+        let models = generated_object_field!(&mut object, "models", nullable_optional)?;
+        let usage_limits = generated_object_field!(&mut object, "usageLimits", required)?;
+        Ok(Self {
+            id,
+            driver,
+            email,
+            plan,
+            workspace_id,
+            models,
+            usage_limits,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct UsageLimitSourceConsumeResetCreditInput {
     #[serde(rename = "sourceId")]
     pub source_id: String,
@@ -395,6 +737,7 @@ impl<'de> serde::Deserialize<'de> for UsageLimitSourceConsumeResetCreditInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let source_id = generated_object_field!(&mut object, "sourceId", required)?;
         let account_id = generated_object_field!(&mut object, "accountId", required)?;
         let credit_id = generated_object_field!(&mut object, "creditId", required)?;
@@ -449,8 +792,301 @@ impl<'de> serde::Deserialize<'de> for UsageLimitSourceError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
         Ok(Self { tag, detail })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum UsageLimitSourceSnapshotKind {
+    #[serde(rename = "cliproxy")]
+    Cliproxy,
+    #[serde(rename = "http")]
+    Http,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct UsageLimitSourceSnapshotAccounts(
+    Vec<crate::generated::provider_usage_limits::UsageLimitSourceAccount>,
+);
+
+impl<'de> serde::Deserialize<'de> for UsageLimitSourceSnapshotAccounts {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                        crate::generated::provider_usage_limits::UsageLimitSourceAccount,
+                    >(value)
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct UsageLimitSourceSnapshotQuotaAccounts(
+    Vec<crate::generated::provider_usage_limits::HttpQuotaAccount>,
+);
+
+impl<'de> serde::Deserialize<'de> for UsageLimitSourceSnapshotQuotaAccounts {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                        crate::generated::provider_usage_limits::HttpQuotaAccount,
+                    >(value)
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct UsageLimitSourceSnapshot {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::provider_usage_limits::UsageLimitSourceSnapshotKind,
+    #[serde(rename = "label")]
+    pub label: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "origin")]
+    pub origin:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "endpoint")]
+    pub endpoint:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "checkedAt")]
+    pub checked_at: String,
+    #[serde(rename = "accounts")]
+    pub accounts: crate::generated::provider_usage_limits::UsageLimitSourceSnapshotAccounts,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "quotaAccounts")]
+    pub quota_accounts: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_usage_limits::UsageLimitSourceSnapshotQuotaAccounts,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "unreadProviders")]
+    pub unread_providers: t3_contracts::forward_compat::NullableOptional<
+        Vec<t3_contracts::base::TrimmedNonEmptyString>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "error")]
+    pub error:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+}
+
+impl<'de> serde::Deserialize<'de> for UsageLimitSourceSnapshot {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let label = generated_object_field!(&mut object, "label", required)?;
+        let origin = generated_object_field!(&mut object, "origin", nullable_optional)?;
+        let endpoint = generated_object_field!(&mut object, "endpoint", nullable_optional)?;
+        let checked_at = generated_object_field!(&mut object, "checkedAt", required)?;
+        let accounts = generated_object_field!(&mut object, "accounts", required)?;
+        let quota_accounts =
+            generated_object_field!(&mut object, "quotaAccounts", nullable_optional)?;
+        let unread_providers =
+            generated_object_field!(&mut object, "unreadProviders", nullable_optional)?;
+        let error = generated_object_field!(&mut object, "error", nullable_optional)?;
+        Ok(Self {
+            id,
+            kind,
+            label,
+            origin,
+            endpoint,
+            checked_at,
+            accounts,
+            quota_accounts,
+            unread_providers,
+            error,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct UsageLimitSourceSnapshots(
+    Vec<crate::generated::provider_usage_limits::UsageLimitSourceSnapshot>,
+);
+
+impl<'de> serde::Deserialize<'de> for UsageLimitSourceSnapshots {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                        crate::generated::provider_usage_limits::UsageLimitSourceSnapshot,
+                    >(value)
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct UsageLimitsReportAccountsItem {
+    #[serde(rename = "id")]
+    pub id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "driver")]
+    pub driver: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "label")]
+    pub label: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "plan")]
+    pub plan:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "email")]
+    pub email:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "sourceLabel")]
+    pub source_label:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "instanceId")]
+    pub instance_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_instance::ProviderDriverKind,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "resetCreditInput")]
+    pub reset_credit_input: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_usage_limits::ProviderConsumeResetCreditInput,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "displayName")]
+    pub display_name: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "accentColor")]
+    pub accent_color: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(rename = "limits")]
+    pub limits: crate::generated::provider_usage_limits::ServerProviderUsageLimits,
+}
+
+impl<'de> serde::Deserialize<'de> for UsageLimitsReportAccountsItem {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let driver = generated_object_field!(&mut object, "driver", required)?;
+        let label = generated_object_field!(&mut object, "label", required)?;
+        let plan = generated_object_field!(&mut object, "plan", nullable_optional)?;
+        let email = generated_object_field!(&mut object, "email", nullable_optional)?;
+        let source_label = generated_object_field!(&mut object, "sourceLabel", nullable_optional)?;
+        let instance_id = generated_object_field!(&mut object, "instanceId", nullable_optional)?;
+        let reset_credit_input =
+            generated_object_field!(&mut object, "resetCreditInput", nullable_optional)?;
+        let display_name = generated_object_field!(&mut object, "displayName", nullable_optional)?;
+        let accent_color = generated_object_field!(&mut object, "accentColor", nullable_optional)?;
+        let limits = generated_object_field!(&mut object, "limits", required)?;
+        Ok(Self {
+            id,
+            driver,
+            label,
+            plan,
+            email,
+            source_label,
+            instance_id,
+            reset_credit_input,
+            display_name,
+            accent_color,
+            limits,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct UsageLimitsReport {
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "accounts")]
+    pub accounts: Vec<crate::generated::provider_usage_limits::UsageLimitsReportAccountsItem>,
+    #[serde(rename = "notices")]
+    pub notices: Vec<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for UsageLimitsReport {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let created_at = generated_object_field!(&mut object, "createdAt", required)?;
+        let accounts = generated_object_field!(&mut object, "accounts", required)?;
+        let notices = generated_object_field!(&mut object, "notices", required)?;
+        Ok(Self {
+            created_at,
+            accounts,
+            notices,
+        })
     }
 }

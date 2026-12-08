@@ -85,6 +85,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleCommandExitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let executable = generated_object_field!(&mut object, "executable", required)?;
         let subcommand = generated_object_field!(&mut object, "subcommand", required)?;
@@ -159,6 +160,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleCommandSpawnError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let executable = generated_object_field!(&mut object, "executable", required)?;
         let subcommand = generated_object_field!(&mut object, "subcommand", required)?;
@@ -227,6 +229,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleCommandTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let executable = generated_object_field!(&mut object, "executable", required)?;
         let subcommand = generated_object_field!(&mut object, "subcommand", required)?;
@@ -286,6 +289,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleServeHttpsDisabledError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -334,6 +338,7 @@ impl<'de> serde::Deserialize<'de> for TailscaleStatusParseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })

@@ -20,6 +20,7 @@ impl<'de> serde::Deserialize<'de> for PreviewEvaluateResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tool_icon = generated_object_field!(&mut object, "toolIcon", nullable_optional)?;
         let value = generated_object_field!(&mut object, "value", required)?;
         Ok(Self { tool_icon, value })

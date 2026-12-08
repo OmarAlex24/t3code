@@ -24,6 +24,7 @@ impl<'de> serde::Deserialize<'de> for TaskFolder {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let root = generated_object_field!(&mut object, "root", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let project_root = generated_object_field!(&mut object, "projectRoot", required)?;
@@ -111,6 +112,7 @@ impl<'de> serde::Deserialize<'de> for TaskFolderError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -140,6 +142,7 @@ impl<'de> serde::Deserialize<'de> for TaskFolderRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let repository_path = generated_object_field!(&mut object, "repositoryPath", required)?;
         let worktree_path = generated_object_field!(&mut object, "worktreePath", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
@@ -165,6 +168,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceAddTaskFolderRepositoryInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let repository_path = generated_object_field!(&mut object, "repositoryPath", required)?;
         Ok(Self {
@@ -209,6 +213,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceApproveLayoutCommandsInputApprova
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         Ok(Self { kind, command })
@@ -230,6 +235,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceApproveLayoutCommandsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let approvals = generated_object_field!(&mut object, "approvals", required)?;
         Ok(Self {
@@ -267,6 +273,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceFolder {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
@@ -335,6 +342,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceFoldersError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -368,6 +376,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceLayoutCommandsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { project_id })
     }
@@ -385,6 +394,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceLayoutCommandsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let commands = generated_object_field!(&mut object, "commands", required)?;
         Ok(Self { commands })
     }
@@ -402,6 +412,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceListFoldersInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { project_id })
     }
@@ -419,6 +430,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceListFoldersResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let folders = generated_object_field!(&mut object, "folders", required)?;
         Ok(Self { folders })
     }
@@ -436,6 +448,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceScanFoldersInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         Ok(Self { workspace_root })
     }
@@ -460,6 +473,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceScanFoldersResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let is_git_repository = generated_object_field!(&mut object, "isGitRepository", required)?;
         let code_workspace_file =
@@ -500,6 +514,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceScannedFolder {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let is_git_repository = generated_object_field!(&mut object, "isGitRepository", required)?;
@@ -525,6 +540,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceTaskFolderInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let worktree_path = generated_object_field!(&mut object, "worktreePath", required)?;
         Ok(Self { worktree_path })
     }
@@ -543,6 +559,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceTaskFolderResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let task_folder = generated_object_field!(&mut object, "taskFolder", required)?;
         Ok(Self { task_folder })
     }
@@ -564,6 +581,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeLayoutCommand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let approved = generated_object_field!(&mut object, "approved", required)?;

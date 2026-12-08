@@ -81,6 +81,7 @@ impl<'de> serde::Deserialize<'de> for PendingThreadTriage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
@@ -141,6 +142,7 @@ impl<'de> serde::Deserialize<'de> for ThreadTriageOutboxStorageError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })

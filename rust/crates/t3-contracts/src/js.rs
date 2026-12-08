@@ -41,6 +41,112 @@ pub fn js_length(value: &str) -> usize {
     value.chars().map(char::len_utf16).sum()
 }
 
+/// Unicode code point count used by Effect's `isMaxCodePoints` family.
+pub fn code_point_length(value: &str) -> usize {
+    value.chars().count()
+}
+
+fn is_ascii_hex_digit(byte: u8) -> bool {
+    byte.is_ascii_hexdigit()
+}
+
+/// Strict RFC UUID validation matching Effect `Schema.isUUID`: versions 1-8 with variant bits,
+/// plus the nil and max UUIDs when no explicit version is requested.
+pub fn is_uuid(value: &str, version: Option<u8>) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    if bytes[8] != b'-' || bytes[13] != b'-' || bytes[18] != b'-' || bytes[23] != b'-' {
+        return false;
+    }
+    if bytes
+        .iter()
+        .enumerate()
+        .all(|(index, byte)| matches!(index, 8 | 13 | 18 | 23) || is_ascii_hex_digit(*byte))
+    {
+        if version.is_none() {
+            if bytes.iter().take(8).all(|byte| *byte == b'0')
+                && bytes[9..13].iter().all(|byte| *byte == b'0')
+                && bytes[14..18].iter().all(|byte| *byte == b'0')
+                && bytes[19..23].iter().all(|byte| *byte == b'0')
+                && bytes[24..].iter().all(|byte| *byte == b'0')
+            {
+                return true;
+            }
+            if bytes.iter().all(|byte| matches!(byte, b'f' | b'F' | b'-')) {
+                return true;
+            }
+        }
+        let version_matches = if let Some(expected) = version {
+            bytes[14] == b'0' + expected
+        } else {
+            (b'1'..=b'8').contains(&bytes[14])
+        };
+        return version_matches && matches!(bytes[19], b'8' | b'9' | b'a' | b'b' | b'A' | b'B');
+    }
+    false
+}
+
+/// Effect `Schema.Uint8Array` on the JSON wire: standard padded base64.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct JsUint8Array(pub Vec<u8>);
+
+impl serde::Serialize for JsUint8Array {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use base64::Engine as _;
+        serializer.serialize_str(&base64::engine::general_purpose::STANDARD.encode(&self.0))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for JsUint8Array {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use base64::Engine as _;
+        let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(text)
+            .map_err(serde::de::Error::custom)?;
+        Ok(Self(bytes))
+    }
+}
+
+/// Effect `Schema.URL` on the JSON wire: a WHATWG URL normalized by parsing and re-serialization.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct JsUrl(String);
+
+impl JsUrl {
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl serde::Serialize for JsUrl {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for JsUrl {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let parsed = url::Url::parse(&text).map_err(serde::de::Error::custom)?;
+        Ok(Self(parsed.to_string()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,6 +162,17 @@ mod tests {
     #[test]
     fn counts_utf16_units() {
         assert_eq!(js_length("a€😀"), 4);
+    }
+
+    #[test]
+    fn validates_strict_uuids() {
+        assert!(is_uuid("00000000-0000-0000-0000-000000000000", None));
+        assert!(is_uuid("ffffffff-ffff-ffff-ffff-ffffffffffff", None));
+        assert!(is_uuid("018cc251-f400-7100-8100-000000000000", None));
+        assert!(!is_uuid("018cc251-f400-9100-8100-000000000000", None));
+        assert!(!is_uuid("018cc251-f400-7100-c100-000000000000", None));
+        assert!(is_uuid("018cc251-f400-7100-8100-000000000000", Some(7)));
+        assert!(!is_uuid("018cc251-f400-7100-8100-000000000000", Some(4)));
     }
 }
 

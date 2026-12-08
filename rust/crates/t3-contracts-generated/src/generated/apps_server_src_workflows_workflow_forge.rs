@@ -52,6 +52,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestStanding {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let checks = generated_object_field!(&mut object, "checks", required)?;
         let mergeability = generated_object_field!(&mut object, "mergeability", required)?;
@@ -114,6 +115,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowForgeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;

@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowHookBusyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let hook = generated_object_field!(&mut object, "hook", required)?;
         Ok(Self { tag, hook })
@@ -92,6 +93,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowInputError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let problem = generated_object_field!(&mut object, "problem", required)?;
         Ok(Self { tag, problem })
@@ -147,6 +149,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowNotRegisteredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let workflow = generated_object_field!(&mut object, "workflow", required)?;
         let version = generated_object_field!(&mut object, "version", nullable_optional)?;
@@ -201,6 +204,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         Ok(Self { tag, run_id })

@@ -41,6 +41,7 @@ impl<'de> serde::Deserialize<'de> for ProviderReplayNdjsonEmptyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -94,6 +95,7 @@ impl<'de> serde::Deserialize<'de> for ProviderReplayNdjsonLineParseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let line_number = generated_object_field!(&mut object, "lineNumber", required)?;
         let line = generated_object_field!(&mut object, "line", required)?;
@@ -148,6 +150,7 @@ impl<'de> serde::Deserialize<'de> for ProviderReplayNdjsonMissingHeaderError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }

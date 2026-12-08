@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for ThreadImportOtherLinkError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { tag, thread_id })
@@ -94,6 +95,7 @@ impl<'de> serde::Deserialize<'de> for ThreadImportProjectMismatchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let existing_project_id =
@@ -151,6 +153,7 @@ impl<'de> serde::Deserialize<'de> for ThreadImportWriteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;

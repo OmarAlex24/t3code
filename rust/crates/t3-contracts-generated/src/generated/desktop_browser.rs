@@ -41,6 +41,7 @@ impl<'de> serde::Deserialize<'de> for DesktopBrowserCommandViewerSizeSize {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let width = generated_object_field!(&mut object, "width", required)?;
         let height = generated_object_field!(&mut object, "height", required)?;
         Ok(Self { width, height })

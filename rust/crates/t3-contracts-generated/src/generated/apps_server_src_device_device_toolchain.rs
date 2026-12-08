@@ -83,6 +83,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolchainInstallError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let tool = generated_object_field!(&mut object, "tool", required)?;
         let step = generated_object_field!(&mut object, "step", required)?;

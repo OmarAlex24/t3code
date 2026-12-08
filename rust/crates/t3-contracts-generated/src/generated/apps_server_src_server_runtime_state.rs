@@ -64,6 +64,7 @@ impl<'de> serde::Deserialize<'de> for PersistedServerRuntimeStateManagedPolicyVa
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let source = generated_object_field!(&mut object, "source", required)?;
         let organization = generated_object_field!(&mut object, "organization", required)?;
         let fingerprint = generated_object_field!(&mut object, "fingerprint", required)?;
@@ -118,6 +119,7 @@ impl<'de> serde::Deserialize<'de> for PersistedServerRuntimeState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let pid = generated_object_field!(&mut object, "pid", required)?;
         let owner_id = generated_object_field!(&mut object, "ownerId", nullable_optional)?;
@@ -211,6 +213,7 @@ impl<'de> serde::Deserialize<'de> for ServerRuntimeStateError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let state_path = generated_object_field!(&mut object, "statePath", required)?;

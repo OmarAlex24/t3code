@@ -55,6 +55,7 @@ impl<'de> serde::Deserialize<'de> for ProviderCredentialError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -119,6 +120,7 @@ impl<'de> serde::Deserialize<'de> for ProviderDriverError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
