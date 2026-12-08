@@ -12,13 +12,13 @@ use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::utility_rpc::{self, Wake};
 use t3_client_runtime::view_model::ConversationModel;
 
-use crate::app::{self, App, Panel};
+use crate::app::{self, App, Panel, UiCommand};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::parts::{Bind, empty_state};
+use crate::view::parts::{Bind, action_button, empty_state};
 use crate::view::{
-    MAC, composer, git_panel, glyph, issues_panel, keybindings_panel, mcp_panel, mod_key, monogram,
-    onboarding, pull_requests_panel, shortcut_label, terminal, timeline,
+    ButtonLook, MAC, composer, git_panel, glyph, issues_panel, keybindings_panel, mcp_panel,
+    mod_key, monogram, onboarding, pull_requests_panel, shortcut_label, terminal, timeline,
 };
 
 /// What wakes the window once a utility view's read lands.
@@ -509,7 +509,10 @@ pub fn chat_column(child: El, palette: &Palette) -> El {
 
 fn timeline_view(app: &App, conversation: &ConversationModel, kit: &Kit, palette: &Palette) -> El {
     if !conversation.loaded {
-        return placeholder("Loading conversation…", palette);
+        return match &conversation.load_error {
+            Some(error) => load_failed(&conversation.thread_id, error, palette),
+            None => placeholder("Loading conversation…", palette),
+        };
     }
     if conversation.entries.is_empty() {
         return placeholder("Send a message to start this thread.", palette);
@@ -599,6 +602,31 @@ fn placeholder(message: &str, palette: &Palette) -> El {
                 .font(type_::BODY)
                 .color(palette.muted),
         )
+}
+
+/// The thread's snapshot failed to load: why, and a Retry that loads it again.
+fn load_failed(thread_id: &str, error: &str, palette: &Palette) -> El {
+    let thread_id = thread_id.to_owned();
+    let retry = action_button(
+        "timeline/retry",
+        "Retry",
+        ButtonLook::Outline,
+        true,
+        move |app: &mut App| {
+            app.send(UiCommand::RetryThread {
+                thread_id: thread_id.clone(),
+            });
+        },
+        palette,
+    );
+    empty_state(
+        "timeline/failed",
+        &icons::TRIANGLE_ALERT,
+        "Could not load conversation",
+        error,
+        Some(retry),
+        palette,
+    )
 }
 
 /// `EmptyTitle`: `text-xl font-semibold`.
@@ -809,7 +837,7 @@ mod tests {
         ConversationModel, InspectorModel, ProjectBadge, ProjectColor, RowStatus, TimelineEntry,
     };
 
-    use crate::app::App;
+    use crate::app::{App, Link, UiCommand};
 
     fn conversation(turns: usize) -> ConversationModel {
         let entries = (0..turns)
@@ -841,6 +869,7 @@ mod tests {
             status: RowStatus::Idle,
             entries: Arc::new(entries),
             loaded: true,
+            load_error: None,
             vcs: None,
             worktree: false,
         }
@@ -899,6 +928,56 @@ mod tests {
         }
         runtime.pointer_up(from.0 + by.0, from.1 + by.1);
         settle(runtime);
+    }
+
+    fn shows(runtime: &Runtime<App>, wanted: &str) -> bool {
+        runtime
+            .elements()
+            .into_iter()
+            .any(|element| element.opacity > 0.01 && element.text.as_deref() == Some(wanted))
+    }
+
+    #[test]
+    fn a_failed_load_says_why_and_retries_until_it_loads() {
+        let (commands, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App {
+            link: Some(Link {
+                commands,
+                waker: Arc::default(),
+                favicons: None,
+            }),
+            ..App::default()
+        };
+        let mut failed = conversation(0);
+        failed.loaded = false;
+        failed.load_error = Some("HTTP 500: thread snapshot unavailable".into());
+        app.vm.conversation = Some(failed);
+        let mut runtime = shell(app, (1100.0, 700.0));
+        assert!(shows(&runtime, "Could not load conversation"));
+        assert!(shows(&runtime, "HTTP 500: thread snapshot unavailable"));
+        assert!(!shows(&runtime, "Loading conversation…"));
+
+        let [x, y, w, h] = rect(&runtime, "timeline/retry");
+        runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(runtime.cursor(), rune::Cursor::Pointer);
+        runtime.click("timeline/retry");
+        assert_eq!(
+            sent.try_recv().expect("a command"),
+            UiCommand::RetryThread {
+                thread_id: "t1".into()
+            }
+        );
+
+        // The retry clears the failure, and the timeline waits on the load again.
+        runtime.update(|app, _| {
+            if let Some(conversation) = app.vm.conversation.as_mut() {
+                conversation.load_error = None;
+            }
+        });
+        settle(&mut runtime);
+        assert!(shows(&runtime, "Loading conversation…"));
+        assert!(runtime.presented("timeline/retry").is_none());
     }
 
     #[test]

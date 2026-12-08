@@ -509,6 +509,8 @@ pub struct ConversationModel {
     pub entries: Arc<Vec<TimelineEntry>>,
     /// Whether the projection arrived.
     pub loaded: bool,
+    /// Why the projection last failed to load, until a retry starts or it arrives.
+    pub load_error: Option<String>,
     /// The VCS line, once fetched.
     pub vcs: Option<VcsLine>,
     /// Whether the thread runs in its own worktree.
@@ -1053,6 +1055,7 @@ fn conversation(
         status: row_status(thread),
         entries: cache.timeline(store, &thread_id),
         loaded: store.projection(&thread_id).is_some(),
+        load_error: store.projection_error(&thread_id).map(str::to_owned),
         vcs,
         worktree: thread.worktree_path.is_some(),
         thread_id,

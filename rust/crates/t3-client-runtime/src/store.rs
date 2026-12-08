@@ -489,6 +489,7 @@ pub struct ClientStore {
     sequence: u64,
     synchronized: bool,
     projections: HashMap<String, OrchestrationV2ThreadProjection>,
+    projection_errors: HashMap<String, String>,
     history: HashMap<String, ThreadHistoryPaging>,
     terminals: HashMap<(String, String), TerminalBuffer>,
     vcs: HashMap<String, VcsStatusSummary>,
@@ -767,6 +768,7 @@ impl ClientStore {
             .retain(|thread| thread.id.to_string() != thread_id);
         self.thread_sequences.remove(thread_id);
         self.history.remove(thread_id);
+        self.projection_errors.remove(thread_id);
         if self.projections.remove(thread_id).is_some() {
             *self
                 .projection_revisions
@@ -979,10 +981,15 @@ impl ClientStore {
         }
     }
 
+    /// Stores a projection that loaded, dropping its load failure; whether anything changed.
     fn put_projection(&mut self, projection: OrchestrationV2ThreadProjection) -> bool {
         let thread_id = projection.thread.id.to_string();
+        let cleared_error = self.projection_errors.remove(&thread_id).is_some();
         if self.projections.get(&thread_id) == Some(&projection) {
-            return false;
+            if cleared_error {
+                self.changed();
+            }
+            return cleared_error;
         }
         *self
             .projection_revisions
@@ -1029,6 +1036,27 @@ impl ClientStore {
         let changed_paging = self.history.get(&thread_id) != Some(&paging);
         self.history.insert(thread_id, paging);
         if !self.put_projection(projection) && changed_paging {
+            self.changed();
+        }
+    }
+
+    /// Why a thread's snapshot last failed to load, until a load starts again or lands.
+    #[must_use]
+    pub fn projection_error(&self, thread_id: &str) -> Option<&str> {
+        self.projection_errors.get(thread_id).map(String::as_str)
+    }
+
+    /// Records why a thread's snapshot failed to load.
+    pub fn set_projection_error(&mut self, thread_id: &str, error: String) {
+        if self.projection_errors.get(thread_id) != Some(&error) {
+            self.projection_errors.insert(thread_id.to_owned(), error);
+            self.changed();
+        }
+    }
+
+    /// Forgets a thread's snapshot load failure, as a load starts again.
+    pub fn clear_projection_error(&mut self, thread_id: &str) {
+        if self.projection_errors.remove(thread_id).is_some() {
             self.changed();
         }
     }

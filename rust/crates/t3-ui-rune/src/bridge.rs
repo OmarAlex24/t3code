@@ -649,6 +649,8 @@ struct Open {
     thread: Option<(String, Option<String>)>,
     /// The sequence its projection was loaded at.
     loaded_sequence: Option<u64>,
+    /// The sequence its projection last failed to load at; shell ticks below it do not retry.
+    failed_sequence: Option<u64>,
     /// The drawer terminal asked for, reattached after a reconnect.
     drawer: Option<(String, String)>,
     /// The drawer terminals observed on the current connection, by thread.
@@ -711,6 +713,7 @@ async fn serve(
                     observer.abort();
                 }
                 open.loaded_sequence = None;
+                open.failed_sequence = None;
                 favicons.follow(handle.client().as_ref());
                 if let Some(client) = handle.client() {
                     // A pairing saves its session as it connects; a followed server moved it.
@@ -809,11 +812,24 @@ async fn command_step(
     match command {
         UiCommand::OpenThread { thread_id, cwd } => {
             open.loaded_sequence = None;
+            open.failed_sequence = None;
             open.thread = Some((thread_id, cwd));
             refresh_open(&client, store, open).await;
         }
+        UiCommand::RetryThread { thread_id } => {
+            if open
+                .thread
+                .as_ref()
+                .is_some_and(|(open_id, _)| *open_id == thread_id)
+            {
+                open.loaded_sequence = None;
+                open.failed_sequence = None;
+                refresh_open(&client, store, open).await;
+            }
+        }
         UiCommand::CreateThread { ref thread_id, .. } => {
             open.loaded_sequence = None;
+            open.failed_sequence = None;
             open.thread = Some((thread_id.clone(), None));
             dispatch_command(&client, store, &command_id, command);
         }
@@ -1292,15 +1308,21 @@ async fn refresh_open(client: &T3Client, store: &StoreHandle, open: &mut Open) {
     }) else {
         return;
     };
-    if open
-        .loaded_sequence
-        .is_some_and(|loaded| loaded >= sequence)
-    {
+    let reached = |at: Option<u64>| at.is_some_and(|at| at >= sequence);
+    if reached(open.loaded_sequence) || reached(open.failed_sequence) {
         return;
     }
+    store.update(|state| state.clear_projection_error(thread_id));
     match sync::load_projection(client, store, thread_id).await {
-        Ok(()) => open.loaded_sequence = Some(sequence),
-        Err(error) => tracing::warn!(%error, "orchestration.getThreadProjection failed"),
+        Ok(()) => {
+            open.loaded_sequence = Some(sequence);
+            open.failed_sequence = None;
+        }
+        Err(error) => {
+            tracing::warn!(%error, thread_id, "thread snapshot load failed");
+            open.failed_sequence = Some(sequence);
+            store.update(|state| state.set_projection_error(thread_id, error.to_string()));
+        }
     }
     let cwd = cwd.clone().or_else(|| {
         store.read(|state| {

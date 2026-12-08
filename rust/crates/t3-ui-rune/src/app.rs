@@ -48,6 +48,11 @@ pub enum UiCommand {
         /// Its checkout, for the VCS line.
         cwd: Option<String>,
     },
+    /// Load the open thread's projection again after it failed.
+    RetryThread {
+        /// The thread.
+        thread_id: String,
+    },
     /// Send a prompt on a thread.
     Send {
         /// The thread.

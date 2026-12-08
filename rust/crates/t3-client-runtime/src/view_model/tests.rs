@@ -451,6 +451,13 @@ fn the_conversation_follows_the_selection_and_its_projection() {
     assert!(!model.composer.enabled, "not live yet");
     assert_eq!(model.composer.model_label, "Showcase");
     assert!(model.terminal.is_none(), "no session yet");
+    assert_eq!(conversation.load_error, None);
+
+    store.set_projection_error("busy", "HTTP 500".into());
+    let model = AppViewModel::derive(&store, &ui, NOW);
+    let conversation = model.conversation.expect("the open thread");
+    assert!(!conversation.loaded);
+    assert_eq!(conversation.load_error.as_deref(), Some("HTTP 500"));
 
     store.set_connection(ConnectionStatus::Live);
     store.set_projection(projection("busy"));
@@ -458,6 +465,10 @@ fn the_conversation_follows_the_selection_and_its_projection() {
     assert!(model.composer.enabled);
     let conversation = model.conversation.expect("the open thread");
     assert!(conversation.loaded);
+    assert_eq!(
+        conversation.load_error, None,
+        "the projection that landed clears it"
+    );
     assert!(
         conversation
             .entries

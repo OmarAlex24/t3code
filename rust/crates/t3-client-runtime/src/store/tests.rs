@@ -855,6 +855,25 @@ fn a_fresh_window_keeps_the_older_turns_already_loaded() {
 }
 
 #[test]
+fn a_failed_snapshot_load_shows_until_a_retry_or_a_snapshot() {
+    let mut store = seeded();
+    let revision = store.revision();
+    store.set_projection_error("t1", "HTTP 500".into());
+    assert_eq!(store.projection_error("t1"), Some("HTTP 500"));
+    assert!(store.revision() > revision, "the timeline re-derives");
+    store.clear_projection_error("t1");
+    assert_eq!(store.projection_error("t1"), None);
+
+    store.set_projection_error("t1", "timed out".into());
+    store.set_thread_snapshot(bounded("t1", &["i5"], None));
+    assert_eq!(store.projection_error("t1"), None, "a clean load clears it");
+
+    store.set_projection_error("t1", "offline".into());
+    store.reset_for_new_server();
+    assert_eq!(store.projection_error("t1"), None);
+}
+
+#[test]
 fn a_hidden_live_item_stays_hidden_when_its_page_arrives() {
     let mut store = seeded();
     let mut window = bounded_json("t1", &["i5", "i6"], Some("cur-1"));
