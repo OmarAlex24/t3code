@@ -727,29 +727,29 @@ fn resolve_background_activity(settings: &Value) -> ResolvedBackground {
     } else {
         None
     };
-    let number = |index: usize, preset: u64| {
+    // Each override is looked up by its own name: a file's key order carries no meaning.
+    let overrides = overrides.and_then(Value::as_object);
+    let number = |name: &str, preset: u64| {
         overrides
-            .and_then(|overrides| overrides.as_object())
-            .and_then(|overrides| overrides.values().nth(index).cloned())
-            .and_then(|value| value.as_u64())
+            .and_then(|overrides| overrides.get(name))
+            .and_then(Value::as_u64)
             .unwrap_or(preset)
     };
-    let flag = |index: usize, preset: bool| {
+    let flag = |name: &str, preset: bool| {
         overrides
-            .and_then(|overrides| overrides.as_object())
-            .and_then(|overrides| overrides.values().nth(index).cloned())
-            .and_then(|value| value.as_bool())
+            .and_then(|overrides| overrides.get(name))
+            .and_then(Value::as_bool)
             .unwrap_or(preset)
     };
     (
-        number(0, preset.0),
-        number(1, preset.1),
-        number(2, preset.2),
-        number(3, preset.3),
-        flag(4, preset.4),
-        flag(5, preset.5),
-        flag(6, preset.6),
-        flag(7, preset.7),
+        number("automaticGitFetchInterval", preset.0),
+        number("providerHealthRefreshInterval", preset.1),
+        number("hostPowerMonitorActiveInterval", preset.2),
+        number("hostPowerMonitorIdleInterval", preset.3),
+        flag("pauseWhenHostLocked", preset.4),
+        flag("pauseWhenHostLowPower", preset.5),
+        flag("pauseWhenClientLowPower", preset.6),
+        flag("pauseWhenOnBattery", preset.7),
     )
 }
 
@@ -1356,6 +1356,7 @@ async fn update_settings(
     let _write = SETTINGS_WRITE.lock().await;
     let read_ctx = Arc::clone(&ctx);
     let settings = blocking_settings(move || current_settings(&read_ctx)).await?;
+    let before_patch: Map<String, Value> = settings.clone();
     let mut settings = apply_server_settings_patch(&Value::Object(settings), &input.patch)?;
     let settings = settings
         .as_object_mut()
@@ -1366,11 +1367,82 @@ async fn update_settings(
     if let Some(mutation) = mutation {
         apply_provider_instance_mutation(settings, &mutation)?;
     }
+    // A patch that echoes the redactions keeps the saved secrets, the way `withEchoedSecretReferences`
+    // and `withEchoedObservabilityUrls` do.
+    with_echoed_secrets(&before_patch, settings);
+    keep_echoed_secret_variables(&before_patch, settings);
+    // The saved settings go to the file; the caller only ever sees the redacted ones.
+    let answer = Value::Object(redact_settings_for_client(settings));
     let written = settings.clone();
     let write_ctx = Arc::clone(&ctx);
-    let answer = written.clone();
     blocking_settings(move || write_settings(&write_ctx, &written)).await?;
-    Ok(Value::Object(answer))
+    Ok(answer)
+}
+
+/// `withEchoedSecretReferences` and `withEchoedObservabilityUrls` together: an incoming patch that
+/// echoes a redacted value keeps what was saved.
+fn with_echoed_secrets(saved: &Map<String, Value>, incoming: &mut Map<String, Value>) {
+    for path in secret_slot_paths(incoming) {
+        let (Some(current), Some(previous)) =
+            (slot_value(incoming, &path), slot_value(saved, &path))
+        else {
+            continue;
+        };
+        let kept = keep_echoed_secret(previous, current);
+        if kept != *current {
+            set_slot_value(incoming, &path, kept);
+        }
+    }
+    let Some(observability) = incoming
+        .get_mut(OBSERVABILITY_KEY)
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    let previous = saved.get(OBSERVABILITY_KEY);
+    for key in OBSERVABILITY_URL_KEYS {
+        let (Some(Value::String(url)), Some(Value::String(previous_url))) = (
+            observability.get(*key),
+            previous.and_then(|previous| previous.get(*key)),
+        ) else {
+            continue;
+        };
+        if url == SECRET_REDACTED || redact_configured_url(previous_url) == *url {
+            observability.insert((*key).to_owned(), json!(previous_url));
+        }
+    }
+}
+
+/// Whether an echoed secret keeps the saved one: an echoed marker keeps it whole.
+fn keep_echoed_secret(saved: &Value, incoming: &Value) -> Value {
+    match (saved, incoming) {
+        (Value::String(saved_text), Value::String(incoming))
+            if incoming == SECRET_REDACTED && !saved_text.is_empty() =>
+        {
+            saved.clone()
+        }
+        (Value::Object(_), Value::String(incoming))
+            if incoming == SECRET_REDACTED && is_secret_reference(saved) =>
+        {
+            saved.clone()
+        }
+        (Value::Object(saved), Value::Object(incoming)) => Value::Object(
+            incoming
+                .iter()
+                .map(|(key, entry)| {
+                    let kept = saved.get(key).map_or_else(
+                        || entry.clone(),
+                        |previous| keep_echoed_secret(previous, entry),
+                    );
+                    (key.clone(), kept)
+                })
+                .collect(),
+        ),
+        (saved, incoming) => {
+            let _ = saved;
+            incoming.clone()
+        }
+    }
 }
 /// Applies a `ProviderInstanceMutation` upsert or remove to `settings.providerInstances`.
 fn apply_provider_instance_mutation(
@@ -1521,7 +1593,8 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             let ctx = Arc::clone(&get_settings_ctx);
             async move {
                 let settings = blocking_settings(move || current_settings(&ctx)).await?;
-                Ok::<Value, SettingsError>(Value::Object(settings))
+                // An older client is answered the redacted settings, as `ws.ts` answers it.
+                Ok::<Value, SettingsError>(Value::Object(redact_settings_for_client(&settings)))
             }
         })
         .typed_unary(
@@ -1702,6 +1775,458 @@ impl From<ProviderUpdateError> for RpcFailure {
 const NO_ONE_CLICK_UPDATE: &str = "This provider does not support one-click updates.";
 /// The redacted secret the settings layer sends back for a saved key.
 const SECRET_REDACTED: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
+/// The settings key the MCP servers live under.
+const MCP_SERVERS_KEY: &str = "mcpServers";
+/// The settings key the per-project MCP overrides live under.
+const PROJECT_OVERRIDES_KEY: &str = "projectSettingsOverrides";
+/// The settings key the observability endpoints live under.
+const OBSERVABILITY_KEY: &str = "observability";
+/// The observability keys `redactServerSettingsForClient` redacts.
+const OBSERVABILITY_URL_KEYS: &[&str] = &["otlpTracesUrl", "otlpMetricsUrl", "otlpLogsUrl"];
+/// The settings key the cloud speech credentials live under.
+const CLOUD_SPEECH_KEY: &str = "cloudSpeechCredentials";
+/// The `CloudSpeechCredentials` fields `voiceSecretFields` enumerates.
+const CLOUD_SPEECH_PROVIDERS: &[&str] = &["openai", "xai", "openrouter"];
+/// The settings key the usage-limit sources live under.
+const USAGE_LIMIT_SOURCES_KEY: &str = "usageLimitSources";
+/// The settings key the source-control host credentials live under.
+const SOURCE_CONTROL_HOSTS_KEY: &str = "sourceControlHosts";
+/// The source-control host records `hostCredentialSettingsFields` marks secret.
+const SOURCE_CONTROL_SECRET_KEYS: &[&str] = &["tokens", "signIns"];
+/// The settings key the EAS device hosts live under.
+const EAS_DEVICE_HOSTS_KEY: &str = "easDeviceHosts";
+/// The settings key the simlock device hosts live under.
+const SIMLOCK_DEVICE_HOSTS_KEY: &str = "simlockDeviceHosts";
+/// The settings key a provider instance's own settings live under.
+const PROVIDER_INSTANCES_KEY: &str = "providerInstances";
+/// The settings key a provider instance's config lives under.
+const PROVIDER_INSTANCE_CONFIG_KEY: &str = "config";
+/// The `SecretSlotPath` steps of one secret slot: an object key or an array index.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum SlotStep {
+    /// An object key, as in `textGenerators["local"].apiKey`.
+    Key(String),
+    /// An array index, as in `easDeviceHosts[0].accessToken`.
+    Index(usize),
+}
+
+/// Every secret slot the settings hold, the paths `mapSettingsSecrets` enumerates.
+#[must_use]
+fn secret_slot_paths(settings: &Map<String, Value>) -> Vec<Vec<SlotStep>> {
+    let mut slots = Vec::new();
+    push_object_slots(
+        settings,
+        TEXT_GENERATORS_KEY,
+        &[("apiKey", vec![SlotStep::Key(String::from("apiKey"))])],
+        &mut slots,
+    );
+    push_object_slots(
+        settings,
+        SOURCE_CONTROL_HOSTS_KEY,
+        &SOURCE_CONTROL_SECRET_KEYS
+            .iter()
+            .map(|key| (*key, vec![SlotStep::Key((*key).to_owned())]))
+            .collect::<Vec<_>>(),
+        &mut slots,
+    );
+    push_object_slots(
+        settings,
+        CLOUD_SPEECH_KEY,
+        // The credential is the entry itself, so the field adds no further step.
+        &CLOUD_SPEECH_PROVIDERS
+            .iter()
+            .map(|provider| (*provider, Vec::new()))
+            .collect::<Vec<_>>(),
+        &mut slots,
+    );
+    push_object_slots(
+        settings,
+        USAGE_LIMIT_SOURCES_KEY,
+        &[(
+            "managementKey",
+            vec![SlotStep::Key(String::from("managementKey"))],
+        )],
+        &mut slots,
+    );
+    let instances = settings
+        .get(PROVIDER_INSTANCES_KEY)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (id, instance) in instances {
+        // `providerSecretFields` keys on the instance's driver.
+        let Some(kind) = instance.get("driver").and_then(Value::as_str) else {
+            continue;
+        };
+        if !instance
+            .get(PROVIDER_INSTANCE_CONFIG_KEY)
+            .is_some_and(Value::is_object)
+        {
+            continue;
+        }
+        let fields: &[&str] = match kind {
+            "antigravity" => &["apiKey"],
+            "opencode" => &["serverPassword"],
+            _ => &[],
+        };
+        for field in fields {
+            slots.push(vec![
+                SlotStep::Key(PROVIDER_INSTANCES_KEY.to_owned()),
+                SlotStep::Key(id.clone()),
+                SlotStep::Key(PROVIDER_INSTANCE_CONFIG_KEY.to_owned()),
+                SlotStep::Key((*field).to_owned()),
+            ]);
+        }
+    }
+    push_array_slots(settings, EAS_DEVICE_HOSTS_KEY, "accessToken", &mut slots);
+    push_array_slots(settings, SIMLOCK_DEVICE_HOSTS_KEY, "agentToken", &mut slots);
+    slots
+}
+
+/// Appends the `{settings[group][id][field]}` slots of every entry of one object-valued group.
+fn push_object_slots(
+    settings: &Map<String, Value>,
+    group: &str,
+    fields: &[(&str, Vec<SlotStep>)],
+    slots: &mut Vec<Vec<SlotStep>>,
+) {
+    let Some(entries) = settings.get(group).and_then(Value::as_object) else {
+        return;
+    };
+    for id in entries.keys() {
+        for (_, steps) in fields {
+            let mut path = vec![SlotStep::Key(group.to_owned()), SlotStep::Key(id.clone())];
+            path.extend(steps.iter().cloned());
+            slots.push(path);
+        }
+    }
+}
+
+/// Appends the `{settings[group][index][field]}` slots of every entry of one array-valued group.
+fn push_array_slots(
+    settings: &Map<String, Value>,
+    group: &str,
+    field: &str,
+    slots: &mut Vec<Vec<SlotStep>>,
+) {
+    let Some(entries) = settings.get(group).and_then(Value::as_array) else {
+        return;
+    };
+    for (index, _) in entries.iter().enumerate() {
+        slots.push(vec![
+            SlotStep::Key(group.to_owned()),
+            SlotStep::Index(index),
+            SlotStep::Key(field.to_owned()),
+        ]);
+    }
+}
+
+/// The value at `path`, when the settings hold one.
+fn slot_value<'a>(settings: &'a Map<String, Value>, path: &[SlotStep]) -> Option<&'a Value> {
+    let mut current: &'a Value = settings.get(path.first()?.key_name()?)?;
+    for step in &path[1..] {
+        current = match step {
+            SlotStep::Key(key) => current.get(key)?,
+            SlotStep::Index(index) => current.get(*index)?,
+        };
+    }
+    Some(current)
+}
+
+/// The object key a step names, when it is one.
+impl SlotStep {
+    /// The name of a key step.
+    fn key_name(&self) -> Option<&str> {
+        match self {
+            Self::Key(key) => Some(key),
+            Self::Index(_) => None,
+        }
+    }
+}
+
+/// Sets the value at `path`, creating the objects along the way when they are missing.
+fn set_slot_value(settings: &mut Map<String, Value>, path: &[SlotStep], value: Value) {
+    let Some((first, rest)) = path.split_first() else {
+        return;
+    };
+    let Some(key) = first.key_name() else { return };
+    let entry = settings.entry(key.to_owned()).or_insert_with(|| json!({}));
+    let mut current = entry;
+    for step in rest {
+        match step {
+            SlotStep::Key(key) => {
+                if !current.is_object() {
+                    *current = json!({});
+                }
+                let Some(object) = current.as_object_mut() else {
+                    return;
+                };
+                let slot = object.entry(key.to_owned()).or_insert_with(|| json!({}));
+                current = slot;
+            }
+            SlotStep::Index(index) => {
+                if !current.is_array() {
+                    *current = json!([]);
+                }
+                let Some(array) = current.as_array_mut() else {
+                    return;
+                };
+                if *index >= array.len() {
+                    array.resize(index + 1, Value::Null);
+                }
+                current = &mut array[*index];
+            }
+        }
+    }
+    *current = value;
+}
+
+/// `redactServerSettingsForClient` for an older client: every secret value becomes
+/// [`SECRET_REDACTED`], and every observability endpoint is redacted.
+#[must_use]
+pub(crate) fn redact_settings_for_client(settings: &Map<String, Value>) -> Map<String, Value> {
+    let mut next = settings.clone();
+    redact_secret_variables(&mut next);
+    for path in secret_slot_paths(&next) {
+        let Some(current) = slot_value(&next, &path).cloned() else {
+            continue;
+        };
+        let redacted = redact_secret_value(&current);
+        set_slot_value(&mut next, &path, redacted);
+    }
+    let Some(observability) = next
+        .get_mut(OBSERVABILITY_KEY)
+        .and_then(Value::as_object_mut)
+    else {
+        return next;
+    };
+    for key in OBSERVABILITY_URL_KEYS {
+        let Some(Value::String(url)) = observability.get(*key) else {
+            continue;
+        };
+        let redacted = redact_configured_url(url);
+        observability.insert((*key).to_owned(), json!(redacted));
+    }
+    next
+}
+
+/// The secret value an older client is shown: a saved secret becomes [`SECRET_REDACTED`], and an
+/// empty one stays empty.
+fn redact_secret_value(value: &Value) -> Value {
+    match value {
+        Value::String(secret) => {
+            if secret.is_empty() {
+                Value::String(String::new())
+            } else {
+                Value::String(SECRET_REDACTED.to_owned())
+            }
+        }
+        // Older clients decode secret fields as strings, so a reference reads as a saved secret.
+        Value::Object(_) if is_secret_reference(value) => Value::String(SECRET_REDACTED.to_owned()),
+        Value::Object(record) => Value::Object(
+            record
+                .iter()
+                .map(|(key, entry)| (key.clone(), redact_secret_value(entry)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// Whether `value` is a `SecretReference`: a `{provider, reference}` pair rather than a secret.
+fn is_secret_reference(value: &Value) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    object
+        .get("provider")
+        .and_then(Value::as_str)
+        .is_some_and(|_| {
+            object
+                .get("reference")
+                .and_then(Value::as_str)
+                .is_some_and(|reference| !reference.is_empty())
+        })
+}
+
+/// `redactConfiguredUrl` from `packages/shared/src/httpObservability.ts`: the userinfo and every
+/// query value are replaced. A URL without a scheme is answered unchanged.
+#[must_use]
+fn redact_configured_url(url: &str) -> String {
+    let Some((prefix, after_scheme)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    let (body, hash) = match after_scheme.split_once('#') {
+        Some((before, after)) => (before, format!("#{after}")),
+        None => (after_scheme, String::new()),
+    };
+    let (authority_path, query) = match body.split_once('?') {
+        Some((before, after)) => (before, Some(after)),
+        None => (body, None),
+    };
+    let authority_end = authority_path.find('/').unwrap_or(authority_path.len());
+    let (authority, path) = authority_path.split_at(authority_end);
+    let redacted_authority = match authority.rsplit_once('@') {
+        Some((_, host)) => format!("REDACTED:REDACTED@{host}"),
+        None => authority.to_owned(),
+    };
+    let query = query
+        .map(redact_query)
+        .map_or(String::new(), |query| format!("?{query}"));
+    format!("{prefix}://{redacted_authority}{path}{query}{hash}")
+}
+
+/// Every query value replaced with `REDACTED`, keys and separators kept.
+fn redact_query(query: &str) -> String {
+    query
+        .split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((key, _)) => format!("{key}=REDACTED"),
+            None => format!("{pair}=REDACTED"),
+        })
+        .collect::<Vec<String>>()
+        .join("&")
+}
+
+/// Calls `visit` with every MCP server variable and provider-instance environment variable, keyed
+/// by its site (owner, server, kind, name), the sites `mcpServerSecrets.ts`'s `variableSites` and
+/// `mapSettingsSecrets`'s environment mapper walk.
+fn for_each_secret_variable(
+    settings: &mut Map<String, Value>,
+    visit: &mut dyn FnMut(String, &mut Map<String, Value>),
+) {
+    visit_mcp_servers("env", settings.get_mut(MCP_SERVERS_KEY), visit);
+    if let Some(overrides) = settings
+        .get_mut(PROJECT_OVERRIDES_KEY)
+        .and_then(Value::as_object_mut)
+    {
+        for (id, entry) in overrides {
+            visit_mcp_servers(
+                &format!("project:{id}"),
+                entry.get_mut(MCP_SERVERS_KEY),
+                visit,
+            );
+        }
+    }
+    if let Some(instances) = settings
+        .get_mut(PROVIDER_INSTANCES_KEY)
+        .and_then(Value::as_object_mut)
+    {
+        for (id, instance) in instances {
+            visit_variables(
+                &format!("provider-env|{id}"),
+                instance.get_mut("environment"),
+                visit,
+            );
+        }
+    }
+}
+
+/// The MCP servers of one owner (the environment, or one project's overrides).
+fn visit_mcp_servers(
+    owner: &str,
+    servers: Option<&mut Value>,
+    visit: &mut dyn FnMut(String, &mut Map<String, Value>),
+) {
+    for (server, entry) in servers.and_then(Value::as_object_mut).into_iter().flatten() {
+        let Some(transport) = entry.get_mut("transport").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        let site = format!("mcp|{owner}|{server}");
+        visit_variables(&format!("{site}|env"), transport.get_mut("env"), visit);
+        visit_variables(
+            &format!("{site}|header"),
+            transport.get_mut("headers"),
+            visit,
+        );
+        if let Some(secret) = transport
+            .get_mut("oauth")
+            .and_then(|oauth| oauth.get_mut("clientSecret"))
+            .and_then(Value::as_object_mut)
+        {
+            visit(format!("{site}|oauth|clientSecret"), secret);
+        }
+    }
+}
+
+/// Each `{name, value, sensitive}` variable of one list, keyed `<site>|<name>`.
+fn visit_variables(
+    site: &str,
+    list: Option<&mut Value>,
+    visit: &mut dyn FnMut(String, &mut Map<String, Value>),
+) {
+    for variable in list
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        let name = variable
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        visit(format!("{site}|{name}"), variable);
+    }
+}
+
+/// Whether a variable is marked sensitive.
+fn is_sensitive(variable: &Map<String, Value>) -> bool {
+    variable.get("sensitive").and_then(Value::as_bool) == Some(true)
+}
+
+/// `redactMcpServerSecrets` and the environment half of `redactServerSettingsForClient`: a
+/// sensitive variable reaches the client as `{value: "", valueRedacted: true}`.
+fn redact_secret_variables(settings: &mut Map<String, Value>) {
+    for_each_secret_variable(settings, &mut |_site, variable| {
+        if !is_sensitive(variable) {
+            if variable.get("value").is_some_and(Value::is_string) {
+                variable.remove("valueRedacted");
+            }
+            return;
+        }
+        // A secret reference is not itself secret, so it passes through.
+        let Some(Value::String(value)) = variable.get("value") else {
+            return;
+        };
+        let stored = !value.is_empty()
+            || variable.get("valueRedacted").and_then(Value::as_bool) == Some(true);
+        variable.insert("value".to_owned(), json!(""));
+        if stored {
+            variable.insert("valueRedacted".to_owned(), json!(true));
+        }
+    });
+}
+
+/// `planMcpServerSecrets` for a port that stores secrets inline: an incoming sensitive variable
+/// sent back as `{value: "", valueRedacted: true}` keeps the saved value of the same site.
+fn keep_echoed_secret_variables(saved: &Map<String, Value>, incoming: &mut Map<String, Value>) {
+    let mut stored = std::collections::HashMap::new();
+    let mut saved = saved.clone();
+    for_each_secret_variable(&mut saved, &mut |site, variable| {
+        if is_sensitive(variable)
+            && let Some(Value::String(value)) = variable.get("value")
+            && !value.is_empty()
+        {
+            stored.insert(site, value.clone());
+        }
+    });
+    for_each_secret_variable(incoming, &mut |site, variable| {
+        let echoed = variable
+            .remove("valueRedacted")
+            .and_then(|flag| flag.as_bool())
+            == Some(true);
+        let empty = variable.get("value").and_then(Value::as_str) == Some("");
+        if echoed
+            && empty
+            && is_sensitive(variable)
+            && let Some(value) = stored.get(&site)
+        {
+            variable.insert("value".to_owned(), json!(value));
+        }
+    });
+}
+
 /// How long a text-generator model list may take.
 const LIST_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// The settings key the text generators live under.
@@ -1746,15 +2271,22 @@ fn rule_from_input(
     let command = js_trim(&input.command);
     if key.is_empty()
         || command.is_empty()
-        || key.chars().count() > MAX_KEYBINDING_VALUE_LENGTH
-        || command.chars().count() > MAX_KEYBINDING_VALUE_LENGTH
+        || key.encode_utf16().count() > MAX_KEYBINDING_VALUE_LENGTH
+        || command.encode_utf16().count() > MAX_KEYBINDING_VALUE_LENGTH
     {
         return Err(invalid());
+    }
+    // Only a `KeybindingCommand` may be saved: a static command or `script.<id>.run`.
+    if !keybindings::is_keybinding_command(command) {
+        return Err(keybindings_error(
+            ctx,
+            &format!("invalid keybinding command: {command}"),
+        ));
     }
     let when = match input.when.as_deref().map(js_trim) {
         None => None,
         Some(when) => {
-            if when.is_empty() || when.chars().count() > MAX_KEYBINDING_WHEN_LENGTH {
+            if when.is_empty() || when.encode_utf16().count() > MAX_KEYBINDING_WHEN_LENGTH {
                 return Err(invalid());
             }
             Some(when.to_owned())
@@ -1982,6 +2514,9 @@ fn text_generator_config(
 
 /// The OpenAI-compatible `GET {baseUrl}/models`, as `textGeneratorDrivers.ts` sends it.
 ///
+/// The whole request, including the body read, runs under `LIST_MODELS_TIMEOUT`, and the body is
+/// capped at `MAX_MODELS_BODY_BYTES`.
+///
 /// # Errors
 /// [`TextGeneratorError`] when the endpoint is unreachable, refuses the key or answers
 /// unreadably.
@@ -1990,7 +2525,31 @@ async fn fetch_models(
     api_key: &str,
     label: &str,
 ) -> Result<Vec<Value>, TextGeneratorError> {
-    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    fetch_models_timed(base_url, api_key, label, LIST_MODELS_TIMEOUT).await
+}
+
+/// [`fetch_models`] with an injectable timeout, so the tests can assert the cap without waiting.
+async fn fetch_models_timed(
+    base_url: &str,
+    api_key: &str,
+    label: &str,
+    timeout: std::time::Duration,
+) -> Result<Vec<Value>, TextGeneratorError> {
+    match tokio::time::timeout(timeout, fetch_models_inner(base_url, api_key, label)).await {
+        Ok(result) => result,
+        Err(_) => Err(TextGeneratorError {
+            detail: format!("{label} took too long to respond."),
+        }),
+    }
+}
+
+/// The request itself: `GET {baseUrl}/models` with an optional bearer token.
+async fn fetch_models_inner(
+    base_url: &str,
+    api_key: &str,
+    label: &str,
+) -> Result<Vec<Value>, TextGeneratorError> {
+    let url = models_endpoint(base_url);
     let mut builder = hyper::Request::builder()
         .method(hyper::Method::GET)
         .uri(url)
@@ -2005,30 +2564,55 @@ async fn fetch_models(
         .map_err(|_| unreachable_error(label))?;
     let client = hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new())
         .build(hyper_util::client::legacy::connect::HttpConnector::new());
-    let response = tokio::time::timeout(LIST_MODELS_TIMEOUT, client.request(request))
+    let response = client
+        .request(request)
         .await
-        .map_err(|_| unreachable_error(label))?
         .map_err(|_| unreachable_error(label))?;
     let status = response.status().as_u16();
-    let collected = response
-        .into_body()
-        .collect()
-        .await
-        .map_err(|_| unreachable_error(label))?;
-    let body: Value =
-        serde_json::from_slice(&collected.to_bytes()).map_err(|_| unreadable_error(label))?;
+    let body = http_body_util::Limited::new(response.into_body(), MAX_MODELS_BODY_BYTES);
+    let Ok(collected) = body.collect().await else {
+        return Err(over_capacity_error(label));
+    };
+    let bytes = collected.to_bytes();
+    // The status is checked before the body is parsed: a plain-text 401 carries no `error` object.
     if !(200..300).contains(&status) {
-        return Err(TextGeneratorError {
-            detail: describe_status(
-                label,
-                status,
+        let message = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|body| {
                 body.get("error")
                     .and_then(|error| error.get("message"))
-                    .and_then(Value::as_str),
-            ),
+                    .and_then(Value::as_str)
+                    .map(String::from)
+            });
+        return Err(TextGeneratorError {
+            detail: describe_status(label, status, message.as_deref()),
         });
     }
+    let body: Value = serde_json::from_slice(&bytes).map_err(|_| unreadable_error(label))?;
     Ok(read_models(&body))
+}
+
+/// `endpoint(connection, "/models")`: drops the query and the hash, then appends `/models`.
+///
+/// The settings schema accepts a trailing empty `?` or `#`, so both are dropped before the
+/// trailing slashes go.
+#[must_use]
+pub(crate) fn models_endpoint(base_url: &str) -> String {
+    let without_trailer = match base_url.find(['?', '#']) {
+        Some(cut) => &base_url[..cut],
+        None => base_url,
+    };
+    format!("{}/models", without_trailer.trim_end_matches('/'))
+}
+
+/// The cap on a model list's body, so a stalled or hostile peer cannot exhaust the server.
+const MAX_MODELS_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+/// The wording an over-cap model list gets.
+fn over_capacity_error(label: &str) -> TextGeneratorError {
+    TextGeneratorError {
+        detail: format!("{label} returned a reply too large for T3 Code to read."),
+    }
 }
 
 /// `sortModels(list.data.flatMap(readModel))`.
@@ -2064,7 +2648,7 @@ fn read_models(body: &Value) -> Vec<Value> {
     models
 }
 
-/// `describeStatus`.
+/// `describeStatus`, whose message is cut to `MAX_ERROR_DETAIL_LENGTH` UTF-16 units.
 fn describe_status(label: &str, status: u16, message: Option<&str>) -> String {
     let reason = match status {
         401 | 403 => "rejected the API key",
@@ -2073,9 +2657,28 @@ fn describe_status(label: &str, status: u16, message: Option<&str>) -> String {
         _ => return format!("{label} returned HTTP {status}."),
     };
     match message.map(js_trim).filter(|message| !message.is_empty()) {
-        Some(message) => format!("{label} {reason}: {message}"),
+        Some(message) => format!("{label} {reason}: {}", truncate_utf16(message)),
         None => format!("{label} {reason}."),
     }
+}
+
+/// `MAX_ERROR_DETAIL_LENGTH` from `textGeneratorDrivers.ts`, in UTF-16 units.
+const MAX_ERROR_DETAIL_LENGTH: usize = 300;
+
+/// `String.prototype.slice(0, MAX_ERROR_DETAIL_LENGTH)` over a UTF-16 string.
+fn truncate_utf16(text: &str) -> String {
+    let mut taken = 0usize;
+    let mut units = 0usize;
+    while let Some(character) = text[taken..].chars().next() {
+        // One UTF-16 unit below U+10000, two above.
+        let size = if u32::from(character) > 0xFFFF { 2 } else { 1 };
+        if units + size > MAX_ERROR_DETAIL_LENGTH {
+            break;
+        }
+        units += size;
+        taken += character.len_utf8();
+    }
+    text[..taken].to_owned()
 }
 
 /// The wording a request that never landed gets.
@@ -2603,7 +3206,7 @@ mod tests {
         let upserted = call(
             &router,
             "server.upsertKeybinding",
-            json!({ "key": "shift+mod+p", "command": "worktree.open", "when": "worktree" }),
+            json!({ "key": "shift+mod+p", "command": "script.build-1.run", "when": "worktree" }),
         )
         .await
         .expect("upsert keybinding");
@@ -2618,21 +3221,21 @@ mod tests {
         assert!(
             upserted["keybindings"].as_array().is_some_and(|rules| rules
                 .iter()
-                .any(|rule| rule["command"] == json!("worktree.open"))),
-            "case the reply carries the merged snapshot, got {upserted}"
+                .any(|rule| rule["command"] == json!("script.build-1.run"))),
+            "case the reply carries the merged snapshot"
         );
         let removed = call(
             &router,
             "server.removeKeybinding",
-            json!({ "key": "mod+shift+p", "command": "worktree.open", "when": "worktree" }),
+            json!({ "key": "mod+shift+p", "command": "script.build-1.run", "when": "worktree" }),
         )
         .await
         .expect("remove keybinding");
         assert!(
             removed["keybindings"].as_array().is_some_and(|rules| rules
                 .iter()
-                .all(|rule| rule["command"] != json!("worktree.open"))),
-            "case removing by a parse-equal spelling drops the rule, got {removed}"
+                .all(|rule| rule["command"] != json!("script.build-1.run"))),
+            "case removing by a parse-equal spelling drops the rule"
         );
         assert!(
             removed["keybindings"]
@@ -2650,7 +3253,7 @@ mod tests {
         let failure = call(
             &router,
             "server.upsertKeybinding",
-            json!({ "key": "not+a+shortcut", "command": "thread.new" }),
+            json!({ "key": "not+a+shortcut", "command": "chat.new" }),
         )
         .await
         .expect_err("an unparseable shortcut is refused");
@@ -2666,6 +3269,51 @@ mod tests {
         assert!(
             !ctx.paths.keybindings_config_path.exists(),
             "case nothing was written"
+        );
+    }
+
+    /// A command outside `STATIC_KEYBINDING_COMMANDS` and `script.<id>.run` is refused, and the
+    /// config file is left alone.
+    #[tokio::test]
+    async fn upsert_keybinding_refuses_a_command_the_contract_does_not_know() {
+        let dir = tempfile::tempdir().expect("a temp directory");
+        let ctx = test_context(dir.path());
+        let router = rpc_router(&ctx);
+        for command in ["thread.new", "shell.execute", "script.Build.run", "script."] {
+            let failure = call(
+                &router,
+                "server.upsertKeybinding",
+                json!({ "key": "mod+k", "command": command }),
+            )
+            .await
+            .expect_err("an unknown command is refused");
+            assert_eq!(
+                failure,
+                RpcFailure::Fail(json!({
+                    "_tag": "KeybindingsConfigParseError",
+                    "configPath": ctx.paths.keybindings_config_path.display().to_string(),
+                    "detail": format!("invalid keybinding command: {command}"),
+                })),
+                "case the refusal for {command}, got {failure:?}"
+            );
+            assert!(
+                !ctx.paths.keybindings_config_path.exists(),
+                "case {command} wrote nothing"
+            );
+        }
+        // A `script.<id>.run` the contract accepts is saved.
+        let saved = call(
+            &router,
+            "server.upsertKeybinding",
+            json!({ "key": "mod+shift+b", "command": "script.build-1.run" }),
+        )
+        .await
+        .expect("the script rule is saved");
+        assert!(
+            saved["keybindings"].as_array().is_some_and(|rules| rules
+                .iter()
+                .any(|rule| rule["command"] == json!("script.build-1.run"))),
+            "case the script command is saved, got {saved}"
         );
     }
 
@@ -2690,6 +3338,32 @@ mod tests {
             })),
             "case the refusal is the TS wording, got {failure:?}"
         );
+    }
+
+    /// A stub that answers one fixed status and body, recording each request's path.
+    async fn stub_raw(status: u16, body: String) -> (String, Arc<Mutex<Vec<String>>>) {
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let routes = {
+            let seen = Arc::clone(&seen);
+            axum::Router::new().fallback(move |uri: axum::http::Uri| {
+                let seen = Arc::clone(&seen);
+                let status =
+                    axum::http::StatusCode::from_u16(status).unwrap_or(axum::http::StatusCode::OK);
+                let body = body.clone();
+                async move {
+                    seen.lock().expect("seen").push(uri.path().to_owned());
+                    (status, body)
+                }
+            })
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let address = listener.local_addr().expect("address");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, routes).await;
+        });
+        (format!("http://{address}"), seen)
     }
 
     /// A stub text-generator server: answers `bodies` in order, recording each request's
@@ -2921,5 +3595,434 @@ mod tests {
                 "case {method} carries an authorization error"
             );
         }
+    }
+
+    /// The model list drops the query and the hash, so `/v1?foo=bar#x` asks `/v1/models`.
+    #[tokio::test]
+    async fn the_models_url_drops_the_query_and_the_hash() {
+        let dir = tempfile::tempdir().expect("a temp directory");
+        let (origin, seen) = stub_raw(200, r#"{"data":[{"id":"ada"}]}"#.to_owned()).await;
+        let ctx = test_context(dir.path());
+        write_settings(
+            &ctx.paths.state_dir,
+            &json!({ "textGenerators": generator(&format!("{origin}/v1?foo=bar#x")) }),
+        );
+        let router = rpc_router(&ctx);
+        let listed = call(
+            &router,
+            "server.listTextGeneratorModels",
+            json!({ "id": "openai" }),
+        )
+        .await
+        .expect("list models");
+        assert_eq!(
+            listed["models"],
+            json!([{ "id": "ada", "name": "ada" }]),
+            "case the model list is read"
+        );
+        assert_eq!(
+            seen.lock().expect("seen").as_slice(),
+            ["/v1/models".to_owned()].as_slice(),
+            "case the query and the hash are dropped"
+        );
+    }
+
+    /// A plain-text 401 is the status wording, because the body carries no `error.message`.
+    #[tokio::test]
+    async fn a_plain_text_401_is_the_status_wording() {
+        let dir = tempfile::tempdir().expect("a temp directory");
+        let (origin, _seen) = stub_raw(401, "invalid api key".to_owned()).await;
+        let ctx = test_context(dir.path());
+        write_settings(
+            &ctx.paths.state_dir,
+            &json!({ "textGenerators": generator(&origin) }),
+        );
+        let router = rpc_router(&ctx);
+        let failure = call(
+            &router,
+            "server.listTextGeneratorModels",
+            json!({ "id": "openai" }),
+        )
+        .await
+        .expect_err("a rejected key is an error");
+        assert_eq!(
+            failure,
+            RpcFailure::Fail(json!({
+                "_tag": "TextGeneratorError",
+                "detail": "Local API rejected the API key.",
+            })),
+            "case the plain-text body is not parsed as a message, got {failure:?}"
+        );
+    }
+
+    /// A body over `MAX_MODELS_BODY_BYTES` is refused with the over-cap wording.
+    #[tokio::test]
+    async fn an_over_cap_model_list_is_refused() {
+        let dir = tempfile::tempdir().expect("a temp directory");
+        let (origin, _seen) = stub_raw(200, "x".repeat(MAX_MODELS_BODY_BYTES + 1024)).await;
+        let ctx = test_context(dir.path());
+        write_settings(
+            &ctx.paths.state_dir,
+            &json!({ "textGenerators": generator(&origin) }),
+        );
+        let router = rpc_router(&ctx);
+        let failure = call(
+            &router,
+            "server.listTextGeneratorModels",
+            json!({ "id": "openai" }),
+        )
+        .await
+        .expect_err("an over-cap reply is an error");
+        assert_eq!(
+            failure,
+            RpcFailure::Fail(json!({
+                "_tag": "TextGeneratorError",
+                "detail": "Local API returned a reply too large for T3 Code to read.",
+            })),
+            "case the over-cap wording, got {failure:?}"
+        );
+    }
+
+    /// A model list that drips its body gives up on the injected timeout.
+    #[tokio::test]
+    async fn a_dripping_model_list_gives_up_on_the_timeout() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let address = listener.local_addr().expect("address");
+        let server = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+
+            let mut buffer = [0u8; 1024];
+            let _ = socket.read(&mut buffer).await;
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 4096\r\n\r\n{\"data\":[]")
+                .await;
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        });
+        let started = std::time::Instant::now();
+        let listed = fetch_models_timed(
+            &format!("http://{address}/v1"),
+            "",
+            "Local API",
+            std::time::Duration::from_millis(200),
+        )
+        .await;
+        assert!(
+            listed.is_err(),
+            "case the stalled list fails, got {listed:?}"
+        );
+        assert!(
+            listed
+                .expect_err("the stalled list fails")
+                .detail
+                .contains("took too long"),
+            "case the timeout wording"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "case the timeout is honoured, took {:?}",
+            started.elapsed()
+        );
+        server.abort();
+    }
+
+    /// The error detail keeps at most `MAX_ERROR_DETAIL_LENGTH` UTF-16 units of the message.
+    #[test]
+    fn the_error_message_is_truncated_to_300_utf16_units() {
+        let detail = describe_status("Local API", 401, Some(&"a".repeat(500)));
+        assert_eq!(
+            detail.chars().count(),
+            "Local API rejected the API key: ".chars().count() + MAX_ERROR_DETAIL_LENGTH,
+            "case the message is cut to 300 units"
+        );
+        let astral = "x".repeat(MAX_ERROR_DETAIL_LENGTH - 1) + "\u{1F600}tail";
+        let detail = describe_status("Local API", 429, Some(&astral));
+        assert_eq!(
+            detail.chars().count(),
+            "Local API is rate-limiting requests: ".chars().count() + MAX_ERROR_DETAIL_LENGTH - 1,
+            "case a surrogate pair is never cut in half"
+        );
+    }
+
+    /// `endpoint(connection, "/models")` builds the URL the driver requests.
+    #[test]
+    fn the_models_endpoint_drops_the_query_and_the_hash() {
+        for (base, expected) in [
+            (
+                "http://127.0.0.1:8080/v1?foo=bar#x",
+                "http://127.0.0.1:8080/v1/models",
+            ),
+            (
+                "http://127.0.0.1:8080/v1/",
+                "http://127.0.0.1:8080/v1/models",
+            ),
+            ("http://127.0.0.1:8080", "http://127.0.0.1:8080/models"),
+        ] {
+            assert_eq!(models_endpoint(base), expected, "case the base URL {base}");
+        }
+    }
+
+    /// The settings an older client is answered have every secret redacted.
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)] // one fixture walks every redacted surface
+    async fn every_secret_is_redacted_before_it_reaches_the_client() {
+        let dir = tempfile::tempdir().expect("a temp directory");
+        let ctx = test_context(dir.path());
+        let router = rpc_router(&ctx);
+        call(
+            &router,
+            "server.updateSettings",
+            json!({ "patch": {
+                "textGenerators": { "local": {
+                    "kind": "openaiCompatible",
+                    "baseUrl": "http://127.0.0.1:1/v1",
+                    "apiKey": "sk-live-1",
+                    "enabled": true,
+                } },
+                "cloudSpeechCredentials": { "openai": "speech-secret", "xai": "" },
+                "observability": {
+                    "otlpTracesUrl": "https://user:pass@collector.example/v1/traces?tenant=a&auth=secret#x",
+                    "otlpMetricsUrl": "http://localhost:4318/v1/metrics",
+                },
+                "mcpServers": { "files": { "type": "stdio", "transport": {
+                    "command": "npx",
+                    "env": [
+                        { "name": "TOKEN", "value": "mcp-secret", "sensitive": true },
+                        { "name": "PLAIN", "value": "open", "sensitive": false },
+                    ],
+                } } },
+            } }),
+        )
+        .await
+        .expect("the settings update");
+        let mut hand_edited: Value = serde_json::from_str(
+            &std::fs::read_to_string(ctx.paths.state_dir.join("settings.json"))
+                .expect("the settings file"),
+        )
+        .expect("the settings JSON");
+        // Provider instances are hand-edited here: the patch schema validates their configs.
+        hand_edited["providerInstances"] = json!({
+            "pi_work": { "driver": "pi", "environment": [
+                { "name": "PI_KEY", "value": "pi-secret", "sensitive": true },
+                { "name": "PI_MODE", "value": "fast", "sensitive": false },
+            ] },
+            "og": { "driver": "antigravity", "config": { "apiKey": "ag-secret" } },
+        });
+        std::fs::write(
+            ctx.paths.state_dir.join("settings.json"),
+            serde_json::to_string(&hand_edited).expect("encode"),
+        )
+        .expect("write settings");
+        let updated = call(&router, "server.updateSettings", json!({ "patch": {} }))
+            .await
+            .expect("the settings update");
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(ctx.paths.state_dir.join("settings.json"))
+                .expect("the settings file"),
+        )
+        .expect("the settings JSON");
+        assert_eq!(
+            saved["textGenerators"]["local"]["apiKey"],
+            json!("sk-live-1"),
+            "case the saved secret is written"
+        );
+        assert_eq!(
+            saved["observability"]["otlpTracesUrl"],
+            json!("https://user:pass@collector.example/v1/traces?tenant=a&auth=secret#x"),
+            "case the saved endpoint is written"
+        );
+        for (label, settings) in [
+            ("server.updateSettings", updated),
+            (
+                "server.getSettings",
+                call(&router, "server.getSettings", json!({}))
+                    .await
+                    .expect("get settings"),
+            ),
+            (
+                "server.getConfig",
+                call(&router, "server.getConfig", json!({}))
+                    .await
+                    .expect("get config")["settings"]
+                    .clone(),
+            ),
+        ] {
+            assert_eq!(
+                settings["textGenerators"]["local"]["apiKey"],
+                json!(SECRET_REDACTED),
+                "case {label} redacts the text generator key"
+            );
+            assert_eq!(
+                settings["cloudSpeechCredentials"]["openai"],
+                json!(SECRET_REDACTED),
+                "case {label} redacts the speech credential"
+            );
+            assert_eq!(
+                settings["cloudSpeechCredentials"]["xai"],
+                json!(""),
+                "case {label} keeps an empty credential empty"
+            );
+            assert_eq!(
+                settings["observability"]["otlpTracesUrl"],
+                json!(
+                    "https://REDACTED:REDACTED@collector.example/v1/traces?tenant=REDACTED&auth=REDACTED#x"
+                ),
+                "case {label} redacts the configured URL"
+            );
+            assert_eq!(
+                settings["observability"]["otlpMetricsUrl"],
+                json!("http://localhost:4318/v1/metrics"),
+                "case {label} leaves a plain endpoint alone"
+            );
+            assert_eq!(
+                settings["mcpServers"]["files"]["transport"]["env"][0],
+                json!({ "name": "TOKEN", "value": "", "sensitive": true, "valueRedacted": true }),
+                "case {label} redacts the sensitive MCP variable"
+            );
+            assert_eq!(
+                settings["providerInstances"]["pi_work"]["environment"],
+                json!([
+                    { "name": "PI_KEY", "value": "", "sensitive": true, "valueRedacted": true },
+                    { "name": "PI_MODE", "value": "fast", "sensitive": false },
+                ]),
+                "case {label} redacts the sensitive provider environment variable"
+            );
+            assert_eq!(
+                settings["providerInstances"]["og"]["config"]["apiKey"],
+                json!(SECRET_REDACTED),
+                "case {label} redacts the driver's secret config field"
+            );
+            assert_eq!(
+                settings["mcpServers"]["files"]["transport"]["env"][1]["value"],
+                json!("open"),
+                "case {label} keeps the open MCP variable"
+            );
+        }
+    }
+
+    /// A patch that echoes the redactions keeps the saved secret, as TS's echo helpers do.
+    #[tokio::test]
+    async fn an_echoed_secret_keeps_the_saved_value() {
+        let dir = tempfile::tempdir().expect("a temp directory");
+        let ctx = test_context(dir.path());
+        let router = rpc_router(&ctx);
+        call(
+            &router,
+            "server.updateSettings",
+            json!({ "patch": {
+                "textGenerators": { "local": {
+                    "kind": "openaiCompatible",
+                    "baseUrl": "http://127.0.0.1:1/v1",
+                    "apiKey": "sk-live-1",
+                    "enabled": true,
+                } },
+                "observability": { "otlpLogsUrl": "https://user:pass@collector.example/v1/logs" },
+            } }),
+        )
+        .await
+        .expect("the first update");
+        let echoed = call(
+            &router,
+            "server.updateSettings",
+            json!({ "patch": {
+                "textGenerators": { "local": { "apiKey": SECRET_REDACTED } },
+                "observability": { "otlpLogsUrl": redact_configured_url(
+                    "https://user:pass@collector.example/v1/logs",
+                ) },
+            } }),
+        )
+        .await
+        .expect("the echoed update");
+        let saved: Value = serde_json::from_str(
+            &std::fs::read_to_string(ctx.paths.state_dir.join("settings.json"))
+                .expect("the settings file"),
+        )
+        .expect("the settings JSON");
+        assert_eq!(
+            saved["textGenerators"]["local"]["apiKey"],
+            json!("sk-live-1"),
+            "case the echoed marker keeps the saved key"
+        );
+        assert_eq!(
+            saved["observability"]["otlpLogsUrl"],
+            json!("https://user:pass@collector.example/v1/logs"),
+            "case the echoed endpoint keeps the saved value"
+        );
+        assert_eq!(
+            echoed["textGenerators"]["local"]["apiKey"],
+            json!(SECRET_REDACTED),
+            "case the answer is still redacted"
+        );
+    }
+
+    /// A redacted MCP or provider variable sent back keeps the saved value; a new one replaces it.
+    #[test]
+    fn echoed_redacted_variables_keep_their_saved_values() {
+        let saved = json!({
+            "mcpServers": { "files": { "transport": { "type": "stdio", "env": [
+                { "name": "TOKEN", "value": "mcp-secret", "sensitive": true },
+                { "name": "OTHER", "value": "old", "sensitive": true },
+            ] } } },
+            "providerInstances": { "pi_work": { "driver": "pi", "environment": [
+                { "name": "PI_KEY", "value": "pi-secret", "sensitive": true },
+            ] } },
+        });
+        let mut incoming = redact_settings_for_client(saved.as_object().expect("object"));
+        incoming["mcpServers"]["files"]["transport"]["env"][1] =
+            json!({ "name": "OTHER", "value": "new", "sensitive": true });
+        keep_echoed_secret_variables(saved.as_object().expect("object"), &mut incoming);
+        let mut expected = saved.clone();
+        expected["mcpServers"]["files"]["transport"]["env"][1]["value"] = json!("new");
+        assert_eq!(
+            Value::Object(incoming),
+            expected,
+            "case echoed values restore"
+        );
+    }
+
+    /// A custom profile resolves each interval override by its own name, whatever the key order.
+    #[test]
+    fn background_activity_overrides_resolve_by_name() {
+        let one = resolve_background_activity(&json!({
+            "profile": "custom",
+            "overrides": { "pauseWhenOnBattery": true },
+        }));
+        assert!(one.7, "case the only override is the battery pause");
+        assert_eq!(
+            one.0,
+            background_preset("balanced").0,
+            "case the untouched interval keeps its preset"
+        );
+        let shifted = resolve_background_activity(&json!({
+            "profile": "custom",
+            "overrides": {
+                "automaticGitFetchInterval": 999,
+                "providerHealthRefreshInterval": 1234,
+                "hostPowerMonitorIdleInterval": 7,
+                "pauseWhenOnBattery": false,
+            },
+        }));
+        assert_eq!(
+            (shifted.0, shifted.1, shifted.3, shifted.7),
+            (999, 1234, 7, false),
+            "case each override lands on its own field"
+        );
+        let reversed = resolve_background_activity(&json!({
+            "profile": "custom",
+            "overrides": {
+                "pauseWhenOnBattery": true,
+                "providerHealthRefreshInterval": 4321,
+            },
+        }));
+        assert_eq!(
+            (reversed.1, reversed.7),
+            (4321, true),
+            "case the key order carries no meaning"
+        );
     }
 }

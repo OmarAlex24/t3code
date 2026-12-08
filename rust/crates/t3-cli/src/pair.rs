@@ -103,26 +103,26 @@ fn discover(args: &PairArgs) -> Result<Target, PairError> {
         });
     }
     let state_path = runtime_state_path(&args.t3_home);
-    let state = runtime_state::read_live_runtime_state(&state_path);
-    let Some(state) = state else {
+    // A record whose recorded pid is dead, or whose origin no longer answers a T3 environment
+    // descriptor, is not a candidate: the port may be reused by another process.
+    let candidate = runtime_state::read_live_runtime_state(&state_path).map(|state| {
+        let origin = state
+            .dev_url
+            .clone()
+            .unwrap_or_else(|| state.origin.clone());
+        (origin.clone(), probe_descriptor(&origin))
+    });
+    let Some((origin, Some(descriptor))) = candidate else {
         return Err(PairError::NoRunningServer {
             message: no_running_server(&state_path),
         });
     };
     // A dev server is paired with through its single web origin, not its backend one.
-    let origin = state
-        .dev_url
-        .clone()
-        .unwrap_or_else(|| state.origin.clone());
-    let descriptor = probe_descriptor(&origin);
-    if let Some(descriptor) = &descriptor {
-        refuse_another_protocol(descriptor)?;
-    }
+    refuse_another_protocol(&descriptor)?;
     Ok(Target {
         origin,
         label: descriptor
-            .as_ref()
-            .and_then(|descriptor| descriptor.get("label"))
+            .get("label")
             .and_then(Value::as_str)
             .filter(|label| !label.trim().is_empty())
             .unwrap_or("T3 Code")

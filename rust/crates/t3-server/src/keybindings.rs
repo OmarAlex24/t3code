@@ -32,6 +32,61 @@ const KEYBINDINGS_LOCK_DIR_NAME: &str = ".lock";
 const LOCK_ATTEMPTS: usize = 40;
 /// The pause between two lock attempts.
 const LOCK_RETRY: std::time::Duration = std::time::Duration::from_millis(25);
+/// How old a lock directory may get before a writer treats its holder as gone.
+const LOCK_STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// `STATIC_KEYBINDING_COMMANDS` from `packages/contracts/src/keybindings.ts`.
+///
+/// `script.<id>.run` is the other half of `KeybindingCommand`; see [`is_keybinding_command`].
+#[rustfmt::skip]
+pub const STATIC_KEYBINDING_COMMANDS: &[&str] = &[
+    "workspace.focusNext", "workspace.focusPrevious", "sidebar.toggle", "navigation.back",
+    "navigation.forward", "terminal.toggle", "terminal.split", "terminal.splitVertical",
+    "terminal.new", "terminal.close", "terminal.previous", "terminal.next",
+    "rightPanel.toggle", "rightPanel.new", "threadPanel.toggle", "rightPanel.toggleMaximized",
+    "rightPanel.close", "view.reopenClosed", "pullRequest.copyNumber", "diff.toggle",
+    "preview.toggle", "preview.refresh", "preview.focusUrl", "preview.zoomIn",
+    "preview.zoomOut", "preview.resetZoom", "preview.find", "commandPalette.toggle",
+    "filePicker.toggle", "projectSearch.toggle", "usage.open", "theme.select",
+    "appearance.cycle", "themeEditor.toggle", "composer.stash", "composer.sendAlternate",
+    "composer.sendBackground", "composer.sendAndNewThread", "composer.dictation", "composer.host",
+    "composer.cycleHost", "composer.effort", "composer.increaseEffort", "composer.decreaseEffort",
+    "composer.mode", "composer.workspace", "composer.previousWorktree", "composer.branch",
+    "chat.new", "chat.newLocal", "chat.newWithoutProject", "chat.find",
+    "editor.openFavorite", "usage.cost", "usage.tokens", "usage.limits",
+    "usage.period.day", "usage.period.week", "usage.period.month", "usage.period.quarter",
+    "modelPicker.toggle", "modelPicker.previousProvider", "modelPicker.nextProvider", "modelPicker.jump.1",
+    "modelPicker.jump.2", "modelPicker.jump.3", "modelPicker.jump.4", "modelPicker.jump.5",
+    "modelPicker.jump.6", "modelPicker.jump.7", "modelPicker.jump.8", "modelPicker.jump.9",
+    "thread.stop", "thread.steerQueuedMessage", "thread.editQueuedMessage", "thread.previous",
+    "thread.next", "thread.copyReference", "thread.settle", "thread.pin",
+    "thread.regenerateTitle", "thread.undo", "thread.jump.1", "thread.jump.2",
+    "thread.jump.3", "thread.jump.4", "thread.jump.5", "thread.jump.6",
+    "thread.jump.7", "thread.jump.8", "thread.jump.9",
+];
+/// `MAX_SCRIPT_ID_LENGTH` from `packages/contracts/src/keybindings.ts`, in UTF-16 units.
+pub const MAX_SCRIPT_ID_LENGTH: usize = 24;
+/// Whether `command` is a `KeybindingCommand`: a static command or `script.<id>.run`.
+#[must_use]
+pub fn is_keybinding_command(command: &str) -> bool {
+    STATIC_KEYBINDING_COMMANDS.contains(&command)
+        || command
+            .strip_prefix("script.")
+            .and_then(|rest| rest.strip_suffix(".run"))
+            .is_some_and(is_script_id)
+}
+
+/// `Schema.NonEmptyString` with `MAX_SCRIPT_ID_LENGTH` and `/^[a-z0-9][a-z0-9-]*$/`.
+fn is_script_id(id: &str) -> bool {
+    id.encode_utf16().count() <= MAX_SCRIPT_ID_LENGTH
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && id
+            .as_bytes()
+            .first()
+            .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
+}
 
 /// One raw config entry: `KeybindingRule` from `packages/contracts/src/keybindings.ts`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -657,7 +712,7 @@ fn decode_entry(entry: &Value) -> Option<RawRule> {
     Some(rule)
 }
 
-/// A non-empty string of at most `limit` characters, trimmed like `TrimmedString` decodes it.
+/// A non-empty string of at most `limit` UTF-16 units, trimmed like `TrimmedString` decodes it.
 fn decode_key(value: &Value, limit: usize) -> Option<String> {
     decode_key_text(value.as_str()?, limit)
 }
@@ -665,7 +720,7 @@ fn decode_key(value: &Value, limit: usize) -> Option<String> {
 /// The same check over an already-unwrapped string.
 fn decode_key_text(text: &str, limit: usize) -> Option<String> {
     let trimmed = js_trim(text);
-    if trimmed.is_empty() || trimmed.chars().count() > limit {
+    if trimmed.is_empty() || trimmed.encode_utf16().count() > limit {
         return None;
     }
     Some(String::from(trimmed))
@@ -715,23 +770,11 @@ fn read_entries(path: &Path) -> Result<Vec<Entry>, KeybindingsError> {
     }
 }
 
-/// Writes `entries` to `path` as pretty JSON, atomically, under the config lock directory.
-fn write_entries(path: &Path, entries: &[Entry]) -> Result<(), KeybindingsError> {
+/// Writes `entries` to `path` as pretty JSON, atomically; the caller holds the config lock.
+fn write_entries_locked(path: &Path, entries: &[Entry]) -> Result<(), KeybindingsError> {
     let values: Vec<&Value> = entries.iter().map(|entry| &entry.value).collect();
     let encoded = serde_json::to_string_pretty(&values).map_err(|_| KeybindingsError::Write)?;
-    // The lock directory is created before the file, so the config's directory has to exist first.
-    let directory = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .ok_or(KeybindingsError::Write)?;
-    std::fs::create_dir_all(directory).map_err(|_| KeybindingsError::Write)?;
-    acquire_lock(path)?;
-    let result = write_file_string_atomically(path, &format!("{encoded}\n")).map_err(|_| {
-        release_lock(path);
-        KeybindingsError::Write
-    });
-    release_lock(path);
-    result
+    write_file_string_atomically(path, &format!("{encoded}\n")).map_err(|_| KeybindingsError::Write)
 }
 
 /// The `<config>.lock` path `FileSystem.withLock` creates beside the file.
@@ -739,26 +782,64 @@ fn lock_path(path: &Path) -> PathBuf {
     PathBuf::from(format!("{}{KEYBINDINGS_LOCK_DIR_NAME}", path.display()))
 }
 
-/// Takes the `<config>.lock` directory the TS `withLock` creates beside the file.
-fn acquire_lock(path: &Path) -> Result<(), KeybindingsError> {
-    let lock_path = lock_path(path);
-    for _ in 0..LOCK_ATTEMPTS {
-        // `create_dir` (not `_all`) fails when another holder already made the directory.
-        match std::fs::create_dir(&lock_path) {
-            Ok(()) => return Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                std::thread::sleep(LOCK_RETRY);
-            }
-            Err(_) => return Err(KeybindingsError::Write),
-        }
-    }
-    Err(KeybindingsError::Write)
+/// The `<config>.lock` directory held for the whole read-modify-write of one config edit.
+///
+/// A directory left behind by a writer that died is removed once it is older than
+/// [`LOCK_STALE_AFTER`], so a crash cannot wedge the config forever.
+struct ConfigLock {
+    /// The lock directory the guard removes when it drops.
+    path: PathBuf,
 }
 
-/// Drops the lock directory again.
-fn release_lock(path: &Path) {
-    let lock_path = lock_path(path);
-    let _ = std::fs::remove_dir(&lock_path);
+impl ConfigLock {
+    /// Creates the lock directory, waiting for a live holder and recovering a stale one.
+    fn acquire(path: &Path) -> Result<Self, KeybindingsError> {
+        // The lock directory is created before the file, so the config's directory has to exist.
+        let directory = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .ok_or(KeybindingsError::Write)?;
+        std::fs::create_dir_all(directory).map_err(|_| KeybindingsError::Write)?;
+        let lock_path = lock_path(path);
+        let mut recovered = false;
+        for _ in 0..LOCK_ATTEMPTS {
+            // `create_dir` (not `_all`) fails when another holder already made the directory.
+            match std::fs::create_dir(&lock_path) {
+                Ok(()) => return Ok(Self { path: lock_path }),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if !recovered && is_stale_lock(&lock_path) && remove_stale_lock(&lock_path) {
+                        recovered = true;
+                        continue;
+                    }
+                    std::thread::sleep(LOCK_RETRY);
+                }
+                Err(_) => return Err(KeybindingsError::Write),
+            }
+        }
+        Err(KeybindingsError::Write)
+    }
+}
+
+impl Drop for ConfigLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.path);
+    }
+}
+
+/// Whether the lock directory has not been touched for [`LOCK_STALE_AFTER`].
+fn is_stale_lock(lock_path: &Path) -> bool {
+    std::fs::metadata(lock_path).is_ok_and(|metadata| {
+        metadata.modified().is_ok_and(|modified| {
+            std::time::SystemTime::now()
+                .duration_since(modified)
+                .is_ok_and(|age| age > LOCK_STALE_AFTER)
+        })
+    })
+}
+
+/// Removes a stale lock directory, answering whether it was removed.
+fn remove_stale_lock(lock_path: &Path) -> bool {
+    std::fs::remove_dir(lock_path).is_ok()
 }
 
 /// The `server.upsertKeybinding` / `server.removeKeybinding` store over one config file.
@@ -796,53 +877,80 @@ impl KeybindingsStore {
 
     /// Replaces the entry with `replace`'s identity or the incoming rule's, then appends the
     /// incoming rule; the result is what `server.upsertKeybinding` answers with.
+    ///
+    /// # Errors
+    /// [`KeybindingsError`] when the config is malformed, or the file or lock cannot be written.
     pub async fn upsert(
         &self,
         rule: &RawRule,
         replace: Option<&RawRule>,
     ) -> Result<KeybindingsState, KeybindingsError> {
         let _guard = self.write.lock().await;
-        let entries = read_entries(&self.path)?;
-        let identity = rule_identity(rule);
+        let rule = rule.clone();
+        let identity = rule_identity(&rule);
         let replaced = replace.map(rule_identity);
-        let mut retained: Vec<Entry> = entries
-            .into_iter()
-            .filter(|entry| match &entry.rule {
-                None => true,
-                Some(existing) => {
-                    replaced.as_ref() != Some(&rule_identity(existing))
-                        && rule_identity(existing) != identity
-                }
-            })
-            .collect();
-        let skipped = retained
-            .len()
-            .saturating_sub(MAX_KEYBINDINGS_COUNT.saturating_sub(1));
-        if skipped > 0 {
-            retained = retained.split_off(skipped);
-        }
-        retained.push(Entry {
-            rule: Some(rule.clone()),
-            value: json!(rule),
-        });
-        write_entries(&self.path, &retained)?;
-        Ok(state_from_entries(&retained))
+        edit_locked(self.path.clone(), move |path, entries| {
+            let mut retained: Vec<Entry> = entries
+                .into_iter()
+                .filter(|entry| match &entry.rule {
+                    None => true,
+                    Some(existing) => {
+                        replaced.as_ref() != Some(&rule_identity(existing))
+                            && rule_identity(existing) != identity
+                    }
+                })
+                .collect();
+            let skipped = retained
+                .len()
+                .saturating_sub(MAX_KEYBINDINGS_COUNT.saturating_sub(1));
+            if skipped > 0 {
+                retained = retained.split_off(skipped);
+            }
+            retained.push(Entry {
+                rule: Some(rule.clone()),
+                value: json!(rule),
+            });
+            write_entries_locked(path, &retained)?;
+            Ok(state_from_entries(&retained))
+        })
+        .await
     }
 
     /// Drops the entry with `target`'s identity, keeping every entry the build cannot decode.
+    ///
+    /// # Errors
+    /// [`KeybindingsError`] when the config is malformed, or the file or lock cannot be written.
     pub async fn remove(&self, target: &RawRule) -> Result<KeybindingsState, KeybindingsError> {
         let _guard = self.write.lock().await;
-        let entries = read_entries(&self.path)?;
         let identity = rule_identity(target);
-        let retained: Vec<Entry> = entries
-            .into_iter()
-            .filter(|entry| match &entry.rule {
-                None => true,
-                Some(existing) => rule_identity(existing) != identity,
-            })
-            .collect();
-        write_entries(&self.path, &retained)?;
-        Ok(state_from_entries(&retained))
+        edit_locked(self.path.clone(), move |path, entries| {
+            let retained: Vec<Entry> = entries
+                .into_iter()
+                .filter(|entry| match &entry.rule {
+                    None => true,
+                    Some(existing) => rule_identity(existing) != identity,
+                })
+                .collect();
+            write_entries_locked(path, &retained)?;
+            Ok(state_from_entries(&retained))
+        })
+        .await
+    }
+}
+
+/// The whole lock, read, modify and write of one config edit, off the async runtime.
+async fn edit_locked(
+    path: PathBuf,
+    edit: impl FnOnce(&Path, Vec<Entry>) -> Result<KeybindingsState, KeybindingsError> + Send + 'static,
+) -> Result<KeybindingsState, KeybindingsError> {
+    match tokio::task::spawn_blocking(move || {
+        let _lock = ConfigLock::acquire(&path)?;
+        edit(&path, read_entries(&path)?)
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err(KeybindingsError::Write),
     }
 }
 
@@ -867,7 +975,8 @@ fn state_from_entries(entries: &[Entry]) -> KeybindingsState {
     }
 }
 
-/// The resolved state `loadRuntimeCustomKeybindingsConfig` reports for what the file holds.
+/// The resolved state `loadRuntimeCustomKeybindingsConfig` reports for what the file holds:
+/// a malformed config falls back to the defaults plus one issue, never an empty table.
 #[must_use]
 pub(crate) fn state_from_config(read: ConfigRead) -> KeybindingsState {
     match read {
@@ -876,7 +985,7 @@ pub(crate) fn state_from_config(read: ConfigRead) -> KeybindingsState {
             issues: Vec::new(),
         },
         ConfigRead::Malformed => KeybindingsState {
-            keybindings: Vec::new(),
+            keybindings: default_resolved(),
             issues: vec![json!({
                 "kind": "keybindings.malformed-config",
                 "message": "expected JSON array",
@@ -911,8 +1020,9 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::{
-        KeybindingsStore, MAX_KEYBINDINGS_COUNT, RawRule, Shortcut, WhenNode, compile_config,
-        compile_rule, default_resolved, default_rules, encode_shortcut, encode_when, is_same_rule,
+        KeybindingsStore, MAX_KEYBINDINGS_COUNT, RawRule, STATIC_KEYBINDING_COMMANDS, Shortcut,
+        WhenNode, compile_config, compile_rule, default_resolved, default_rules, encode_shortcut,
+        encode_when, is_keybinding_command, is_same_rule, is_stale_lock, lock_path,
         merge_with_defaults, parse_shortcut, parse_when, rule_identity,
     };
     use serde_json::{Value, json};
@@ -1266,8 +1376,8 @@ mod tests {
         );
     }
 
-    /// A config that is not an array is one malformed-config issue and no resolved rules, while a
-    /// missing one resolves to the defaults.
+    /// A config that is not an array is one malformed-config issue over the full default table,
+    /// while a missing one resolves to the defaults with no issue.
     #[tokio::test]
     async fn a_non_array_config_is_one_malformed_issue() {
         let dir = tempfile::tempdir().expect("a temp directory");
@@ -1278,12 +1388,16 @@ mod tests {
             default_resolved().len(),
             "a missing config resolves to the defaults"
         );
+        assert!(
+            store.state().issues.is_empty(),
+            "a missing config raises no issue"
+        );
         std::fs::write(&path, r#"{"rules":[]}"#).expect("the config is written");
         let state = store.state();
         assert_eq!(
-            state.keybindings.len(),
-            0,
-            "a non-array config resolves to nothing"
+            state.keybindings,
+            default_resolved(),
+            "a malformed config falls back to every default binding"
         );
         assert_eq!(
             state.issues,
@@ -1307,5 +1421,104 @@ mod tests {
                 .is_err(),
             "a malformed config refuses a rewrite"
         );
+    }
+
+    /// A config that is not JSON at all is the same one malformed-config issue over the defaults.
+    #[tokio::test]
+    async fn a_config_that_is_not_json_is_one_malformed_issue_over_the_defaults() {
+        let dir = tempfile::tempdir().expect("a temp directory");
+        let path = dir.path().join("keybindings.json");
+        std::fs::write(&path, "not json at all").expect("the config is written");
+        let state = KeybindingsStore::new(path.clone()).state();
+        assert_eq!(
+            state.keybindings.len(),
+            93,
+            "every default binding survives a malformed config"
+        );
+        assert_eq!(
+            state.issues,
+            vec![json!({
+                "kind": "keybindings.malformed-config",
+                "message": "expected JSON array",
+            })],
+            "one malformed-config issue"
+        );
+    }
+
+    /// A lock directory left behind by a writer that died is recovered, and the upsert succeeds.
+    #[tokio::test]
+    async fn a_stale_lock_directory_is_recovered() {
+        let dir = tempfile::tempdir().expect("a temp directory");
+        let path = dir.path().join("keybindings.json");
+        let held = lock_path(&path);
+        std::fs::create_dir(&held).expect("the stale lock");
+        assert!(
+            !is_stale_lock(&held),
+            "a lock taken a moment ago is not stale"
+        );
+        let stale = std::time::SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(60))
+            .expect("a time in the past");
+        std::fs::File::open(&held)
+            .expect("the lock directory")
+            .set_modified(stale)
+            .expect("the stale lock mtime");
+        assert!(is_stale_lock(&held), "a lock aged 60s is stale");
+        let recovered = KeybindingsStore::new(path.clone())
+            .upsert(
+                &RawRule {
+                    key: String::from("mod+k"),
+                    command: String::from("commandPalette.toggle"),
+                    when: None,
+                },
+                None,
+            )
+            .await
+            .expect("a stale lock does not wedge the config");
+        assert_eq!(
+            recovered
+                .keybindings
+                .iter()
+                .filter(|rule| rule.command == "commandPalette.toggle")
+                .count(),
+            1,
+            "the saved rule replaces its inherited default"
+        );
+        assert!(!held.exists(), "the recovered lock is dropped again");
+    }
+
+    /// Every `KeybindingCommand` the contract accepts is one this build accepts too.
+    #[test]
+    fn every_static_command_and_script_run_is_a_valid_command() {
+        let mut checked = 0usize;
+        for command in STATIC_KEYBINDING_COMMANDS {
+            assert!(
+                is_keybinding_command(command),
+                "the static command {command}"
+            );
+            checked += 1;
+        }
+        for command in ["script.build-1.run", "script.a.run"] {
+            assert!(
+                is_keybinding_command(command),
+                "the script command {command}"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, STATIC_KEYBINDING_COMMANDS.len() + 2);
+        for command in [
+            "totally.fake.command",
+            "",
+            "script..run",
+            "script.Build.run",
+            "script.build.run.run",
+            "script.",
+            &format!("script.{}.run", "a".repeat(25)),
+        ] {
+            assert!(
+                !is_keybinding_command(command),
+                "{command} is not a command this build knows"
+            );
+        }
     }
 }

@@ -252,11 +252,17 @@ impl EnvironmentProbe {
 }
 
 /// `probeEnvironmentDescriptor`: `GET {baseUrl}/.well-known/t3/environment`, waiting at most
-/// [`PAIR_PROBE_TIMEOUT`].
+/// [`PAIR_PROBE_TIMEOUT`] for the whole exchange.
 ///
 /// # Errors
 /// Never: a probe that cannot reach the origin is the [`EnvironmentProbe::Unreachable`] result.
 pub async fn probe_environment(base_url: &str) -> EnvironmentProbe {
+    probe_environment_timed(base_url, PAIR_PROBE_TIMEOUT).await
+}
+
+/// [`probe_environment`] with an injectable timeout, so the tests can assert the cap without
+/// waiting for it.
+async fn probe_environment_timed(base_url: &str, timeout: std::time::Duration) -> EnvironmentProbe {
     let Some(url) = probe_url(base_url) else {
         return EnvironmentProbe::Unreachable;
     };
@@ -272,29 +278,41 @@ pub async fn probe_environment(base_url: &str) -> EnvironmentProbe {
     };
     let client = hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new())
         .build(hyper_util::client::legacy::connect::HttpConnector::new());
-    let Ok(Ok(response)) = tokio::time::timeout(PAIR_PROBE_TIMEOUT, client.request(request)).await
-    else {
-        return EnvironmentProbe::Unreachable;
-    };
-    let status = response.status().as_u16();
-    // Gateway errors identify stale proxy mappings that pairing may repair.
-    if matches!(status, 502..=504) {
-        return EnvironmentProbe::Unreachable;
-    }
-    if !(200..300).contains(&status) {
-        return EnvironmentProbe::NotAT3Server;
-    }
-    let Ok(collected) = response.into_body().collect().await else {
-        return EnvironmentProbe::NotAT3Server;
-    };
-    let body = collected.to_bytes();
-    match serde_json::from_slice::<Value>(&body) {
-        Ok(descriptor) if is_environment_descriptor(&descriptor) => {
-            EnvironmentProbe::Descriptor(descriptor)
+    // The request and the whole body read share one timeout, so a peer that never answers is cut off.
+    match tokio::time::timeout(timeout, async {
+        let Ok(response) = client.request(request).await else {
+            return EnvironmentProbe::Unreachable;
+        };
+        let status = response.status().as_u16();
+        // Gateway errors identify stale proxy mappings that pairing may repair.
+        if matches!(status, 502..=504) {
+            return EnvironmentProbe::Unreachable;
         }
-        _ => EnvironmentProbe::NotAT3Server,
+        if !(200..300).contains(&status) {
+            return EnvironmentProbe::NotAT3Server;
+        }
+        // The body is capped: a peer that never stops talking cannot hold the probe open.
+        let body = http_body_util::Limited::new(response.into_body(), MAX_PROBE_BODY_BYTES);
+        let Ok(collected) = body.collect().await else {
+            return EnvironmentProbe::NotAT3Server;
+        };
+        let bytes = collected.to_bytes();
+        match serde_json::from_slice::<Value>(&bytes) {
+            Ok(descriptor) if is_environment_descriptor(&descriptor) => {
+                EnvironmentProbe::Descriptor(descriptor)
+            }
+            _ => EnvironmentProbe::NotAT3Server,
+        }
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => EnvironmentProbe::Unreachable,
     }
 }
+
+/// The cap on a probe's body, so a hostile origin cannot exhaust the pairing probe.
+const MAX_PROBE_BODY_BYTES: usize = 64 * 1024;
 
 /// `ExecutionEnvironmentDescriptor`'s required keys, enough to tell a T3 Code server apart from
 /// whatever else answers the port.
@@ -336,6 +354,67 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// A listener that answers every request with `body`, then holds the connection open.
+    async fn answering_server(body: Vec<u8>, drip: bool) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("the local address").port();
+        let handle = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let mut buffer = [0u8; 1024];
+            let _ = socket.read(&mut buffer).await;
+            // A drip promises a body it never finishes sending.
+            let (declared, sent) = if drip {
+                (body.len() + 64, &body[..])
+            } else {
+                (body.len(), &body[..])
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-length: {declared}\r\ncontent-type: application/json\r\n\r\n"
+            );
+            let _ = socket.write_all(head.as_bytes()).await;
+            let _ = socket.write_all(sent).await;
+            if drip {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), handle)
+    }
+
+    #[tokio::test]
+    async fn a_dripping_probe_body_fails_within_the_timeout() {
+        let (origin, handle) = answering_server(Vec::new(), true).await;
+        let started = std::time::Instant::now();
+        let probe = probe_environment_timed(&origin, std::time::Duration::from_millis(200)).await;
+        assert!(
+            matches!(probe, EnvironmentProbe::Unreachable),
+            "case a stalled body is unreachable, got {probe:?}"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "case the probe gives up on the timeout, took {:?}",
+            started.elapsed()
+        );
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn an_over_cap_probe_body_is_not_a_descriptor() {
+        let body = vec![b'x'; MAX_PROBE_BODY_BYTES + 1];
+        let (origin, handle) = answering_server(body, false).await;
+        let probe = probe_environment(&origin).await;
+        assert!(
+            probe.descriptor().is_none(),
+            "case an over-cap body is refused, got {probe:?}"
+        );
+        handle.abort();
+    }
 
     #[test]
     fn the_record_round_trips_through_the_state_file() {
