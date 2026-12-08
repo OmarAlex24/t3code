@@ -330,6 +330,82 @@ pub struct VcsStatusSummary {
     pub behind_count: u64,
 }
 
+/// One branch of `vcs.listRefs`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsRef {
+    /// The branch, `origin/<branch>` for a remote one.
+    pub name: String,
+    /// Whether it lives under `refs/remotes`.
+    #[serde(default)]
+    pub is_remote: Option<bool>,
+    /// The upstream of a local branch.
+    #[serde(default)]
+    pub upstream_ref: Option<String>,
+    /// Whether it is checked out.
+    #[serde(default)]
+    pub current: bool,
+}
+
+/// The `vcs.listRefs` answer, the fields a client shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsRefList {
+    /// The page of branches.
+    pub refs: Vec<VcsRef>,
+    /// Whether the directory is a repository.
+    pub is_repo: bool,
+}
+
+/// The `vcs.pull` answer.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsPullResult {
+    /// `pulled` or `skipped_up_to_date`.
+    pub status: String,
+    /// The branch pulled.
+    pub ref_name: String,
+    /// The upstream it was pulled from.
+    pub upstream_ref: String,
+}
+
+/// One server of `mcpGateway.servers`: its name, command line or URL (no environment variables,
+/// headers or tokens), and why the gateway cannot reach it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpGatewayServer {
+    /// The configured name.
+    pub name: String,
+    /// The command line or URL.
+    #[serde(default)]
+    pub summary: String,
+    /// `runs-locally`, `turned-off`, `insecure-address` or `labs-off`.
+    #[serde(default)]
+    pub unavailable: Option<String>,
+}
+
+/// The `mcpGateway.servers` answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpGateway {
+    /// Whether the gateway (Labs) is on.
+    pub enabled: bool,
+    /// The configured servers, by name.
+    pub servers: Vec<McpGatewayServer>,
+}
+
+/// What `server.upsertKeybinding` and `server.removeKeybinding` answer: the resolved rules and
+/// the config's issues.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeybindingsSnapshot {
+    /// The resolved rules (`{ command, shortcut, whenAst? }`), defaults merged in.
+    pub keybindings: Vec<Value>,
+    /// One issue per entry the config cannot decode.
+    #[serde(default)]
+    pub issues: Vec<Value>,
+}
+
 /// The server settings a native client shows and edits; every other key stays on the server.
 /// Missing keys read as the server's defaults (`packages/contracts/src/settings.ts`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

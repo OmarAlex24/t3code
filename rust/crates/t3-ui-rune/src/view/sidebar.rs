@@ -4,9 +4,10 @@ use rune::{El, ScrollSpec, col, el, row, text};
 use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::view_model::SidebarRow;
 
-use crate::app::{App, Overlay};
+use crate::app::{App, Overlay, Panel};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
+use crate::view::parts::{GLOBE, KEYBOARD, LAPTOP, PLUG};
 use crate::view::{glyph, icon_button, monogram, status_badge};
 
 fn wordmark(palette: &Palette) -> El {
@@ -191,29 +192,92 @@ fn quiet_line(key: &str, words: &str, palette: &Palette) -> El {
     )
 }
 
-fn footer(palette: &Palette) -> El {
+/// A footer button that opens `panel`, lit while it is open.
+fn panel_button(
+    app: &App,
+    key: &str,
+    label: &str,
+    glyph_icon: &'static rune::Icon,
+    panel: Panel,
+    palette: &Palette,
+) -> El {
+    let mut button = icon_button(key, label, glyph_icon, palette)
+        .checked(app.panel == Some(panel))
+        .on_press(move |app: &mut App| app.toggle_panel(panel));
+    if app.panel == Some(panel) {
+        button = button.fill(palette.accent);
+    }
+    button
+}
+
+fn footer(app: &App, palette: &Palette) -> El {
+    let remote = app.store.read(|state| {
+        state
+            .server_link()
+            .is_some_and(|link| link.kind == t3_client_runtime::store::ServerLinkKind::Paired)
+    });
+    let ink = match app.vm.connection {
+        ConnectionStatus::Live => palette.success,
+        ConnectionStatus::Offline(_) => palette.error,
+        _ => palette.warning,
+    };
+    let environment = row()
+        .key("sidebar/environment")
+        .role("button")
+        .label(if remote {
+            "Environments: a paired server"
+        } else {
+            "Environments: this computer"
+        })
+        .h(28.0)
+        .px(8.0)
+        .gap(6.0)
+        .center_y()
+        .radius(6.0)
+        .hover(palette.accent)
+        .on_press(|app: &mut App| app.toggle_panel(Panel::Environments))
+        .child(el().size(7.0, 7.0).radius(3.5).fill(ink))
+        .child(glyph(
+            if remote { &GLOBE } else { &LAPTOP },
+            15.0,
+            palette.muted,
+        ));
     row()
         .key("sidebar/footer")
         .h(48.0)
         .px(10.0)
-        .gap(6.0)
+        .gap(4.0)
         .center_y()
         .child(
             icon_button("sidebar/settings", "Settings", &icons::SETTINGS, palette)
                 .on_press(|app: &mut App| app.open_overlay(Overlay::Settings)),
         )
-        .child(icon_button(
+        .child(panel_button(
+            app,
             "sidebar/review",
-            "Review changes",
+            "Source control",
             &icons::GIT_COMPARE,
+            Panel::Git,
             palette,
         ))
-        .child(icon_button(
-            "sidebar/usage",
-            "Usage",
-            &icons::CHART,
+        .child(panel_button(
+            app,
+            "sidebar/mcp",
+            "MCP servers",
+            &PLUG,
+            Panel::Mcp,
             palette,
         ))
+        .child(panel_button(
+            app,
+            "sidebar/keybindings",
+            "Keyboard shortcuts",
+            &KEYBOARD,
+            Panel::Keybindings,
+            palette,
+        ))
+        .child(row().grow(1.0).h(1.0))
+        .child(environment)
 }
 
 fn empty(has_projects: bool, palette: &Palette) -> El {
@@ -318,5 +382,5 @@ pub fn sidebar(app: &App, palette: &Palette) -> El {
         .child(wordmark(palette))
         .child(search(palette).mb(8.0))
         .child(list.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0))
-        .child(footer(palette))
+        .child(footer(app, palette))
 }

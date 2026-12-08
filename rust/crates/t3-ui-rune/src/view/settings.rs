@@ -7,7 +7,7 @@ use t3_client_runtime::commands::RuntimeMode;
 use t3_client_runtime::settings::{SettingsDraft, SettingsField, StreamingMode};
 use t3_client_runtime::store::SettingsSave;
 
-use crate::app::{App, ThemeChoice};
+use crate::app::{App, Panel, ThemeChoice};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::{ButtonLook, button, glyph, icon_button};
@@ -302,6 +302,10 @@ fn directory(app: &App, palette: &Palette) -> El {
 
 /// The appearance group: local to this window, so it shows without a server too.
 fn appearance(app: &App, palette: &Palette) -> El {
+    let open = |key: &str, panel: Panel| {
+        button(key, "Open", ButtonLook::Outline, palette)
+            .on_press(move |app: &mut App| app.open_panel(panel))
+    };
     col()
         .w_full()
         .child(group("Appearance", palette))
@@ -315,6 +319,25 @@ fn appearance(app: &App, palette: &Palette) -> El {
                 |app, choice| app.theme = choice,
                 palette,
             ),
+            palette,
+        ))
+        .child(group("Tools and connections", palette))
+        .child(setting(
+            "MCP servers",
+            "The tools agents can call, and whether each is on.",
+            open("settings/open-mcp", Panel::Mcp),
+            palette,
+        ))
+        .child(setting(
+            "Keyboard shortcuts",
+            "Every command's chord, with conflicts called out.",
+            open("settings/open-keybindings", Panel::Keybindings),
+            palette,
+        ))
+        .child(setting(
+            "Environments",
+            "This computer's server, or pair with another one.",
+            open("settings/open-environments", Panel::Environments),
             palette,
         ))
 }

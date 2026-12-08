@@ -6,10 +6,14 @@ use rune_kit::Kit;
 use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::view_model::ConversationModel;
 
-use crate::app::App;
+use crate::app::{self, App, Panel};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::{ButtonLook, button, composer, glyph, icon_button, monogram, terminal, timeline};
+use crate::view::parts::{Bind, empty_state};
+use crate::view::{
+    ButtonLook, button, composer, git_panel, glyph, icon_button, keybindings_panel, mcp_panel,
+    monogram, onboarding, terminal, timeline,
+};
 
 fn toggle(
     key: &str,
@@ -50,6 +54,68 @@ fn vcs_crumb(vcs: &t3_client_runtime::view_model::VcsLine, palette: &Palette) ->
             text(format!("-{}", vcs.deletions))
                 .font(type_::MONO)
                 .color(palette.deletion),
+        )
+}
+
+/// The topbar over a panel: its name, the palette and a way back to the thread.
+fn panel_header(app: &App, panel: Panel, palette: &Palette, sidebar_visible: bool) -> El {
+    let mut crumbs = row().gap(8.0).center_y().grow(1.0).min_w(0.0);
+    if !sidebar_visible {
+        crumbs = crumbs.child(
+            icon_button(
+                "header/sidebar",
+                "Show sidebar",
+                &icons::PANEL_LEFT,
+                palette,
+            )
+            .on_press(App::show_sidebar),
+        );
+    }
+    if let Some(conversation) = app.vm.conversation.as_ref().filter(|_| panel == Panel::Git) {
+        crumbs = crumbs
+            .child(monogram(&conversation.badge, palette))
+            .child(
+                text(conversation.project_title.clone())
+                    .font(type_::BODY)
+                    .color(palette.muted)
+                    .truncate()
+                    .shrink(),
+            )
+            .child(text("/").font(type_::BODY).color(palette.muted.alpha(0.6)));
+    }
+    crumbs = crumbs.child(
+        text(panel.title())
+            .font(type_::BODY_MEDIUM)
+            .color(palette.foreground)
+            .truncate()
+            .shrink(),
+    );
+    row()
+        .key("header")
+        .h(metrics::TOPBAR_HEIGHT)
+        .w_full()
+        .px(20.0)
+        .gap(6.0)
+        .center_y()
+        .window_drag()
+        .child(crumbs)
+        .child(
+            icon_button(
+                "header/palette",
+                "Command palette",
+                &icons::COMMAND,
+                palette,
+            )
+            .on_press(|app: &mut App| app.toggle_overlay(crate::app::Overlay::Palette)),
+        )
+        .child(
+            icon_button(
+                "header/close-panel",
+                "Back to the thread",
+                &icons::X,
+                palette,
+            )
+            .on_press(App::close_panel),
         )
 }
 
@@ -133,8 +199,65 @@ fn header(app: &App, palette: &Palette, sidebar_visible: bool) -> El {
             )
             .on_press(|app: &mut App| app.toggle_overlay(crate::app::Overlay::Palette)),
         )
+        .child(
+            icon_button(
+                "header/git",
+                "Source control (Ctrl Shift G)",
+                &icons::GIT_BRANCH,
+                palette,
+            )
+            .on_press(|app: &mut App| app.open_panel(Panel::Git)),
+        )
         .child(terminal_toggle)
         .child(details_toggle)
+}
+
+/// The open panel, filling the workspace below the topbar.
+fn panel_view(app: &App, panel: Panel, palette: &Palette, width: f32) -> El {
+    let body = match panel {
+        Panel::Git if app.git_cwd.is_none() => empty_state(
+            "git/no-checkout",
+            &icons::GIT_BRANCH,
+            "No checkout yet",
+            "Add a project or open a thread to see its branch and changes here.",
+            None,
+            palette,
+        ),
+        Panel::Git => git_panel::render(
+            &app.git,
+            palette,
+            width,
+            Bind {
+                model: |app: &mut App| &mut app.git,
+                dispatch: app::git_dispatch,
+            },
+        ),
+        Panel::Mcp => mcp_panel::render(
+            &app.mcp,
+            palette,
+            Bind {
+                model: |app: &mut App| &mut app.mcp,
+                dispatch: app::mcp_dispatch,
+            },
+        ),
+        Panel::Keybindings => keybindings_panel::render(
+            &app.keys,
+            palette,
+            Bind {
+                model: |app: &mut App| &mut app.keys,
+                dispatch: app::keys_dispatch,
+            },
+        ),
+        Panel::Environments => onboarding::render(
+            &app.environments,
+            palette,
+            Bind {
+                model: |app: &mut App| &mut app.environments,
+                dispatch: app::env_dispatch,
+            },
+        ),
+    };
+    col().key("panel").w_full().grow(1.0).min_h(0.0).child(body)
 }
 
 /// Centres `child` in a column no wider than the chat width.
@@ -310,8 +433,21 @@ fn connection_banner(connection: &ConnectionStatus, palette: &Palette) -> Option
     Some(row().w_full().justify_center().px(24.0).pb(4.0).child(pill))
 }
 
-/// The workspace column.
-pub fn workspace(app: &App, palette: &Palette, sidebar_visible: bool) -> El {
+/// The workspace column, `width` points wide.
+pub fn workspace(app: &App, palette: &Palette, sidebar_visible: bool, width: f32) -> El {
+    if let Some(panel) = app.panel {
+        let mut column = col()
+            .key("workspace")
+            .role("main")
+            .grow(1.0)
+            .h_full()
+            .min_w(0.0)
+            .child(panel_header(app, panel, palette, sidebar_visible));
+        if let Some(banner) = connection_banner(&app.vm.connection, palette) {
+            column = column.child(banner);
+        }
+        return column.child(panel_view(app, panel, palette, width));
+    }
     let kit = palette.kit();
     let body = app.vm.conversation.as_ref().map_or_else(
         || no_thread(app, palette),

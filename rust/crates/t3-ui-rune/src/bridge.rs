@@ -1,40 +1,61 @@
-//! The runtime thread of a windowed app: it owns the tokio runtime, the client and (when asked)
-//! the local server, applies server state to the store, runs [`UiCommand`]s and wakes the window.
+//! The runtime thread of a windowed app: it owns the tokio runtime, the client and the servers
+//! the window started, applies server state to the store, runs [`UiCommand`]s, switches servers
+//! when asked and wakes the window.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use rune::Waker;
 use t3_client_runtime::auth::ServerEndpoint;
 use t3_client_runtime::commands;
-use t3_client_runtime::local_server::{LocalServer, LocalServerOptions};
+use t3_client_runtime::local_server::{discover_running_server, probe_environment};
 use t3_client_runtime::session::{BootstrapConnector, Session, SessionHandle};
-use t3_client_runtime::store::{ConnectionStatus, NoticeTone};
+use t3_client_runtime::store::{
+    ConnectionStatus, NoticeTone, ServerLink, ServerLinkKind, VcsOutcome,
+};
 use t3_client_runtime::wire::TerminalOpenInput;
-use t3_client_runtime::{ClientError, StoreHandle, T3Client, sync};
+use t3_client_runtime::{ClientError, ClientStore, StoreHandle, T3Client, sync};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::app::{DRAWER_TERMINAL_ID, Link, UiCommand};
+use crate::app::{DRAWER_TERMINAL_ID, GitOp, Link, UiCommand};
+use crate::autostart::{self, AutoStart, ManagedServer, Plan};
 
 /// Where the window's server is.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Target {
-    /// A running server and a bootstrap credential for it.
+    /// A running server and a bootstrap (or one-time pairing) credential for it.
     Remote {
         /// The server's HTTP origin.
         origin: String,
         /// The desktop bootstrap token.
         bootstrap_token: String,
     },
-    /// A server this app starts, the way the desktop app does.
+    /// A server this app starts for `t3_home`, the way the desktop app does.
     Local {
         /// The `t3-server` binary.
         binary: PathBuf,
         /// Its state directory.
         t3_home: PathBuf,
     },
+    /// The server already running for a state directory, else one this app starts.
+    Auto(AutoStart),
+}
+
+impl Target {
+    /// The plan a local target follows; `None` for a remote one.
+    fn auto(&self) -> Option<AutoStart> {
+        match self {
+            Self::Remote { .. } => None,
+            Self::Local { binary, t3_home } => Some(AutoStart {
+                plan: Plan::Home(t3_home.clone()),
+                server_bin: Some(binary.clone()),
+                cli_bin: None,
+            }),
+            Self::Auto(auto) => Some(auto.clone()),
+        }
+    }
 }
 
 impl std::fmt::Debug for Target {
@@ -50,6 +71,7 @@ impl std::fmt::Debug for Target {
                 .field("binary", binary)
                 .field("t3_home", t3_home)
                 .finish(),
+            Self::Auto(auto) => formatter.debug_tuple("Auto").field(auto).finish(),
         }
     }
 }
@@ -57,8 +79,8 @@ impl std::fmt::Debug for Target {
 /// Where the window's waker goes once Rune hands it over (`AppSpec::setup`).
 pub type WakerSlot = Arc<Mutex<Option<Waker>>>;
 
-/// Owns the runtime thread: dropping it stops the local server (if any) and joins the thread, so
-/// no `t3-server` outlives the window.
+/// Owns the runtime thread: dropping it stops every server the window started and joins the
+/// thread, so no `t3-server` outlives the window.
 pub struct BridgeGuard {
     shutdown: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -129,63 +151,24 @@ fn wake(slot: &WakerSlot) {
     }
 }
 
-/// Runs the session until the window shuts the bridge down (or drops its link), then stops the
-/// local server without blocking a runtime thread.
+/// The servers this window started, kept running while it is connected elsewhere so switching
+/// back is instant, and the plan its own local server follows.
+struct Servers {
+    managed: Vec<ManagedServer>,
+    local: Option<AutoStart>,
+}
+
+/// Serves `target` until the window shuts the bridge down (or drops its link), switching servers
+/// when the window asks; then stops every server it started without blocking a runtime thread.
 async fn run_until_shutdown(
     target: Target,
     store: StoreHandle,
-    commands_rx: mpsc::UnboundedReceiver<UiCommand>,
+    mut commands_rx: mpsc::UnboundedReceiver<UiCommand>,
     waker: WakerSlot,
-    shutdown: oneshot::Receiver<()>,
-) {
-    let mut server = None;
-    tokio::select! {
-        () = run(target, &store, commands_rx, &waker, &mut server) => {}
-        _ = shutdown => {}
-    }
-    if let Some(mut server) = server {
-        server.shutdown().await;
-    }
-}
-
-/// The connector for `target`; a local server lands in `server` as soon as it spawns, so
-/// shutdown can stop it even while it is still starting.
-async fn connector(
-    target: Target,
-    server: &mut Option<LocalServer>,
-) -> Result<BootstrapConnector, ClientError> {
-    match target {
-        Target::Remote {
-            origin,
-            bootstrap_token,
-        } => Ok(BootstrapConnector::new(
-            ServerEndpoint::parse(&origin)?,
-            bootstrap_token,
-        )),
-        Target::Local { binary, t3_home } => {
-            let local = server.insert(LocalServer::spawn(&LocalServerOptions {
-                binary,
-                t3_home,
-                port: None,
-            })?);
-            local.wait_ready(Duration::from_secs(30)).await?;
-            Ok(BootstrapConnector::new(
-                local.endpoint().clone(),
-                local.bootstrap_token().to_owned(),
-            ))
-        }
-    }
-}
-
-async fn run(
-    target: Target,
-    store: &StoreHandle,
-    commands_rx: mpsc::UnboundedReceiver<UiCommand>,
-    waker: &WakerSlot,
-    server: &mut Option<LocalServer>,
+    mut shutdown: oneshot::Receiver<()>,
 ) {
     tokio::spawn({
-        let waker = Arc::clone(waker);
+        let waker = Arc::clone(&waker);
         let mut revisions = store.subscribe();
         async move {
             while revisions.changed().await.is_ok() {
@@ -193,21 +176,260 @@ async fn run(
             }
         }
     });
+    let mut servers = Servers {
+        managed: Vec::new(),
+        local: target.auto(),
+    };
+    let mut target = target;
+    loop {
+        let next = tokio::select! {
+            next = run(&target, &store, &mut commands_rx, &mut servers) => next,
+            _ = &mut shutdown => None,
+        };
+        let Some(next) = next else { break };
+        if next != target {
+            store.update(ClientStore::reset_for_new_server);
+        }
+        target = next;
+    }
+    for server in servers.managed {
+        server.shutdown().await;
+    }
+}
+
+/// The connector for `target`, reusing a server this window already started; a server it starts
+/// lands in `servers` as soon as it is up, so shutdown stops it.
+async fn connector(
+    target: &Target,
+    servers: &mut Servers,
+) -> Result<(BootstrapConnector, ServerLink), ClientError> {
+    let Some(auto) = target.auto() else {
+        let Target::Remote {
+            origin,
+            bootstrap_token,
+        } = target
+        else {
+            return Err(ClientError::Process("no server to connect to".into()));
+        };
+        let endpoint = ServerEndpoint::parse(origin)?;
+        let link = ServerLink {
+            origin: endpoint.origin().trim_end_matches('/').to_owned(),
+            kind: ServerLinkKind::Paired,
+        };
+        return Ok((
+            BootstrapConnector::new(endpoint, bootstrap_token.clone()),
+            link,
+        ));
+    };
+    servers.managed.retain_mut(|server| !server.has_exited());
+    let started = match servers
+        .managed
+        .iter()
+        .find_map(|server| autostart::reuse(server, &auto.plan))
+    {
+        Some(started) => started,
+        None => autostart::start(&auto).await?,
+    };
+    if let Some(managed) = started.managed {
+        servers.managed.push(managed);
+    }
+    Ok((
+        BootstrapConnector::new(started.endpoint, started.bootstrap_token),
+        started.link,
+    ))
+}
+
+/// Connects to `target` and serves the window until it asks for another server (answered), or
+/// goes away (`None`). A server that cannot be reached leaves the window offline, still taking a
+/// retry or another server.
+async fn run(
+    target: &Target,
+    store: &StoreHandle,
+    commands_rx: &mut mpsc::UnboundedReceiver<UiCommand>,
+    servers: &mut Servers,
+) -> Option<Target> {
     store.update(|state| state.set_connection(ConnectionStatus::Connecting));
-    let connector = match connector(target, server).await {
-        Ok(connector) => connector,
+    let (connector, link) = match connector(target, servers).await {
+        Ok(connected) => connected,
         Err(error) => {
             store
                 .update(|state| state.set_connection(ConnectionStatus::Offline(error.to_string())));
-            return;
+            loop {
+                match commands_rx.recv().await? {
+                    UiCommand::Reconnect => return Some(target.clone()),
+                    UiCommand::Connect(next) => {
+                        if let Some(next) = preflight(store, next).await {
+                            return Some(next);
+                        }
+                    }
+                    UiCommand::ConnectLocal => return Some(local_target(servers)),
+                    command => refuse_offline(store, &command),
+                }
+            }
         }
     };
+    let local = target.auto();
+    store.update(|state| state.set_server_link(link.clone()));
     let session = Session::new();
     let handle = session.handle();
-    tokio::select! {
-        () = session.run(store, || connector.connect()) => {}
-        () = serve(&handle, store, commands_rx) => {}
+    let switch = tokio::select! {
+        () = session.run(store, || connector.connect()) => return None,
+        next = serve(&handle, store, commands_rx, local.is_some()) => next?,
+        () = watch_local(store, servers, local.as_ref(), &link) => Switch::Restart,
+    };
+    match switch {
+        Switch::To(next) => Some(next),
+        Switch::Local => Some(local_target(servers)),
+        Switch::Restart => Some(target.clone()),
     }
+}
+
+/// How often the bridge looks at the local server.
+const LOCAL_WATCH_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How many looks in a row a joined server may fail before it counts as gone.
+const JOINED_MISSES: u32 = 3;
+
+/// Resolves when the local server this window is connected to is gone, so it is found (or
+/// started) again instead of retrying a dead address forever: a server this window started has
+/// exited, or a joined one stopped answering while the window is disconnected. While the window
+/// is paired elsewhere (`local` is `None`), it never resolves and keeps the local card's status.
+async fn watch_local(
+    store: &StoreHandle,
+    servers: &mut Servers,
+    local: Option<&AutoStart>,
+    link: &ServerLink,
+) {
+    let mut misses = 0;
+    loop {
+        match (local, &link.kind) {
+            (None, _) => {
+                let live = local_server_live(servers).await;
+                store.update(|state| state.set_local_server_live(live));
+            }
+            (Some(auto), ServerLinkKind::Started { .. }) => {
+                let exited = servers
+                    .managed
+                    .iter_mut()
+                    .find(|server| server.serves(&auto.plan))
+                    .is_none_or(ManagedServer::has_exited);
+                if exited {
+                    return;
+                }
+            }
+            (Some(_), ServerLinkKind::Joined { t3_home }) => {
+                let connected = store.read(|state| state.connection() == ConnectionStatus::Live);
+                misses = if connected || discover_running_server(Path::new(t3_home)).await.is_some()
+                {
+                    0
+                } else {
+                    misses + 1
+                };
+                if misses >= JOINED_MISSES {
+                    return;
+                }
+            }
+            (Some(_), ServerLinkKind::Paired) => {}
+        }
+        tokio::time::sleep(LOCAL_WATCH_INTERVAL).await;
+    }
+}
+
+/// Whether this computer's own server answers: the one this window started for its plan, else
+/// the one another process runs for its state directory.
+async fn local_server_live(servers: &mut Servers) -> bool {
+    let Some(local) = servers.local.clone() else {
+        return false;
+    };
+    if let Some(server) = servers
+        .managed
+        .iter_mut()
+        .find(|server| server.serves(&local.plan))
+    {
+        return !server.has_exited();
+    }
+    match &local.plan {
+        Plan::Home(home) => discover_running_server(home).await.is_some(),
+        Plan::Isolated => false,
+    }
+}
+
+/// The window's own local server: the plan it started with, else the app's default directory.
+fn local_target(servers: &Servers) -> Target {
+    servers
+        .local
+        .clone()
+        .or_else(|| t3_client_runtime::local_server::default_t3_home().map(AutoStart::home))
+        .map_or_else(
+            || {
+                Target::Auto(AutoStart {
+                    plan: Plan::Isolated,
+                    server_bin: None,
+                    cli_bin: None,
+                })
+            },
+            Target::Auto,
+        )
+}
+
+/// How long a server being paired gets to describe itself.
+const PAIR_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Checks that a server the window was asked to pair with answers as a T3 server, before the
+/// window forgets the current one and before the pairing token is sent anywhere; a server that
+/// does not stays unpaired, with why in the pairing form.
+async fn preflight(store: &StoreHandle, next: Target) -> Option<Target> {
+    let Target::Remote { origin, .. } = &next else {
+        return Some(next);
+    };
+    let checked = match ServerEndpoint::parse(origin) {
+        Ok(endpoint) => probe_environment(&endpoint, PAIR_PROBE_TIMEOUT)
+            .await
+            .map(drop),
+        Err(error) => Err(error),
+    };
+    match checked {
+        Ok(()) => Some(next),
+        Err(error) => {
+            store.update(|state| state.fail_pairing(error.to_string()));
+            None
+        }
+    }
+}
+
+/// Answers a command the server never got because the window is offline.
+fn refuse_offline(store: &StoreHandle, command: &UiCommand) {
+    store.update(|state| {
+        state.push_notice(
+            NoticeTone::Error,
+            "Not connected to the server yet; try again once it is live.",
+        );
+    });
+    match command {
+        UiCommand::RespondRuntimeRequest { request_id, .. } => {
+            store.update(|state| state.fail_response(request_id));
+        }
+        UiCommand::CreateThread { thread_id, .. } => {
+            store.update(|state| state.fail_thread_create(thread_id));
+        }
+        UiCommand::Git { cwd, .. } => store.update(|state| {
+            state.push_vcs_outcome(VcsOutcome {
+                cwd: cwd.clone(),
+                result: Err("Not connected to the server.".into()),
+            });
+        }),
+        _ => {}
+    }
+}
+
+/// Where the window asked to go next.
+enum Switch {
+    /// Another server.
+    To(Target),
+    /// The window's own local server.
+    Local,
+    /// The same local server, found (or started) again.
+    Restart,
 }
 
 /// What the command loop keeps between commands.
@@ -230,12 +452,14 @@ fn notice(store: &StoreHandle, what: &str, error: &ClientError) {
     store.update(|state| state.push_notice(NoticeTone::Error, text));
 }
 
-/// Runs commands against whichever client the session holds, and follows reconnects.
+/// Runs commands against whichever client the session holds, and follows reconnects. A retry
+/// of a `local` server finds (or starts) it again, since the one it reached may be gone.
 async fn serve(
     handle: &SessionHandle,
     store: &StoreHandle,
-    mut commands_rx: mpsc::UnboundedReceiver<UiCommand>,
-) {
+    commands_rx: &mut mpsc::UnboundedReceiver<UiCommand>,
+    local: bool,
+) -> Option<Switch> {
     let mut clients = handle.subscribe();
     let mut revisions = store.subscribe();
     let mut open = Open::default();
@@ -244,12 +468,20 @@ async fn serve(
     loop {
         tokio::select! {
             command = commands_rx.recv() => {
-                let Some(command) = command else { return };
-                command_step(handle, store, &mut open, &writes, command).await;
+                match command? {
+                    UiCommand::Connect(next) => {
+                        if let Some(next) = preflight(store, next).await {
+                            return Some(Switch::To(next));
+                        }
+                    }
+                    UiCommand::ConnectLocal => return Some(Switch::Local),
+                    UiCommand::Reconnect if local => return Some(Switch::Restart),
+                    command => command_step(handle, store, &mut open, &writes, command).await,
+                }
             }
             changed = clients.changed() => {
                 if changed.is_err() {
-                    return;
+                    return None;
                 }
                 for (_, observer) in open.terminals.drain() {
                     observer.abort();
@@ -267,11 +499,11 @@ async fn serve(
             }
             changed = revisions.changed() => {
                 if changed.is_err() {
-                    return;
+                    return None;
                 }
                 let Some(client) = handle.client() else { continue };
                 refresh_open(&client, store, &mut open).await;
-                if store.read(t3_client_runtime::ClientStore::archive_stale)
+                if store.read(ClientStore::archive_stale)
                     && archive_load.as_ref().is_none_or(tokio::task::JoinHandle::is_finished)
                 {
                     archive_load = Some(spawn_logged(&client, store, "archived threads", |client, store| async move {
@@ -341,21 +573,7 @@ async fn command_step(
         return;
     }
     let Some(client) = handle.client() else {
-        store.update(|state| {
-            state.push_notice(
-                NoticeTone::Error,
-                "Not connected to the server yet; try again once it is live.",
-            );
-        });
-        match &command {
-            UiCommand::RespondRuntimeRequest { request_id, .. } => {
-                store.update(|state| state.fail_response(request_id));
-            }
-            UiCommand::CreateThread { thread_id, .. } => {
-                store.update(|state| state.fail_thread_create(thread_id));
-            }
-            _ => {}
-        }
+        refuse_offline(store, &command);
         return;
     };
     let Some(command_id) = command_id() else {
@@ -564,7 +782,132 @@ fn request(client: &T3Client, store: &StoreHandle, command_id: String, command: 
                 }
             });
         }
+        command @ (UiCommand::LoadGit { .. }
+        | UiCommand::Git { .. }
+        | UiCommand::LoadMcp
+        | UiCommand::SetMcpEnabled { .. }
+        | UiCommand::SaveKeybinding { .. }
+        | UiCommand::ResetKeybinding { .. }) => panel_request(client, store, command),
         _ => {}
+    }
+}
+
+/// The panels' requests (git, MCP, keybindings), each in the background.
+fn panel_request(client: &T3Client, store: &StoreHandle, command: UiCommand) {
+    match command {
+        UiCommand::LoadGit { cwd } => {
+            spawn_logged(
+                client,
+                store,
+                "git status",
+                move |client, store| async move { sync::load_vcs(&client, &store, &cwd).await },
+            );
+        }
+        UiCommand::Git { cwd, op } => {
+            let (client, store) = (client.clone(), store.clone());
+            tokio::spawn(async move {
+                let result = run_git(&client, &cwd, &op).await;
+                // The panel shows the checkout as it is now, whatever the command did.
+                let _ = sync::load_vcs(&client, &store, &cwd).await;
+                store.update(|state| {
+                    state.push_vcs_outcome(VcsOutcome {
+                        cwd,
+                        result: result.map_err(|error| error.to_string()),
+                    });
+                });
+            });
+        }
+        UiCommand::LoadMcp => {
+            spawn_logged(
+                client,
+                store,
+                "the MCP servers",
+                |client, store| async move { sync::load_mcp(&client, &store).await },
+            );
+        }
+        UiCommand::SetMcpEnabled { name, enabled } => {
+            let (client, store) = (client.clone(), store.clone());
+            tokio::spawn(async move {
+                let saved = client.set_mcp_server_enabled(&name, enabled).await;
+                if let Err(error) = &saved {
+                    notice(&store, &format!("Could not update {name}"), error);
+                }
+                if let Err(error) = sync::load_mcp(&client, &store).await {
+                    notice(&store, "Could not load the MCP servers", &error);
+                }
+            });
+        }
+        UiCommand::SaveKeybinding {
+            command,
+            key,
+            when,
+            replace,
+        } => {
+            let (client, store) = (client.clone(), store.clone());
+            tokio::spawn(async move {
+                // One write saves the new chord and drops the one it replaces, under its `when`.
+                let saved = client
+                    .upsert_keybinding(
+                        &key,
+                        &command,
+                        when.as_deref(),
+                        replace.as_deref().map(|old| (old, when.as_deref())),
+                    )
+                    .await;
+                match saved {
+                    Ok(snapshot) => store.update(|state| state.set_keybindings(snapshot)),
+                    Err(error) => notice(&store, "Could not save the shortcut", &error),
+                }
+            });
+        }
+        UiCommand::ResetKeybinding { command, rules } => {
+            let (client, store) = (client.clone(), store.clone());
+            tokio::spawn(async move {
+                let mut last = None;
+                for (key, when) in rules {
+                    match client
+                        .remove_keybinding(&key, &command, when.as_deref())
+                        .await
+                    {
+                        Ok(snapshot) => last = Some(snapshot),
+                        Err(error) => {
+                            notice(&store, "Could not reset the shortcut", &error);
+                            break;
+                        }
+                    }
+                }
+                if let Some(snapshot) = last {
+                    store.update(|state| state.set_keybindings(snapshot));
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+/// Runs one git command the panel asked for; answers what the user reads on success.
+async fn run_git(client: &T3Client, cwd: &str, op: &GitOp) -> Result<String, ClientError> {
+    match op {
+        GitOp::Checkout(branch) => client
+            .vcs_switch_ref(cwd, branch)
+            .await
+            .map(|()| format!("Switched to {branch}.")),
+        GitOp::Pull => client.vcs_pull(cwd).await.map(|pulled| {
+            if pulled.status == "skipped_up_to_date" {
+                format!("{} is up to date.", pulled.ref_name)
+            } else {
+                format!("Pulled {} into {}.", pulled.upstream_ref, pulled.ref_name)
+            }
+        }),
+        // `vcs.refreshStatus` fetches the upstream before it reads the status.
+        GitOp::Fetch => client
+            .vcs_refresh_status(cwd)
+            .await
+            .map(|_| "Fetched.".to_owned()),
+        GitOp::Init => client
+            .vcs_init(cwd)
+            .await
+            .map(|()| "Initialized a git repository.".to_owned()),
     }
 }
 

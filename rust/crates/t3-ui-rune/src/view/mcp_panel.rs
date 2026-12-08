@@ -39,7 +39,7 @@ impl Transport {
 /// How a server is doing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Health {
-    /// Connected and listing tools.
+    /// Enabled, and reachable as far as the server knows.
     Connected,
     /// Reachable but failing, with why.
     Degraded(String),
@@ -445,7 +445,7 @@ fn summary_bar(summary: Summary, palette: &Palette) -> El {
         .child(divider())
         .child(stat(
             "connected",
-            "Connected",
+            "Ready",
             summary.connected,
             palette.success,
             palette,
@@ -479,7 +479,7 @@ fn summary_bar(summary: Summary, palette: &Palette) -> El {
 fn health_pill(server: &McpServer, palette: &Palette) -> El {
     let key = Some(format!("mcp/server/{}/health", server.id));
     match &server.health {
-        Health::Connected => status_pill(key, "Connected", palette.success),
+        Health::Connected => status_pill(key, "Ready", palette.success),
         Health::Degraded(_) => status_pill(key, "Degraded", palette.warning),
         Health::Disabled => status_pill(key, "Disabled", palette.muted),
     }
@@ -767,7 +767,7 @@ pub fn render<S: 'static>(
                 summary.degraded,
                 if summary.degraded == 1 { " needs" } else { "s need" }
             ),
-            "Agents can still use the connected servers. Reload a degraded one after fixing its configuration.",
+            "Agents can still use the ready servers. Reload a degraded one after fixing its configuration.",
             palette,
         ));
     }

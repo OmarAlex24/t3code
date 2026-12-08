@@ -3,6 +3,8 @@
 //! `t3-client-runtime`'s view model.
 
 pub mod app;
+pub mod audit;
+pub mod autostart;
 pub mod bridge;
 pub mod cli;
 pub mod error;

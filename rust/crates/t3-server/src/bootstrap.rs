@@ -389,6 +389,15 @@ pub fn resolve_t3_home(cli: &Cli, envelope: Option<&DesktopBackendBootstrap>) ->
 
 /// `ServerEnvironment.ts`: read and trim the persisted id, or publish a fresh UUID v4.
 pub fn read_or_create_environment_id(path: &Path) -> Result<EnvironmentId, BootstrapError> {
+    // An id an older build published world-readable is tightened; new ones are written 0o600.
+    #[cfg(unix)]
+    if path.is_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(
+            path,
+            std::fs::Permissions::from_mode(t3_shared::pure::private_fs::PRIVATE_FILE_MODE),
+        );
+    }
     if let Some(id) = read_environment_id(path)? {
         return Ok(id);
     }
@@ -420,9 +429,14 @@ fn publish_environment_id(path: &Path, value: &str, recover: bool) -> Result<(),
     let state_dir = path.parent().unwrap_or(Path::new("."));
     let temp_path = state_dir.join(format!(".environment-id-{}", uuid_v4()?));
     {
-        let mut temp = OpenOptions::new()
-            .write(true)
-            .create_new(true)
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(
+            &mut options,
+            t3_shared::pure::private_fs::PRIVATE_FILE_MODE,
+        );
+        let mut temp = options
             .open(&temp_path)
             .map_err(|cause| BootstrapError::Startup {
                 message: format!("write the server environment id {}", temp_path.display()),
@@ -505,10 +519,21 @@ pub fn uuid_v4() -> Result<String, BootstrapError> {
 /// `serverOwnership.ts`: hold an exclusive transaction on `<stateDir>/server-owner.sqlite` for as
 /// long as the returned connection lives. The caller must keep it alive for the whole process.
 pub fn acquire_ownership_lock(paths: &ServerPaths) -> Result<rusqlite::Connection, BootstrapError> {
-    std::fs::create_dir_all(&paths.state_dir).map_err(|cause| BootstrapError::Startup {
-        message: format!("create the state directory {}", paths.state_dir.display()),
-        cause: Box::new(cause),
+    t3_shared::pure::private_fs::create_private_dir_all(&paths.state_dir).map_err(|cause| {
+        BootstrapError::Startup {
+            message: format!("create the state directory {}", paths.state_dir.display()),
+            cause: Box::new(cause),
+        }
     })?;
+    t3_shared::pure::private_fs::ensure_private_file(&paths.ownership_lock_path).map_err(
+        |cause| BootstrapError::Startup {
+            message: format!(
+                "create the ownership lock {}",
+                paths.ownership_lock_path.display()
+            ),
+            cause: Box::new(cause),
+        },
+    )?;
     let conn = rusqlite::Connection::open(&paths.ownership_lock_path).map_err(|cause| {
         BootstrapError::Startup {
             message: format!(

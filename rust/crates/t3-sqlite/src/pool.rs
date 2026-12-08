@@ -47,7 +47,12 @@ fn open_read_only_no_wal(path: &std::path::Path) -> Result<rusqlite::Connection,
     Ok(conn)
 }
 
+/// Opens the writer; the file is created (or tightened) `0o600` first, since it holds pairing
+/// tokens and sessions, and SQLite gives its `-wal` and `-shm` files the database's mode.
 fn open_plain(path: &std::path::Path) -> Result<rusqlite::Connection, SqliteError> {
+    if path.as_os_str() != ":memory:" && !path.as_os_str().is_empty() {
+        t3_shared::pure::private_fs::ensure_private_file(path).map_err(SqliteError::Io)?;
+    }
     rusqlite::Connection::open(path).map_err(SqliteError::Sqlite)
 }
 

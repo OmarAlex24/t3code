@@ -38,10 +38,12 @@ fn every_variant_renders_from_a_live_server() {
             .iter()
             .filter_map(|element| element["key"].as_str())
             .collect();
-        for key in ["sidebar", "header", "timeline", "composer"]
-            .iter()
-            .chain(variant.expect)
-        {
+        let shell: &[&str] = match (variant.panel, variant.width >= 768) {
+            (None, _) => &["sidebar", "header", "timeline", "composer"],
+            (Some(_), true) => &["sidebar", "header"],
+            (Some(_), false) => &["header"],
+        };
+        for key in shell.iter().chain(variant.expect) {
             assert!(keys.contains(key), "case {} lays out {key}", variant.name);
         }
         assert_eq!(
@@ -65,4 +67,25 @@ fn every_variant_renders_from_a_live_server() {
     let dark = std::fs::read(&written[0]).expect("dark");
     let light = std::fs::read(&written[1]).expect("light");
     assert_ne!(dark, light, "the appearances differ");
+    let audit = std::fs::read_to_string(out.path().join("audit.txt")).expect("the audit");
+    let audited: Vec<&str> = audit
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .collect();
+    assert_eq!(
+        audited.len(),
+        16,
+        "every panel variant is audited:\n{audit}"
+    );
+    assert!(
+        audited.iter().all(|line| line.ends_with(" 0 problems")),
+        "no overlaps, offscreen or spilling boxes, or duplicate keys:\n{audit}"
+    );
+    if let Some(keep) = std::env::var_os("T3_SNAPSHOT_DIR") {
+        let keep = std::path::PathBuf::from(keep);
+        std::fs::create_dir_all(&keep).expect("the snapshot dir");
+        for entry in std::fs::read_dir(out.path()).expect("the output").flatten() {
+            std::fs::copy(entry.path(), keep.join(entry.file_name())).expect("a copy");
+        }
+    }
 }

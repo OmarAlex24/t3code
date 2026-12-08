@@ -25,6 +25,8 @@ pub enum Invocation {
     AuthPairingRevoke(PairingRevokeArgs),
     /// Compare this build against the nightly release, or verify a downloaded tarball.
     Update(UpdateArgs),
+    /// Open the native desktop app (`t3-ui-rune`) with these arguments.
+    Ui(Vec<String>),
 }
 
 /// The arguments of `t3 pair`.
@@ -117,7 +119,9 @@ impl ArgsError {
 #[must_use]
 pub fn usage() -> String {
     [
-        "usage: t3 [--version]",
+        "usage: t3                     start T3 Code here and print a link to open it",
+        "       t3 ui [app flags]      open the native desktop app (t3-ui-rune --help)",
+        "       t3 [--version]",
         "       t3 pair [--t3-home <dir>] [--base-url <url>] [--ttl <ttl>] [--label <label>]",
         "       t3 auth session issue [--t3-home <dir>] [--scope <scope>] [--ttl <ttl>] \
 [--label <label>] [--subject <subject>] [--token-only] [--json]",
@@ -146,6 +150,7 @@ pub fn parse(args: Vec<String>) -> Result<Invocation, ArgsError> {
         "pair" => Ok(Invocation::Pair(parse_pair(Cursor::new(args))?)),
         "auth" => parse_auth(Cursor::new(args)),
         "update" => Ok(Invocation::Update(parse_update(Cursor::new(args))?)),
+        "ui" => Ok(Invocation::Ui(args.collect())),
         _ => {
             let mut server_args = vec![first];
             server_args.extend(args);
@@ -197,16 +202,42 @@ fn normalize_serve_args(args: Vec<String>) -> Vec<String> {
     normalized
 }
 
-/// The base dir `t3 pair` discovers a server in when none is given.
+/// The server flags `t3` adds when the command line leaves them out: the state directory (unless
+/// a desktop bootstrap envelope names it) and the web build to serve, when one was found.
+#[must_use]
+pub fn with_serve_defaults(
+    mut args: Vec<String>,
+    t3_home: Option<PathBuf>,
+    web_dist: Option<PathBuf>,
+) -> Vec<String> {
+    let has = |flags: &[&str], args: &[String]| {
+        args.iter().any(|arg| {
+            flags
+                .iter()
+                .any(|flag| arg == flag || arg.starts_with(&format!("{flag}=")))
+        })
+    };
+    let enveloped = has(&["--bootstrap-delivery", "--bootstrap-fd"], &args);
+    if !enveloped
+        && !has(&["--t3-home"], &args)
+        && let Some(home) = t3_home
+    {
+        args.push("--t3-home".to_owned());
+        args.push(home.display().to_string());
+    }
+    if !has(&["--web-dist"], &args)
+        && let Some(dist) = web_dist
+    {
+        args.push("--web-dist".to_owned());
+        args.push(dist.display().to_string());
+    }
+    args
+}
+
+/// The base dir `t3` serves and `t3 pair` discovers a server in when none is given: the same
+/// directory the native app uses (`T3CODE_HOME`, else `~/.t3-rune`).
 fn default_pair_home() -> Option<PathBuf> {
-    let env_home = std::env::var("T3CODE_HOME")
-        .ok()
-        .filter(|home| !t3_contracts::js::js_trim(home).is_empty());
-    env_home.map(PathBuf::from).or_else(|| {
-        std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(|home| PathBuf::from(home).join(".t3"))
-    })
+    t3_client_runtime::local_server::default_t3_home()
 }
 
 fn parse_pair(mut cursor: Cursor) -> Result<PairArgs, ArgsError> {
@@ -225,7 +256,7 @@ fn parse_pair(mut cursor: Cursor) -> Result<PairArgs, ArgsError> {
             other => return Err(ArgsError::usage(format!("unknown argument {other}"))),
         }
     }
-    // TS `discoverPairTarget`: an explicit base dir, else `T3CODE_HOME`, else `~/.t3`.
+    // An explicit base dir, else `T3CODE_HOME`, else `~/.t3-rune` (see `default_pair_home`).
     let Some(t3_home) = t3_home.or_else(default_pair_home) else {
         return Err(ArgsError::usage(
             "--t3-home is required when neither T3CODE_HOME nor HOME is set",
@@ -468,6 +499,41 @@ const INVALID_DURATION_MESSAGE: &str =
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_serves_get_a_state_directory_and_the_web_build_but_never_over_given_flags() {
+        let owned = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
+        let home = Some(PathBuf::from("/h"));
+        let web = Some(PathBuf::from("/w"));
+        assert_eq!(
+            with_serve_defaults(Vec::new(), home.clone(), web.clone()),
+            owned(&["--t3-home", "/h", "--web-dist", "/w"]),
+            "case zero arguments"
+        );
+        assert_eq!(
+            with_serve_defaults(owned(&["--t3-home", "/mine"]), home.clone(), None),
+            owned(&["--t3-home", "/mine"]),
+            "case an explicit home"
+        );
+        assert_eq!(
+            with_serve_defaults(
+                owned(&["--bootstrap-delivery", "stdin"]),
+                home.clone(),
+                None
+            ),
+            owned(&["--bootstrap-delivery", "stdin"]),
+            "case the envelope names the home"
+        );
+        assert_eq!(
+            with_serve_defaults(owned(&["--web-dist=/x"]), None, web),
+            owned(&["--web-dist=/x"]),
+            "case an explicit web build"
+        );
+        assert!(
+            matches!(parse_ok(&["ui", "--isolated"], "ui"), Invocation::Ui(args) if args == ["--isolated"]),
+            "case t3 ui passes its flags on"
+        );
+    }
 
     /// Parses and asserts the invocation, with the case name in the message.
     fn parse_ok(args: &[&str], case: &str) -> Invocation {

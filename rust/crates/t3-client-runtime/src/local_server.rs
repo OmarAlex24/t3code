@@ -12,7 +12,11 @@ use t3_shared::crypto::desktop_readiness_proof::{
     is_valid_desktop_readiness_proof,
 };
 
-use crate::auth::{ServerEndpoint, http_request};
+use serde_json::Value;
+use t3_contracts::desktop_bootstrap::SERVER_EXIT_CODE_STATE_DIR_OWNED;
+use t3_contracts::environment::ORCHESTRATION_PROTOCOL_VERSION;
+
+use crate::auth::{ServerEndpoint, http_get_capped, http_request};
 use crate::error::ClientError;
 
 /// How long one readiness probe may take.
@@ -20,6 +24,9 @@ const READY_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long a stopping server gets to exit after SIGTERM before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// How many ports [`LocalServer::start`] tries.
+const START_ATTEMPTS: u32 = 3;
 
 /// How a local server is started.
 #[derive(Debug, Clone)]
@@ -35,6 +42,7 @@ pub struct LocalServerOptions {
 /// A running local server; dropping it stops the process.
 pub struct LocalServer {
     child: Option<Child>,
+    t3_home: PathBuf,
     endpoint: ServerEndpoint,
     bootstrap_token: String,
     readiness_secret: String,
@@ -53,21 +61,231 @@ fn free_port() -> Result<u16, ClientError> {
         .map_err(|error| ClientError::Process(format!("no free port: {error}")))
 }
 
-/// The `t3-server` next to the running executable (or one directory up, for test binaries in
-/// `target/<profile>/deps`), unless `T3_SERVER_BIN` names one.
+/// The `t3-server` binary: `T3_SERVER_BIN`, else next to the running executable (an app bundle's
+/// `Contents/MacOS`, or `target/<profile>` and its `deps`), else the other Cargo profile, else
+/// `PATH`.
 #[must_use]
 pub fn locate_server_binary() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("T3_SERVER_BIN") {
+    locate_binary("T3_SERVER_BIN", &["t3-server"], &["t3-server"])
+}
+
+/// The Rust `t3` CLI: `T3_CLI_BIN`, else `t3` or `t3-cli` beside the running executable, else
+/// `t3-cli` on `PATH`. A bare `t3` on `PATH` may be another T3 Code install, so it is not taken.
+#[must_use]
+pub fn locate_cli_binary() -> Option<PathBuf> {
+    locate_binary("T3_CLI_BIN", &["t3", "t3-cli"], &["t3-cli"])
+}
+
+/// A binary of this install: the `env` override, else one of `beside` next to the running
+/// executable (or in `target/<profile>`, its `deps` parent, or the other Cargo profile), else one
+/// of `on_path` on `PATH`; never the running executable itself.
+#[must_use]
+pub fn locate_binary(env: &str, beside: &[&str], on_path: &[&str]) -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os(env).filter(|path| !path.is_empty()) {
         return Some(PathBuf::from(path));
     }
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    [dir.join("t3-server"), dir.parent()?.join("t3-server")]
-        .into_iter()
-        .find(|candidate| candidate.is_file())
+    let exe = std::env::current_exe().ok();
+    let dir = exe.as_deref().and_then(Path::parent);
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = dir {
+        dirs.push(dir.to_path_buf());
+        if let Some(profile) = dir.parent() {
+            dirs.push(profile.to_path_buf());
+            if let Some(target) = profile.parent() {
+                dirs.extend(["release", "debug"].map(|name| target.join(name)));
+            }
+        }
+    }
+    let beside = dirs
+        .iter()
+        .flat_map(|dir| beside.iter().map(move |name| dir.join(name)));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let on_path: Vec<PathBuf> = std::env::split_paths(&path)
+        .flat_map(|dir| on_path.iter().map(move |name| dir.join(name)))
+        .collect();
+    beside
+        .chain(on_path)
+        .find(|candidate| candidate.is_file() && Some(candidate.as_path()) != exe.as_deref())
+}
+
+/// Where the desktop app keeps its state when nothing names a directory: `T3CODE_HOME`, unless
+/// that is the live `~/.t3` of a TypeScript T3 Code install, else `~/.t3-rune`. The Rust server
+/// never opens the TypeScript app's state on its own.
+#[must_use]
+pub fn default_t3_home() -> Option<PathBuf> {
+    std::env::var_os("T3CODE_HOME")
+        .filter(|home| !home.to_string_lossy().trim().is_empty())
+        .map(PathBuf::from)
+        .filter(|home| !is_live_t3_home(home))
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| PathBuf::from(home).join(".t3-rune"))
+        })
+}
+
+/// How long probing an advertised server may take.
+const PROBE_TIMEOUT: Duration = Duration::from_millis(1_500);
+
+/// The most an environment descriptor may weigh.
+const PROBE_BODY_LIMIT: usize = 64 * 1024;
+
+/// The route a T3 server answers its environment descriptor on.
+const ENVIRONMENT_PROBE_PATH: &str = "/.well-known/t3/environment";
+
+/// A server another process runs on a T3 home.
+#[derive(Debug, Clone)]
+pub struct RunningServer {
+    /// Where it listens.
+    pub endpoint: ServerEndpoint,
+    /// Its environment label.
+    pub label: String,
+}
+
+/// `<t3Home>/userdata`, where a server keeps its state.
+fn state_dir(t3_home: &Path) -> PathBuf {
+    t3_home.join("userdata")
+}
+
+/// The server `t3_home`'s runtime record advertises, when that origin answers right now as the
+/// environment this home owns. The record's pid is never trusted: a stale record, a port another
+/// process took, or a server of another home or protocol all fail the probe.
+pub async fn discover_running_server(t3_home: &Path) -> Option<RunningServer> {
+    let state = state_dir(t3_home);
+    let record: Value =
+        serde_json::from_str(&std::fs::read_to_string(state.join("server-runtime.json")).ok()?)
+            .ok()?;
+    let environment_id = std::fs::read_to_string(state.join("environment-id")).ok()?;
+    let environment_id = environment_id.trim();
+    if record.get("version").and_then(Value::as_i64) != Some(1) || environment_id.is_empty() {
+        return None;
+    }
+    let endpoint = ServerEndpoint::parse(record.get("origin").and_then(Value::as_str)?).ok()?;
+    // Auto-connecting mints a credential: it is only ever sent to this machine.
+    let host = url::Url::parse(endpoint.origin())
+        .ok()?
+        .host_str()?
+        .to_owned();
+    if !matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]") {
+        return None;
+    }
+    let environment = probe_environment(&endpoint, PROBE_TIMEOUT).await.ok()?;
+    (environment.environment_id == environment_id).then_some(RunningServer {
+        endpoint,
+        label: environment.label,
+    })
+}
+
+/// What a T3 server says about itself on `/.well-known/t3/environment`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvironmentDescriptor {
+    /// Its environment id.
+    pub environment_id: String,
+    /// Its label.
+    pub label: String,
+}
+
+/// Asks `endpoint` for its environment descriptor; fails unless it answers as a T3 server
+/// speaking this client's orchestration protocol. Nothing is sent but a `GET`, so it is safe
+/// before a credential goes anywhere.
+pub async fn probe_environment(
+    endpoint: &ServerEndpoint,
+    timeout: Duration,
+) -> Result<EnvironmentDescriptor, ClientError> {
+    let not_t3 = |why: &str| {
+        ClientError::Http(format!(
+            "{} is not a T3 Code server this app can use: {why}",
+            endpoint.authority()
+        ))
+    };
+    let answer =
+        http_get_capped(endpoint, ENVIRONMENT_PROBE_PATH, timeout, PROBE_BODY_LIMIT).await?;
+    if answer.status != 200 {
+        return Err(not_t3(&format!("it answered {}", answer.status)));
+    }
+    let descriptor: Value =
+        serde_json::from_str(&answer.body).map_err(|_| not_t3("no environment descriptor"))?;
+    let protocol = descriptor
+        .get("orchestrationProtocolVersion")
+        .and_then(Value::as_i64)
+        .unwrap_or(1);
+    if protocol != ORCHESTRATION_PROTOCOL_VERSION {
+        return Err(not_t3(&format!("it speaks protocol {protocol}")));
+    }
+    let environment_id = descriptor
+        .get("environmentId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| not_t3("no environment id"))?
+        .to_owned();
+    let label = descriptor
+        .get("label")
+        .and_then(Value::as_str)
+        .filter(|label| !label.trim().is_empty())
+        .unwrap_or("T3 Code")
+        .to_owned();
+    Ok(EnvironmentDescriptor {
+        environment_id,
+        label,
+    })
+}
+
+/// Mints a one-time pairing credential for the server running on `t3_home` with `t3 pair` (the
+/// CLI owns that home's auth store) and returns it, ready to exchange for a bearer.
+pub fn mint_pairing_token(cli: &Path, t3_home: &Path) -> Result<String, ClientError> {
+    let output = Command::new(cli)
+        .arg("pair")
+        .arg("--t3-home")
+        .arg(t3_home)
+        .args(["--label", "T3 Code desktop", "--ttl", "5m"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| ClientError::Process(format!("run {}: {error}", cli.display())))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let reason = stderr.lines().next().unwrap_or("no output").trim();
+        return Err(ClientError::Process(format!(
+            "t3 pair exited {}: {reason}",
+            output.status
+        )));
+    }
+    stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("Token: "))
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| ClientError::Process("t3 pair printed no token".into()))
 }
 
 impl LocalServer {
+    /// Spawns the server on a free port and waits until it proves it is ready; a server that
+    /// exits early (another process took the port in between) is started again on another one.
+    pub async fn start(
+        options: &LocalServerOptions,
+        timeout: Duration,
+    ) -> Result<Self, ClientError> {
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let mut server = Self::spawn(options)?;
+            match server.wait_ready(timeout).await {
+                Ok(()) => return Ok(server),
+                Err(ClientError::Process(reason))
+                    if options.port.is_none() && attempt < START_ATTEMPTS =>
+                {
+                    tracing::warn!(%reason, "the local server exited while starting; retrying");
+                    server.shutdown().await;
+                }
+                Err(error) => {
+                    server.shutdown().await;
+                    return Err(error);
+                }
+            }
+        }
+    }
+
     /// Spawns the server; call [`LocalServer::wait_ready`] before connecting.
     pub fn spawn(options: &LocalServerOptions) -> Result<Self, ClientError> {
         if is_live_t3_home(&options.t3_home) {
@@ -105,6 +323,7 @@ impl LocalServer {
             })?;
         let mut server = Self {
             child: None,
+            t3_home: options.t3_home.clone(),
             endpoint: ServerEndpoint::parse(&format!("http://127.0.0.1:{port}"))?,
             bootstrap_token,
             readiness_secret,
@@ -133,6 +352,12 @@ impl LocalServer {
             if let Some(child) = self.child.as_mut()
                 && let Ok(Some(status)) = child.try_wait()
             {
+                // Another server took the state directory first; another port would not help.
+                if status.code().map(i64::from) == Some(SERVER_EXIT_CODE_STATE_DIR_OWNED) {
+                    return Err(ClientError::StateDirOwned(
+                        self.t3_home.display().to_string(),
+                    ));
+                }
                 return Err(ClientError::Process(format!("the server exited: {status}")));
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -177,6 +402,13 @@ impl LocalServer {
         &self.bootstrap_token
     }
 
+    /// Whether the process has exited (a stopped server counts).
+    pub fn has_exited(&mut self) -> bool {
+        self.child
+            .as_mut()
+            .is_none_or(|child| matches!(child.try_wait(), Ok(Some(_))))
+    }
+
     /// The server's process id.
     #[must_use]
     pub fn pid(&self) -> Option<u32> {
@@ -189,7 +421,9 @@ impl LocalServer {
         let Some(mut child) = self.child.take() else {
             return;
         };
-        terminate(&child);
+        if !terminate(&mut child) {
+            return;
+        }
         let deadline = Instant::now() + STOP_GRACE;
         while Instant::now() < deadline {
             if matches!(child.try_wait(), Ok(Some(_))) {
@@ -205,7 +439,9 @@ impl LocalServer {
         let Some(mut child) = self.child.take() else {
             return;
         };
-        terminate(&child);
+        if !terminate(&mut child) {
+            return;
+        }
         let deadline = Instant::now() + STOP_GRACE;
         while Instant::now() < deadline {
             if matches!(child.try_wait(), Ok(Some(_))) {
@@ -217,12 +453,22 @@ impl LocalServer {
     }
 }
 
-fn terminate(child: &Child) {
-    let _ = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+/// Asks `child` to stop; false when it had already exited (and is now reaped), so nothing was
+/// signalled. Until this process reaps it, the child's pid cannot be reused by another process.
+fn terminate(child: &mut Child) -> bool {
+    if matches!(child.try_wait(), Ok(Some(_))) {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use nix::sys::signal::{Signal, kill};
+        if let Ok(pid) = i32::try_from(child.id()) {
+            let _ = kill(nix::unistd::Pid::from_raw(pid), Signal::SIGTERM);
+            return true;
+        }
+    }
+    let _ = child.kill();
+    true
 }
 
 fn kill(child: &mut Child) {
@@ -305,6 +551,27 @@ mod tests {
         let hex = random_hex(16).unwrap();
         assert_eq!(hex.len(), 32);
         assert!(hex.chars().all(|char| char.is_ascii_hexdigit()));
+    }
+
+    /// A reaped child's pid may already belong to another process: it is never signalled.
+    #[cfg(unix)]
+    #[test]
+    fn an_exited_child_is_not_signalled_and_a_running_one_stops() {
+        let mut exited = Command::new("true").spawn().unwrap();
+        exited.wait().unwrap();
+        assert!(!terminate(&mut exited), "an exited child gets no signal");
+
+        let mut server = LocalServer {
+            child: Some(Command::new("sleep").arg("30").spawn().unwrap()),
+            t3_home: PathBuf::new(),
+            endpoint: ServerEndpoint::parse("http://127.0.0.1:9").unwrap(),
+            bootstrap_token: String::new(),
+            readiness_secret: String::new(),
+        };
+        let started = Instant::now();
+        server.stop();
+        assert!(server.has_exited(), "stopped and reaped");
+        assert!(started.elapsed() < STOP_GRACE, "SIGTERM stopped it");
     }
 
     #[test]

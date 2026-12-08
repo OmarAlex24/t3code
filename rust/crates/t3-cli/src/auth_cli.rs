@@ -199,7 +199,7 @@ pub(crate) fn with_store<T>(
     let opened = runtime.block_on(async {
         let paths = derive_server_paths(t3_home);
         // The server's bootstrap creates the state dir before the first database touch.
-        std::fs::create_dir_all(&paths.state_dir)
+        t3_shared::pure::private_fs::create_private_dir_all(&paths.state_dir)
             .map_err(|source| AuthCliError::storage("create the state directory", source))?;
         let pool = t3_sqlite::pool::SqlitePool::open(paths.db_path.clone(), 1)
             .map_err(|source| AuthCliError::storage("open the state database", source))?;

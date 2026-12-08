@@ -35,8 +35,18 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     if sidebar_visible {
         shell = shell.child(sidebar::sidebar(app, &palette));
     }
-    shell = shell.child(workspace::workspace(app, &palette, sidebar_visible));
-    if let Some(model) = &app.vm.inspector {
+    let sidebar_width = if sidebar_visible {
+        crate::theme::metrics::SIDEBAR_WIDTH
+    } else {
+        0.0
+    };
+    shell = shell.child(workspace::workspace(
+        app,
+        &palette,
+        sidebar_visible,
+        width - sidebar_width,
+    ));
+    if let Some(model) = app.vm.inspector.as_ref().filter(|_| app.panel.is_none()) {
         shell = shell.child(inspector::inspector(model, &palette));
     }
     let mut layers = vec![shell];

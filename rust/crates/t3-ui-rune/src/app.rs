@@ -19,7 +19,14 @@ use t3_client_runtime::view_model::{TimelineEntry, ViewModelCache};
 use t3_client_runtime::{AppViewModel, ClientStore, StoreHandle, UiState};
 use tokio::sync::mpsc;
 
+use crate::bridge::Target;
 use crate::theme::metrics;
+use crate::view::git_panel::{Branch, FileStatus, GitAction, GitFile, GitPanel, RemoteOp, Repo};
+use crate::view::keybindings_panel::{Category, Keybinding, KeybindingAction, KeybindingsPanel};
+use crate::view::mcp_panel::{Health, McpAction, McpPanel, McpServer, Transport};
+use crate::view::onboarding::{
+    Access, Connection, Environment, EnvironmentAction, Onboarding, Pairing, PairingStatus,
+};
 
 /// The terminal the drawer opens for a thread.
 pub const DRAWER_TERMINAL_ID: &str = "drawer";
@@ -134,6 +141,89 @@ pub enum UiCommand {
     CloseTerminalDrawer,
     /// Retry the connection now.
     Reconnect,
+    /// Load a checkout's status and branches (`vcs.refreshStatus`, `vcs.listRefs`).
+    LoadGit {
+        /// The checkout.
+        cwd: String,
+    },
+    /// Run a git command on a checkout, then load it again.
+    Git {
+        /// The checkout.
+        cwd: String,
+        /// The command.
+        op: GitOp,
+    },
+    /// Load the MCP servers (`mcpGateway.servers` and `server.getConfig`).
+    LoadMcp,
+    /// Turn an MCP server on or off (`server.updateSettings`).
+    SetMcpEnabled {
+        /// The server's name.
+        name: String,
+        /// Whether agents may use it.
+        enabled: bool,
+    },
+    /// Bind a command (`server.upsertKeybinding`), dropping the user's chord it replaces in the
+    /// same write.
+    SaveKeybinding {
+        /// The command.
+        command: String,
+        /// The chord, as the config spells it (`mod+shift+g`).
+        key: String,
+        /// Its `when` clause, the edited row's.
+        when: Option<String>,
+        /// The user's own chord it replaces, under the same `when`.
+        replace: Option<String>,
+    },
+    /// Drop a command's own rules so its defaults apply again (`server.removeKeybinding`).
+    ResetKeybinding {
+        /// The command.
+        command: String,
+        /// Its rules: each chord as the config spells it, and its `when` clause.
+        rules: Vec<(String, Option<String>)>,
+    },
+    /// Leave this server for another one.
+    Connect(Target),
+    /// Go back to this computer's own server.
+    ConnectLocal,
+}
+
+/// A git command the panel runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitOp {
+    /// `vcs.switchRef`.
+    Checkout(String),
+    /// `vcs.pull`.
+    Pull,
+    /// `vcs.refreshStatus`, which fetches the upstream first.
+    Fetch,
+    /// `vcs.init`.
+    Init,
+}
+
+/// A full-height panel shown in the workspace's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    /// Git and the open thread's changes.
+    Git,
+    /// The MCP servers.
+    Mcp,
+    /// The keybindings editor.
+    Keybindings,
+    /// Environments and pairing.
+    Environments,
+}
+
+impl Panel {
+    /// Its name in the topbar.
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Git => "Source control",
+            Self::Mcp => "MCP servers",
+            Self::Keybindings => "Keybindings",
+            Self::Environments => "Environments",
+        }
+    }
 }
 
 /// Carries [`UiCommand`]s to the runtime thread, which wakes the window through `waker`.
@@ -247,8 +337,8 @@ pub struct App {
     pub project_error: Option<String>,
     /// The model picked per thread, applied with its next message.
     pub model_choices: HashMap<String, ModelSelection>,
-    /// The requests answered but not yet resolved by the server.
-    pub responding: HashSet<String>,
+    /// The requests answered but not yet resolved by the server, each with its thread.
+    pub responding: HashMap<String, String>,
     /// Question answers in progress, by request and question.
     pub input_drafts: HashMap<String, HashMap<String, InputDraft>>,
     /// Typed answers in progress, by `request/question`.
@@ -264,6 +354,25 @@ pub struct App {
     pub pending_project: Option<String>,
     /// Whether the connection was live at the last refresh, to reload what waited on it.
     pub was_live: bool,
+    /// The panel shown in the workspace's place.
+    pub panel: Option<Panel>,
+    /// The git panel and the checkout it shows.
+    pub git: GitPanel,
+    /// The checkout the git panel shows.
+    pub git_cwd: Option<String>,
+    /// The MCP panel.
+    pub mcp: McpPanel,
+    /// The keybindings editor.
+    pub keys: KeybindingsPanel,
+    /// The server's rules behind `keys.bindings`, row for row, as the config spells them: off
+    /// macOS `ctrl` and `mod` share one key cap, so a cap never names the rule to remove.
+    pub key_rows: Vec<t3_client_runtime::view_model::keybindings::KeybindingRow>,
+    /// The environments switcher.
+    pub environments: Onboarding,
+    /// The origin of this computer's server, once the window was connected to it.
+    pub local_origin: Option<String>,
+    /// Whether key caps read the macOS way (⌘ for `mod`).
+    pub mac: bool,
     /// The runtime link; `None` for a static (headless) state.
     pub link: Option<Link>,
     /// The clock the age labels read, in Unix milliseconds.
@@ -302,6 +411,8 @@ impl App {
                 state.view_revision(),
             )
         });
+        // A window over a live store has nothing to reload until the connection drops.
+        let was_live = vm.connection == t3_client_runtime::store::ConnectionStatus::Live;
         Self {
             store,
             seen_revision,
@@ -322,14 +433,26 @@ impl App {
             project_path: TextEdit::default(),
             project_error: None,
             model_choices: HashMap::new(),
-            responding: HashSet::new(),
+            responding: HashMap::new(),
             input_drafts: HashMap::new(),
             input_text: HashMap::new(),
             terminal_size: None,
             terminal_focused: false,
             creating: HashMap::new(),
             pending_project: None,
-            was_live: false,
+            was_live,
+            panel: None,
+            git: GitPanel {
+                read_only: true,
+                ..GitPanel::default()
+            },
+            git_cwd: None,
+            mcp: McpPanel::default(),
+            keys: KeybindingsPanel::default(),
+            key_rows: Vec::new(),
+            environments: Onboarding::default(),
+            local_origin: None,
+            mac: cfg!(target_os = "macos"),
             link,
             now_ms,
         }
@@ -360,10 +483,14 @@ impl App {
         for request_id in failed {
             self.responding.remove(&request_id);
         }
+        if let Some(reason) = self.store.update(ClientStore::take_pairing_failure) {
+            self.environments.pairing.status = PairingStatus::Failed(reason);
+        }
         self.settle_project();
         self.reload_after_reconnect();
         self.settle_requests();
         self.sync_settings_draft();
+        self.sync_panels();
         if self.overlay == Overlay::Palette {
             self.refresh_palette();
         }
@@ -421,20 +548,33 @@ impl App {
             if self.overlay == Overlay::Settings && settings {
                 self.send(UiCommand::LoadSettings);
             }
+            if let Some(panel) = self.panel {
+                self.load_panel(panel);
+            }
         }
         self.was_live = live;
     }
 
-    /// Forgets "responding" marks of requests the server no longer holds open.
+    /// Forgets "responding" marks of the shown thread's requests the server no longer holds
+    /// open. Another thread's marks stay until their answer lands or fails: switching threads
+    /// says nothing about them.
     fn settle_requests(&mut self) {
         if self.responding.is_empty() {
             return;
         }
-        let open: HashSet<&str> = self
-            .vm
-            .conversation
+        let Some(conversation) = &self.vm.conversation else {
+            return;
+        };
+        let thread_id = conversation.thread_id.as_str();
+        if !self
+            .store
+            .read(|state| state.projection(thread_id).is_some())
+        {
+            return;
+        }
+        let open: HashSet<&str> = conversation
+            .entries
             .iter()
-            .flat_map(|conversation| conversation.entries.iter())
             .filter_map(|entry| match entry {
                 TimelineEntry::Approval(card) if card.state.is_open() => {
                     Some(card.request_id.as_str())
@@ -445,8 +585,9 @@ impl App {
                 _ => None,
             })
             .collect();
-        self.responding
-            .retain(|request| open.contains(request.as_str()));
+        self.responding.retain(|request, thread| {
+            thread.as_str() != thread_id || open.contains(request.as_str())
+        });
     }
 
     /// Starts the settings form once the settings arrive (never over the user's edits).
@@ -774,6 +915,10 @@ impl App {
             PaletteAction::ToggleInspector => self.toggle_inspector(),
             PaletteAction::OpenSettings => self.open_overlay(Overlay::Settings),
             PaletteAction::Reconnect => self.reconnect(),
+            PaletteAction::OpenGit => self.open_panel(Panel::Git),
+            PaletteAction::OpenMcp => self.open_panel(Panel::Mcp),
+            PaletteAction::OpenKeybindings => self.open_panel(Panel::Keybindings),
+            PaletteAction::OpenEnvironments => self.open_panel(Panel::Environments),
         }
     }
 
@@ -808,9 +953,11 @@ impl App {
         let Some(thread_id) = self.ui.selected_thread.clone() else {
             return;
         };
-        if !self.responding.insert(request_id.to_owned()) {
+        if self.responding.contains_key(request_id) {
             return;
         }
+        self.responding
+            .insert(request_id.to_owned(), thread_id.clone());
         self.send(UiCommand::RespondRuntimeRequest {
             thread_id,
             request_id: request_id.to_owned(),
@@ -1034,6 +1181,9 @@ impl App {
     /// The window-wide shortcuts, heard before whatever has focus. While the drawer's shell has
     /// focus, plain Ctrl+J/K/I are its own control keys; Ctrl+Shift (or Cmd) still works.
     pub fn shortcut(&mut self, event: &KeyEvent) -> bool {
+        if self.panel == Some(Panel::Keybindings) && self.keys.recording.is_some() {
+            return self.record_key(event);
+        }
         let shell_keys = self.terminal_focused
             && event.mods.ctrl
             && !event.mods.shift
@@ -1050,9 +1200,560 @@ impl App {
             Key::Command('n') if self.overlay == Overlay::None && event.mods.shift => {
                 self.new_thread();
             }
+            Key::Command('g') if event.mods.shift => self.toggle_panel(Panel::Git),
+            Key::Escape if self.overlay == Overlay::None && self.panel.is_some() => {
+                self.close_panel();
+            }
             _ => return false,
         }
         true
+    }
+
+    /// Records the chord a key event holds for the keybinding being recorded: Escape cancels,
+    /// a modifier alone waits for the key.
+    fn record_key(&mut self, event: &KeyEvent) -> bool {
+        use t3_client_runtime::view_model::keybindings::key_cap;
+        let key = match &event.key {
+            Key::Escape if !event.mods.ctrl && !event.mods.alt && !event.mods.shift => {
+                self.keys.recording = None;
+                return true;
+            }
+            Key::Command(letter) => letter.to_ascii_lowercase().to_string(),
+            Key::Text(text) => text.to_lowercase(),
+            Key::Enter => "enter".to_owned(),
+            Key::Tab => "tab".to_owned(),
+            Key::Escape => "escape".to_owned(),
+            Key::Backspace => "backspace".to_owned(),
+            Key::Up => "arrowup".to_owned(),
+            Key::Down => "arrowdown".to_owned(),
+            Key::Left => "arrowleft".to_owned(),
+            Key::Right => "arrowright".to_owned(),
+            _ => return true,
+        };
+        let mods = event.mods;
+        let mut tokens = Vec::new();
+        // `cmd` is the primary modifier: ⌘ on macOS, Ctrl elsewhere (where `ctrl` comes with it).
+        if mods.cmd {
+            tokens.push("mod");
+        }
+        if self.mac && mods.ctrl {
+            tokens.push("ctrl");
+        }
+        if mods.alt {
+            tokens.push("alt");
+        }
+        if mods.shift {
+            tokens.push("shift");
+        }
+        let mut captured: Vec<String> = tokens
+            .into_iter()
+            .map(|token| key_cap(token, self.mac))
+            .collect();
+        captured.push(key_cap(&key, self.mac));
+        if let Some(recording) = &mut self.keys.recording {
+            recording.captured = captured;
+        }
+        true
+    }
+
+    /// Shows `panel` in the workspace's place (again: hides it).
+    pub fn toggle_panel(&mut self, panel: Panel) {
+        if self.panel == Some(panel) {
+            self.close_panel();
+        } else {
+            self.open_panel(panel);
+        }
+    }
+
+    /// Shows `panel` in the workspace's place and loads what it shows.
+    pub fn open_panel(&mut self, panel: Panel) {
+        self.close_overlay();
+        self.panel = Some(panel);
+        if panel == Panel::Git {
+            self.git_cwd = self.checkout();
+            self.git.error = None;
+            self.git.busy = None;
+        }
+        if panel == Panel::Keybindings {
+            self.keys.recording = None;
+        }
+        self.load_panel(panel);
+        self.refresh();
+    }
+
+    /// Hides the panel; the thread shows again.
+    pub fn close_panel(&mut self) {
+        self.panel = None;
+        self.keys.recording = None;
+    }
+
+    fn load_panel(&self, panel: Panel) {
+        match panel {
+            Panel::Git => {
+                if let Some(cwd) = self.git_cwd.clone() {
+                    self.send(UiCommand::LoadGit { cwd });
+                }
+            }
+            Panel::Mcp => self.send(UiCommand::LoadMcp),
+            Panel::Keybindings | Panel::Environments => {}
+        }
+    }
+
+    /// The checkout the git panel opens on: the open thread's, else the active project's.
+    fn checkout(&self) -> Option<String> {
+        self.vm
+            .conversation
+            .as_ref()
+            .and_then(|conversation| conversation.cwd.clone())
+            .or_else(|| {
+                let project_id = self.active_project()?;
+                self.store.read(|state| {
+                    state
+                        .project(&project_id)
+                        .map(|project| project.workspace_root.to_string())
+                })
+            })
+    }
+
+    /// Derives the panels' server-backed parts from the store; their own state (filters, drafts,
+    /// what is expanded or being recorded) stays.
+    fn sync_panels(&mut self) {
+        self.sync_git();
+        self.sync_mcp();
+        self.sync_keybindings();
+        self.sync_environments();
+    }
+
+    fn sync_git(&mut self) {
+        let outcomes = self.store.update(ClientStore::take_vcs_outcomes);
+        let Some(cwd) = self.git_cwd.clone() else {
+            self.git.repo = None;
+            return;
+        };
+        for outcome in outcomes.into_iter().filter(|outcome| outcome.cwd == cwd) {
+            self.git.busy = None;
+            match outcome.result {
+                Ok(done) => {
+                    self.git.error = None;
+                    self.store.update(|state| {
+                        state.push_notice(t3_client_runtime::store::NoticeTone::Info, done);
+                    });
+                }
+                Err(error) => self.git.error = Some(error),
+            }
+        }
+        let repo = self.store.read(|state| {
+            let status = state.vcs_status(&cwd)?;
+            if !status.is_repo {
+                return Some(None);
+            }
+            let refs = state.vcs_refs(&cwd);
+            let upstream = refs.and_then(|refs| {
+                refs.refs
+                    .iter()
+                    .find(|branch| branch.current && branch.is_remote != Some(true))
+                    .and_then(|branch| branch.upstream_ref.clone())
+            });
+            Some(Some(Repo {
+                branch: status.ref_name.clone(),
+                upstream,
+                ahead: u32::try_from(status.ahead_count).unwrap_or(u32::MAX),
+                behind: u32::try_from(status.behind_count).unwrap_or(u32::MAX),
+                branches: refs
+                    .map(|refs| {
+                        refs.refs
+                            .iter()
+                            .map(|branch| Branch {
+                                name: branch.name.clone(),
+                                remote: branch.is_remote == Some(true),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                staged: Vec::new(),
+                unstaged: status
+                    .working_tree
+                    .files
+                    .iter()
+                    .map(|file| GitFile {
+                        path: file.path.clone(),
+                        status: FileStatus::Modified,
+                        additions: u32::try_from(file.insertions).unwrap_or(u32::MAX),
+                        deletions: u32::try_from(file.deletions).unwrap_or(u32::MAX),
+                    })
+                    .collect(),
+                pull_request: None,
+            }))
+        });
+        if let Some(repo) = repo {
+            self.git.repo = repo;
+        }
+    }
+
+    fn sync_mcp(&mut self) {
+        let servers = self.store.read(|state| {
+            let gateway = state.mcp_gateway()?;
+            let configured = state
+                .config()
+                .and_then(|config| config.settings.get("mcpServers"))
+                .and_then(Value::as_object);
+            Some(
+                gateway
+                    .servers
+                    .iter()
+                    .map(|server| {
+                        let config = configured.and_then(|servers| servers.get(&server.name));
+                        let transport = match config
+                            .and_then(|config| config.pointer("/transport/type"))
+                            .and_then(Value::as_str)
+                        {
+                            Some("http") => Transport::Http,
+                            Some("sse") => Transport::Sse,
+                            _ => Transport::Stdio,
+                        };
+                        // The gateway names one reason, `runs-locally` before `turned-off`, so
+                        // a server's own `enabled` decides whether it is off.
+                        let enabled = config
+                            .and_then(|config| config.get("enabled"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(true);
+                        let health = match server.unavailable.as_deref() {
+                            _ if !enabled => Health::Disabled,
+                            Some("turned-off") => Health::Disabled,
+                            Some("insecure-address") => Health::Degraded(
+                                "Agents only send credentials over https or to this machine."
+                                    .to_owned(),
+                            ),
+                            _ => Health::Connected,
+                        };
+                        McpServer {
+                            id: server.name.clone(),
+                            name: server.name.clone(),
+                            transport,
+                            endpoint: server.summary.clone(),
+                            project_override: false,
+                            health,
+                            tools: Vec::new(),
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        });
+        if let Some(servers) = servers {
+            self.mcp.servers = servers;
+        }
+    }
+
+    fn sync_keybindings(&mut self) {
+        use t3_client_runtime::view_model::keybindings::{key_cap, keybinding_rows};
+        let mac = self.mac;
+        let synced = self.store.read(|state| {
+            let config = state.config()?;
+            let caps = |tokens: &[String]| -> Vec<String> {
+                tokens.iter().map(|token| key_cap(token, mac)).collect()
+            };
+            let rows = keybinding_rows(&config.keybindings);
+            let bindings: Vec<Keybinding> = rows
+                .iter()
+                .map(|row| Keybinding {
+                    title: command_title(&row.command),
+                    category: command_category(&row.command),
+                    keys: caps(&row.keys),
+                    default_keys: caps(&row.default_keys),
+                    when: row.when.clone(),
+                    command: row.command.clone(),
+                })
+                .collect();
+            let error = config.issues.first().map(|issue| {
+                issue
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map_or_else(|| issue.to_string(), str::to_owned)
+            });
+            Some((rows, bindings, error))
+        });
+        if let Some((rows, bindings, error)) = synced {
+            self.key_rows = rows;
+            self.keys.bindings = bindings;
+            self.keys.config_error = error;
+        }
+    }
+
+    fn sync_environments(&mut self) {
+        use t3_client_runtime::store::{ConnectionStatus, ServerLinkKind};
+        let (link, label, projects, running) = self.store.read(|state| {
+            (
+                state.server_link().cloned(),
+                state
+                    .config()
+                    .map(|config| config.environment.label.to_string()),
+                u32::try_from(state.projects().len()).unwrap_or(u32::MAX),
+                u32::try_from(
+                    state
+                        .threads()
+                        .iter()
+                        .filter(|thread| thread.active_run_id.is_some())
+                        .count(),
+                )
+                .unwrap_or(u32::MAX),
+            )
+        });
+        let connection = match &self.vm.connection {
+            ConnectionStatus::Live => Connection::Live,
+            ConnectionStatus::Connecting | ConnectionStatus::Reconnecting { .. } => {
+                Connection::Reconnecting
+            }
+            ConnectionStatus::Offline(_) => Connection::Offline,
+        };
+        if self.environments.pairing.status == PairingStatus::Connecting {
+            match &self.vm.connection {
+                ConnectionStatus::Live
+                    if link
+                        .as_ref()
+                        .is_some_and(|link| link.kind == ServerLinkKind::Paired) =>
+                {
+                    self.environments.pairing = Pairing::default();
+                }
+                ConnectionStatus::Offline(reason)
+                | ConnectionStatus::Reconnecting { reason, .. } => {
+                    self.environments.pairing.status = PairingStatus::Failed(reason.clone());
+                }
+                _ => {}
+            }
+        }
+        let paired = link
+            .as_ref()
+            .is_some_and(|link| link.kind == ServerLinkKind::Paired);
+        if let Some(link) = link.as_ref().filter(|_| !paired) {
+            self.local_origin = Some(link.origin.clone());
+        }
+        let host = |origin: &str| {
+            origin
+                .trim_start_matches("http://")
+                .trim_start_matches("https://")
+                .to_owned()
+        };
+        let mut environments = vec![Environment {
+            id: "local".to_owned(),
+            name: if paired {
+                "This computer".to_owned()
+            } else {
+                label.clone().unwrap_or_else(|| "This computer".to_owned())
+            },
+            host: self
+                .local_origin
+                .as_deref()
+                .map_or_else(|| "Starts on demand".to_owned(), host),
+            local: true,
+            connection: if paired {
+                if self.local_origin.is_some() && self.store.read(ClientStore::local_server_live) {
+                    Connection::Live
+                } else {
+                    Connection::Offline
+                }
+            } else {
+                connection
+            },
+            latency_ms: None,
+            projects: if paired { 0 } else { projects },
+            active_threads: if paired { 0 } else { running },
+            access: Access::Full,
+            current: !paired,
+        }];
+        if let Some(link) = link.as_ref().filter(|_| paired) {
+            environments.push(Environment {
+                id: "remote".to_owned(),
+                name: label.unwrap_or_else(|| host(&link.origin)),
+                host: host(&link.origin),
+                local: false,
+                connection,
+                latency_ms: None,
+                projects,
+                active_threads: running,
+                access: Access::Full,
+                current: true,
+            });
+        }
+        self.environments.environments = environments;
+    }
+}
+
+/// A command's words: `commandPalette.toggle` reads "Command palette toggle".
+#[must_use]
+pub fn command_title(command: &str) -> String {
+    let mut words = String::new();
+    for (index, glyph) in command.chars().enumerate() {
+        match glyph {
+            '.' => words.push(' '),
+            upper if upper.is_ascii_uppercase() => {
+                words.push(' ');
+                words.push(upper.to_ascii_lowercase());
+            }
+            other if index == 0 => words.extend(other.to_uppercase()),
+            other => words.push(other),
+        }
+    }
+    words
+}
+
+/// The category a command lists under.
+#[must_use]
+pub fn command_category(command: &str) -> Category {
+    let group = command.split('.').next().unwrap_or_default();
+    match group {
+        _ if !t3_client_runtime::view_model::keybindings::is_default_command(command) => {
+            Category::Custom
+        }
+        "terminal" => Category::Terminal,
+        "chat" | "thread" => Category::Threads,
+        "composer" | "editor" | "modelPicker" => Category::Editor,
+        _ => Category::Navigation,
+    }
+}
+
+/// The git panel's actions: the panel keeps what it handles itself; the rest run on the server.
+pub fn git_dispatch(app: &mut App, action: GitAction) {
+    if !app.git.reduce(&action) {
+        return;
+    }
+    let Some(cwd) = app.git_cwd.clone() else {
+        return;
+    };
+    let op = match action {
+        GitAction::Remote(RemoteOp::Fetch) => GitOp::Fetch,
+        GitAction::Remote(RemoteOp::Pull) => GitOp::Pull,
+        GitAction::Checkout(branch) => {
+            app.git.busy = Some(RemoteOp::Fetch);
+            GitOp::Checkout(branch)
+        }
+        GitAction::Init => GitOp::Init,
+        // A read-only panel never shows these.
+        GitAction::Remote(RemoteOp::Push)
+        | GitAction::Stage(_)
+        | GitAction::Unstage(_)
+        | GitAction::StageAll
+        | GitAction::Commit(_)
+        | GitAction::OpenPullRequest(_)
+        | GitAction::DismissError => {
+            app.git.busy = None;
+            return;
+        }
+    };
+    app.send(UiCommand::Git { cwd, op });
+}
+
+/// The MCP panel's actions.
+pub fn mcp_dispatch(app: &mut App, action: McpAction) {
+    if !app.mcp.reduce(&action) {
+        return;
+    }
+    match action {
+        McpAction::SetEnabled(name, enabled) => {
+            app.send(UiCommand::SetMcpEnabled { name, enabled });
+        }
+        McpAction::Reload(_) => app.send(UiCommand::LoadMcp),
+        McpAction::AddServer => {
+            let path = app.store.read(|state| {
+                state.config().map(|config| {
+                    std::path::Path::new(&config.keybindings_config_path.to_string())
+                        .with_file_name("settings.json")
+                        .display()
+                        .to_string()
+                })
+            });
+            let text = path.map_or_else(
+                || "Add servers under mcpServers in the server's settings.json.".to_owned(),
+                |path| format!("Add servers under mcpServers in {path}, then reload."),
+            );
+            app.store.update(|state| {
+                state.push_notice(t3_client_runtime::store::NoticeTone::Info, text);
+            });
+        }
+        McpAction::Toggle(_) => {}
+    }
+}
+
+/// The keybindings editor's actions.
+pub fn keys_dispatch(app: &mut App, action: KeybindingAction) {
+    use t3_client_runtime::view_model::keybindings::{cap_token, key_text, parse_key};
+    if !app.keys.reduce(&action) {
+        return;
+    }
+    match action {
+        KeybindingAction::Save(index, caps) => {
+            let Some(row) = app.key_rows.get(index).cloned() else {
+                return;
+            };
+            let tokens: Vec<String> = caps.iter().map(|cap| cap_token(cap, app.mac)).collect();
+            // The edited row's chord goes in the same write; a default the file lacks is a no-op.
+            app.send(UiCommand::SaveKeybinding {
+                key: key_text(&parse_key(&key_text(&tokens))),
+                replace: Some(key_text(&row.keys)),
+                when: row.when,
+                command: row.command,
+            });
+        }
+        KeybindingAction::Reset(index) => {
+            let Some(command) = app.key_rows.get(index).map(|row| row.command.clone()) else {
+                return;
+            };
+            // A rebound command's rules are all the user's; removing one the file lacks is a no-op.
+            let rules = app
+                .key_rows
+                .iter()
+                .filter(|row| row.command == command)
+                .map(|row| (key_text(&row.keys), row.when.clone()))
+                .collect();
+            app.send(UiCommand::ResetKeybinding { command, rules });
+        }
+        KeybindingAction::OpenConfig => {
+            let path = app.store.read(|state| {
+                state
+                    .config()
+                    .map(|config| config.keybindings_config_path.to_string())
+            });
+            if let Some(path) = path {
+                app.store.update(|state| {
+                    state.push_notice(
+                        t3_client_runtime::store::NoticeTone::Info,
+                        format!("The keybindings live in {path} on the server."),
+                    );
+                });
+            }
+        }
+        KeybindingAction::SelectCategory(_)
+        | KeybindingAction::Record(_)
+        | KeybindingAction::CancelRecording => {}
+    }
+}
+
+/// The environments panel's actions.
+pub fn env_dispatch(app: &mut App, action: EnvironmentAction) {
+    if !app.environments.reduce(&action) {
+        return;
+    }
+    match action {
+        EnvironmentAction::Connect(target) => app.send(UiCommand::Connect(Target::Remote {
+            origin: target.url,
+            bootstrap_token: target.token,
+        })),
+        EnvironmentAction::Switch(id) | EnvironmentAction::Reconnect(id) if id == "local" => {
+            let current_local = app
+                .environments
+                .environments
+                .iter()
+                .any(|environment| environment.local && environment.current);
+            app.send(if current_local {
+                UiCommand::Reconnect
+            } else {
+                UiCommand::ConnectLocal
+            });
+        }
+        EnvironmentAction::Reconnect(_) => app.send(UiCommand::Reconnect),
+        EnvironmentAction::Unlink(_) | EnvironmentAction::StartLocal => {
+            app.send(UiCommand::ConnectLocal);
+        }
+        EnvironmentAction::Switch(_) => {}
     }
 }
 

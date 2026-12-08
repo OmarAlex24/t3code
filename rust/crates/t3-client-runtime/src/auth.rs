@@ -125,23 +125,63 @@ pub async fn http_request(
     body: Vec<u8>,
     timeout: Duration,
 ) -> Result<HttpAnswer, ClientError> {
-    tokio::time::timeout(
-        timeout,
-        exchange(endpoint, method, path_and_query, content_type, body),
-    )
-    .await
-    .map_err(|_elapsed| {
-        ClientError::Timeout(format!("{} {path_and_query}", endpoint.authority()))
-    })?
+    let request = Request {
+        method,
+        path_and_query,
+        content_type,
+        body,
+        limit: MAX_ANSWER_BYTES,
+    };
+    tokio::time::timeout(timeout, exchange(endpoint, request))
+        .await
+        .map_err(|_elapsed| {
+            ClientError::Timeout(format!("{} {path_and_query}", endpoint.authority()))
+        })?
+}
+
+/// A `GET` whose answer may be at most `limit` bytes; a longer body fails the request.
+pub async fn http_get_capped(
+    endpoint: &ServerEndpoint,
+    path_and_query: &str,
+    timeout: Duration,
+    limit: usize,
+) -> Result<HttpAnswer, ClientError> {
+    let request = Request {
+        method: hyper::Method::GET,
+        path_and_query,
+        content_type: None,
+        body: Vec::new(),
+        limit,
+    };
+    tokio::time::timeout(timeout, exchange(endpoint, request))
+        .await
+        .map_err(|_elapsed| {
+            ClientError::Timeout(format!("{} {path_and_query}", endpoint.authority()))
+        })?
+}
+
+/// The most an answer may carry unless the caller caps it lower.
+const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
+
+struct Request<'a> {
+    method: hyper::Method,
+    path_and_query: &'a str,
+    content_type: Option<&'a str>,
+    body: Vec<u8>,
+    limit: usize,
 }
 
 async fn exchange(
     endpoint: &ServerEndpoint,
-    method: hyper::Method,
-    path_and_query: &str,
-    content_type: Option<&str>,
-    body: Vec<u8>,
+    request: Request<'_>,
 ) -> Result<HttpAnswer, ClientError> {
+    let Request {
+        method,
+        path_and_query,
+        content_type,
+        body,
+        limit,
+    } = request;
     let authority = endpoint.authority();
     let stream = tokio::net::TcpStream::connect(&authority)
         .await
@@ -166,8 +206,7 @@ async fn exchange(
         .await
         .map_err(|error| ClientError::Http(error.to_string()))?;
     let status = response.status().as_u16();
-    let body = response
-        .into_body()
+    let body = http_body_util::Limited::new(response.into_body(), limit)
         .collect()
         .await
         .map_err(|error| ClientError::Http(error.to_string()))?

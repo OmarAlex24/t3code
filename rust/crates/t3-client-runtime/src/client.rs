@@ -8,8 +8,9 @@ use crate::auth::{AccessToken, ServerEndpoint, exchange_bootstrap_token};
 use crate::error::ClientError;
 use crate::rpc::{ConnectionState, RpcConnection, RpcStream};
 use crate::wire::{
-    ArchivedShellSnapshot, DispatchReceipt, ServerSettings, ShellStreamItem, SubscribeShellOptions,
-    TerminalOpenInput, TerminalSnapshot, TerminalStreamEvent, VcsStatusSummary,
+    ArchivedShellSnapshot, DispatchReceipt, KeybindingsSnapshot, McpGateway, ServerSettings,
+    ShellStreamItem, SubscribeShellOptions, TerminalOpenInput, TerminalSnapshot,
+    TerminalStreamEvent, VcsPullResult, VcsRefList, VcsStatusSummary,
 };
 
 fn decode<T: serde::de::DeserializeOwned>(what: &str, value: Value) -> Result<T, ClientError> {
@@ -257,6 +258,124 @@ impl T3Client {
             .await?;
         decode("vcs status", value)
     }
+
+    /// `vcs.listRefs`: the first page of local and remote branches.
+    pub async fn vcs_list_refs(&self, cwd: &str) -> Result<VcsRefList, ClientError> {
+        let value = self
+            .connection
+            .call("vcs.listRefs", json!({ "cwd": cwd, "limit": 100 }))
+            .await?;
+        decode("vcs refs", value)
+    }
+
+    /// `vcs.switchRef`: checks out `ref_name`.
+    pub async fn vcs_switch_ref(&self, cwd: &str, ref_name: &str) -> Result<(), ClientError> {
+        self.connection
+            .call("vcs.switchRef", json!({ "cwd": cwd, "refName": ref_name }))
+            .await
+            .map(drop)
+    }
+
+    /// `vcs.pull`: pulls the current branch from its upstream.
+    pub async fn vcs_pull(&self, cwd: &str) -> Result<VcsPullResult, ClientError> {
+        let value = self
+            .connection
+            .call("vcs.pull", json!({ "cwd": cwd }))
+            .await?;
+        decode("vcs pull", value)
+    }
+
+    /// `vcs.init`: makes `cwd` a Git repository.
+    pub async fn vcs_init(&self, cwd: &str) -> Result<(), ClientError> {
+        self.connection
+            .call("vcs.init", json!({ "cwd": cwd }))
+            .await
+            .map(drop)
+    }
+
+    /// `mcpGateway.servers`.
+    pub async fn mcp_gateway_servers(&self) -> Result<McpGateway, ClientError> {
+        let value = self
+            .connection
+            .call("mcpGateway.servers", json!({}))
+            .await?;
+        decode("mcp gateway servers", value)
+    }
+
+    /// Turns the MCP server `name` on or off. `server.updateSettings` replaces an `mcpServers`
+    /// entry whole, so the patch carries the saved entry (`server.getSettings`, its secrets
+    /// redacted, which the server restores on save) with only `enabled` changed.
+    pub async fn set_mcp_server_enabled(
+        &self,
+        name: &str,
+        enabled: bool,
+    ) -> Result<ServerSettings, ClientError> {
+        let settings = self
+            .connection
+            .call("server.getSettings", json!({}))
+            .await?;
+        let Some(mut entry) = settings
+            .get("mcpServers")
+            .and_then(|servers| servers.get(name))
+            .filter(|entry| entry.is_object())
+            .cloned()
+        else {
+            return Err(ClientError::decode(
+                "server settings",
+                format!("no MCP server named {name} is saved"),
+            ));
+        };
+        entry["enabled"] = Value::Bool(enabled);
+        let mut servers = serde_json::Map::new();
+        servers.insert(name.to_owned(), entry);
+        let mut patch = serde_json::Map::new();
+        patch.insert("mcpServers".into(), Value::Object(servers));
+        self.update_settings(patch).await
+    }
+
+    /// `server.upsertKeybinding`: binds `command` to `key` (`mod+shift+g`) under `when`, dropping
+    /// the user's `replace` rule (`(key, when)` of the same command) in the same write.
+    pub async fn upsert_keybinding(
+        &self,
+        key: &str,
+        command: &str,
+        when: Option<&str>,
+        replace: Option<(&str, Option<&str>)>,
+    ) -> Result<KeybindingsSnapshot, ClientError> {
+        let mut payload = rule(key, command, when);
+        if let Some((old_key, old_when)) = replace {
+            payload["replace"] = rule(old_key, command, old_when);
+        }
+        let value = self
+            .connection
+            .call("server.upsertKeybinding", payload)
+            .await?;
+        decode("keybindings", value)
+    }
+
+    /// `server.removeKeybinding`: drops the user's `key` rule for `command` under `when` (the
+    /// server matches a rule by all three).
+    pub async fn remove_keybinding(
+        &self,
+        key: &str,
+        command: &str,
+        when: Option<&str>,
+    ) -> Result<KeybindingsSnapshot, ClientError> {
+        let value = self
+            .connection
+            .call("server.removeKeybinding", rule(key, command, when))
+            .await?;
+        decode("keybindings", value)
+    }
+}
+
+/// A keybinding rule as `server.upsertKeybinding` and `server.removeKeybinding` take it.
+fn rule(key: &str, command: &str, when: Option<&str>) -> Value {
+    let mut rule = json!({ "key": key, "command": command });
+    if let Some(when) = when {
+        rule["when"] = Value::from(when);
+    }
+    rule
 }
 
 /// An open `orchestration.subscribeShell` stream.

@@ -41,4 +41,7 @@ pub enum SqliteError {
         #[source]
         source: serde_json::Error,
     },
+    /// The database file could not be created or made private.
+    #[error("the database file: {0}")]
+    Io(#[source] std::io::Error),
 }

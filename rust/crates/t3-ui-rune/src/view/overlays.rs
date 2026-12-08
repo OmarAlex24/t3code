@@ -8,7 +8,7 @@ use t3_client_runtime::view_model::palette::{PaletteAction, PaletteItem};
 use crate::app::App;
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::{ButtonLook, button, glyph, kbd};
+use crate::view::{ButtonLook, button, glyph, kbd, parts};
 
 fn action_glyph(action: &PaletteAction) -> &'static rune::Icon {
     match action {
@@ -20,6 +20,10 @@ fn action_glyph(action: &PaletteAction) -> &'static rune::Icon {
         PaletteAction::ToggleInspector => &icons::PANEL_RIGHT,
         PaletteAction::OpenSettings => &icons::SETTINGS,
         PaletteAction::Reconnect => &icons::REFRESH,
+        PaletteAction::OpenGit => &icons::GIT_BRANCH,
+        PaletteAction::OpenMcp => &parts::PLUG,
+        PaletteAction::OpenKeybindings => &parts::KEYBOARD,
+        PaletteAction::OpenEnvironments => &parts::LAPTOP,
     }
 }
 
