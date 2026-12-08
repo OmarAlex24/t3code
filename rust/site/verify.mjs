@@ -53,8 +53,10 @@ function expectedParity(data) {
     total: s.id === "migrations" ? s.total : baseline[s.id],
   }));
   if (rows.some((r) => typeof r.ported !== "number" || typeof r.total !== "number")) return null;
-  const ported = rows.reduce((n, r) => n + r.ported, 0);
-  const units = rows.reduce((n, r) => n + r.total, 0);
+  // Flows are verified through their triggers, which rpc/http/mcp/cli already count.
+  const totalled = rows.filter((r) => r.id !== "flows");
+  const ported = totalled.reduce((n, r) => n + r.ported, 0);
+  const units = totalled.reduce((n, r) => n + r.total, 0);
   return { rows, ported, units, overall: ported / units };
 }
 

@@ -278,11 +278,12 @@
     // Zoom so the needle sits in the right half of the loupe.
     const range = [0.05, 0.1, 0.2, 0.5].find((r) => p.overall <= r * 0.75) || 1;
     const summary = p.surfaces
+      .filter((s) => s.inTotal)
       .map((s) => `${s.label} ${int(s.ported)} of ${int(s.total)}`)
       .join(", ");
     return `
       <div class="gauge" role="img" aria-label="${attr(`${pct1(p.overall)} of t3code ported: ${int(p.ported)} of ${int(p.units)} units. ${summary}.`)}">
-        <p class="rule-k"><span>All of t3code · ${int(p.units)} units in ${p.surfaces.length} surfaces</span><span class="legend"><span class="lg-sw" data-status="done"></span>Ported<span class="lg-sw"></span>Not yet</span></p>
+        <p class="rule-k"><span>All of t3code · ${int(p.units)} units in ${p.surfaces.filter((s) => s.inTotal).length} surfaces</span><span class="legend"><span class="lg-sw" data-status="done"></span>Ported<span class="lg-sw"></span>Not yet</span></p>
         ${track(p, 1, "main", range < 1 ? range : null)}
         ${
           range < 1
@@ -387,6 +388,8 @@
   function ledger(model) {
     const p = model.parity;
     const started = p.surfaces.filter((s) => s.ported);
+    const totalled = p.surfaces.filter((s) => s.inTotal);
+    const beside = p.surfaces.filter((s) => !s.inTotal);
     const rest = p.surfaces.filter((s) => !s.ported);
     const card = (
       s,
@@ -398,7 +401,11 @@
     const chip = (s) =>
       `<li class="chip" data-surface="${attr(s.id)}" data-status="${attr(s.status)}"><span>${esc(s.chip || s.label)}</span> <span class="chip-n"><b>${int(s.ported)}</b><span class="of"> / ${int(s.total)}</span></span></li>`;
     const fx = p.complete
-      ? `<p class="formula"><span class="fx-k">Total</span> = (${p.surfaces.map((s) => int(s.ported)).join(" + ")}) ÷ (${p.surfaces.map((s) => int(s.total)).join(" + ")}) = ${int(p.ported)} ÷ ${int(p.units)} = <b data-ledger-total="${attr(pct1(p.overall))}">${esc(pct1(p.overall))}</b></p>`
+      ? `<p class="formula"><span class="fx-k">Total</span> = (${totalled.map((s) => int(s.ported)).join(" + ")}) ÷ (${totalled.map((s) => int(s.total)).join(" + ")}) = ${int(p.ported)} ÷ ${int(p.units)} = <b data-ledger-total="${attr(pct1(p.overall))}">${esc(pct1(p.overall))}</b></p>${
+          beside.length
+            ? `<p class="formula-note dim">Shown beside the total, never added to it: ${beside.map((s) => `${esc(s.label.toLowerCase())} (${int(s.ported)} / ${int(s.total)})`).join(", ")}. Each is verified only through a surface the total already counts.</p>`
+            : ""
+        }`
       : `<p class="formula">The total needs every surface count; one or more is missing.</p>`;
     const criteria = `<ul class="crit">${p.surfaces
       .map(

@@ -200,7 +200,9 @@
       label: "Traced flows",
       short: "Flows",
       baseline: "flows",
-      criterion: "End-to-end flow from everdoc passes against the Rust server.",
+      // A flow is verified through its trigger, which the RPC/HTTP/MCP/CLI surfaces already count.
+      inTotal: false,
+      criterion: "End-to-end flow from everdoc whose trigger passes against the Rust server.",
     },
     {
       id: "processes",
@@ -576,15 +578,21 @@
         status: f === null ? "pending" : f >= 1 ? "done" : f > 0 ? "in_progress" : "pending",
         criterion: str(s.criterion, d.criterion),
         note: str(s.note),
+        inTotal: d.inTotal !== false,
+        share: 0,
+        start: 0,
       };
     });
-    var complete = surfaces.every(function (s) {
+    var totalled = surfaces.filter(function (s) {
+      return s.inTotal;
+    });
+    var complete = totalled.every(function (s) {
       return s.total !== null && s.ported !== null;
     });
-    var units = sum(surfaces, "total");
-    var ported = sum(surfaces, "ported");
+    var units = sum(totalled, "total");
+    var ported = sum(totalled, "ported");
     var start = 0;
-    surfaces.forEach(function (s) {
+    totalled.forEach(function (s) {
       s.share = units ? (s.total || 0) / units : 0;
       s.start = start;
       start += s.share;
