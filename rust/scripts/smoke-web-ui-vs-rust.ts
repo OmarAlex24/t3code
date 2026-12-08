@@ -75,6 +75,12 @@ NodeFS.mkdirSync(shots, { recursive: true });
 
 const t3Home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-web-e2e-home-"));
 const workspace = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-web-e2e-project-"));
+// A real favicon, so the sidebar's project-favicon asset request has an image to serve.
+const FAVICON_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+NodeFS.writeFileSync(NodePath.join(workspace, "favicon.png"), FAVICON_PNG);
 NodeFS.writeFileSync(NodePath.join(workspace, "README.md"), "# web e2e project\n");
 const userData = NodePath.join(t3Home, "userdata");
 NodeFS.mkdirSync(userData, { recursive: true });
@@ -198,8 +204,12 @@ let terminalPrompted = false;
 const sentRequests = new Map<string, string>();
 const httpFailures: string[] = [];
 page.on("pageerror", (error: Error) => pageErrors.push(error.message));
+const assetResponses: { url: string; status: number; type: string }[] = [];
 page.on("response", (response: any) => {
   if (response.status() >= 400) httpFailures.push(`${response.status()} ${response.request().method()} ${response.url()}`);
+  if (response.url().includes("/api/assets/")) {
+    assetResponses.push({ url: response.url(), status: response.status(), type: response.headers()["content-type"] ?? "" });
+  }
 });
 page.on("console", (message: any) => {
   if (message.type() === "error") consoleErrors.push(message.text());
@@ -345,6 +355,13 @@ try {
     }
     return true;
   });
+  const faviconResponses = assetResponses.filter((response) => /-favicon\.png(?:$|\?)/.test(response.url));
+  record(
+    "the sidebar loads the project favicon over assets.createUrl",
+    faviconResponses.some((response) => response.status === 200 && response.type === "image/png") &&
+      ![...unservedInputs].some((input) => input.includes("project-favicon")),
+    `${faviconResponses.map((response) => `${response.status} ${response.type}`).join(", ") || "no favicon request"}; unserved inputs: ${[...unservedInputs].join(", ") || "none"}`,
+  );
   record("no uncaught page errors", pageErrors.length === 0, pageErrors.join(" | ") || "0 page errors");
   record(
     "no broken RPC frames (every failure is an unserved method or input)",

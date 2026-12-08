@@ -446,7 +446,10 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let router = crate::handlers_checkpoints::register(router, ctx);
     let router = crate::handlers_mcp_config::register(router, ctx);
     let router = crate::handlers_attachments::register(router, ctx);
-    crate::handlers_projects_fs::register(router, ctx)
+    let router = crate::handlers_projects_fs::register(router, ctx);
+    let router = crate::handlers_orch_queries::register(router, ctx);
+    let router = crate::handlers_projects_extra::register(router, ctx);
+    crate::handlers_server_diag::register(router, ctx)
 }
 
 /// `orchestration.getArchivedShellSnapshot`.
@@ -563,7 +566,7 @@ async fn shell_stream_plan(
 }
 
 /// The first `orchestration.subscribeShell` item: the active shell snapshot, trimmed as asked.
-async fn subscribe_shell_snapshot(
+pub(crate) async fn subscribe_shell_snapshot(
     ctx: &ServerContext,
     options: ShellSubscriberOptions,
 ) -> Result<Value, RpcFailure> {
@@ -860,7 +863,7 @@ struct ThreadTitlesPayload {
 /// `ProjectCreatePayload`: the shape `ProjectService.toProject`'s caller sends.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectCreatePayload {
+pub(crate) struct ProjectCreatePayload {
     /// The command's id.
     command_id: CommandId,
     /// The id the new project takes.
@@ -886,7 +889,7 @@ struct ProjectCreatePayload {
 /// `ProjectUpdatePayload`, plus the folder edits the list-level mutation applies.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectUpdatePayload {
+pub(crate) struct ProjectUpdatePayload {
     /// The command's id.
     command_id: CommandId,
     /// The project the command edits.
@@ -935,7 +938,7 @@ struct ProjectUpdatePayload {
 /// `ProjectDeletePayload`.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectDeletePayload {
+pub(crate) struct ProjectDeletePayload {
     /// The command's id.
     command_id: CommandId,
     /// The project the command deletes.
@@ -948,7 +951,7 @@ struct ProjectDeletePayload {
 /// `ProjectMutation`: the three project commands as the contracts' union shapes them.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(tag = "type")]
-enum ProjectMutationPayload {
+pub(crate) enum ProjectMutationPayload {
     /// `project.create`.
     #[serde(rename = "project.create")]
     Create(Box<ProjectCreatePayload>),
@@ -1552,7 +1555,7 @@ pub(crate) fn sink_write_failure(error: &EventSinkError) -> SqliteError {
 
 /// `ws.ts`'s `projects.mutate`: plan the project command, commit it through the sink, and answer
 /// with the project the projection now holds.
-async fn mutate_project(
+pub(crate) async fn mutate_project(
     ctx: &ServerContext,
     mutation: &ProjectMutationPayload,
 ) -> Result<Value, RpcFailure> {
@@ -2025,6 +2028,7 @@ mod tests {
             router.methods(),
             vec![
                 "assets.createUrl",
+                "assets.persistChatAttachments",
                 "attachments.createUploadUrl",
                 "attachments.delete",
                 "filesystem.browse",
@@ -2032,14 +2036,27 @@ mod tests {
                 "mcpGateway.serverIcons",
                 "mcpGateway.servers",
                 "orchestration.dispatchCommand",
+                "orchestration.forceStopThread",
                 "orchestration.getArchivedShellSnapshot",
                 "orchestration.getFullThreadDiff",
+                "orchestration.getNativeChildWork",
+                "orchestration.getOlderSettledThreads",
+                "orchestration.getThreadFamily",
+                "orchestration.getThreadLinkMetadata",
                 "orchestration.getThreadProjection",
                 "orchestration.getThreadTitles",
                 "orchestration.getTurnDiff",
+                "orchestration.getTurnItem",
+                "orchestration.getWorktreeThreadIds",
                 "orchestration.launchThread",
+                "orchestration.searchThread",
+                "orchestration.searchThreads",
+                "orchestration.subscribeCommandOutput",
                 "orchestration.subscribeShell",
                 "orchestration.subscribeThread",
+                "projects.createFromThread",
+                "projects.createNew",
+                "projects.ensureScratch",
                 "projects.listEntries",
                 "projects.listIgnoredFiles",
                 "projects.mutate",
@@ -2047,14 +2064,25 @@ mod tests {
                 "projects.searchContents",
                 "projects.searchEntries",
                 "projects.writeFile",
+                "server.checkOtlpEndpoint",
                 "server.getConfig",
+                "server.getDatabaseStorage",
                 "server.getHostResources",
+                "server.getProcessDiagnostics",
+                "server.getProcessResourceHistory",
+                "server.getProviderRuntimeModeLimits",
+                "server.getResourceTelemetryHistory",
                 "server.getSettings",
+                "server.getStorageCleanupReport",
+                "server.getTraceDiagnostics",
+                "server.getUsageSummary",
                 "server.listTextGeneratorModels",
                 "server.probe",
+                "server.reclaimDatabaseSpace",
                 "server.refreshProviders",
                 "server.removeKeybinding",
                 "server.reportClientActivity",
+                "server.runStorageCleanup",
                 "server.updateProvider",
                 "server.updateSettings",
                 "server.upsertKeybinding",

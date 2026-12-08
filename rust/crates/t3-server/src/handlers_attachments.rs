@@ -6,7 +6,8 @@
 //! read URL for an `attachment` resource, and `GET /api/assets/…` serves it. The signed URL is the
 //! credential, as in TS: only an authenticated session with the method's scope can mint one, and
 //! an image tag can't carry a bearer token. Not ported: byte ranges, image dimensions, MCP app
-//! documents, document text extraction, and every other `assets.createUrl` resource.
+//! documents, document text extraction, and every other `assets.createUrl` resource except
+//! `project-favicon`.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -107,7 +108,12 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
         })
         .typed_unary(ASSETS_CREATE_URL, move |_context, input: AssetUrlInput| {
             let ctx = Arc::clone(&asset_ctx);
-            async move { blocking(move || create_asset_url(&ctx, &input.resource)).await }
+            async move {
+                if let AssetResource::ProjectFavicon { cwd, .. } = &input.resource {
+                    return create_project_favicon_url(&ctx, &input.resource, cwd.as_str()).await;
+                }
+                blocking(move || create_asset_url(&ctx, &input.resource)).await
+            }
         })
 }
 
@@ -687,6 +693,285 @@ fn create_asset_url(ctx: &ServerContext, resource: &AssetResource) -> Result<Val
     }))
 }
 
+// ── Project favicons ─────────────────────────────────────────────────
+
+/// TS `PROJECT_FAVICON_TOKEN_BUCKET_MS`: favicon URLs stay stable for a bucket so lists cache them.
+const PROJECT_FAVICON_TOKEN_BUCKET_MS: i64 = 30 * 60 * 1000;
+/// TS `PROJECT_FAVICON_FALLBACK_MARKER`.
+const PROJECT_FAVICON_FALLBACK_MARKER: &str = "project-favicon-missing";
+/// TS `FAVICON_CANDIDATES` then `FALLBACK_FAVICON_CANDIDATES`. Not ported: icons declared in
+/// source files and `.icns` bundles, which need a parser to serve.
+const PROJECT_FAVICON_CANDIDATES: [&str; 22] = [
+    "favicon.svg",
+    "favicon.ico",
+    "favicon.png",
+    "public/favicon.svg",
+    "public/favicon.ico",
+    "public/favicon.png",
+    "app/favicon.ico",
+    "app/favicon.png",
+    "app/icon.svg",
+    "app/icon.png",
+    "app/icon.ico",
+    "src/favicon.ico",
+    "src/favicon.svg",
+    "src/app/favicon.ico",
+    "src/app/icon.svg",
+    "src/app/icon.png",
+    "assets/icon.svg",
+    "assets/icon.png",
+    "assets/logo.svg",
+    "assets/logo.png",
+    ".idea/icon.svg",
+    "web/favicon.png",
+];
+
+/// The image type a favicon is served as; anything else is never served.
+fn project_favicon_mime_type(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "gif" => "image/gif",
+        "ico" => "image/x-icon",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "jpeg" | "jpg" => "image/jpeg",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "tif" | "tiff" => "image/tiff",
+        "webp" => "image/webp",
+        _ => return None,
+    })
+}
+
+/// A favicon file this server may sign or serve: an allowlisted image type, a regular file (not
+/// a symlink target outside the root: callers pass canonical paths) and within the size cap.
+fn is_servable_favicon(path: &Path) -> bool {
+    project_favicon_mime_type(path).is_some()
+        && std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_IMAGE_BYTES)
+}
+
+/// The canonical file `relative` names inside the canonical `root`, if it stays inside it.
+fn confined_workspace_file(root: &Path, relative: &str) -> Option<PathBuf> {
+    if relative.contains('\0') || Path::new(relative).is_absolute() {
+        return None;
+    }
+    let canonical = std::fs::canonicalize(root.join(relative)).ok()?;
+    canonical.starts_with(root).then_some(canonical)
+}
+
+/// Where a project's favicon was found.
+enum FoundFavicon {
+    /// Inside the workspace: the path relative to it and its canonical file.
+    Workspace(String, PathBuf),
+    /// TS `project-favicon-external`: an absolute override outside the workspace.
+    External(PathBuf),
+}
+
+/// TS `ProjectFaviconResolver.resolvePath`: the project's override first, then the well-known
+/// candidates. `Err(())` is TS `AssetPreviewTypeValidationError`: the override is not an image.
+fn resolve_project_favicon(
+    root: &Path,
+    favicon_override: Option<&str>,
+) -> Result<Option<FoundFavicon>, ()> {
+    if let Some(path) = favicon_override.filter(|path| !path.contains('\0')) {
+        if Path::new(path).is_absolute() {
+            let canonical = std::fs::canonicalize(path).ok();
+            if let Some(canonical) = canonical.filter(|canonical| canonical == Path::new(path))
+                && !canonical.starts_with(root)
+            {
+                return if is_servable_favicon(&canonical) {
+                    Ok(Some(FoundFavicon::External(canonical)))
+                } else {
+                    Err(())
+                };
+            }
+        }
+        let relative = Path::new(path)
+            .strip_prefix(root)
+            .ok()
+            .and_then(Path::to_str)
+            .unwrap_or(path);
+        if let Some(canonical) = confined_workspace_file(root, relative) {
+            if !is_servable_favicon(&canonical) {
+                return Err(());
+            }
+            return Ok(Some(FoundFavicon::Workspace(
+                relative.to_owned(),
+                canonical,
+            )));
+        }
+    }
+    Ok(PROJECT_FAVICON_CANDIDATES.iter().find_map(|candidate| {
+        confined_workspace_file(root, candidate)
+            .filter(|canonical| is_servable_favicon(canonical))
+            .map(|canonical| FoundFavicon::Workspace((*candidate).to_owned(), canonical))
+    }))
+}
+
+/// TS `assets.createUrl` for a `project-favicon` resource: the active project owning `cwd`, then
+/// a URL signed for its favicon (or for the fallback marker when it has none).
+async fn create_project_favicon_url(
+    ctx: &Arc<ServerContext>,
+    resource: &AssetResource,
+    cwd: &str,
+) -> Result<Value, RpcFailure> {
+    let resource_value = serde_json::to_value(resource).unwrap_or(Value::Null);
+    let fail = |tag: &str| RpcFailure::Fail(json!({ "_tag": tag, "resource": resource_value }));
+    let root = cwd.to_owned();
+    let project = ctx
+        .pool
+        .read(move |conn| t3_sqlite::queries::projects::query_active_project(conn, &root))
+        .await
+        .map_err(|_| fail("AssetWorkspaceContextResolutionError"))?
+        .ok_or_else(|| fail("AssetWorkspaceContextNotFoundError"))?;
+    let favicon_override = project
+        .get("faviconPath")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let ctx = Arc::clone(ctx);
+    let cwd = cwd.to_owned();
+    blocking(move || {
+        let fail = |tag: &str| RpcFailure::Fail(json!({ "_tag": tag, "resource": resource_value }));
+        let root = std::fs::canonicalize(&cwd)
+            .map_err(|_| fail("AssetWorkspaceRootNormalizationError"))?;
+        let found = resolve_project_favicon(&root, favicon_override.as_deref())
+            .map_err(|()| fail("AssetPreviewTypeValidationError"))?;
+        let now = crate::http::now_ms();
+        let expires_at =
+            (now / PROJECT_FAVICON_TOKEN_BUCKET_MS + 2) * PROJECT_FAVICON_TOKEN_BUCKET_MS;
+        let root_text = root.to_string_lossy();
+        let (claims, file) = match &found {
+            Some(FoundFavicon::External(path)) => (
+                json!({
+                    "version": 1,
+                    "kind": "project-favicon-external",
+                    "filePath": path.to_string_lossy(),
+                    "expiresAt": expires_at,
+                }),
+                Some(path),
+            ),
+            Some(FoundFavicon::Workspace(relative, canonical)) => (
+                json!({
+                    "version": 1,
+                    "kind": "project-favicon",
+                    "workspaceRoot": root_text,
+                    "relativePath": relative,
+                    "expiresAt": expires_at,
+                }),
+                Some(canonical),
+            ),
+            None => (
+                json!({
+                    "version": 1,
+                    "kind": "project-favicon",
+                    "workspaceRoot": root_text,
+                    "relativePath": Value::Null,
+                    "expiresAt": expires_at,
+                }),
+                None,
+            ),
+        };
+        let file_name = match file {
+            Some(path) => {
+                let bytes =
+                    std::fs::read(path).map_err(|_| fail("AssetProjectFaviconInspectionError"))?;
+                let revision = hex::encode(Sha256::digest(&bytes));
+                let base = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                format!("v{revision}-{base}")
+            }
+            None => PROJECT_FAVICON_FALLBACK_MARKER.to_owned(),
+        };
+        let token = sign_claims(&ctx, &claims).map_err(|error| {
+            signing_failure(&error, "AssetSigningKeyLoadError", Some(&resource_value))
+        })?;
+        Ok(json!({
+            "relativeUrl": format!(
+                "{ASSET_ROUTE_PREFIX}/{token}/{}",
+                encode_uri_component(&file_name)
+            ),
+            "expiresAt": expires_at,
+        }))
+    })
+    .await
+}
+
+/// The canonical favicon file a verified favicon token names, re-checked at request time: a link
+/// can be repointed after the URL was issued.
+fn favicon_token_path(claims: &Value) -> Option<PathBuf> {
+    match claims.get("kind").and_then(Value::as_str)? {
+        "project-favicon" => {
+            let root = Path::new(claims.get("workspaceRoot")?.as_str()?);
+            let relative = claims.get("relativePath")?.as_str()?;
+            let canonical_root = std::fs::canonicalize(root).ok()?;
+            (canonical_root == root).then_some(())?;
+            confined_workspace_file(root, relative)
+        }
+        "project-favicon-external" => {
+            let path = Path::new(claims.get("filePath")?.as_str()?);
+            let canonical = std::fs::canonicalize(path).ok()?;
+            (canonical == path).then_some(canonical)
+        }
+        _ => None,
+    }
+}
+
+/// `GET /api/assets/…` for a favicon token; `None` when the token is not a favicon token.
+async fn serve_project_favicon(key: &[u8; SIGNING_KEY_BYTES], token: &str) -> Option<Response> {
+    let claims = verify_token(key, token, "project-favicon")
+        .or_else(|| verify_token(key, token, "project-favicon-external"))?;
+    let not_found = || text_response(StatusCode::NOT_FOUND, "Not Found");
+    let path = tokio::task::spawn_blocking(move || favicon_token_path(&claims))
+        .await
+        .ok()
+        .flatten();
+    let Some((path, mime_type)) =
+        path.and_then(|path| project_favicon_mime_type(&path).map(|mime| (path, mime)))
+    else {
+        return Some(not_found());
+    };
+    let opened = tokio::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits() | nix::fcntl::OFlag::O_NONBLOCK.bits())
+        .open(&path)
+        .await;
+    let Ok(file) = opened else {
+        return Some(not_found());
+    };
+    let Ok(metadata) = file.metadata().await else {
+        return Some(not_found());
+    };
+    if !metadata.is_file() || metadata.len() > MAX_IMAGE_BYTES {
+        return Some(not_found());
+    }
+    let mut bytes = Vec::new();
+    {
+        use tokio::io::AsyncReadExt as _;
+        if file
+            .take(MAX_IMAGE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .await
+            .is_err()
+        {
+            return Some(not_found());
+        }
+    }
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime_type));
+    insert_valid_header(&mut headers, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    insert_valid_header(&mut headers, header::CACHE_CONTROL, "private, max-age=3600");
+    insert_valid_header(
+        &mut headers,
+        header::CONTENT_SECURITY_POLICY,
+        SVG_CONTENT_SECURITY_POLICY,
+    );
+    Some((StatusCode::OK, headers, Body::from(bytes)).into_response())
+}
+
 // ── HTTP ─────────────────────────────────────────────────────────────
 
 fn text_response(status: StatusCode, text: &str) -> Response {
@@ -951,6 +1236,9 @@ async fn serve_asset(
             "Failed to load the asset signing key.",
         );
     };
+    if let Some(response) = serve_project_favicon(&key, &token).await {
+        return response;
+    }
     let Some(claims) = verify_token(&key, &token, "attachment") else {
         return text_response(StatusCode::NOT_FOUND, "Not Found");
     };
