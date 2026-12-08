@@ -8,7 +8,8 @@ use crate::app::App;
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::diff::diff_block;
-use crate::view::glyph;
+use crate::view::workspace::pointer;
+use crate::view::{glyph, mod_key};
 
 fn field(label: &str, value: El, palette: &Palette) -> El {
     row()
@@ -48,6 +49,7 @@ fn file_row(file: &InspectorFile, palette: &Palette) -> El {
         .key(format!("inspector/file/{}", file.path))
         .role("button")
         .label(file.path.clone())
+        .help(file.path.clone())
         .expanded(file.selected)
         .w_full()
         .h(28.0)
@@ -55,9 +57,26 @@ fn file_row(file: &InspectorFile, palette: &Palette) -> El {
         .gap(8.0)
         .center_y()
         .radius(6.0)
-        .hover(palette.row_hover)
+        .hover_group()
+        .hover_fill(if file.selected {
+            palette.accent
+        } else {
+            palette.row_hover
+        })
+        .press_fill(palette.row_active)
         .on_press(move |app: &mut App| app.select_inspector_file(&path))
-        .child(glyph(&icons::FILE_DIFF, 14.0, palette.muted))
+        .child(
+            glyph(
+                &icons::FILE_DIFF,
+                14.0,
+                if file.selected {
+                    palette.foreground
+                } else {
+                    palette.muted
+                },
+            )
+            .group_color(palette.foreground),
+        )
         .child(
             row()
                 .grow(1.0)
@@ -72,6 +91,7 @@ fn file_row(file: &InspectorFile, palette: &Palette) -> El {
                     text(folder)
                         .font(type_::SMALL)
                         .color(palette.secondary)
+                        .group_color(palette.muted)
                         .ml(6.0)
                         .truncate_head()
                         .shrink(),
@@ -92,7 +112,7 @@ fn file_row(file: &InspectorFile, palette: &Palette) -> El {
     if file.selected {
         item = item.fill(palette.accent);
     }
-    item
+    pointer(item)
 }
 
 fn muted_count(text_value: String, count: u64, ink: rune::Color, palette: &Palette) -> El {
@@ -116,6 +136,8 @@ fn checkout(model: &InspectorModel, palette: &Palette) -> El {
             .font(type_::MONO_SMALL)
             .color(palette.foreground)
             .truncate_head()
+            .selectable(true)
+            .cursor(rune::Cursor::Text)
             .shrink(),
             palette,
         ))
@@ -232,17 +254,24 @@ fn header(palette: &Palette) -> El {
                 .color(palette.foreground)
                 .grow(1.0),
         )
-        .child(
+        .child(pointer(
             el().key("inspector/close")
                 .role("button")
                 .label("Close details")
+                .help(format!("Close details ({})", mod_key("I")))
                 .size(28.0, 28.0)
                 .radius(metrics::RADIUS_MD)
                 .center()
-                .hover(palette.accent)
+                .hover_group()
+                .hover_fill(palette.accent)
+                .press_fill(palette.accent)
+                .press_scale(0.97)
                 .on_press(App::toggle_inspector)
-                .child(glyph(&icons::X, 16.0, palette.foreground.alpha(0.8))),
-        )
+                .child(
+                    glyph(&icons::X, 16.0, palette.foreground.alpha(0.8))
+                        .group_color(palette.foreground),
+                ),
+        ))
 }
 
 /// The panel, at the right of the workspace.

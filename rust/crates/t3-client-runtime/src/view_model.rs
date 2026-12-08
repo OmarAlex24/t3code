@@ -20,6 +20,7 @@ pub mod diff;
 pub mod keybindings;
 pub mod palette;
 pub mod requests;
+mod sidebar;
 
 use diff::{DiffModel, parse_unified_diff, replacement_diff};
 use requests::{ApprovalCard, UserInputCard};
@@ -52,6 +53,11 @@ pub struct UiState {
     pub terminal_id: String,
     /// Whether the sidebar's Settled section is expanded.
     pub settled_open: bool,
+    /// Whether the sidebar's Working section is expanded.
+    pub working_open: bool,
+    /// Whether this device turned the Working section off (`sidebarWorkingShelfEnabled`), so
+    /// working threads stay in the inbox.
+    pub working_shelf_off: bool,
     /// Whether the sidebar's Archived section is expanded.
     pub archived_open: bool,
     /// Whether the thread details panel is open.
@@ -281,16 +287,33 @@ pub struct SidebarRow {
     pub meta: String,
     /// Whether this is the open thread.
     pub selected: bool,
+    /// Whether the thread is pinned to the top of the list.
+    pub is_pinned: bool,
+    /// Whether the agent waits on the user: an approval or a question (its own or a subagent's),
+    /// or a failure. Such a thread stays in the inbox rather than folding into Working.
+    pub needs_attention: bool,
+    /// The driver of the provider running the thread (`codex`, `claudeAgent`, ...), when the
+    /// server lists that provider.
+    pub provider_kind: Option<String>,
 }
 
-/// The sidebar.
+/// The sidebar, in the web client's sections (`partitionThreadList`): Pinned, the inbox,
+/// Working, Settled. Snoozing is not modelled yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SidebarModel {
-    /// Active, unsettled root threads, most recently updated first.
+    /// Every unsettled root thread in list order: pinned, the inbox, then all of Working.
     pub rows: Vec<SidebarRow>,
+    /// Pinned threads, in the user's order.
+    pub pinned: Vec<SidebarRow>,
+    /// Threads neither pinned, settled nor working, the most recently returned first.
+    pub inbox: Vec<SidebarRow>,
+    /// Threads an agent is working on without waiting on the user.
+    pub working_count: usize,
+    /// The working rows while the section is expanded; folded, only the open thread.
+    pub working: Vec<SidebarRow>,
     /// Settled threads.
     pub settled_count: usize,
-    /// The settled rows, while the section is expanded.
+    /// The settled rows while the section is expanded; folded, only the open thread.
     pub settled: Vec<SidebarRow>,
     /// Archived threads.
     pub archived_count: usize,
@@ -448,28 +471,6 @@ pub struct ConversationModel {
     pub worktree: bool,
 }
 
-/// One model the picker offers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModelOption {
-    /// The selection it makes.
-    pub selection: ModelSelection,
-    /// The display name.
-    pub name: String,
-    /// Whether it is the effective model.
-    pub selected: bool,
-}
-
-/// One provider of the model picker.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModelGroup {
-    /// The provider's display name.
-    pub label: String,
-    /// `ready`, `warning`, ...
-    pub status: String,
-    /// Its models.
-    pub models: Vec<ModelOption>,
-}
-
 /// The composer dock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComposerModel {
@@ -477,10 +478,8 @@ pub struct ComposerModel {
     pub placeholder: String,
     /// The model chip.
     pub model_label: String,
-    /// The model the next message runs on.
+    /// The model and options the next message runs on.
     pub model: Option<ModelSelection>,
-    /// The picker's providers and models.
-    pub model_groups: Vec<ModelGroup>,
     /// The open thread's runtime mode.
     pub runtime_mode: RuntimeMode,
     /// Whether sending is possible (live and a thread is open).
@@ -678,91 +677,6 @@ fn project_title(store: &ClientStore, project_id: &str) -> String {
         || "No project".to_owned(),
         |project| project.title.as_str().to_owned(),
     )
-}
-
-fn sidebar_row(
-    store: &ClientStore,
-    ui: &UiState,
-    thread: &OrchestrationV2ThreadShell,
-    now_ms: i64,
-) -> SidebarRow {
-    let thread_id = thread.id.to_string();
-    let project = project_title(store, thread.project_id.as_str());
-    let status = row_status(thread);
-    SidebarRow {
-        selected: ui.selected_thread.as_deref() == Some(thread_id.as_str()),
-        badge: ProjectBadge::for_name(&project),
-        project_title: project,
-        title: if thread.title.trim().is_empty() {
-            "New thread".to_owned()
-        } else {
-            thread.title.clone()
-        },
-        branch: thread.branch.as_ref().map(ToString::to_string),
-        meta: status_meta(status, thread.updated_at.epoch_millis(), now_ms),
-        status,
-        thread_id,
-    }
-}
-
-fn recent_rows<'a>(
-    store: &ClientStore,
-    ui: &UiState,
-    threads: impl Iterator<Item = &'a OrchestrationV2ThreadShell>,
-    now_ms: i64,
-) -> Vec<SidebarRow> {
-    let mut threads: Vec<&OrchestrationV2ThreadShell> = threads.collect();
-    threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at.epoch_millis()));
-    threads
-        .into_iter()
-        .map(|thread| sidebar_row(store, ui, thread, now_ms))
-        .collect()
-}
-
-fn sidebar(store: &ClientStore, ui: &UiState, now_ms: i64) -> SidebarModel {
-    let roots = || {
-        store
-            .threads()
-            .iter()
-            .filter(|thread| !is_subagent(thread) && thread.deleted_at.is_none())
-    };
-    let settled_count = roots().filter(|thread| thread.settled_at.is_some()).count();
-    let rows = recent_rows(
-        store,
-        ui,
-        roots().filter(|thread| thread.settled_at.is_none()),
-        now_ms,
-    );
-    let settled = if ui.settled_open {
-        recent_rows(
-            store,
-            ui,
-            roots().filter(|thread| thread.settled_at.is_some()),
-            now_ms,
-        )
-    } else {
-        Vec::new()
-    };
-    let archived_threads = store.archived_threads().filter(|_| ui.archived_open);
-    let archived = archived_threads.map_or_else(Vec::new, |threads| {
-        recent_rows(
-            store,
-            ui,
-            threads
-                .iter()
-                .filter(|thread| !is_subagent(thread) && thread.deleted_at.is_none()),
-            now_ms,
-        )
-    });
-    SidebarModel {
-        rows,
-        settled_count,
-        settled,
-        archived_count: store.archived_count(),
-        archived_loading: ui.archived_open && store.archived_threads().is_none(),
-        archived,
-        has_projects: !store.projects().is_empty(),
-    }
 }
 
 fn text_of(item: &Value, keys: &[&str]) -> Option<String> {
@@ -993,13 +907,9 @@ fn effective_model(
     thread: Option<&OrchestrationV2ThreadShell>,
     ui: &UiState,
 ) -> Option<ModelSelection> {
-    ui.model_choice.clone().or_else(|| {
-        let selection = &thread?.model_selection;
-        Some(ModelSelection {
-            instance_id: selection.get("instanceId")?.as_str()?.to_owned(),
-            model: selection.get("model")?.as_str()?.to_owned(),
-        })
-    })
+    ui.model_choice
+        .clone()
+        .or_else(|| ModelSelection::from_wire(&thread?.model_selection))
 }
 
 fn model_name(providers: &[ProviderSummary], selection: &ModelSelection) -> String {
@@ -1033,48 +943,6 @@ fn model_label(providers: &[ProviderSummary], model: Option<&ModelSelection>) ->
         (None, false) => model_name(providers, model),
         (None, true) => "Model".to_owned(),
     }
-}
-
-/// The picker: every enabled provider with its models; one that lists none offers the model in
-/// use, so the current choice is always visible.
-fn model_groups(
-    providers: &[ProviderSummary],
-    current: Option<&ModelSelection>,
-) -> Vec<ModelGroup> {
-    providers
-        .iter()
-        .filter(|provider| provider.enabled)
-        .map(|provider| {
-            let mut models: Vec<ModelOption> = provider
-                .models
-                .iter()
-                .map(|model| ModelSelection {
-                    instance_id: provider.instance_id.clone(),
-                    model: model.slug.clone(),
-                })
-                .map(|selection| ModelOption {
-                    name: model_name(providers, &selection),
-                    selected: current == Some(&selection),
-                    selection,
-                })
-                .collect();
-            if let Some(current) = current
-                && current.instance_id == provider.instance_id
-                && !models.iter().any(|option| option.selected)
-            {
-                models.push(ModelOption {
-                    selection: current.clone(),
-                    name: model_name(providers, current),
-                    selected: true,
-                });
-            }
-            ModelGroup {
-                label: provider.short_name().to_owned(),
-                status: provider.status.clone(),
-                models,
-            }
-        })
-        .collect()
 }
 
 fn providers_of(store: &ClientStore) -> Vec<ProviderSummary> {
@@ -1278,11 +1146,10 @@ impl AppViewModel {
                 |config| config.environment.label.as_str().to_owned(),
             ),
             connection: store.connection(),
-            sidebar: sidebar(store, ui, now_ms),
+            sidebar: sidebar::sidebar(store, ui, &providers, now_ms),
             composer: ComposerModel {
                 placeholder: COMPOSER_PLACEHOLDER.to_owned(),
                 model_label: model_label(&providers, model.as_ref()),
-                model_groups: model_groups(&providers, model.as_ref()),
                 model,
                 runtime_mode: selected
                     .and_then(|thread| {

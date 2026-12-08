@@ -1,93 +1,21 @@
 //! Pieces the standalone panels (git, MCP, keybindings, environments) share: the [`Bind`] that
 //! connects a panel to whatever state hosts it, and the pills, banners and fields they draw.
 
-use rune::{Align, Color, El, Icon, Shadow, TextEdit, col, el, row, text};
+use rune::{
+    Align, Anim, Color, Current, Cursor, Curve, Easing, El, HasPopup, Icon, Shadow, Spring,
+    TextEdit, col, el, row, text,
+};
 use rune_kit::TextInput;
 
 use crate::icons;
+use crate::theme::mix_srgb;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::{ButtonLook, button, button_chrome, glyph};
 
-macro_rules! lucide {
-    ($name:ident, $id:literal, $body:literal) => {
-        #[doc = concat!("Lucide `", $id, "`.")]
-        pub static $name: Icon = Icon {
-            name: concat!("t3-", $id),
-            view: 24.0,
-            body: concat!(
-                r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">"#,
-                $body,
-                "</g>"
-            ),
-        };
-    };
-}
-
-lucide!(
-    ARROW_DOWN,
-    "arrow-down",
-    r#"<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>"#
-);
-lucide!(
-    GIT_PULL_REQUEST,
-    "git-pull-request",
-    r#"<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/>"#
-);
-lucide!(
-    GIT_COMMIT,
-    "git-commit-horizontal",
-    r#"<circle cx="12" cy="12" r="3"/><path d="M3 12h6"/><path d="M15 12h6"/>"#
-);
-lucide!(
-    SERVER,
-    "server",
-    r#"<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>"#
-);
-lucide!(
-    PLUG,
-    "plug",
-    r#"<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>"#
-);
-lucide!(
-    KEYBOARD,
-    "keyboard",
-    r#"<path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>"#
-);
-lucide!(
-    LINK,
-    "link",
-    r#"<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>"#
-);
-lucide!(
-    LAPTOP,
-    "laptop",
-    r#"<path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/>"#
-);
-lucide!(
-    TRIANGLE_ALERT,
-    "triangle-alert",
-    r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>"#
-);
-lucide!(
-    LOCK,
-    "lock",
-    r#"<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>"#
-);
-lucide!(
-    SUN,
-    "sun",
-    r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>"#
-);
-lucide!(
-    MOON,
-    "moon",
-    r#"<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>"#
-);
-lucide!(
-    GLOBE,
-    "globe",
-    r#"<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>"#
-);
+pub use crate::icons::{
+    ARROW_DOWN, GIT_COMMIT, GIT_PULL_REQUEST, GLOBE, KEYBOARD, LAPTOP, LINK, LOCK, MOON, PLUG,
+    SERVER, SUN, TRIANGLE_ALERT,
+};
 
 /// How a panel reaches the state that hosts it: where its model lives, and where its actions go.
 ///
@@ -130,16 +58,20 @@ impl<S: 'static, M: 'static, A: Clone + 'static> Bind<S, M, A> {
     }
 }
 
-/// `control` pressing `press` when `enabled`, dimmed and out of reach otherwise.
+/// `control` pressing `press` under the pointing hand when `enabled`; dimmed, out of reach and
+/// under `not-allowed` otherwise (`aria-disabled:cursor-not-allowed aria-disabled:opacity-64`).
 pub fn when_enabled<S: 'static>(
     control: El,
     enabled: bool,
     press: impl Fn(&mut S) + 'static,
 ) -> El {
     if enabled {
-        control.on_press(press)
+        control.on_press(press).cursor(Cursor::Pointer)
     } else {
-        control.disabled(true).opacity(0.64)
+        control
+            .disabled(true)
+            .opacity(0.64)
+            .cursor(Cursor::NotAllowed)
     }
 }
 
@@ -166,7 +98,6 @@ pub fn glyph_button(key: &str, label: &str, glyph_icon: &'static Icon, palette: 
         .gap(6.0)
         .center_y()
         .radius(metrics::CONTROL_RADIUS)
-        .press_scale(0.97)
         .child(glyph(glyph_icon, 14.0, palette.icon_muted))
         .child(
             text(label.to_owned())
@@ -174,6 +105,141 @@ pub fn glyph_button(key: &str, label: &str, glyph_icon: &'static Icon, palette: 
                 .color(palette.foreground),
         );
     button_chrome(control, ButtonLook::Outline, palette)
+}
+
+/// `ui/switch.tsx`'s pill for a `thumb`-point thumb (`--thumb-size` less 2): the action colour
+/// when on and the `--input` track when off, the thumb sliding across in 150 ms as the track
+/// recolours over 200 ms.
+fn switch_track(key: &str, checked: bool, thumb: f32, palette: &Palette) -> El {
+    let knob = el()
+        .key(format!("{key}/thumb"))
+        .size(thumb, thumb)
+        .radius(thumb / 2.0)
+        .ml(if checked { thumb - 2.0 } else { 0.0 })
+        .fill(if palette.dark && !checked {
+            palette.muted
+        } else {
+            palette.background
+        })
+        .shadow(1.0, 2.0, Color::BLACK.alpha(0.05))
+        .motion(Spring::NONE)
+        .frame_motion(Curve::tween(0.15, Easing::EASE));
+    row()
+        .key(key.to_owned())
+        .size(thumb * 2.0 + 2.0, thumb + 4.0)
+        .padding(2.0)
+        .radius(thumb / 2.0 + 2.0)
+        .center_y()
+        .fill(if checked {
+            palette.primary
+        } else {
+            palette.input
+        })
+        .motion(Spring::new(0.2, 0.0))
+        .child(knob)
+}
+
+/// `ui/switch.tsx` at desktop size: a 30×18 pill with a 14-point thumb. `label` is what
+/// assistive tech reads; the caller attaches the press.
+pub fn toggle_switch(key: &str, label: &str, checked: bool, palette: &Palette) -> El {
+    switch_track(key, checked, 14.0, palette)
+        .role("switch")
+        .label(label.to_owned())
+        .checked(checked)
+}
+
+/// `ui/switch.tsx` at `size="sm"` on desktop: a 26×16 pill with a 12-point thumb, drawn inside a
+/// row that is itself the switch (so it takes no role of its own).
+pub fn small_switch(key: &str, checked: bool, palette: &Palette) -> El {
+    switch_track(key, checked, 12.0, palette)
+}
+
+/// `ui/select.tsx`'s trigger as Settings uses it (`size="sm"`): 28 points tall, `rounded-lg`,
+/// the `--input` hairline around the canvas (the input at 32% on dark), the picked `value`
+/// and a 14-point chevron in the muted icon ink. `label` names the setting; the caller
+/// attaches the press that opens the list.
+pub fn select_trigger(key: &str, label: &str, value: &str, palette: &Palette) -> El {
+    row()
+        .key(key.to_owned())
+        .role("combobox")
+        .has_popup(HasPopup::Listbox)
+        .label(label.to_owned())
+        .min_h(metrics::CONTROL_HEIGHT_SM)
+        .min_w(144.0)
+        .pl(10.0)
+        .pr(6.0)
+        .gap(6.0)
+        .center_y()
+        .radius(metrics::RADIUS_MD)
+        .fill(if palette.dark {
+            fade(palette.input, 0.32)
+        } else {
+            palette.background
+        })
+        .border(1.0, palette.input)
+        .shadow(1.0, 2.0, Color::BLACK.alpha(0.05))
+        .child(
+            text(value.to_owned())
+                .font(type_::BODY)
+                .color(palette.foreground)
+                .truncate()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(glyph(
+            &icons::CHEVRON_DOWN,
+            14.0,
+            fade(palette.icon_muted, 0.7),
+        ))
+}
+
+/// A Settings navigation row (`SettingsSidebarNav`'s `SidebarMenuButton`): 32 points, the
+/// sidebar's muted ink at 80% with its icon a step quieter, both turning to the sidebar ink
+/// over the row-hover fill; the open section sits on the selected-row fill in that ink.
+pub fn settings_nav_item(
+    key: &str,
+    glyph_icon: &'static Icon,
+    label: &str,
+    active: bool,
+    palette: &Palette,
+) -> El {
+    let (ink, icon_ink) = if active {
+        (palette.sidebar_foreground, palette.sidebar_foreground)
+    } else {
+        (
+            fade(palette.sidebar_muted, 0.8),
+            mix_srgb(palette.sidebar, palette.sidebar_muted, 0.85),
+        )
+    };
+    let item = row()
+        .key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .w_full()
+        .h(32.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(metrics::CONTROL_RADIUS)
+        .hover_group_pointer()
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .press_fill(palette.row_active)
+        .press_motion(Anim::INSTANT, Anim::INSTANT)
+        .child(glyph(glyph_icon, 16.0, icon_ink).group_color(palette.sidebar_foreground))
+        .child(
+            text(label.to_owned())
+                .font(type_::BODY_MEDIUM)
+                .color(ink)
+                .group_color(palette.sidebar_foreground)
+                .truncate()
+                .min_w(0.0),
+        );
+    if active {
+        item.current(Current::Page).fill(palette.row_selected)
+    } else {
+        item.hover_fill(palette.row_hover)
+    }
 }
 
 /// A badge (`ui/badge.tsx`, a tone variant): `ink` on its own tint, `rounded-sm`.

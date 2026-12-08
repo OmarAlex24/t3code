@@ -1,0 +1,686 @@
+//! Settings → Appearance (`AppearanceSettingsPanel`): this window's light, dark or the system's
+//! as miniature windows, the theme library (the built-in themes and those the server publishes),
+//! then the interface's contrast, widths and type sizes, all kept on this device.
+
+use rune::{Color, Cursor, El, Icon, Shadow, col, el, row, text};
+use rune_kit::Slider;
+use serde_json::json;
+
+use super::controls::{
+    Control, DESCRIPTION, Setting, grouped, highlighted, mono_chip, page, row_reset, rows, section,
+};
+use super::state::Scope;
+use crate::app::{App, ThemeChoice};
+use crate::theme::{
+    EnvironmentTheme, Palette, ThemePreset, metrics, mix_srgb, resolve, srgb, type_,
+};
+use crate::view::glyph;
+use crate::view::parts::{MOON, SUN};
+
+/// The gap between the mode tiles.
+const TILE_GAP: f32 = 12.0;
+/// A mode tile's wireframe height (`h-[8.75rem]` scaled to the dialog).
+const WIREFRAME_HEIGHT: f32 = 104.0;
+
+/// A block of the wireframe at a fraction of its size.
+fn block(size: (f32, f32), rect: [f32; 4], fill: Color) -> El {
+    let (width, height) = size;
+    el().absolute(rect[0] * width, rect[1] * height)
+        .size(rect[2] * width, rect[3] * height)
+        .fill(fill)
+}
+
+/// `ThemeWireframe`: a miniature window in `colors` (sidebar, a turn, the composer and a
+/// floating card), `size` points.
+fn wireframe(colors: &Palette, size: (f32, f32)) -> El {
+    let (width, height) = size;
+    let line = srgb(0x7f_7f7f).alpha(0.25);
+    let sidebar_rows = [
+        ([0.03, 0.22, 0.16, 0.07], colors.accent),
+        (
+            [0.03, 0.32, 0.16, 0.07],
+            colors.message.alpha(colors.message.a * 0.7),
+        ),
+        (
+            [0.03, 0.42, 0.16, 0.07],
+            colors.message.alpha(colors.message.a * 0.5),
+        ),
+    ];
+    let composer = (0.68 * width, 0.15 * height);
+    let card = (0.2 * width, 0.46 * height);
+    let card_dots = [srgb(0x34_d399), colors.primary, srgb(0xfb_bf24)];
+    el().size(width, height)
+        .fill(colors.background)
+        .child(
+            block(size, [0.0, 0.0, 0.22, 1.0], colors.sidebar)
+                .border_sides([0.0, 1.0, 0.0, 0.0], line),
+        )
+        .child(
+            block(size, [0.03, 0.08, 0.16, 0.08], colors.card)
+                .radius(3.0)
+                .border(1.0, line),
+        )
+        .children(
+            sidebar_rows
+                .into_iter()
+                .map(|(rect, fill)| block(size, rect, fill).radius(3.0)),
+        )
+        .child(block(size, [0.48, 0.11, 0.24, 0.09], colors.message).radius(4.0))
+        .child(block(size, [0.27, 0.28, 0.34, 0.05], line).radius(2.0))
+        .child(block(size, [0.27, 0.38, 0.26, 0.05], line).radius(2.0))
+        .child(
+            row()
+                .absolute(0.26 * width, 0.77 * height)
+                .size(composer.0, composer.1)
+                .px(4.0)
+                .justify_between()
+                .center_y()
+                .radius(3.0)
+                .fill(colors.card)
+                .border(1.0, line)
+                .child(
+                    el().size(0.34 * composer.0, 0.26 * composer.1)
+                        .radius(composer.1)
+                        .fill(line.alpha(line.a * 0.7)),
+                )
+                .child(
+                    el().size(0.58 * composer.1, 0.58 * composer.1)
+                        .radius(composer.1)
+                        .fill(colors.primary),
+                ),
+        )
+        .child(
+            col()
+                .absolute(0.75 * width, 0.08 * height)
+                .size(card.0, card.1)
+                .px(0.11 * card.0)
+                .pt(0.1 * card.1)
+                .gap(0.1 * card.1)
+                .radius(4.0)
+                .fill(colors.card)
+                .border(1.0, line)
+                .shadow(2.0, 5.0, Color::BLACK.alpha(0.14))
+                .children(card_dots.into_iter().map(|dot| {
+                    row()
+                        .h(0.2 * card.1)
+                        .gap(3.0)
+                        .center_y()
+                        .child(
+                            el().size(0.26 * 0.2 * card.1, 0.26 * 0.2 * card.1)
+                                .radius(card.1)
+                                .fill(dot.alpha(0.55)),
+                        )
+                        .child(
+                            el().size(0.52 * card.0, 0.3 * 0.2 * card.1)
+                                .radius(1.0)
+                                .fill(line),
+                        )
+                })),
+        )
+}
+
+/// The wireframe's width in a mode tile when the window is `window_width` wide: the dialog less
+/// the navigation and the page's padding, shared by three tiles.
+fn wireframe_width(window_width: f32) -> f32 {
+    let (dialog, _) = super::dialog_size((window_width, f32::MAX));
+    let page = (dialog - super::NAV_WIDTH - 48.0).min(896.0 - 48.0);
+    let tile = (page - 2.0 * TILE_GAP) / 3.0;
+    (tile - 18.0).max(60.0)
+}
+
+/// One of the System / Light / Dark tiles: the theme drawn in that mode, its name under it.
+fn mode_tile(mode: ThemeChoice, app: &App, palette: &Palette, width: f32) -> El {
+    let size = (width, WIREFRAME_HEIGHT);
+    let light = resolve(&app.theme_id, false, &app.environment_themes);
+    let dark = resolve(&app.theme_id, true, &app.environment_themes);
+    let picture = match mode {
+        ThemeChoice::Light => wireframe(&light, size),
+        ThemeChoice::Dark => wireframe(&dark, size),
+        ThemeChoice::System => {
+            let half = width / 2.0;
+            el().size(width, WIREFRAME_HEIGHT)
+                .fill(palette.border)
+                .child(wireframe(&light, size).absolute(0.0, 0.0))
+                .child(
+                    el().absolute(half + 1.0, 0.0)
+                        .size(half - 1.0, WIREFRAME_HEIGHT)
+                        .clip_rounded(0.0)
+                        .child(wireframe(&dark, size).absolute(-(half + 1.0), 0.0)),
+                )
+        }
+    };
+    let active = app.theme == mode;
+    let tile = col()
+        .key(format!("settings/theme/{}", mode.label()))
+        .role("radio")
+        .label(mode.label())
+        .checked(active)
+        .padding(8.0)
+        .gap(6.0)
+        .items_center()
+        .radius(metrics::RADIUS_LG)
+        .cursor(Cursor::Pointer)
+        .on_press(move |app: &mut App| app.set_appearance_mode(mode))
+        .child(
+            el().size(width, WIREFRAME_HEIGHT)
+                .radius(metrics::RADIUS_MD)
+                .clip_rounded(metrics::RADIUS_MD)
+                .border(1.0, palette.hairline(0.6))
+                .child(picture),
+        )
+        .child(
+            text(mode.label())
+                .font(type_::SMALL_MEDIUM)
+                .color(if active {
+                    palette.foreground
+                } else {
+                    palette.muted
+                }),
+        );
+    if active {
+        tile.fill(palette.accent.alpha(palette.accent.a * 0.3))
+            .border(1.0, Color::TRANSPARENT)
+            .box_shadow(ring(palette.ring, 2.0))
+    } else {
+        tile.fill(palette.card.alpha(palette.card.a * 0.6))
+            .border(1.0, palette.hairline(0.7))
+            .hover_fill(palette.accent.alpha(palette.accent.a * 0.1))
+    }
+}
+
+/// An inset ring of `width` points (`ring-* ring-inset`).
+fn ring(color: Color, width: f32) -> Shadow {
+    Shadow {
+        spread: width,
+        color,
+        inset: true,
+        ..Shadow::default()
+    }
+}
+
+/// The colours a theme's preview circle blends: its canvas, accent and action colour.
+fn preview_colors(theme: Option<ThemePreset>, colors: &Palette) -> (Color, Color, Color) {
+    match (theme, colors.dark) {
+        // `STANDARD_THEME_PREVIEW_COLORS`: T3 Code's circles use their own preview swatches.
+        (Some(ThemePreset::T3Code), false) => (srgb(0xfc_fcfc), srgb(0xf4_f4f5), srgb(0x4f_46e5)),
+        (Some(ThemePreset::T3Code), true) => (srgb(0x0a_0a0a), srgb(0x1c_1c1f), srgb(0x8b_9cff)),
+        _ => (colors.background, colors.ring, colors.primary),
+    }
+}
+
+/// The farthest corner of a `size` square from `center` (CSS `radial-gradient`'s default).
+fn farthest_corner(center: [f32; 2], size: f32) -> f32 {
+    let dx = center[0].max(1.0 - center[0]) * size;
+    let dy = center[1].max(1.0 - center[1]) * size;
+    dx.hypot(dy)
+}
+
+/// `ThemePreviewCircle`: the canvas toned by the accent's and the action colour's glows.
+fn preview_circle(theme: Option<ThemePreset>, colors: &Palette, surround: Color) -> El {
+    const SIZE: f32 = 52.0;
+    let (canvas, accent, action) = preview_colors(theme, colors);
+    let (target, accent_at, action_at, edge) = if colors.dark {
+        (
+            srgb(0x09_090b),
+            [0.28, 0.78],
+            [0.82, 0.18],
+            Color::WHITE.alpha(0.14),
+        )
+    } else {
+        (
+            srgb(0xff_ffff),
+            [0.72, 0.22],
+            [0.18, 0.82],
+            Color::BLACK.alpha(0.1),
+        )
+    };
+    let middle = if colors.dark { 0.62 } else { 0.72 };
+    el().size(SIZE + 4.0, SIZE + 4.0)
+        .radius(SIZE)
+        .fill(surround)
+        .center()
+        .shadow(
+            1.0,
+            2.0,
+            Color::BLACK.alpha(if colors.dark { 0.18 } else { 0.08 }),
+        )
+        .child(
+            el().size(SIZE, SIZE)
+                .radius(SIZE / 2.0)
+                .fill(mix_srgb(canvas, target, 0.2))
+                .radial_gradient(
+                    accent_at,
+                    farthest_corner(accent_at, SIZE),
+                    [
+                        (0.0, accent),
+                        (0.28, accent.alpha(accent.a * middle)),
+                        (0.58, accent.alpha(0.0)),
+                    ],
+                )
+                .border(1.0, edge)
+                .child(
+                    el().absolute(0.0, 0.0)
+                        .size(SIZE, SIZE)
+                        .radius(SIZE / 2.0)
+                        .radial_gradient(
+                            action_at,
+                            farthest_corner(action_at, SIZE),
+                            [(0.0, action.alpha(0.45)), (0.55, action.alpha(0.0))],
+                        ),
+                ),
+        )
+}
+
+/// A preview circle as a button: picks the theme in that mode.
+fn mode_circle(
+    key: String,
+    id: &str,
+    theme: Option<ThemePreset>,
+    colors: &Palette,
+    picked: bool,
+    palette: &Palette,
+) -> El {
+    let dark = colors.dark;
+    let id = id.to_owned();
+    let mode = if dark {
+        ThemeChoice::Dark
+    } else {
+        ThemeChoice::Light
+    };
+    let mut circle = el()
+        .key(key)
+        .role("button")
+        .label(if dark {
+            "Use in dark mode"
+        } else {
+            "Use in light mode"
+        })
+        .size(68.0, 68.0)
+        .radius(34.0)
+        .center()
+        .cursor(Cursor::Pointer)
+        .on_press(move |app: &mut App| {
+            app.set_theme(&id);
+            app.set_appearance_mode(mode);
+        })
+        .child(preview_circle(theme, colors, palette.background));
+    if picked {
+        let glyph_icon: &'static Icon = if dark { &MOON } else { &SUN };
+        circle = circle.box_shadow(ring(palette.ring, 2.0)).child(
+            el().pin(None, None, Some(2.0), Some(2.0))
+                .size(20.0, 20.0)
+                .radius(10.0)
+                .center()
+                .fill(palette.background)
+                .border(1.0, palette.hairline(0.7))
+                .shadow(1.0, 2.0, Color::BLACK.alpha(0.08))
+                .child(glyph(glyph_icon, 12.0, palette.foreground)),
+        );
+    }
+    circle
+}
+
+/// A theme in the library (`ThemeLibraryCard`): its light and dark circles over its name.
+fn theme_card(
+    id: &str,
+    label: &str,
+    theme: Option<ThemePreset>,
+    variants: &[Option<Palette>; 2],
+    app: &App,
+    palette: &Palette,
+) -> El {
+    let active = app.theme_id == id
+        || (theme == Some(ThemePreset::T3Code) && ThemePreset::from_id(&app.theme_id) == theme);
+    let picked = |dark: bool| {
+        active
+            && match app.theme {
+                ThemeChoice::System => true,
+                ThemeChoice::Light => !dark,
+                ThemeChoice::Dark => dark,
+            }
+    };
+    let owned = id.to_owned();
+    let circles = row()
+        .w_full()
+        .min_h(64.0)
+        .px(12.0)
+        .pt(12.0)
+        .gap(10.0)
+        .center()
+        .children(variants.iter().flatten().map(|colors| {
+            mode_circle(
+                format!(
+                    "settings/theme-card/{id}/{}",
+                    if colors.dark { "dark" } else { "light" }
+                ),
+                id,
+                theme,
+                colors,
+                picked(colors.dark),
+                palette,
+            )
+        }));
+    let card = col()
+        .key(format!("settings/theme-card/{id}"))
+        .role("radio")
+        .label(label.to_owned())
+        .checked(active)
+        .radius(metrics::RADIUS_LG)
+        .clip_rounded(metrics::RADIUS_LG)
+        .cursor(Cursor::Pointer)
+        .on_press(move |app: &mut App| app.set_theme(&owned))
+        .child(circles)
+        .child(
+            text(label.to_owned())
+                .font(type_::BODY_MEDIUM)
+                .color(palette.foreground)
+                .truncate()
+                .px(12.0)
+                .pt(8.0)
+                .pb(12.0),
+        );
+    if active {
+        card.fill(palette.accent.alpha(palette.accent.a * 0.3))
+            .border(1.0, Color::TRANSPARENT)
+            .box_shadow(ring(palette.ring, 1.0))
+    } else {
+        card.fill(palette.card.alpha(palette.card.a * 0.6))
+            .border(1.0, palette.hairline(0.7))
+            .hover_fill(palette.accent.alpha(palette.accent.a * 0.1))
+    }
+}
+
+fn environment_card(theme: &EnvironmentTheme, app: &App, palette: &Palette) -> El {
+    let variants = [false, true].map(|dark| {
+        theme
+            .colors(dark)
+            .map(|colors| Palette::from_theme(&colors, dark))
+    });
+    theme_card(&theme.id, &theme.label, None, &variants, app, palette)
+}
+
+/// The System / Light / Dark tiles and the theme library.
+fn themes(app: &App, palette: &Palette, window_width: f32) -> El {
+    let width = wireframe_width(window_width);
+    let tiles = row()
+        .key("settings/theme")
+        .role("radiogroup")
+        .label("Appearance mode")
+        .w_full()
+        .gap(TILE_GAP)
+        .children(
+            ThemeChoice::ALL
+                .into_iter()
+                .map(|mode| mode_tile(mode, app, palette, width)),
+        );
+    let library = el()
+        .key("settings/themes")
+        .role("radiogroup")
+        .label("Themes")
+        .w_full()
+        .auto_fit_columns(200.0)
+        .gap(8.0)
+        .children(ThemePreset::ALL.into_iter().map(|preset| {
+            theme_card(
+                preset.id(),
+                preset.label(),
+                Some(preset),
+                &[false, true].map(|dark| Some(Palette::from_theme(&preset.colors(dark), dark))),
+                app,
+                palette,
+            )
+        }))
+        .children(
+            app.environment_themes
+                .iter()
+                .map(|theme| environment_card(theme, app, palette)),
+        );
+    let published = app.environment_themes.len();
+    col()
+        .key("settings/row/theme")
+        .w_full()
+        .gap(16.0)
+        .child(tiles)
+        .child(
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    row()
+                        .w_full()
+                        .px(4.0)
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            text("Themes")
+                                .font(type_::SMALL_MEDIUM)
+                                .color(palette.muted)
+                                .grow(1.0),
+                        )
+                        .child(
+                            text(if published == 0 {
+                                "6 built in".to_owned()
+                            } else {
+                                format!("6 built in · {published} from the server")
+                            })
+                            .font(type_::SMALL)
+                            .color(palette.muted),
+                        ),
+                )
+                .child(library),
+        )
+}
+
+/// A number setting on this device moved with a slider (`settings-slider`).
+#[derive(Debug, Clone, Copy)]
+pub struct SliderSetting {
+    /// Its search id.
+    pub id: &'static str,
+    /// Its settings key.
+    pub key: &'static str,
+    /// Its title.
+    pub title: &'static str,
+    /// What it does.
+    pub description: &'static str,
+    /// Its bounds.
+    pub range: (f32, f32),
+    /// Its step.
+    pub step: f32,
+    /// Its default.
+    pub default: f32,
+    /// The unit after the value.
+    pub unit: &'static str,
+}
+
+/// `Contrast`.
+pub static CONTRAST: SliderSetting = SliderSetting {
+    id: "setting-appearance-contrast",
+    key: "appearanceContrast",
+    title: "Contrast",
+    description: "Adjust the contrast of colors and borders across the interface.",
+    range: (50.0, 200.0),
+    step: 5.0,
+    default: 100.0,
+    unit: "%",
+};
+
+/// The typography sizes.
+pub static FONT_SIZES: [SliderSetting; 3] = [
+    SliderSetting {
+        id: "interface-font",
+        key: "fontSizeInterface",
+        title: "Interface font size",
+        description: "Everything outside code blocks and the terminal.",
+        range: (12.0, 20.0),
+        step: 1.0,
+        default: 16.0,
+        unit: " px",
+    },
+    SliderSetting {
+        id: "code-font",
+        key: "fontSizeCode",
+        title: "Code font size",
+        description: "Code blocks, diffs, and file previews.",
+        range: (10.0, 18.0),
+        step: 1.0,
+        default: 13.0,
+        unit: " px",
+    },
+    SliderSetting {
+        id: "terminal-font",
+        key: "fontSizeTerminal",
+        title: "Terminal font size",
+        description: "Terminal output, independent from code blocks and diffs.",
+        range: (8.0, 20.0),
+        step: 1.0,
+        default: 12.0,
+        unit: " px",
+    },
+];
+
+/// A slider setting's row: the value in a chip, the slider beside it (`sm:w-52`).
+fn slider_row(app: &App, setting: &'static SliderSetting, palette: &Palette) -> El {
+    let default = json!(setting.default);
+    #[allow(clippy::cast_possible_truncation)] // reason: settings values are small integers.
+    let value = app
+        .setting(setting.key, Scope::Device, &default)
+        .as_f64()
+        .map_or(setting.default, |value| value as f32);
+    let kit = palette.kit();
+    let slider = Slider::new(format!("settings/{}", setting.id), value)
+        .range(setting.range.0..=setting.range.1)
+        .step(setting.step)
+        .label(setting.title)
+        .hide_label()
+        .value_text(format!("{value:.0}{}", setting.unit))
+        .width(150.0)
+        .on_change(move |app: &mut App, value: f32, done: bool| {
+            app.slide_device_setting(
+                setting.key,
+                json!(value.round()),
+                &json!(setting.default),
+                done,
+            );
+        })
+        .build(&kit);
+    let control = row()
+        .gap(12.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .child(
+            el().min_w(52.0)
+                .center()
+                .child(mono_chip(format!("{value:.0}{}", setting.unit), palette)),
+        )
+        .child(slider);
+    let reset = ((value - setting.default).abs() > f32::EPSILON).then(|| {
+        super::controls::reset_button(
+            &format!("settings/{}/reset", setting.id),
+            &format!("Reset {} to default", setting.title.to_lowercase()),
+            palette,
+        )
+        .on_press(move |app: &mut App| {
+            let default = json!(setting.default);
+            app.set_setting(setting.key, Scope::Device, default.clone(), &default);
+        })
+    });
+    highlighted(
+        app,
+        setting.id,
+        row_reset(
+            format!("settings/row/{}", setting.id),
+            setting.title,
+            reset,
+            setting.description,
+            Some(control),
+            palette,
+        ),
+        palette,
+    )
+}
+
+/// Appearance's dropdowns and switches.
+pub static SETTINGS: [Setting; 4] = [
+    Setting {
+        id: "chat-width",
+        key: "chatWidth",
+        title: "Chat width",
+        description: "Set how wide messages and the composer can grow on large screens.",
+        scope: Scope::Device,
+        control: Control::Select(
+            "comfortable",
+            &[
+                ("comfortable", "Comfortable (default)"),
+                ("wide", "Wide"),
+                ("full", "Full"),
+            ],
+            200.0,
+        ),
+    },
+    Setting {
+        id: "html-preview-width",
+        key: "htmlPreviewWidth",
+        title: "HTML preview width",
+        description: "Let HTML previews in a chat grow wider than its messages, which stay \
+                      centered.",
+        scope: Scope::Device,
+        control: Control::Select(
+            "chat",
+            &[
+                ("chat", "Match chat (default)"),
+                ("wide", "Wide"),
+                ("full", "Full"),
+            ],
+            200.0,
+        ),
+    },
+    Setting {
+        id: "effort-display",
+        key: "effortDisplay",
+        title: "Effort display",
+        description: "Show reasoning effort in the composer as its name, such as High, or as \
+                      bars.",
+        scope: Scope::Device,
+        control: Control::Select(
+            "label",
+            &[("label", "Word (default)"), ("bars", "Bars")],
+            200.0,
+        ),
+    },
+    Setting {
+        id: "math-rendering",
+        key: "mathRenderingEnabled",
+        title: "Render math",
+        description: "Typeset LaTeX math, such as $x^2$, in messages and Markdown previews. The \
+                      composer keeps TeX source editable.",
+        scope: Scope::Device,
+        control: Control::Switch(false),
+    },
+];
+
+/// Settings → Appearance.
+pub fn appearance(app: &App, palette: &Palette, window_width: f32) -> El {
+    let mut interface = vec![slider_row(app, &CONTRAST, palette)];
+    interface.extend(rows(app, &SETTINGS, palette));
+    page(vec![
+        section(
+            "Colors & themes",
+            None,
+            themes(app, palette, window_width),
+            palette,
+        ),
+        grouped("Interface", interface, palette),
+        grouped(
+            "Typography",
+            FONT_SIZES
+                .iter()
+                .map(|setting| slider_row(app, setting, palette))
+                .collect(),
+            palette,
+        ),
+        text("Sizes and contrast are kept on this device.")
+            .font(DESCRIPTION)
+            .color(palette.muted)
+            .px(16.0),
+    ])
+}

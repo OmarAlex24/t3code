@@ -242,6 +242,8 @@ fn the_sidebar_folds_away_below_the_breakpoint_and_toggles_both_ways() {
 #[test]
 fn stop_interrupts_the_active_run_and_keeps_the_draft() {
     let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    runtime.click("sidebar/working");
+    runtime.frame(0.016);
     runtime.click("thread/t2");
     runtime.frame(0.016);
     let _ = commands.try_recv();
@@ -262,6 +264,51 @@ fn stop_interrupts_the_active_run_and_keeps_the_draft() {
         runtime.state.draft.text, "Next: tighten the upload check",
         "the draft survives a stop"
     );
+}
+
+#[test]
+fn the_working_shelf_folds_and_a_hovered_row_settles_or_unsettles() {
+    let mut settled = thread("s1", "Old upload flow", "completed");
+    settled["settledOverride"] = json!("settled");
+    let store = store();
+    store.update(|state| {
+        state.apply_shell_item(
+            ShellStreamItem::decode(&json!({ "kind": "thread.updated", "sequence": 4, "location": "active", "thread": settled }))
+                .expect("an upsert"),
+        );
+    });
+    let (mut runtime, mut commands) = shell_over(store, (1440.0, 900.0));
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("thread/t2").is_none(),
+        "a running thread folds into Working"
+    );
+    runtime.click("sidebar/working");
+    settle(&mut runtime);
+    assert!(runtime.presented("thread/t2").is_some());
+    runtime.click("thread/t1/settle");
+    runtime.frame(0.016);
+    assert_eq!(
+        commands.try_recv().expect("a command"),
+        UiCommand::SetSettled {
+            thread_id: "t1".into(),
+            settled: true,
+        }
+    );
+    runtime.click("sidebar/settled");
+    settle(&mut runtime);
+    runtime.click("thread/s1/unsettle");
+    runtime.frame(0.016);
+    assert_eq!(
+        commands.try_recv().expect("a command"),
+        UiCommand::SetSettled {
+            thread_id: "s1".into(),
+            settled: false,
+        }
+    );
+    runtime.click("sidebar/working");
+    settle(&mut runtime);
+    assert!(runtime.presented("thread/t2").is_none(), "and folds again");
 }
 
 #[test]
@@ -300,6 +347,8 @@ fn connection_trouble_shows_a_banner_and_live_hides_it() {
 #[test]
 fn opening_a_thread_selects_it_and_asks_for_its_projection() {
     let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    runtime.click("sidebar/working");
+    runtime.frame(0.016);
     runtime.click("thread/t2");
     runtime.frame(0.016);
     assert_eq!(runtime.state.ui.selected_thread.as_deref(), Some("t2"));
@@ -477,8 +526,14 @@ fn approving_a_request_dispatches_the_decision_and_disables_the_card_until_answe
         "the card is in the timeline"
     );
     assert!(
+        runtime.presented("tool/edit-1/diff").is_none(),
+        "the edit starts closed"
+    );
+    runtime.click("tool/edit-1/row");
+    settle(&mut runtime);
+    assert!(
         runtime.presented("tool/edit-1/diff").is_some(),
-        "the edit shows its diff"
+        "a press opens the edit onto its diff"
     );
     runtime.click("approval/req-1/accept");
     runtime.frame(0.016);
@@ -566,7 +621,7 @@ fn the_palette_opens_from_the_composer_filters_and_runs_what_it_finds() {
 }
 
 #[test]
-fn settings_validate_before_saving_only_what_changed() {
+fn settings_save_each_change_at_once_and_validate_the_worktrees_folder() {
     let store = store();
     store.update(|state| state.set_settings(ServerSettings::default()));
     let (mut runtime, mut commands) = shell_over(store.clone(), (1440.0, 900.0));
@@ -578,41 +633,251 @@ fn settings_validate_before_saving_only_what_changed() {
         "the form starts from the server's settings"
     );
     assert_eq!(drain(&mut commands), [UiCommand::LoadSettings]);
-    runtime.click("settings/runtime-mode/Ask");
-    runtime.click("settings/keep-awake");
-    runtime.state.settings_directory = TextEdit::new("relative/worktrees");
-    runtime.update(|app, _| app.edit_settings(|_| {}));
-    settle(&mut runtime);
-    assert!(runtime.presented("settings/worktrees-error").is_some());
-    runtime.click("settings/save");
-    runtime.frame(0.016);
     assert!(
-        drain(&mut commands).is_empty(),
-        "an invalid form is never sent"
+        runtime.presented("settings/save").is_none(),
+        "no Save button: every change saves"
     );
-    runtime.state.settings_directory = TextEdit::new("/srv/worktrees");
-    runtime.update(|app, _| app.edit_settings(|_| {}));
+
+    runtime.click("settings/nav/chat");
     settle(&mut runtime);
-    runtime.click("settings/save");
-    runtime.frame(0.016);
+    runtime.click("settings/default-permissions");
+    settle(&mut runtime);
+    assert!(
+        runtime
+            .presented("settings/default-permissions/menu")
+            .is_some(),
+        "the dropdown opens under its trigger"
+    );
+    runtime.click("settings/default-permissions/approval-required");
+    settle(&mut runtime);
+    assert!(
+        runtime
+            .presented("settings/default-permissions/menu")
+            .is_none()
+    );
     let UiCommand::SaveSettings { patch } = one(&mut commands) else {
         panic!("a save");
     };
     assert_eq!(
         Value::Object(patch),
-        json!({"defaultRuntimeMode": "approval-required", "keepAwakeWhileAgentsWork": false,
-               "worktreesDirectory": "/srv/worktrees"})
+        json!({"defaultRuntimeMode": "approval-required"})
     );
-    store.update(|state| state.set_settings_save(SettingsSave::Saved));
+    store.update(|state| {
+        state.set_settings(ServerSettings {
+            default_runtime_mode: "approval-required".into(),
+            ..ServerSettings::default()
+        });
+        state.set_settings_save(SettingsSave::Saved);
+    });
+    runtime.click("settings/keep-awake-while-agents-work");
     settle(&mut runtime);
+    let UiCommand::SaveSettings { patch } = one(&mut commands) else {
+        panic!("a save");
+    };
     assert_eq!(
-        runtime.state.vm.settings.save,
-        SettingsSave::Saved,
-        "the footer says it saved"
+        Value::Object(patch),
+        json!({"keepAwakeWhileAgentsWork": false}),
+        "only what changed is sent"
     );
+    store.update(|state| {
+        state.set_settings(ServerSettings {
+            default_runtime_mode: "approval-required".into(),
+            keep_awake_while_agents_work: false,
+            ..ServerSettings::default()
+        });
+    });
+
+    runtime.click("settings/nav/worktrees");
+    settle(&mut runtime);
+    runtime.state.settings_directory = TextEdit::new("relative/worktrees");
+    runtime.update(|app, _| app.commit_worktrees_directory());
+    settle(&mut runtime);
+    assert!(runtime.presented("settings/worktrees-error").is_some());
+    assert!(
+        drain(&mut commands).is_empty(),
+        "an invalid path is never sent"
+    );
+    runtime.state.settings_directory = TextEdit::new("/srv/worktrees");
+    runtime.update(|app, _| app.commit_worktrees_directory());
+    settle(&mut runtime);
+    assert!(runtime.presented("settings/worktrees-error").is_none());
+    let UiCommand::SaveSettings { patch } = one(&mut commands) else {
+        panic!("a save");
+    };
+    assert_eq!(
+        Value::Object(patch),
+        json!({"worktreesDirectory": "/srv/worktrees"})
+    );
+
+    runtime.click("settings/nav/appearance");
+    settle(&mut runtime);
     runtime.click("settings/theme/Light");
     settle(&mut runtime);
     assert_eq!(runtime.state.theme, t3_ui_rune::app::ThemeChoice::Light);
+}
+
+/// A light window over `home`'s device settings with the settings dialog open on General.
+fn settings_window(home: &std::path::Path) -> (Runtime<App>, mpsc::UnboundedReceiver<UiCommand>) {
+    let (commands, mut received) = mpsc::unbounded_channel();
+    let link = Link {
+        commands,
+        waker: std::sync::Arc::default(),
+    };
+    let state_home = home.to_owned();
+    let mut runtime = t3_ui_rune::app()
+        .init(move || App::new(store(), Some(link), NOW).with_appearance_home(state_home))
+        .headless_runtime((1280.0, 800.0), Env::new(false, 2.0));
+    settle(&mut runtime);
+    press(&mut runtime, Key::Command(','), ctrl());
+    settle(&mut runtime);
+    drain(&mut received);
+    (runtime, received)
+}
+
+fn reveal_and_click(runtime: &mut Runtime<App>, key: &'static str) {
+    runtime.update(move |_, tx| tx.scroll_into_view(key));
+    settle(runtime);
+    runtime.click(key);
+    settle(runtime);
+}
+
+#[test]
+fn settings_general_saves_on_this_device_and_restores_its_defaults() {
+    use t3_ui_rune::view::settings::state::Scope;
+    let home = tempfile::tempdir().expect("a home");
+    let (mut runtime, mut received) = settings_window(home.path());
+    let [x, y, width, height] = rect(&runtime, "settings");
+    assert_eq!(
+        (width, height),
+        (1080.0, 736.0),
+        "min(1080, w - 64) x min(760, h - 64)"
+    );
+    assert!(
+        (x + width / 2.0 - 640.0).abs() < 0.5 && (y + height / 2.0 - 400.0).abs() < 0.5,
+        "centred: {x}, {y}"
+    );
+    for key in [
+        "settings/nav/general",
+        "settings/nav/archived",
+        "settings/breadcrumb/current",
+        "settings/thread-notifications",
+        "settings/navigation-entries",
+        "settings/project-grouping",
+        "settings/project-order",
+        "settings/working-shelf",
+        "settings/unpin-confirmation",
+        "settings/archive-confirmation",
+        "settings/delete-confirmation",
+        "settings/terminal-close-confirmation",
+    ] {
+        assert!(runtime.presented(key).is_some(), "General shows {key}");
+    }
+    reveal_and_click(&mut runtime, "settings/delete-confirmation");
+    let state = &runtime.state;
+    assert!(!state.setting_on("confirmThreadDelete", Scope::Device, true));
+    assert!(
+        drain(&mut received).is_empty(),
+        "a device setting stays here"
+    );
+    let saved = || -> Value {
+        serde_json::from_slice(
+            &std::fs::read(home.path().join("device-settings.json")).expect("saved"),
+        )
+        .expect("JSON")
+    };
+    assert_eq!(saved(), json!({"confirmThreadDelete": false}));
+    runtime.click("settings/restore-defaults");
+    settle(&mut runtime);
+    assert!(!runtime.state.device_settings_changed());
+    assert_eq!(saved(), json!({}));
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::None, "Escape closes it");
+}
+
+#[test]
+fn settings_dropdowns_open_under_their_trigger_and_save_what_is_picked() {
+    use t3_ui_rune::view::settings::state::Scope;
+    let home = tempfile::tempdir().expect("a home");
+    let (mut runtime, _received) = settings_window(home.path());
+    reveal_and_click(&mut runtime, "settings/thread-notifications");
+    let [_, trigger_y, _, trigger_h] = rect(&runtime, "settings/thread-notifications");
+    let [_, menu_y, _, _] = rect(&runtime, "settings/thread-notifications/menu");
+    assert!(
+        menu_y >= trigger_y + trigger_h,
+        "the menu opens under its trigger"
+    );
+    runtime.click("settings/thread-notifications/sound");
+    settle(&mut runtime);
+    let mode = runtime
+        .state
+        .setting("notificationMode", Scope::Device, &json!("off"));
+    assert_eq!(mode, json!("sound"));
+    reveal_and_click(&mut runtime, "settings/navigation-entries");
+    runtime.click("settings/navigation-entries/usage");
+    settle(&mut runtime);
+    assert!(
+        runtime
+            .presented("settings/navigation-entries/menu")
+            .is_some(),
+        "the checkbox menu stays open"
+    );
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert!(
+        runtime
+            .presented("settings/navigation-entries/menu")
+            .is_none()
+    );
+    assert_eq!(
+        runtime.state.overlay,
+        Overlay::Settings,
+        "Escape closes the menu first"
+    );
+}
+
+#[test]
+fn settings_search_finds_a_setting_and_opens_its_page() {
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    press(&mut runtime, Key::Command(','), ctrl());
+    settle(&mut runtime);
+    drain(&mut commands);
+    assert!(runtime.presented("settings/nav/scheduled-tasks").is_some());
+    press(&mut runtime, Key::Text("/".into()), Mods::default());
+    settle(&mut runtime);
+    type_text(&mut runtime, "branch nam");
+    settle(&mut runtime);
+    assert!(
+        runtime
+            .presented("settings/result/worktree-branch-naming")
+            .is_some(),
+        "the setting is found by its title"
+    );
+    assert!(
+        runtime.presented("settings/nav/general").is_none(),
+        "results replace the sections"
+    );
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.state.settings_ui.section,
+        t3_ui_rune::view::settings::SettingsSection::Worktrees
+    );
+    assert!(runtime.state.settings_ui.search.text.is_empty());
+    for section in t3_ui_rune::view::settings::SettingsSection::ALL {
+        let key = format!("settings/nav/{}", section.slug());
+        let reveal = key.clone();
+        runtime.update(move |_, tx| tx.scroll_into_view(reveal));
+        settle(&mut runtime);
+        runtime.click(&key);
+        settle(&mut runtime);
+        assert_eq!(runtime.state.settings_ui.section, section);
+        assert!(
+            runtime.presented("settings/page").is_some(),
+            "case {} draws its page",
+            section.slug()
+        );
+    }
 }
 
 #[test]
@@ -787,9 +1052,17 @@ fn offline_archive_and_settings_offer_a_retry_and_keep_the_theme() {
     press(&mut runtime, Key::Command(','), ctrl());
     settle(&mut runtime);
     assert!(
+        runtime.presented("settings/thread-notifications").is_some(),
+        "General is kept on this device"
+    );
+    runtime.click("settings/nav/appearance");
+    settle(&mut runtime);
+    assert!(
         runtime.presented("settings/theme").is_some(),
         "the theme is local"
     );
+    runtime.click("settings/nav/providers");
+    settle(&mut runtime);
     drain(&mut commands);
     runtime.click("settings/retry");
     runtime.frame(0.016);
@@ -1064,6 +1337,7 @@ fn the_composer_switches_runtime_mode_and_sends_with_the_picked_model() {
     let picked = ModelSelection {
         instance_id: "claude".into(),
         model: "haiku".into(),
+        options: None,
     };
     runtime.update(|app, _| app.pick_model(picked.clone()));
     settle(&mut runtime);
@@ -1229,6 +1503,31 @@ fn terminal_toggle_binding() -> t3_ui_rune::view::keybindings_panel::Keybinding 
     }
 }
 
+/// Settings → Environments lists this computer; Pair a server opens the pairing panel.
+fn environments_open_from_settings(
+    runtime: &mut Runtime<App>,
+    commands: &mut mpsc::UnboundedReceiver<UiCommand>,
+) {
+    runtime.click("sidebar/settings");
+    settle(runtime);
+    drain(commands);
+    runtime.click("settings/nav/connections");
+    settle(runtime);
+    assert_eq!(one(commands), UiCommand::DiscoverLive);
+    assert!(runtime.presented("settings/env/local").is_some());
+    runtime.click("settings/pair");
+    settle(runtime);
+    assert_eq!(
+        (runtime.state.overlay, runtime.state.panel),
+        (Overlay::None, Some(Panel::Environments))
+    );
+    assert_eq!(one(commands), UiCommand::DiscoverLive);
+    assert!(
+        runtime.presented("env/local").is_some(),
+        "this computer is listed"
+    );
+}
+
 #[test]
 fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette() {
     let (mut runtime, mut commands) = shell((1280.0, 820.0));
@@ -1302,22 +1601,7 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
         "the edited row's chord is replaced in the same write"
     );
 
-    runtime.click("sidebar/settings");
-    settle(&mut runtime);
-    drain(&mut commands);
-    runtime.click("settings/open-environments");
-    settle(&mut runtime);
-    assert_eq!(runtime.state.overlay, Overlay::None);
-    assert_eq!(runtime.state.panel, Some(Panel::Environments));
-    assert_eq!(
-        one(&mut commands),
-        UiCommand::DiscoverLive,
-        "opening Environments looks for the live ~/.t3 server again"
-    );
-    assert!(
-        runtime.presented("env/local").is_some(),
-        "this computer is listed"
-    );
+    environments_open_from_settings(&mut runtime, &mut commands);
     runtime.state.environments.pairing.token =
         TextEdit::new("http://100.64.0.7:3773/pair#token=one-time");
     settle(&mut runtime);

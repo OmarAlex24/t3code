@@ -168,6 +168,7 @@ async fn run_turn(session: &Session) -> (String, u64) {
     let model = ModelSelection {
         instance_id,
         model: "showcase".to_owned(),
+        options: None,
     };
     let created = client
         .dispatch_command(commands::thread_create(
@@ -486,6 +487,7 @@ async fn runtime_mode_round_trip(session: &Session, instance_id: String) {
             &ModelSelection {
                 instance_id,
                 model: "showcase".to_owned(),
+                options: None,
             },
             commands::RuntimeMode::ApprovalRequired,
         ))

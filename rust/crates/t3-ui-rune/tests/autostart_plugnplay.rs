@@ -109,6 +109,7 @@ async fn run_a_turn(client: &T3Client, store: &StoreHandle, workspace: &Path) ->
             &ModelSelection {
                 instance_id,
                 model: "showcase".to_owned(),
+                options: None,
             },
             RuntimeMode::FullAccess,
         ))
@@ -370,6 +371,7 @@ fn the_window_answers_a_live_approval_through_its_own_server() {
             model: ModelSelection {
                 instance_id: "devReplay".to_owned(),
                 model: "showcase".to_owned(),
+                options: None,
             },
             runtime_mode: RuntimeMode::ApprovalRequired,
         })

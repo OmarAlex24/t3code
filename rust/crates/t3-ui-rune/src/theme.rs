@@ -660,6 +660,8 @@ pub struct Palette {
     pub accent_foreground: Color,
     /// `--secondary` (a secondary button's fill).
     pub surface_secondary: Color,
+    /// `--secondary-foreground` (a secondary button's ink).
+    pub secondary_foreground: Color,
     /// `--muted` (quiet fills: footers, tracks).
     pub surface_muted: Color,
     /// `--placeholder`.
@@ -708,6 +710,8 @@ pub struct Palette {
     pub warning_surface: Color,
     /// `--error-foreground`.
     pub error: Color,
+    /// `--destructive` (`--error`): what a destructive control tints itself with.
+    pub destructive: Color,
     /// `--error-surface`.
     pub error_surface: Color,
     /// `--info-foreground`.
@@ -789,6 +793,7 @@ impl Palette {
             accent: colors.accent_surface,
             accent_foreground: colors.accent_surface_foreground,
             surface_secondary: colors.secondary,
+            secondary_foreground: colors.secondary_foreground,
             surface_muted: colors.muted,
             placeholder: colors.placeholder,
             icon_muted: colors.icon_muted,
@@ -813,6 +818,7 @@ impl Palette {
             warning: colors.warning_foreground,
             warning_surface: colors.warning_surface,
             error: colors.error_foreground,
+            destructive: colors.error,
             error_surface: colors.error_surface,
             info: semantic(0x14_47e6, 0x51_a2ff),
             addition: semantic(0x00_7a55, 0x00_d492),
@@ -1041,8 +1047,17 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        AppearanceMode, AppearancePrefs, EnvironmentTheme, ThemePreset, parse_css_color, resolve,
+        AppearanceMode, AppearancePrefs, Color, EnvironmentTheme, ThemePreset, mix_srgb,
+        parse_css_color, resolve,
     };
+
+    /// The WCAG contrast of `ink` drawn over `surface`, compositing a translucent ink as a
+    /// browser does.
+    fn contrast(ink: Color, surface: Color) -> f32 {
+        let ink = mix_srgb(surface, ink.alpha(1.0), ink.a);
+        let (a, b) = (ink.luminance() + 0.05, surface.luminance() + 0.05);
+        a.max(b) / a.min(b)
+    }
 
     #[test]
     fn every_built_in_theme_resolves_in_both_appearances_by_id_and_alias() {
@@ -1052,6 +1067,36 @@ mod tests {
             let dark = resolve(preset.id(), true, &[]);
             assert!(!light.dark && dark.dark);
             assert!(light.background.luminance() > dark.background.luminance());
+            for p in [light, dark] {
+                let name = format!(
+                    "{} ({})",
+                    preset.id(),
+                    if p.dark { "dark" } else { "light" }
+                );
+                let canvas = p.background;
+                let readable = [
+                    ("text", contrast(p.foreground, canvas), 7.0),
+                    ("muted text", contrast(p.muted, canvas), 4.5),
+                    ("secondary label", contrast(p.secondary, canvas), 4.5),
+                    ("error text", contrast(p.error, canvas), 4.5),
+                    (
+                        "sidebar text",
+                        contrast(p.sidebar_foreground, p.sidebar),
+                        7.0,
+                    ),
+                    ("sidebar muted", contrast(p.sidebar_muted, p.sidebar), 4.5),
+                    (
+                        "primary label",
+                        contrast(p.primary_foreground, p.primary),
+                        4.5,
+                    ),
+                    ("border", contrast(p.border, canvas), 1.05),
+                    ("input outline", contrast(p.input, canvas), 1.05),
+                ];
+                for (role, ratio, least) in readable {
+                    assert!(ratio >= least, "{name}: {role} at {ratio:.2}:1");
+                }
+            }
         }
         assert_eq!(ThemePreset::from_id("t3-ember"), Some(ThemePreset::Ember));
         assert_eq!(ThemePreset::from_id("default"), Some(ThemePreset::T3Code));

@@ -1,7 +1,7 @@
 //! A unified diff: line numbers, `+`/`-` markers and the web client's addition and deletion
 //! tints, in both appearances.
 
-use rune::{Color, El, col, el, row, text};
+use rune::{Color, Cursor, El, col, el, row, text};
 use t3_client_runtime::view_model::diff::{DiffLineKind, DiffModel};
 
 use crate::theme::{Palette, metrics, type_};
@@ -25,7 +25,8 @@ fn number(value: Option<u32>, gutter: Option<Color>, palette: &Palette) -> El {
     cell
 }
 
-/// The diff's lines, `key` naming the block; `note` says what an empty diff means.
+/// The diff's lines, `key` naming the block. The code reads as selectable text under the I-beam;
+/// a line the pointer rests on takes a faint wash, as the web's diff viewer marks it.
 pub fn diff_block(key: &str, diff: &DiffModel, palette: &Palette) -> El {
     let mut lines = col().w_full().py(4.0);
     for line in &diff.lines {
@@ -51,7 +52,11 @@ pub fn diff_block(key: &str, diff: &DiffModel, palette: &Palette) -> El {
             ),
             DiffLineKind::Meta => ("", palette.muted, None, None),
         };
-        let mut row_el = row().w_full().min_h(17.0).center_y();
+        let mut row_el = row()
+            .w_full()
+            .min_h(17.0)
+            .center_y()
+            .hover(palette.wash(0.04));
         if let Some(fill) = fill {
             row_el = row_el.fill(fill);
         }
@@ -85,6 +90,8 @@ pub fn diff_block(key: &str, diff: &DiffModel, palette: &Palette) -> El {
                         palette.foreground
                     })
                     .truncate()
+                    .selectable(true)
+                    .cursor(Cursor::Text)
                     .shrink(),
                 );
         }

@@ -183,7 +183,7 @@ pub const VARIANTS: [Variant; 26] = [
     Variant {
         name: "dark-settings-1440x900",
         overlay: Overlay::Settings,
-        expect: &["settings", "settings/runtime-mode", "settings/worktrees"],
+        expect: &["settings", "settings/nav", "settings/thread-notifications"],
         ..SHELL
     },
     panel_variant("dark-git-1280x820", Panel::Git, true, WIDE, GIT),
@@ -477,6 +477,7 @@ async fn seed(
     let model = ModelSelection {
         instance_id,
         model: "showcase".to_owned(),
+        options: None,
     };
     let mut projects = Vec::new();
     for (name, branch) in PROJECTS {

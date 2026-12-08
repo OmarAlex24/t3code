@@ -1,6 +1,11 @@
 //! The conversation timeline: user turns, assistant replies, reasoning, tool calls and notices.
 
-use rune::{Color, El, TextEdit, col, el, row, text};
+use std::collections::HashSet;
+use std::f32::consts::FRAC_PI_2;
+use std::time::Duration;
+
+use rune::tok::TextStyle;
+use rune::{Color, Cursor, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{CodeFrame, Kit, Markdown, MarkdownStyle, TextInput};
 use t3_client_runtime::commands::ApprovalDecision;
 use t3_client_runtime::view_model::requests::{
@@ -14,7 +19,350 @@ use crate::app::App;
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::diff::diff_block;
+use crate::view::workspace::pointer;
 use crate::view::{ButtonLook, button, glyph};
+
+/// How long a code block's Copy button reads "Copied" (`useCopyToClipboard`'s `timeout`).
+pub const COPIED_FOR: f64 = 1.2;
+
+/// What the timeline remembers between frames. Work rows (tool calls, thoughts) and finished
+/// turns' "Worked for …" folds start closed, and code blocks start wrapped, as on the web.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TimelineUiState {
+    /// The work rows and turn folds the user opened, by entry id.
+    expanded: HashSet<String>,
+    /// The code blocks the user stopped wrapping, by owning entry and block index.
+    unwrapped: HashSet<(String, usize)>,
+    /// The code block that copied last, and the clock it reads "Copied" until.
+    copied: Option<(String, usize, f64)>,
+}
+
+impl TimelineUiState {
+    /// Whether the work row or turn fold `id` is open.
+    #[must_use]
+    pub fn is_expanded(&self, id: &str) -> bool {
+        self.expanded.contains(id)
+    }
+
+    /// Opens or closes the work row or turn fold `id`.
+    pub fn toggle(&mut self, id: &str) {
+        if !self.expanded.remove(id) {
+            self.expanded.insert(id.to_owned());
+        }
+    }
+
+    /// Turns line wrapping of code block `index` in entry `owner` off or back on.
+    pub fn toggle_wrap(&mut self, owner: &str, index: usize) {
+        let block = (owner.to_owned(), index);
+        if !self.unwrapped.remove(&block) {
+            self.unwrapped.insert(block);
+        }
+    }
+
+    /// The code blocks of entry `owner` that scroll sideways instead of wrapping, in order.
+    #[must_use]
+    pub fn unwrapped_in(&self, owner: &str) -> Vec<usize> {
+        let mut blocks: Vec<usize> = self
+            .unwrapped
+            .iter()
+            .filter(|(entry, _)| entry == owner)
+            .map(|(_, index)| *index)
+            .collect();
+        blocks.sort_unstable();
+        blocks
+    }
+
+    /// Marks code block `index` of entry `owner` as copied at clock `now`.
+    pub fn mark_copied(&mut self, owner: &str, index: usize, now: f64) {
+        self.copied = Some((owner.to_owned(), index, now + COPIED_FOR));
+    }
+
+    /// The code block of entry `owner` that reads "Copied", if one does.
+    #[must_use]
+    pub fn copied_in(&self, owner: &str) -> Option<usize> {
+        self.copied
+            .as_ref()
+            .filter(|(entry, _, _)| entry == owner)
+            .map(|(_, index, _)| *index)
+    }
+
+    /// `AppSpec::poll`'s part: clears a "Copied" mark whose time is up (true, so the view
+    /// redraws), else asks to be polled again when it will be.
+    pub fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
+        match self.copied {
+            Some((_, _, until)) if now >= until => {
+                self.copied = None;
+                true
+            }
+            Some((_, _, until)) => {
+                tx.wake_after(Duration::from_secs_f64(until - now));
+                false
+            }
+            None => false,
+        }
+    }
+}
+
+/// Lucide `copy`.
+static COPY: rune::Icon = rune::Icon {
+    name: "t3-copy",
+    view: 24.0,
+    body: concat!(
+        r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">"#,
+        r#"<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>"#,
+        r#"<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g>"#,
+    ),
+};
+
+/// Lucide `wrap-text`.
+static WRAP_TEXT: rune::Icon = rune::Icon {
+    name: "t3-wrap-text",
+    view: 24.0,
+    body: concat!(
+        r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">"#,
+        r#"<path d="M3 6h18"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><path d="m16 16-2 2 2 2"/>"#,
+        r#"<path d="M3 18h7"/></g>"#,
+    ),
+};
+
+/// A reply's prose: `text-sm leading-relaxed`.
+const PROSE: TextStyle = TextStyle::new(14.0, 400.0).lh(22.75);
+
+/// Fenced code: `--font-size-code` (13 by default) at `leading-snug`.
+const CODE: TextStyle = TextStyle::new(13.0, 400.0).lh(18.0).mono();
+
+/// A code block's language: `font-mono text-2xs`.
+const CODE_LABEL: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0).mono();
+
+/// A tool call's output (`toolCallExpandedBodyClassName`): code size at `leading-relaxed`.
+const TOOL_OUTPUT: TextStyle = TextStyle::new(13.0, 400.0).lh(21.0).mono();
+
+/// `ChatMarkdown`'s look (`.chat-markdown` in `index.css`) on Rune Kit's renderer, its prose
+/// in `ink`: the heading scale at 1.3 line height, `0.65rem` block rhythm, the inline code pill,
+/// info-coloured links, a 35% quote rule and row-hairline tables with a semibold header.
+pub fn markdown_style(kit: &Kit, palette: &Palette, ink: Color) -> MarkdownStyle {
+    const BLOCK: f32 = 10.4;
+    let heading = |size: f32| TextStyle::new(size, 600.0).lh(size * 1.3);
+    let hairline = palette.hairline(0.6);
+    MarkdownStyle::from_kit(kit)
+        .text(ink)
+        .muted(palette.muted)
+        .heading_color(palette.foreground)
+        .body_font(PROSE)
+        .heading_font(1, heading(20.0))
+        .heading_font(2, heading(18.0))
+        .heading_font(3, heading(16.0))
+        .heading_font(4, heading(14.0))
+        .heading_margin(1, 20.0, 8.0)
+        .heading_margin(2, 20.0, 8.0)
+        .heading_margin(3, 20.0, 8.0)
+        .heading_margin(4, 20.0, 8.0)
+        .paragraph_margin(BLOCK, BLOCK)
+        .list_margin(BLOCK, BLOCK)
+        .quote_margin(BLOCK, BLOCK)
+        .rule_margin(BLOCK, BLOCK)
+        .code_margin(BLOCK, BLOCK)
+        .table_margin(BLOCK, BLOCK)
+        .list(20.0, 4.0)
+        .list_markers_outside(true)
+        .strong_weight(700.0)
+        .inline_code_bg(palette.foreground.alpha(0.1))
+        .inline_code_text(palette.foreground)
+        .inline_code_font(0.85, 400.0)
+        .inline_code_pad(4.0)
+        .link(palette.info)
+        .link_underline(Color::TRANSPARENT)
+        .link_hover(palette.info)
+        .quote(ink.alpha(ink.a * 0.35), 2.0, 12.8, ink)
+        .rule(if palette.dark {
+            palette.muted
+        } else {
+            palette.border
+        })
+        // The frame around each block owns its fill and hairline (`code_frame`).
+        .code_block(Color::TRANSPARENT, Color::TRANSPARENT)
+        .code_block_radius(metrics::RADIUS_MD)
+        .code_block_padding(14.0, 12.0)
+        .code_block_font(CODE)
+        .code_block_text(palette.code_foreground)
+        .plain_code_text(palette.code_foreground)
+        .table_outline(None)
+        .table_column_rules(None)
+        .table_rules(hairline)
+        .table_header_fill(Color::TRANSPARENT)
+        .table_header_rule(hairline)
+        .table_header_text(palette.foreground)
+        .table_header_weight(600.0)
+        .table_cell_padding(12.0, 7.2)
+        .table_header_pad(12.0, 8.8)
+        .table_flush_left(true)
+        .table_full_width(true)
+        .table_column_align(false)
+}
+
+/// The colours a code frame draws with, as a memo key: a theme change rebuilds settled blocks.
+fn palette_key(palette: &Palette) -> Vec<u32> {
+    [
+        palette.code,
+        palette.code_foreground,
+        palette.border,
+        palette.muted,
+        palette.foreground,
+        palette.accent,
+        palette.surface_secondary,
+    ]
+    .iter()
+    .flat_map(|color| [color.r, color.g, color.b, color.a].map(f32::to_bits))
+    .collect()
+}
+
+/// A code block's header control (`Button variant="ghost-muted" size="icon-xs"`): 24 points,
+/// a muted 12-point glyph that brightens under the pointer on the accent. `pressed` is the
+/// wrap toggle's `secondary` look while it is on.
+fn code_action(
+    key: String,
+    label: &str,
+    glyph_icon: &'static rune::Icon,
+    pressed: bool,
+    palette: &Palette,
+) -> El {
+    let action = el()
+        .key(key)
+        .role("button")
+        .label(label.to_owned())
+        .help(label.to_owned())
+        .size(24.0, 24.0)
+        .radius(metrics::CONTROL_RADIUS)
+        .center()
+        .hover_group()
+        .press_scale(0.97)
+        .child(glyph(glyph_icon, 12.0, palette.muted).group_color(palette.foreground));
+    pointer(if pressed {
+        action
+            .checked(true)
+            .fill(palette.surface_secondary)
+            .hover_fill(
+                palette
+                    .surface_secondary
+                    .alpha(palette.surface_secondary.a * 0.9),
+            )
+    } else {
+        action.hover_fill(palette.accent).press_fill(palette.accent)
+    })
+}
+
+/// `MarkdownCodeBlock`: the language over the code on `--code-background` inside a hairline,
+/// with the web's Wrap and Copy controls at the right of its header.
+fn code_frame(card: El, frame: &CodeFrame<'_>, owner: &str, copied: bool, palette: &Palette) -> El {
+    let index = frame.index;
+    let block = format!("code/{owner}/{index}");
+    let language = frame.language.unwrap_or("text").to_owned();
+    let (wrap_owner, copy_owner) = (owner.to_owned(), owner.to_owned());
+    let source = frame
+        .source
+        .strip_suffix('\n')
+        .unwrap_or(frame.source)
+        .to_owned();
+    let wrap = code_action(
+        format!("{block}/wrap"),
+        if frame.wrapped {
+            "Disable line wrap"
+        } else {
+            "Wrap lines"
+        },
+        &WRAP_TEXT,
+        frame.wrapped,
+        palette,
+    )
+    .on_press(move |app: &mut App| app.timeline_ui.toggle_wrap(&wrap_owner, index));
+    let copy = code_action(
+        format!("{block}/copy"),
+        if copied { "Copied" } else { "Copy code" },
+        if copied { &icons::CHECK } else { &COPY },
+        false,
+        palette,
+    )
+    .on_press_tx(move |app: &mut App, tx: &mut Tx| {
+        tx.copy(source.clone());
+        app.timeline_ui.mark_copied(&copy_owner, index, tx.clock());
+        tx.wake_after(Duration::from_secs_f64(COPIED_FOR));
+    });
+    // Inset by the hairline so a block scrolling sideways never paints over it.
+    col()
+        .key(block)
+        .w_full()
+        .padding(1.0)
+        .radius(metrics::RADIUS_MD)
+        .fill(palette.code)
+        .border(1.0, palette.border)
+        .clip_rounded(metrics::RADIUS_MD)
+        .child(
+            row()
+                .w_full()
+                .pl(11.0)
+                .pr(5.0)
+                .pt(5.0)
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(language)
+                        .font(CODE_LABEL)
+                        .color(palette.code_foreground.alpha(0.72))
+                        .truncate()
+                        .shrink(),
+                )
+                .child(el().grow(1.0))
+                .child(
+                    row()
+                        .role("toolbar")
+                        .label("Code block actions")
+                        .gap(2.0)
+                        .center_y()
+                        .child(wrap)
+                        .child(copy),
+                ),
+        )
+        .child(card)
+}
+
+/// Markdown `body` the way `ChatMarkdown` draws it, prose in `ink`. `owner` keys its code
+/// blocks' wrap and copy state.
+fn chat_markdown(
+    app: &App,
+    owner: &str,
+    body: &str,
+    streaming: bool,
+    ink: Color,
+    kit: &Kit,
+    palette: &Palette,
+) -> El {
+    let ui = &app.timeline_ui;
+    let copied = ui.copied_in(owner);
+    let unwrapped = ui.unwrapped_in(owner);
+    let scrolling = unwrapped.clone();
+    let frame_palette = *palette;
+    let frame_owner = owner.to_owned();
+    Markdown::new(body.to_owned())
+        .streaming(streaming)
+        .selectable(true)
+        .wrap_anywhere(true)
+        .scroll_wide(true)
+        .wrap_code(true)
+        .code_wrap(move |index, _| !scrolling.contains(&index))
+        .code_wrap_key(&unwrapped)
+        .style(markdown_style(kit, palette, ink))
+        .code_frame(move |card, frame| {
+            code_frame(
+                card,
+                frame,
+                &frame_owner,
+                copied == Some(frame.index),
+                &frame_palette,
+            )
+        })
+        .code_frame_key((palette_key(palette), copied))
+        .build(kit)
+}
 
 /// The user's turn: `max-w-[80%] rounded-2xl bg-message p-3`, right-aligned.
 fn user_turn(id: &str, body: &str, palette: &Palette) -> El {
@@ -30,75 +378,79 @@ fn user_turn(id: &str, body: &str, palette: &Palette) -> El {
                 .child(
                     text(body.to_owned())
                         .font(type_::BODY)
-                        .color(palette.foreground)
+                        .color(palette.message_foreground)
                         .wrap()
-                        .selectable(true),
+                        .selectable(true)
+                        .cursor(Cursor::Text),
                 ),
         )
 }
 
-/// The "Worked for …" divider that closes a turn's work log.
-fn worked_for(id: &str, label: &str, palette: &Palette) -> El {
+/// `TurnFoldTimelineRow`: "Worked for …" over a finished turn's folded work, muted until the
+/// pointer brightens it, with a chevron saying which way it opens.
+fn worked_for(id: &str, label: &str, open: bool, palette: &Palette) -> El {
+    let fold = id.to_owned();
     col()
         .key(format!("worked/{id}"))
         .w_full()
         .pt(4.0)
         .pb(8.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], palette.border.alpha(0.6))
-        .child(
+        .border_sides([0.0, 0.0, 1.0, 0.0], palette.hairline(0.6))
+        .child(pointer(
             row()
+                .key(format!("worked/{id}/toggle"))
+                .role("button")
+                .label(label.to_owned())
+                .expanded(open)
                 .px(4.0)
                 .gap(4.0)
                 .center_y()
+                .radius(6.0)
+                .hover_group()
+                .on_press(move |app: &mut App| app.timeline_ui.toggle(&fold))
                 .child(
                     text(label.to_owned())
-                        .font(type_::BODY)
-                        .color(palette.muted),
+                        .font(PROSE)
+                        .color(palette.muted)
+                        .group_color(palette.foreground),
                 )
-                .child(glyph(&icons::CHEVRON_RIGHT, 14.0, palette.muted)),
-        )
+                .child(
+                    glyph(
+                        if open {
+                            &icons::CHEVRON_DOWN
+                        } else {
+                            &icons::CHEVRON_RIGHT
+                        },
+                        14.0,
+                        palette.muted,
+                    )
+                    .group_color(palette.foreground),
+                ),
+        ))
 }
 
-/// `MarkdownCodeBlock`: a `--code-background` card with a hairline, its language in a small
-/// monospace header over the code.
-fn code_frame(card: El, frame: &CodeFrame<'_>, palette: &Palette) -> El {
-    let language = frame.language.unwrap_or("text").to_owned();
-    col()
-        .w_full()
-        .radius(metrics::RADIUS_MD)
-        .fill(palette.code)
-        .border(1.0, palette.border)
-        .clip_rounded(metrics::RADIUS_MD)
-        .child(
-            row().w_full().pl(12.0).pr(6.0).pt(6.0).child(
-                text(language)
-                    .font(type_::MONO_SMALL)
-                    .color(palette.foreground.alpha(0.72)),
-            ),
-        )
-        .child(card)
-}
-
-fn assistant_turn(id: &str, body: &str, streaming: bool, kit: &Kit, palette: &Palette) -> El {
+fn assistant_turn(
+    app: &App,
+    id: &str,
+    body: &str,
+    streaming: bool,
+    kit: &Kit,
+    palette: &Palette,
+) -> El {
     let reply = if body.is_empty() {
         text(if streaming { "Thinking…" } else { "" })
             .font(type_::BODY)
             .color(palette.muted)
     } else {
-        let frame_palette = *palette;
-        Markdown::new(body.to_owned())
-            .streaming(streaming)
-            .selectable(true)
-            .style(
-                MarkdownStyle::from_kit(kit)
-                    .code_block(palette.code, Color::TRANSPARENT)
-                    .code_block_radius(metrics::RADIUS_MD)
-                    .code_block_padding(12.0, 10.0)
-                    .code_margin(10.0, 10.0),
-            )
-            .code_frame(move |card, frame| code_frame(card, frame, &frame_palette))
-            .code_frame_key(palette.dark)
-            .build(kit)
+        chat_markdown(
+            app,
+            id,
+            body,
+            streaming,
+            palette.foreground.alpha(0.9),
+            kit,
+            palette,
+        )
     };
     col().key(format!("turn/{id}")).w_full().child(reply)
 }
@@ -119,23 +471,116 @@ fn work_line(glyph_icon: &'static rune::Icon, ink: Color, label: El) -> El {
         .child(label.grow(1.0).min_w(0.0))
 }
 
-fn reasoning(id: &str, body: &str, palette: &Palette) -> El {
-    work_line(
-        &icons::BRAIN,
-        palette.muted.alpha(0.8),
-        row()
-            .gap(6.0)
-            .center_y()
-            .child(text("Thought").font(type_::BODY).color(palette.muted))
-            .child(
-                text(body.lines().next().unwrap_or_default().to_owned())
-                    .font(type_::BODY)
-                    .color(palette.secondary)
-                    .truncate()
-                    .shrink(),
-            ),
+/// The row's trailing `ChevronRightIcon`: 12 points at 70%, turning a quarter while open.
+fn disclosure(open: bool, palette: &Palette) -> El {
+    el().size(16.0, 16.0).center().child(
+        glyph(
+            &icons::CHEVRON_RIGHT,
+            12.0,
+            palette.icon_muted.alpha(palette.icon_muted.a * 0.7),
+        )
+        .group_color(palette.muted)
+        .rotate(if open { FRAC_PI_2 } else { 0.0 }),
     )
-    .key(format!("turn/{id}"))
+}
+
+/// A work line that opens its details (`WorkLogRow`'s toggle): the pointing hand, a quiet wash
+/// and a brighter label under the pointer, and `id`'s open state flipped on a press.
+fn toggle_line(
+    line: El,
+    key: String,
+    label: String,
+    id: &str,
+    open: bool,
+    palette: &Palette,
+) -> El {
+    let id = id.to_owned();
+    pointer(
+        line.key(key)
+            .role("button")
+            .label(label)
+            .expanded(open)
+            .radius(6.0)
+            .hover_group()
+            .hover_fill(palette.wash(0.04))
+            .on_press(move |app: &mut App| app.timeline_ui.toggle(&id)),
+    )
+}
+
+/// A thought's collapsed label (`sliceThoughtPreviewSource`): its first line without the
+/// Markdown marks around it, or "Thought" when it says nothing.
+#[must_use]
+pub fn thought_preview(body: &str) -> String {
+    let line = body
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
+    let line = line.trim_start_matches('#').trim_start();
+    let line = line
+        .strip_prefix("- ")
+        .or_else(|| line.strip_prefix("* "))
+        .unwrap_or(line);
+    let preview = line.replace("**", "").replace("__", "").replace('`', "");
+    let preview = preview.trim();
+    if preview.is_empty() {
+        "Thought".to_owned()
+    } else {
+        preview.to_owned()
+    }
+}
+
+/// A reasoning item: its first line under the brain glyph, opening onto the whole thought
+/// (`ReasoningTraceContent`), headed "Thought" while open.
+fn reasoning(app: &App, id: &str, body: &str, kit: &Kit, palette: &Palette) -> El {
+    let has_detail = !body.trim().is_empty();
+    let open = has_detail && app.timeline_ui.is_expanded(id);
+    let headline = if open {
+        "Thought".to_owned()
+    } else {
+        thought_preview(body)
+    };
+    let mut line = work_line(
+        &icons::BRAIN,
+        palette.icon_muted,
+        text(headline.clone())
+            .font(type_::BODY)
+            .color(palette.secondary)
+            .group_color(palette.foreground)
+            .truncate(),
+    );
+    let mut item = col().key(format!("turn/{id}")).w_full();
+    if !has_detail {
+        return item.child(line);
+    }
+    line = line.child(disclosure(open, palette));
+    item = item.child(toggle_line(
+        line,
+        format!("turn/{id}/row"),
+        headline,
+        id,
+        open,
+        palette,
+    ));
+    if open {
+        item = item.child(
+            col()
+                .key(format!("turn/{id}/thought"))
+                .w_full()
+                .max_h(384.0)
+                .scroll(ScrollSpec::default())
+                .child(col().w_full().pl(28.0).pr(2.0).py(4.0).child(chat_markdown(
+                    app,
+                    id,
+                    body,
+                    false,
+                    palette.foreground,
+                    kit,
+                    palette,
+                ))),
+        );
+    }
+    item
 }
 
 fn tool_glyph(kind: ToolKind) -> &'static rune::Icon {
@@ -161,30 +606,35 @@ fn tool_verb(kind: ToolKind, state: ToolState) -> &'static str {
 }
 
 /// A tool call as the web's work-log row: a muted kind glyph, the verb and headline, the line
-/// counts and a status glyph, with its diff or output beneath, indented under the label.
-fn tool_card(card: &ToolCard, palette: &Palette) -> El {
+/// counts and a status glyph. One with a diff or output starts closed; a press on the row
+/// opens it onto them, indented under the label.
+fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
     let title_font = if card.kind == ToolKind::Command {
         type_::MONO
     } else {
         type_::BODY
     };
     let has_detail = card.diff.is_some() || !card.output.is_empty();
+    let open = has_detail && app.timeline_ui.is_expanded(&card.id);
     let icon_ink = match card.state {
         ToolState::Failed => palette.error.alpha(0.7),
-        _ => palette.muted.alpha(0.8),
+        _ => palette.icon_muted,
     };
+    let verb = tool_verb(card.kind, card.state);
     let mut label = row()
         .gap(6.0)
         .center_y()
         .child(
-            text(tool_verb(card.kind, card.state))
+            text(verb)
                 .font(type_::BODY)
-                .color(palette.secondary),
+                .color(palette.secondary)
+                .group_color(palette.foreground),
         )
         .child(
             text(card.title.clone())
                 .font(title_font)
                 .color(palette.foreground.alpha(0.8))
+                .group_color(palette.foreground)
                 .truncate()
                 .shrink(),
         )
@@ -212,43 +662,72 @@ fn tool_card(card: &ToolCard, palette: &Palette) -> El {
                 .child(text(code).font(type_::SMALL).color(palette.error))
                 .child(glyph(&icons::CIRCLE_X, 13.0, palette.error.alpha(0.7)))
         }
-        ToolState::Done if has_detail => {
-            label.child(glyph(&icons::CHEVRON_DOWN, 13.0, palette.muted.alpha(0.7)))
-        }
         ToolState::Done => label,
     };
-    let mut card_el = col()
-        .key(format!("tool/{}", card.id))
-        .w_full()
-        .child(work_line(tool_glyph(card.kind), icon_ink, label));
+    let mut line = work_line(tool_glyph(card.kind), icon_ink, label);
+    let mut card_el = col().key(format!("tool/{}", card.id)).w_full();
+    if !has_detail {
+        return card_el.child(line);
+    }
+    line = line.child(disclosure(open, palette));
+    card_el = card_el.child(toggle_line(
+        line,
+        format!("tool/{}/row", card.id),
+        format!("{verb} {}", card.title),
+        &card.id,
+        open,
+        palette,
+    ));
+    if open {
+        card_el = card_el.children(tool_details(card, palette));
+    }
+    card_el
+}
+
+/// An open tool call's details: its diff (`compact-panel`), then its output in a scrolling
+/// monospace panel indented under the label.
+fn tool_details(card: &ToolCard, palette: &Palette) -> Vec<El> {
+    let mut details = Vec::new();
     if let Some(diff) = &card.diff {
-        card_el = card_el.child(el().w_full().pl(4.0).pt(2.0).pb(8.0).child(diff_block(
+        details.push(el().w_full().pl(4.0).pt(2.0).pb(6.0).child(diff_block(
             &format!("tool/{}/diff", card.id),
             &card_diff(diff),
             palette,
         )));
     }
     if !card.output.is_empty() {
-        let mut output = col().w_full().pl(30.0).pr(2.0).py(4.0);
+        let mut lines = col().w_full().pl(28.0).pr(2.0).py(4.0);
         for line in &card.output {
-            output = output.child(
-                text(line.clone())
-                    .font(type_::MONO_SMALL)
-                    .color(palette.secondary)
-                    .truncate()
-                    .selectable(true),
+            lines = lines.child(
+                text(if line.is_empty() {
+                    " ".to_owned()
+                } else {
+                    line.clone()
+                })
+                .font(TOOL_OUTPUT)
+                .color(palette.secondary)
+                .wrap()
+                .selectable(true)
+                .cursor(Cursor::Text),
             );
         }
-        card_el = card_el.child(output);
+        details.push(
+            col()
+                .key(format!("tool/{}/output", card.id))
+                .w_full()
+                .max_h(256.0)
+                .scroll(ScrollSpec::default())
+                .child(lines),
+        );
     }
-    card_el
+    details
 }
 
 fn notice(id: &str, body: &str, tone: Tone, palette: &Palette) -> El {
     let (glyph_icon, icon_ink, ink, font) = match tone {
         Tone::Info => (
             &icons::INFO,
-            palette.muted.alpha(0.8),
+            palette.icon_muted,
             palette.secondary,
             type_::BODY,
         ),
@@ -267,6 +746,8 @@ fn notice(id: &str, body: &str, tone: Tone, palette: &Palette) -> El {
     .key(format!("notice/{id}"))
 }
 
+/// A request's card: the neutral `--card` surface in a hairline that firms to `--input` and
+/// lifts while it waits on the user.
 fn request_shell(
     key: String,
     label: &str,
@@ -286,7 +767,7 @@ fn request_shell(
         .fill(palette.card)
         .border(1.0, if open { palette.input } else { palette.border });
     if open && !palette.dark {
-        card = card.shadow(1.0, 2.0, Color::BLACK.alpha(0.05));
+        card = card.shadow(1.0, 2.0, palette.foreground.alpha(0.05));
     }
     card.child(
         row()
@@ -349,6 +830,18 @@ fn approval_glyph(kind: &str) -> &'static rune::Icon {
     }
 }
 
+/// `ComposerPendingApprovalActions`: Accept in the theme's action colour, every other answer
+/// outlined.
+fn approval_look(decision: ApprovalDecision) -> ButtonLook {
+    match decision {
+        ApprovalDecision::Accept => ButtonLook::Primary,
+        ApprovalDecision::Decline
+        | ApprovalDecision::Cancel
+        | ApprovalDecision::AcceptForSession
+        | ApprovalDecision::AcceptAlways => ButtonLook::Outline,
+    }
+}
+
 fn approval(app: &App, card: &ApprovalCard, palette: &Palette) -> El {
     let open = card.state.is_open();
     let responding = app.responding.contains_key(&card.request_id);
@@ -370,9 +863,10 @@ fn approval(app: &App, card: &ApprovalCard, palette: &Palette) -> El {
                 .child(
                     text(detail.clone())
                         .font(type_::MONO)
-                        .color(palette.foreground)
+                        .color(palette.code_foreground)
                         .wrap()
-                        .selectable(true),
+                        .selectable(true)
+                        .cursor(Cursor::Text),
                 ),
         );
     }
@@ -391,22 +885,15 @@ fn approval(app: &App, card: &ApprovalCard, palette: &Palette) -> El {
     );
     if open && !responding {
         for choice in &card.choices {
-            let look = match choice.decision {
-                ApprovalDecision::Accept => ButtonLook::Primary,
-                ApprovalDecision::Decline | ApprovalDecision::Cancel => ButtonLook::Ghost,
-                ApprovalDecision::AcceptForSession | ApprovalDecision::AcceptAlways => {
-                    ButtonLook::Outline
-                }
-            };
             let request_id = card.request_id.clone();
             let decision = choice.decision;
             actions = actions.child(
-                button(
+                pointer(button(
                     &format!("approval/{}/{}", card.request_id, decision.as_str()),
                     &choice.label,
-                    look,
+                    approval_look(decision),
                     palette,
-                )
+                ))
                 .on_press(move |app: &mut App| app.respond(&request_id, decision)),
             );
         }
@@ -456,7 +943,6 @@ fn option_chip(app: &App, card: &UserInputCard, question: &InputQuestion, palett
                     palette.input
                 },
             )
-            .hover(palette.accent)
             .help(option.description.clone())
             .child(
                 text(option.label.clone())
@@ -471,9 +957,18 @@ fn option_chip(app: &App, card: &UserInputCard, question: &InputQuestion, palett
             chip = chip.fill(palette.primary.alpha(0.1));
         }
         if card.state.is_open() {
-            chip = chip.on_press(move |app: &mut App| {
-                app.choose_option(&request_id, &question_owned, &value);
-            });
+            chip = pointer(
+                chip.hover(palette.accent)
+                    .hover_border(if selected {
+                        palette.primary
+                    } else {
+                        palette.ring
+                    })
+                    .press_scale(0.97)
+                    .on_press(move |app: &mut App| {
+                        app.choose_option(&request_id, &question_owned, &value);
+                    }),
+            );
         }
         options = options.child(chip);
     }
@@ -540,18 +1035,17 @@ fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> 
     );
     if open && !responding {
         let (request_id, questions) = (card.request_id.clone(), card.questions.clone());
-        let mut submit = button(
+        let submit = button(
             &format!("input/{}/submit", card.request_id),
             "Submit",
             ButtonLook::Primary,
             palette,
         );
-        submit = if ready {
-            submit.on_press(move |app: &mut App| app.submit_input(&request_id, &questions))
+        actions = actions.child(if ready {
+            pointer(submit).on_press(move |app: &mut App| app.submit_input(&request_id, &questions))
         } else {
-            submit.disabled(true).opacity(0.5)
-        };
-        actions = actions.child(submit);
+            submit.disabled(true).opacity(0.64)
+        });
     }
     shell.child(actions)
 }
@@ -560,14 +1054,16 @@ fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> 
 pub fn entry(app: &App, item: &TimelineEntry, kit: &Kit, palette: &Palette) -> El {
     match item {
         TimelineEntry::User { id, text: body } => user_turn(id, body, palette),
-        TimelineEntry::WorkedFor { id, label } => worked_for(id, label, palette),
+        TimelineEntry::WorkedFor { id, label } => {
+            worked_for(id, label, app.timeline_ui.is_expanded(id), palette)
+        }
         TimelineEntry::Assistant {
             id,
             text: body,
             streaming,
-        } => assistant_turn(id, body, *streaming, kit, palette),
-        TimelineEntry::Reasoning { id, text: body } => reasoning(id, body, palette),
-        TimelineEntry::Tool(card) => tool_card(card, palette),
+        } => assistant_turn(app, id, body, *streaming, kit, palette),
+        TimelineEntry::Reasoning { id, text: body } => reasoning(app, id, body, kit, palette),
+        TimelineEntry::Tool(card) => tool_card(app, card, palette),
         TimelineEntry::Notice {
             id,
             text: body,
@@ -575,5 +1071,370 @@ pub fn entry(app: &App, item: &TimelineEntry, kit: &Kit, palette: &Palette) -> E
         } => notice(id, body, *tone, palette),
         TimelineEntry::Approval(card) => approval(app, card, palette),
         TimelineEntry::UserInput(card) => user_input(app, card, kit, palette),
+    }
+}
+
+/// Which "Worked for …" row folds each entry away (`MessagesTimeline.logic.ts`'s turn folds):
+/// a finished turn's work before its last reply, thoughts and settled tool calls after it.
+/// Requests, errors and failed tool calls after the reply stay in sight. A fold that hides
+/// nothing is not drawn.
+#[must_use]
+pub fn turn_folds(entries: &[TimelineEntry]) -> Vec<Option<usize>> {
+    let mut folded = vec![None; entries.len()];
+    for (start, item) in entries.iter().enumerate() {
+        if !matches!(item, TimelineEntry::WorkedFor { .. }) {
+            continue;
+        }
+        let end = entries[start + 1..]
+            .iter()
+            .position(|item| {
+                matches!(
+                    item,
+                    TimelineEntry::User { .. } | TimelineEntry::WorkedFor { .. }
+                )
+            })
+            .map_or(entries.len(), |offset| start + 1 + offset);
+        let reply = (start + 1..end)
+            .rev()
+            .find(|&index| matches!(entries[index], TimelineEntry::Assistant { .. }));
+        for (index, slot) in folded.iter_mut().enumerate().take(end).skip(start + 1) {
+            if Some(index) == reply {
+                continue;
+            }
+            let before_reply = reply.is_none_or(|reply| index < reply);
+            let folds = match &entries[index] {
+                TimelineEntry::Reasoning { .. } => true,
+                TimelineEntry::Tool(card) => before_reply || card.state == ToolState::Done,
+                TimelineEntry::Assistant { .. }
+                | TimelineEntry::Notice {
+                    tone: Tone::Info, ..
+                } => before_reply,
+                TimelineEntry::Notice {
+                    tone: Tone::Error, ..
+                }
+                | TimelineEntry::Approval(_)
+                | TimelineEntry::UserInput(_)
+                | TimelineEntry::User { .. }
+                | TimelineEntry::WorkedFor { .. } => false,
+            };
+            if folds {
+                *slot = Some(start);
+            }
+        }
+    }
+    folded
+}
+
+/// The timeline's rows: every entry, less the work folded under a closed "Worked for …" row.
+pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) -> Vec<El> {
+    let folded = turn_folds(entries);
+    let entry_id = |index: usize| match &entries[index] {
+        TimelineEntry::WorkedFor { id, .. } => id.as_str(),
+        _ => "",
+    };
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(index, item)| {
+            if matches!(item, TimelineEntry::WorkedFor { .. }) {
+                return folded.contains(&Some(*index));
+            }
+            folded[*index].is_none_or(|fold| app.timeline_ui.is_expanded(entry_id(fold)))
+        })
+        .map(|(_, item)| entry(app, item, kit, palette))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Cx, Env, Runtime, col};
+    use t3_client_runtime::view_model::diff::parse_unified_diff;
+
+    use super::*;
+
+    const REPLY: &str = "# Plan\n\nWe **ship** the `ttl` change, see [the docs](https://t3.codes).\n\n\
+        - first\n- second\n\n1. one\n2. two\n\n> quoted\n\n| Key | Value |\n| --- | --- |\n| ttl | 7 |\n\n\
+        ---\n\n```ts\nexport const ttlDays = 7;\n```\n";
+
+    fn tool(id: &str, state: ToolState, output: &[&str]) -> ToolCard {
+        ToolCard {
+            id: id.to_owned(),
+            kind: ToolKind::Command,
+            title: "pnpm test".to_owned(),
+            output: output.iter().map(ToString::to_string).collect(),
+            state,
+            additions: None,
+            deletions: None,
+            exit_code: None,
+            diff: None,
+        }
+    }
+
+    fn turn() -> Vec<TimelineEntry> {
+        let mut edit = tool("edit", ToolState::Done, &[]);
+        edit.kind = ToolKind::FileChange;
+        edit.title = "src/links.ts".to_owned();
+        edit.diff = Some(parse_unified_diff(
+            "@@ -1 +1 @@\n-export const ttlDays = 30;\n+export const ttlDays = 7;\n",
+            100,
+        ));
+        vec![
+            TimelineEntry::User {
+                id: "ask".into(),
+                text: "Shorten the links".into(),
+            },
+            TimelineEntry::WorkedFor {
+                id: "run".into(),
+                label: "Worked for 1m 2s".into(),
+            },
+            TimelineEntry::Reasoning {
+                id: "think".into(),
+                text: "**Planning** the change\nthen the rest".into(),
+            },
+            TimelineEntry::Tool(tool("cmd", ToolState::Done, &["12 passed", "done"])),
+            TimelineEntry::Tool(edit),
+            TimelineEntry::Assistant {
+                id: "reply".into(),
+                text: REPLY.into(),
+                streaming: false,
+            },
+        ]
+    }
+
+    fn view(app: &App, _: &mut Cx<App>) -> El {
+        let palette = app.palette(true);
+        let kit = palette.kit();
+        col()
+            .key("timeline")
+            .w_full()
+            .h_full()
+            .scroll(ScrollSpec::default())
+            .child(
+                col()
+                    .w_full()
+                    .gap(18.0)
+                    .children(rows(app, &turn(), &kit, &palette)),
+            )
+    }
+
+    /// The timeline alone, over the app's own `poll`.
+    fn runtime() -> Runtime<App> {
+        let spec = rune::AppSpec {
+            poll: Some(crate::app::poll),
+            ..rune::AppSpec::new("timeline", (900.0, 2400.0), App::default, view)
+        };
+        let mut runtime =
+            rune::App::new(spec).headless_runtime((900.0, 2400.0), Env::new(true, 1.0));
+        settle(&mut runtime);
+        runtime
+    }
+
+    fn settle(runtime: &mut Runtime<App>) {
+        for _ in 0..30 {
+            runtime.frame(1.0 / 60.0);
+        }
+    }
+
+    fn texts(runtime: &Runtime<App>) -> Vec<String> {
+        runtime
+            .elements()
+            .into_iter()
+            .filter(|element| element.opacity > 0.01)
+            .filter_map(|element| element.text)
+            .collect()
+    }
+
+    fn center(runtime: &Runtime<App>, key: &str) -> (f32, f32) {
+        let ([x, y, w, h], _) = runtime
+            .presented(key)
+            .unwrap_or_else(|| panic!("{key} is on screen"));
+        (x + w / 2.0, y + h / 2.0)
+    }
+
+    #[test]
+    fn a_finished_turn_folds_its_work_under_worked_for_and_keeps_the_reply() {
+        let entries = turn();
+        let folds = turn_folds(&entries);
+        assert_eq!(folds, [None, None, Some(1), Some(1), Some(1), None]);
+
+        let mut runtime = runtime();
+        assert!(runtime.presented("worked/run/toggle").is_some());
+        assert!(runtime.presented("turn/reply").is_some(), "the reply stays");
+        assert!(
+            runtime.presented("tool/cmd").is_none(),
+            "the work folds away"
+        );
+
+        runtime.click("worked/run/toggle");
+        settle(&mut runtime);
+        assert!(runtime.state.timeline_ui.is_expanded("run"));
+        assert!(runtime.presented("tool/cmd/row").is_some());
+        assert!(runtime.presented("turn/think/row").is_some());
+    }
+
+    #[test]
+    fn requests_errors_and_failures_after_the_reply_stay_out_of_the_fold() {
+        let mut entries = turn();
+        entries.push(TimelineEntry::Tool(tool("late", ToolState::Failed, &[])));
+        entries.push(TimelineEntry::Notice {
+            id: "oops".into(),
+            text: "Provider crashed".into(),
+            tone: Tone::Error,
+        });
+        entries.push(TimelineEntry::Reasoning {
+            id: "after".into(),
+            text: "tidy up".into(),
+        });
+        let folds = turn_folds(&entries);
+        assert_eq!(&folds[6..], [None, None, Some(1)]);
+        let quiet = vec![
+            TimelineEntry::WorkedFor {
+                id: "run".into(),
+                label: "Worked for 3s".into(),
+            },
+            TimelineEntry::Assistant {
+                id: "reply".into(),
+                text: "Done.".into(),
+                streaming: false,
+            },
+        ];
+        assert_eq!(
+            turn_folds(&quiet),
+            [None, None],
+            "a fold with nothing to hide"
+        );
+    }
+
+    #[test]
+    fn tool_rows_start_closed_and_a_press_opens_their_output_and_diff() {
+        let mut runtime = runtime();
+        runtime.click("worked/run/toggle");
+        settle(&mut runtime);
+        assert!(runtime.presented("tool/cmd/output").is_none());
+        assert!(runtime.presented("tool/edit/diff").is_none());
+
+        runtime.click("tool/cmd/row");
+        runtime.click("tool/edit/row");
+        settle(&mut runtime);
+        assert!(runtime.presented("tool/cmd/output").is_some());
+        assert!(runtime.presented("tool/edit/diff").is_some());
+        assert!(texts(&runtime).iter().any(|text| text == "12 passed"));
+
+        runtime.click("tool/cmd/row");
+        settle(&mut runtime);
+        assert!(runtime.presented("tool/cmd/output").is_none(), "and closes");
+    }
+
+    #[test]
+    fn a_thought_shows_its_first_line_and_opens_onto_the_whole_of_it() {
+        assert_eq!(
+            thought_preview("\n## **Planning** the `ttl` change\nmore"),
+            "Planning the ttl change"
+        );
+        assert_eq!(thought_preview("  \n"), "Thought");
+        let mut runtime = runtime();
+        runtime.click("worked/run/toggle");
+        settle(&mut runtime);
+        assert!(
+            texts(&runtime)
+                .iter()
+                .any(|text| text == "Planning the change")
+        );
+        runtime.click("turn/think/row");
+        settle(&mut runtime);
+        assert!(runtime.presented("turn/think/thought").is_some());
+        assert!(texts(&runtime).iter().any(|text| text == "Thought"));
+    }
+
+    #[test]
+    fn replies_render_markdown_blocks_and_inline_marks() {
+        let runtime = runtime();
+        // Inline code pads its chip with narrow spaces inside bidi isolates.
+        let texts: Vec<String> = texts(&runtime)
+            .into_iter()
+            .map(|text| text.replace(['\u{2066}', '\u{2069}', '\u{202f}'], ""))
+            .collect();
+        let has = |needle: &str| texts.iter().any(|text| text.contains(needle));
+        assert!(has("Plan"), "the heading");
+        assert!(!has("# Plan"), "without its marker");
+        assert!(
+            has("We ship the ttl change, see the docs."),
+            "inline marks drop"
+        );
+        assert!(has("first") && has("second") && has("one"), "list items");
+        assert!(texts.iter().any(|text| text == "2."), "numbered markers");
+        assert!(has("quoted") && !has("> quoted"), "the quote");
+        assert!(has("ttl") && has("Key") && has("Value"), "the table cells");
+        assert!(has("export const ttlDays = 7;"), "the fenced code");
+        assert!(!has("```"), "without its fences");
+        assert!(texts.iter().any(|text| text == "ts"), "its language");
+        assert!(
+            runtime.presented("code/reply/0/copy").is_some(),
+            "its header"
+        );
+    }
+
+    #[test]
+    fn copy_puts_the_code_on_the_clipboard_and_reads_copied_for_a_moment() {
+        let clipboard = rune::clipboard::memory();
+        let mut runtime = runtime();
+        runtime.use_clipboard(&clipboard);
+        let copy = "code/reply/0/copy";
+        let label = |runtime: &Runtime<App>| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(copy))
+                .and_then(|element| element.label)
+        };
+        assert_eq!(label(&runtime).as_deref(), Some("Copy code"));
+        runtime.click(copy);
+        settle(&mut runtime);
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some("export const ttlDays = 7;"),
+            "the code without its closing newline"
+        );
+        assert_eq!(label(&runtime).as_deref(), Some("Copied"));
+        for _ in 0..90 {
+            runtime.frame(1.0 / 60.0);
+        }
+        assert_eq!(label(&runtime).as_deref(), Some("Copy code"));
+    }
+
+    #[test]
+    fn code_wraps_until_the_wrap_toggle_turns_it_off() {
+        let mut runtime = runtime();
+        assert!(runtime.state.timeline_ui.unwrapped_in("reply").is_empty());
+        runtime.click("code/reply/0/wrap");
+        settle(&mut runtime);
+        assert_eq!(runtime.state.timeline_ui.unwrapped_in("reply"), [0]);
+        runtime.click("code/reply/0/wrap");
+        settle(&mut runtime);
+        assert!(runtime.state.timeline_ui.unwrapped_in("reply").is_empty());
+    }
+
+    #[test]
+    fn controls_point_and_prose_takes_the_text_cursor() {
+        let mut runtime = runtime();
+        for key in [
+            "worked/run/toggle",
+            "code/reply/0/copy",
+            "code/reply/0/wrap",
+        ] {
+            let (x, y) = center(&runtime, key);
+            runtime.pointer_move(x, y);
+            runtime.frame(1.0 / 60.0);
+            assert_eq!(runtime.cursor(), Cursor::Pointer, "{key}");
+        }
+        let prompt = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some("Shorten the links"))
+            .expect("the prompt is on screen");
+        let [x, y, w, h] = prompt.rect;
+        runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(runtime.cursor(), Cursor::Text, "the prompt is selectable");
     }
 }

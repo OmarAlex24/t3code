@@ -1,8 +1,8 @@
 //! The workspace column: header breadcrumb, connection banner, conversation timeline, composer
 //! dock and the collapsible terminal drawer.
 
-use rune::tok::TextStyle;
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::tok::{TextStyle, motion};
+use rune::{Anim, Cursor, El, ScrollSpec, col, el, row, text};
 use rune_kit::Kit;
 use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::view_model::ConversationModel;
@@ -12,8 +12,8 @@ use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{Bind, empty_state};
 use crate::view::{
-    composer, git_panel, glyph, keybindings_panel, mcp_panel, monogram, onboarding, terminal,
-    timeline,
+    MAC, composer, git_panel, glyph, keybindings_panel, mcp_panel, mod_key, monogram, onboarding,
+    shortcut_label, terminal, timeline,
 };
 
 /// `--workspace-controls-left`: where the topbar's content starts when the sidebar is folded
@@ -23,79 +23,118 @@ const CONTROLS_LEFT: f32 = 12.0;
 /// The `sm` workspace gutter (1.25rem).
 const GUTTER: f32 = 20.0;
 
+/// What every control in the workspace does under the pointer: the pointing hand, and a hover
+/// that lands at once and lets go over the web's `transition-colors` exit.
+pub fn pointer(control: El) -> El {
+    control
+        .cursor(Cursor::Pointer)
+        .hover_motion(Anim::INSTANT, motion::CSS_EXIT)
+}
+
 /// A titlebar control: the web's ghost `Toggle size="sm"`, 28 points, an 80% foreground glyph
-/// that turns solid and sits on the accent while pressed.
-fn titlebar_button(
+/// that turns solid on the accent under the pointer and stays there while `on`, with `tip` as
+/// its tooltip.
+fn titlebar_control(
     key: &str,
     label: &str,
+    tip: &str,
     glyph_icon: &'static rune::Icon,
+    on: bool,
     palette: &Palette,
 ) -> El {
-    el().key(key.to_owned())
+    let control = el()
+        .key(key.to_owned())
         .role("button")
         .label(label.to_owned())
+        .help(tip.to_owned())
         .size(28.0, 28.0)
         .radius(metrics::RADIUS_MD)
         .center()
-        .hover(palette.accent)
-        .child(glyph(glyph_icon, 16.0, palette.foreground.alpha(0.8)))
+        .hover_group()
+        .hover_fill(palette.accent)
+        .press_fill(palette.accent)
+        .press_scale(0.97);
+    let ink = if on {
+        palette.foreground
+    } else {
+        palette.foreground.alpha(0.8)
+    };
+    let control = if on {
+        control.fill(palette.accent)
+    } else {
+        control
+    };
+    pointer(control.child(glyph(glyph_icon, 16.0, ink).group_color(palette.foreground)))
 }
 
+fn titlebar_button(
+    key: &str,
+    label: &str,
+    tip: &str,
+    glyph_icon: &'static rune::Icon,
+    palette: &Palette,
+) -> El {
+    titlebar_control(key, label, tip, glyph_icon, false, palette)
+}
+
+/// A panel toggle (`PanelLayoutControls`), on the accent while its panel is open. Without a
+/// thread there is nothing to open, so it rests disabled and its tooltip says why.
 fn toggle(
     key: &str,
     label: &str,
+    tip: &str,
     glyph_icon: &'static rune::Icon,
     on: bool,
     enabled: bool,
     palette: &Palette,
 ) -> El {
     if !enabled && !on {
-        // These panels belong to a thread; with no thread there is nothing to open.
         return el()
             .key(key.to_owned())
             .role("button")
             .label(label.to_owned())
+            .help(tip.to_owned())
             .size(28.0, 28.0)
             .center()
             .checked(false)
             .disabled(true)
             .child(glyph(glyph_icon, 16.0, palette.muted.alpha(0.6)));
     }
-    let toggle = el()
-        .key(key.to_owned())
-        .role("button")
-        .label(label.to_owned())
-        .checked(on)
-        .size(28.0, 28.0)
-        .radius(metrics::RADIUS_MD)
-        .center()
-        .hover(palette.accent);
-    if on {
-        toggle
-            .fill(palette.accent)
-            .child(glyph(glyph_icon, 16.0, palette.foreground))
-    } else {
-        toggle.child(glyph(glyph_icon, 16.0, palette.foreground.alpha(0.8)))
-    }
+    titlebar_control(key, label, tip, glyph_icon, on, palette).checked(on)
 }
 
-/// The branch and its line counts, as one quiet outlined pill after the breadcrumb.
+/// `Source control` with its shortcut as this platform writes it.
+fn git_tip() -> String {
+    format!("Source control ({})", shortcut_label("Ctrl Shift G", MAC))
+}
+
+/// The branch and its line counts, as one quiet outlined pill after the breadcrumb; a press
+/// opens the git panel.
 fn vcs_pill(vcs: &t3_client_runtime::view_model::VcsLine, palette: &Palette) -> El {
     let mut pill = row()
         .key("header/vcs")
+        .role("button")
+        .label(format!("Branch {}", vcs.branch))
+        .help(git_tip())
         .h(22.0)
         .px(8.0)
         .gap(6.0)
         .center_y()
         .radius(11.0)
         .border(1.0, palette.border)
+        .hover_group()
+        .hover_fill(palette.accent)
+        .hover_border(palette.input)
+        .press_scale(0.97)
         .shrink()
         .min_w(0.0)
-        .child(glyph(&icons::GIT_BRANCH, 12.0, palette.muted))
+        .on_press(|app: &mut App| app.open_panel(Panel::Git))
+        .child(glyph(&icons::GIT_BRANCH, 12.0, palette.muted).group_color(palette.foreground))
         .child(
             text(vcs.branch.clone())
                 .font(type_::SMALL)
                 .color(palette.muted)
+                .group_color(palette.foreground)
                 .truncate()
                 .shrink(),
         );
@@ -112,7 +151,7 @@ fn vcs_pill(vcs: &t3_client_runtime::view_model::VcsLine, palette: &Palette) -> 
                     .color(palette.deletion),
             );
     }
-    pill
+    pointer(pill)
 }
 
 /// A breadcrumb's `/` (`WorkspaceBreadcrumbSeparator`, in `--icon-muted`).
@@ -145,6 +184,7 @@ fn topbar(sidebar_visible: bool, titlebar_inset: f32, hairline: bool, palette: &
                 titlebar_button(
                     "header/sidebar",
                     "Show sidebar",
+                    "Show sidebar",
                     &icons::PANEL_LEFT,
                     palette,
                 )
@@ -157,6 +197,7 @@ fn palette_button(palette: &Palette) -> El {
     titlebar_button(
         "header/palette",
         "Command palette",
+        &format!("Command palette ({})", mod_key("K")),
         &icons::COMMAND,
         palette,
     )
@@ -209,12 +250,42 @@ fn panel_header(
                     titlebar_button(
                         "header/close-panel",
                         "Back to the thread",
+                        "Back to the thread (Esc)",
                         &icons::X,
                         palette,
                     )
                     .on_press(App::close_panel),
                 ),
         )
+}
+
+/// The project crumb: its monogram and name, muted until the pointer brightens it; a press
+/// starts a new thread in the project (`ChatHeader`'s project button).
+fn project_crumb(conversation: &ConversationModel, palette: &Palette) -> El {
+    let tip = format!("New thread in {}", conversation.project_title);
+    pointer(
+        row()
+            .key("header/project")
+            .role("button")
+            .label(tip.clone())
+            .help(tip)
+            .gap(6.0)
+            .center_y()
+            .min_w(0.0)
+            .max_w(240.0)
+            .radius(metrics::RADIUS_SM)
+            .hover_group()
+            .on_press(App::new_thread)
+            .child(monogram(&conversation.badge, palette))
+            .child(
+                text(conversation.project_title.clone())
+                    .font(type_::BODY_MEDIUM)
+                    .color(palette.muted)
+                    .group_color(palette.foreground)
+                    .truncate()
+                    .shrink(),
+            ),
+    )
 }
 
 /// Below this workspace width the branch pill yields its room to the thread title.
@@ -230,22 +301,7 @@ fn header(
     let mut crumbs = row().gap(12.0).center_y().grow(1.0).min_w(0.0);
     if let Some(conversation) = &app.vm.conversation {
         crumbs = crumbs
-            .child(
-                row()
-                    .key("header/project")
-                    .gap(6.0)
-                    .center_y()
-                    .min_w(0.0)
-                    .max_w(240.0)
-                    .child(monogram(&conversation.badge, palette))
-                    .child(
-                        text(conversation.project_title.clone())
-                            .font(type_::BODY_MEDIUM)
-                            .color(palette.muted)
-                            .truncate()
-                            .shrink(),
-                    ),
-            )
+            .child(project_crumb(conversation, palette))
             .child(separator(palette))
             .child(
                 text(conversation.title.clone())
@@ -270,9 +326,15 @@ fn header(
         );
     }
     let has_thread = app.vm.conversation.is_some();
+    let unavailable = |what: &str| format!("{what} is unavailable without a thread");
     let mut terminal_toggle = toggle(
         "header/terminal",
         "Toggle terminal",
+        &if has_thread {
+            format!("Toggle terminal drawer ({})", mod_key("J"))
+        } else {
+            unavailable("Terminal drawer")
+        },
         &icons::PANEL_BOTTOM,
         app.ui.terminal_open,
         has_thread,
@@ -284,6 +346,11 @@ fn header(
     let mut details_toggle = toggle(
         "header/details",
         "Thread details",
+        &if has_thread {
+            format!("Toggle thread details ({})", mod_key("I"))
+        } else {
+            unavailable("Thread details")
+        },
         &icons::PANEL_RIGHT,
         app.ui.inspector_open,
         has_thread,
@@ -304,6 +371,7 @@ fn header(
                     titlebar_button(
                         "header/git",
                         "Source control (Ctrl Shift G)",
+                        &git_tip(),
                         &icons::GIT_BRANCH,
                         palette,
                     )
@@ -378,10 +446,12 @@ fn timeline_view(app: &App, conversation: &ConversationModel, kit: &Kit, palette
     if conversation.entries.is_empty() {
         return placeholder("Send a message to start this thread.", palette);
     }
-    let mut entries = col().w_full().gap(18.0).pt(28.0).pb(24.0);
-    for item in conversation.entries.iter() {
-        entries = entries.child(timeline::entry(app, item, kit, palette));
-    }
+    let entries = col()
+        .w_full()
+        .gap(18.0)
+        .pt(28.0)
+        .pb(24.0)
+        .children(timeline::rows(app, &conversation.entries, kit, palette));
     // The viewport's own child is the full-height content, so it overflows and can scroll.
     col()
         .key("timeline")
@@ -443,28 +513,33 @@ fn no_thread(app: &App, palette: &Palette) -> El {
 
 /// A compact action inside the connection strip.
 fn strip_action(key: &str, label: &str, primary: bool, palette: &Palette) -> El {
-    let action = row()
-        .key(key.to_owned())
-        .role("button")
-        .label(label.to_owned())
-        .h(24.0)
-        .px(9.0)
-        .center()
-        .radius(6.0);
+    let action = pointer(
+        row()
+            .key(key.to_owned())
+            .role("button")
+            .label(label.to_owned())
+            .h(24.0)
+            .px(9.0)
+            .center()
+            .radius(6.0)
+            .hover_group()
+            .press_scale(0.97),
+    );
     if primary {
         action
             .fill(palette.foreground.alpha(0.08))
-            .hover(palette.foreground.alpha(0.14))
+            .hover_fill(palette.foreground.alpha(0.14))
             .child(
                 text(label.to_owned())
                     .font(type_::SMALL_MEDIUM)
                     .color(palette.foreground),
             )
     } else {
-        action.hover(palette.accent).child(
+        action.hover_fill(palette.accent).child(
             text(label.to_owned())
                 .font(type_::SMALL_MEDIUM)
-                .color(palette.muted),
+                .color(palette.muted)
+                .group_color(palette.foreground),
         )
     }
 }

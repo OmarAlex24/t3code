@@ -2,7 +2,7 @@
 //! the `t3-contracts` types wherever the contract already has them.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use t3_contracts::orchestration_v2::{
     OrchestrationProjectShell, OrchestrationV2ShellSnapshot, OrchestrationV2ThreadShell,
 };
@@ -428,11 +428,22 @@ pub struct KeybindingsSnapshot {
     pub issues: Vec<Value>,
 }
 
+/// One starred model (`ModelFavorite`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelFavorite {
+    /// The provider instance.
+    pub provider: String,
+    /// The model id.
+    pub model: String,
+}
+
 /// The server settings a native client shows and edits; every other key stays on the server.
 /// Missing keys read as the server's defaults (`packages/contracts/src/settings.ts`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ServerSettings {
+    /// `favorites`: the models starred in the picker; `None` until a client first saves them.
+    pub favorites: Option<Vec<ModelFavorite>>,
     /// `defaultRuntimeMode`.
     pub default_runtime_mode: String,
     /// `responseStreamingMode`.
@@ -450,6 +461,7 @@ pub struct ServerSettings {
 impl Default for ServerSettings {
     fn default() -> Self {
         Self {
+            favorites: None,
             default_runtime_mode: "full-access".to_owned(),
             response_streaming_mode: "paragraph".to_owned(),
             keep_awake_while_agents_work: true,
@@ -460,6 +472,216 @@ impl Default for ServerSettings {
     }
 }
 
+/// Decodes a list entry by entry, keeping the entries this client can read
+/// (`ForwardCompatibleArray`): a newer server's option or model kind never hides the rest.
+fn lenient_list<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let values = Option::<Vec<Value>>::deserialize(deserializer)?.unwrap_or_default();
+    Ok(values
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect())
+}
+
+/// `ModelCapabilities.optionDescriptors`, from a `capabilities` that may be `null`.
+fn capability_descriptors<'de, D>(
+    deserializer: D,
+) -> Result<Vec<ProviderOptionDescriptor>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let capabilities = Option::<Value>::deserialize(deserializer)?;
+    Ok(capabilities
+        .as_ref()
+        .and_then(|capabilities| capabilities.get("optionDescriptors"))
+        .and_then(Value::as_array)
+        .map(|descriptors| {
+            descriptors
+                .iter()
+                .filter_map(|descriptor| serde_json::from_value(descriptor.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// The option ids that name a model's reasoning control (`REASONING_EFFORT_OPTION_IDS` and
+/// Claude's `thinking`).
+const REASONING_OPTION_IDS: [&str; 8] = [
+    "reasoningEffort",
+    "effort",
+    "reasoning",
+    "variant",
+    "reasoning_effort",
+    "thinking_level",
+    "thought_level",
+    "thinking",
+];
+
+/// One choice of a select option (`ProviderOptionChoice`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderOptionChoice {
+    /// The value sent for it.
+    pub id: String,
+    /// Its label.
+    pub label: String,
+    /// What it does, when the agent says.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Whether the agent uses it when none is sent.
+    #[serde(default)]
+    pub is_default: bool,
+}
+
+/// A select option of a model (`SelectProviderOptionDescriptor`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectOption {
+    /// The id the selection carries (`effort`, `thought_level`, `serviceTier`, ...).
+    pub id: String,
+    /// Its label.
+    pub label: String,
+    /// What it does.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Its choices.
+    #[serde(default, deserialize_with = "lenient_list")]
+    pub options: Vec<ProviderOptionChoice>,
+    /// The value the agent reports, when it does.
+    #[serde(default)]
+    pub current_value: Option<String>,
+    /// Choices a prompt keyword turns on (Claude's `ultrathink`); pickers do not offer them.
+    #[serde(default)]
+    pub prompt_injected_values: Vec<String>,
+    /// `reasoning` or `mode`, for an agent's own ids.
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
+/// A boolean option of a model (`BooleanProviderOptionDescriptor`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BooleanOption {
+    /// The id the selection carries (`fastMode`, `ultracode`, `thinking`, ...).
+    pub id: String,
+    /// Its label.
+    pub label: String,
+    /// What it does.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The value the agent reports, when it does.
+    #[serde(default)]
+    pub current_value: Option<bool>,
+    /// `mode`, for an agent's own session mode.
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
+/// One option a model takes (`ProviderOptionDescriptor`): a select or a switch.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ProviderOptionDescriptor {
+    /// One of several values.
+    Select(SelectOption),
+    /// On or off.
+    Boolean(BooleanOption),
+}
+
+impl ProviderOptionDescriptor {
+    /// The id the selection carries.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Select(option) => &option.id,
+            Self::Boolean(option) => &option.id,
+        }
+    }
+
+    /// Its label.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Select(option) => &option.label,
+            Self::Boolean(option) => &option.label,
+        }
+    }
+
+    /// Whether it is the model's reasoning control: a known effort id, or a select its agent
+    /// marked as reasoning (`isReasoningControl`).
+    #[must_use]
+    pub fn is_reasoning(&self) -> bool {
+        matches!(self, Self::Select(option) if option.role.as_deref() == Some("reasoning"))
+            || REASONING_OPTION_IDS.contains(&self.id())
+    }
+
+    /// Its value under `selections`: the selection's own when it names a valid one, else the
+    /// value the agent reports, else a select's default choice (`getProviderOptionCurrentValue`).
+    #[must_use]
+    pub fn value(&self, selections: Option<&Map<String, Value>>) -> Option<Value> {
+        let picked = selections.and_then(|selections| selections.get(self.id()));
+        match self {
+            Self::Select(option) => picked
+                .and_then(Value::as_str)
+                .filter(|picked| option.options.iter().any(|choice| choice.id == *picked))
+                .or(option.current_value.as_deref())
+                .or_else(|| {
+                    option
+                        .options
+                        .iter()
+                        .find(|choice| choice.is_default)
+                        .map(|choice| choice.id.as_str())
+                })
+                .map(|value| Value::String(value.to_owned())),
+            Self::Boolean(option) => picked
+                .and_then(Value::as_bool)
+                .or(option.current_value)
+                .map(Value::Bool),
+        }
+    }
+}
+
+impl SelectOption {
+    /// The choices a picker offers: prompt-injected ones work when typed, but are not listed
+    /// (`selectableProviderOptionChoices`).
+    pub fn selectable(&self) -> impl Iterator<Item = &ProviderOptionChoice> {
+        self.options
+            .iter()
+            .filter(|choice| !self.prompt_injected_values.contains(&choice.id))
+    }
+
+    /// The choice `value` names.
+    #[must_use]
+    pub fn choice(&self, value: &str) -> Option<&ProviderOptionChoice> {
+        self.options.iter().find(|choice| choice.id == value)
+    }
+}
+
+/// The selections a model's options send once `change` applies: every option's value, the way
+/// the web client builds them (`buildProviderOptionSelectionsFromDescriptors`). A change to a
+/// value the option does not offer is dropped.
+#[must_use]
+pub fn option_selections(
+    descriptors: &[ProviderOptionDescriptor],
+    current: Option<&Map<String, Value>>,
+    change: Option<(&str, Value)>,
+) -> Map<String, Value> {
+    let mut next = current.cloned().unwrap_or_default();
+    if let Some((id, value)) = change {
+        next.insert(id.to_owned(), value);
+    }
+    descriptors
+        .iter()
+        .filter_map(|descriptor| {
+            descriptor
+                .value(Some(&next))
+                .map(|value| (descriptor.id().to_owned(), value))
+        })
+        .collect()
+}
+
 /// One model a provider offers (`ServerProviderModel`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -468,6 +690,42 @@ pub struct ProviderModel {
     pub slug: String,
     /// The display name.
     pub name: String,
+    /// A shorter name for tight spaces (the composer's trigger).
+    #[serde(default)]
+    pub short_name: Option<String>,
+    /// The backend it runs on, for providers with several.
+    #[serde(default)]
+    pub sub_provider: Option<String>,
+    /// Other ids that select it.
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    /// `new` for a newly released model.
+    #[serde(default)]
+    pub badge: Option<String>,
+    /// Whether the user added it.
+    #[serde(default)]
+    pub is_custom: bool,
+    /// Whether it is the provider's default.
+    #[serde(default)]
+    pub is_default: bool,
+    /// Whether it is an older model, listed under "Show more".
+    #[serde(default)]
+    pub is_legacy: bool,
+    /// `capabilities.optionDescriptors`: its effort levels, speed, modes and toggles.
+    #[serde(
+        default,
+        rename = "capabilities",
+        deserialize_with = "capability_descriptors"
+    )]
+    pub options: Vec<ProviderOptionDescriptor>,
+}
+
+/// The provider's sign-in (`ServerProviderAuth`), the field a picker reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProviderAuth {
+    /// `authenticated`, `unauthenticated` or `unknown`.
+    pub status: String,
 }
 
 /// One provider instance of `server.getConfig` / `server.refreshProviders`, the fields a client
@@ -477,20 +735,47 @@ pub struct ProviderModel {
 pub struct ProviderSummary {
     /// The instance threads select.
     pub instance_id: String,
-    /// The driver kind.
+    /// The driver kind (`codex`, `claudeAgent`, `antigravity`, `acpRegistry`, ...).
     #[serde(default)]
     pub driver: String,
     /// The display name.
     #[serde(default)]
     pub display_name: String,
+    /// The colour that tells instances of one driver apart.
+    #[serde(default)]
+    pub accent_color: Option<String>,
+    /// An ACP registry agent's icon.
+    #[serde(default)]
+    pub icon_url: Option<String>,
     /// Whether it is turned on.
     #[serde(default)]
     pub enabled: bool,
-    /// `ready`, `warning`, `error`, ...
+    /// Whether its CLI is installed.
+    #[serde(default)]
+    pub installed: bool,
+    /// Its version, once checked.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// `ready`, `warning`, `error` or `disabled`.
     #[serde(default)]
     pub status: String,
-    /// The models it offers.
+    /// Why it is not ready.
     #[serde(default)]
+    pub message: Option<String>,
+    /// `unavailable` when this build or policy leaves it out.
+    #[serde(default)]
+    pub availability: Option<String>,
+    /// Its sign-in.
+    #[serde(default)]
+    pub auth: ProviderAuth,
+    /// The runtime modes it supports; empty means all of them.
+    #[serde(default)]
+    pub supported_runtime_modes: Vec<String>,
+    /// Set for one failed check after a ready one: its models stay offered.
+    #[serde(default)]
+    pub models_retained: bool,
+    /// The models it offers.
+    #[serde(default, deserialize_with = "lenient_list")]
     pub models: Vec<ProviderModel>,
 }
 
@@ -504,15 +789,56 @@ impl ProviderSummary {
             .collect()
     }
 
+    /// The display name, else the instance id.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        if self.display_name.is_empty() {
+            &self.instance_id
+        } else {
+            &self.display_name
+        }
+    }
+
     /// The display name without its parenthesised suffix (`Replay (dev)` → `Replay`).
     #[must_use]
     pub fn short_name(&self) -> &str {
-        let name = if self.display_name.is_empty() {
-            self.instance_id.as_str()
-        } else {
-            self.display_name.as_str()
-        };
+        let name = self.label();
         name.split(" (").next().unwrap_or(name)
+    }
+
+    /// Whether the picker offers its models: ready, or a warning after a confirmed sign-in, or
+    /// models kept from an earlier ready check (`isProviderInstancePickerReady`).
+    #[must_use]
+    pub fn is_picker_ready(&self) -> bool {
+        if !self.enabled || self.availability.as_deref() == Some("unavailable") {
+            return false;
+        }
+        self.status == "ready"
+            || self.models_retained
+            || (self.status == "warning"
+                && self.installed
+                && self.auth.status == "authenticated"
+                && !self.models.is_empty())
+    }
+
+    /// The model `slug` names, directly or by alias.
+    #[must_use]
+    pub fn model(&self, slug: &str) -> Option<&ProviderModel> {
+        self.models
+            .iter()
+            .find(|model| model.slug == slug)
+            .or_else(|| {
+                self.models
+                    .iter()
+                    .find(|model| model.aliases.iter().any(|alias| alias == slug))
+            })
+    }
+
+    /// Whether it runs threads in `mode` (a wire literal).
+    #[must_use]
+    pub fn supports_runtime_mode(&self, mode: &str) -> bool {
+        self.supported_runtime_modes.is_empty()
+            || self.supported_runtime_modes.iter().any(|own| own == mode)
     }
 }
 
@@ -657,6 +983,255 @@ mod tests {
         assert_eq!(providers.len(), 1);
         assert_eq!(providers[0].short_name(), "Replay");
         assert_eq!(providers[0].models[0].slug, "showcase");
+    }
+
+    /// `server.getConfig` `providers` as TS Nightly sends them (trimmed copies of the live
+    /// server's provider snapshots), plus a Codex model in `mapCodexModelCapabilities`' shape.
+    fn nightly_providers() -> Vec<Value> {
+        vec![
+            json!({
+                "instanceId": "claudeAgent", "driver": "claudeAgent", "displayName": "Claude",
+                "showInteractionModeToggle": true, "reportsContextWindow": true,
+                "enabled": true, "installed": true, "version": "2.1.337", "status": "ready",
+                "auth": { "status": "authenticated", "type": "customEndpoint" },
+                "checkedAt": "2026-12-08T15:57:40.544Z", "slashCommands": [], "skills": [],
+                "models": [{
+                    "slug": "claude-opus-5-5", "name": "Claude Opus 5.5",
+                    "aliases": ["opus", "opus-5.5", "claude-opus-5.5"],
+                    "isCustom": false, "isDefault": true,
+                    "capabilities": { "optionDescriptors": [
+                        { "id": "effort", "label": "Reasoning", "type": "select", "options": [
+                            { "id": "low", "label": "Low" },
+                            { "id": "medium", "label": "Medium", "isDefault": true },
+                            { "id": "high", "label": "High" },
+                            { "id": "xhigh", "label": "Extra High" },
+                            { "id": "max", "label": "Max" },
+                            { "id": "ultrathink", "label": "Ultrathink" }
+                        ], "promptInjectedValues": ["ultrathink"] },
+                        { "id": "ultracode", "label": "Ultracode", "type": "boolean" },
+                        { "id": "fastMode", "label": "Fast Mode", "type": "boolean" }
+                    ] }
+                }, {
+                    "slug": "claude-fable-5-1", "name": "Claude Fable 5.1", "isCustom": false,
+                    "isLegacy": true, "capabilities": null
+                }]
+            }),
+            json!({
+                "instanceId": "antigravity", "driver": "antigravity", "displayName": "Antigravity",
+                "supportedRuntimeModes": ["approval-required", "auto-accept-edits", "auto", "full-access"],
+                "enabled": true, "installed": true, "version": "1.5.26", "status": "ready",
+                "auth": { "status": "authenticated", "type": "oauth-personal" },
+                "checkedAt": "2026-12-08T15:57:53.875Z",
+                "models": [{
+                    "slug": "gemini-4-neon", "name": "Gemini 4 Neon", "isCustom": false,
+                    "isDefault": true, "aliases": ["antigravity-default"],
+                    "capabilities": { "optionDescriptors": [{
+                        "id": "thought_level", "label": "Thinking Level", "type": "select",
+                        "options": [
+                            { "id": "low", "label": "Low" }, { "id": "medium", "label": "Medium" },
+                            { "id": "high", "label": "High" }, { "id": "xhigh", "label": "Extra" }
+                        ],
+                        "currentValue": "high", "role": "reasoning"
+                    }] }
+                }]
+            }),
+            json!({
+                "instanceId": "acpRegistry_devin", "driver": "acpRegistry", "displayName": "Devin",
+                "iconUrl": "https://cdn.agentclientprotocol.com/registry/v1/latest/devin.svg",
+                "enabled": true, "installed": true, "version": "3000.16.16", "status": "ready",
+                "auth": { "status": "authenticated", "type": null },
+                "checkedAt": "2026-12-08T15:57:50.745Z",
+                "models": [{
+                    "slug": "swe-2-1-medium", "name": "SWE-2.1", "isCustom": false,
+                    "capabilities": { "optionDescriptors": [
+                        { "id": "mode", "label": "Session Mode", "type": "select", "options": [
+                            { "id": "accept-edits", "label": "Code", "description": "Write and edit code" },
+                            { "id": "plan", "label": "Plan", "description": "Plan changes before implementing" }
+                        ], "currentValue": "accept-edits", "role": "mode" },
+                        { "id": "thought_level", "label": "Thinking", "type": "select", "options": [
+                            { "id": "low", "label": "Low" }, { "id": "medium", "label": "Medium" },
+                            { "id": "high", "label": "High" }, { "id": "xhigh", "label": "XHigh" },
+                            { "id": "max", "label": "Max" }
+                        ], "currentValue": "medium", "role": "reasoning" },
+                        { "id": "speed", "label": "Speed", "type": "select", "options": [
+                            { "id": "standard", "label": "Standard" },
+                            { "id": "ultrafast", "label": "Ultrafast" }
+                        ], "currentValue": "standard" },
+                        { "id": "future", "label": "From a newer server", "type": "slider" }
+                    ] }
+                }]
+            }),
+            json!({
+                "instanceId": "codex", "driver": "codex", "displayName": "Codex",
+                "enabled": true, "installed": true, "status": "warning",
+                "auth": { "status": "authenticated" }, "checkedAt": "2026-12-08T15:57:40.544Z",
+                "models": [{
+                    "slug": "gpt-6-astra", "name": "GPT-6 Astra", "isCustom": false,
+                    "capabilities": { "optionDescriptors": [
+                        { "id": "reasoningEffort", "label": "Reasoning", "type": "select", "options": [
+                            { "id": "low", "label": "Low" },
+                            { "id": "medium", "label": "Medium", "isDefault": true },
+                            { "id": "high", "label": "High" },
+                            { "id": "xhigh", "label": "Extra High" }
+                        ], "currentValue": "medium" },
+                        { "id": "serviceTier", "label": "Service Tier", "type": "select", "options": [
+                            { "id": "default", "label": "Standard", "isDefault": true },
+                            { "id": "fast", "label": "Fast" }
+                        ], "currentValue": "default" }
+                    ] }
+                }, { "slug": 7 }]
+            }),
+        ]
+    }
+
+    #[test]
+    fn nightly_providers_decode_with_every_model_option() {
+        let providers = ProviderSummary::list(&nightly_providers());
+        assert_eq!(providers.len(), 4);
+        let claude = &providers[0];
+        assert_eq!(
+            (claude.driver.as_str(), claude.label()),
+            ("claudeAgent", "Claude")
+        );
+        assert!(claude.is_picker_ready());
+        let opus = claude.model("opus").expect("an alias selects Opus");
+        assert!(opus.is_default);
+        let ids: Vec<&str> = opus
+            .options
+            .iter()
+            .map(ProviderOptionDescriptor::id)
+            .collect();
+        assert_eq!(ids, ["effort", "ultracode", "fastMode"]);
+        let ProviderOptionDescriptor::Select(effort) = &opus.options[0] else {
+            panic!("effort is a select");
+        };
+        assert!(opus.options[0].is_reasoning());
+        assert_eq!(
+            effort
+                .selectable()
+                .map(|choice| choice.id.as_str())
+                .collect::<Vec<_>>(),
+            ["low", "medium", "high", "xhigh", "max"],
+            "ultrathink is typed, never listed"
+        );
+        assert!(
+            matches!(&opus.options[2], ProviderOptionDescriptor::Boolean(fast) if fast.label == "Fast Mode")
+        );
+        assert!(claude.models[1].is_legacy && claude.models[1].options.is_empty());
+
+        let neon = &providers[1].models[0];
+        assert!(
+            neon.options[0].is_reasoning(),
+            "thought_level is the reasoning control"
+        );
+        assert_eq!(neon.options[0].value(None), Some(json!("high")));
+        assert!(providers[1].supports_runtime_mode("auto"));
+        assert!(
+            claude.supports_runtime_mode("auto"),
+            "no list means every mode"
+        );
+
+        let devin = &providers[2];
+        assert_eq!(devin.driver, "acpRegistry");
+        assert!(
+            devin
+                .icon_url
+                .as_deref()
+                .is_some_and(|url| url.ends_with("devin.svg"))
+        );
+        let swe = &devin.models[0];
+        assert_eq!(swe.name, "SWE-2.1");
+        assert_eq!(
+            swe.options.len(),
+            3,
+            "a newer server's option kind is skipped"
+        );
+        assert!(
+            matches!(&swe.options[0], ProviderOptionDescriptor::Select(mode) if mode.role.as_deref() == Some("mode"))
+        );
+        assert!(swe.options[1].is_reasoning());
+
+        let codex = &providers[3];
+        assert_eq!(
+            codex.models.len(),
+            1,
+            "a model this client cannot read is skipped"
+        );
+        assert!(
+            codex.is_picker_ready(),
+            "a warning after a confirmed sign-in still offers its models"
+        );
+        assert!(codex.models[0].options[0].is_reasoning());
+        assert!(!codex.models[0].options[1].is_reasoning());
+    }
+
+    #[test]
+    fn option_selections_resolve_every_option_and_apply_a_change() {
+        let providers = ProviderSummary::list(&nightly_providers());
+        let opus = &providers[0].models[0];
+        let defaults = option_selections(&opus.options, None, None);
+        assert_eq!(
+            Value::Object(defaults.clone()),
+            json!({ "effort": "medium" }),
+            "untouched switches send nothing"
+        );
+        let xhigh = option_selections(
+            &opus.options,
+            Some(&defaults),
+            Some(("effort", json!("xhigh"))),
+        );
+        let fast = option_selections(&opus.options, Some(&xhigh), Some(("fastMode", json!(true))));
+        assert_eq!(
+            Value::Object(fast),
+            json!({ "effort": "xhigh", "fastMode": true })
+        );
+        let refused = option_selections(
+            &opus.options,
+            Some(&xhigh),
+            Some(("effort", json!("turbo"))),
+        );
+        assert_eq!(
+            Value::Object(refused),
+            json!({ "effort": "medium" }),
+            "a value the model does not offer falls back to its default"
+        );
+        let neon = &providers[1].models[0];
+        assert_eq!(
+            Value::Object(option_selections(
+                &neon.options,
+                None,
+                Some(("thought_level", json!("xhigh")))
+            )),
+            json!({ "thought_level": "xhigh" })
+        );
+    }
+
+    #[test]
+    fn minimal_and_older_provider_payloads_still_decode() {
+        let providers = ProviderSummary::list(&[
+            json!({ "instanceId": "devReplay", "models": [{ "slug": "showcase", "name": "Showcase" }] }),
+            json!({ "instanceId": "off", "enabled": false, "status": "ready", "models": null }),
+        ]);
+        assert_eq!(providers.len(), 2);
+        assert_eq!(providers[0].label(), "devReplay");
+        assert!(providers[0].models[0].options.is_empty());
+        assert!(
+            !providers[1].is_picker_ready(),
+            "a provider turned off offers nothing"
+        );
+        let settings: ServerSettings = serde_json::from_value(
+            json!({ "favorites": [{ "provider": "claudeAgent", "model": "claude-opus-5-5" }] }),
+        )
+        .unwrap();
+        assert_eq!(
+            settings.favorites,
+            Some(vec![ModelFavorite {
+                provider: "claudeAgent".into(),
+                model: "claude-opus-5-5".into()
+            }])
+        );
+        let unset: ServerSettings = serde_json::from_value(json!({ "favorites": null })).unwrap();
+        assert_eq!(unset.favorites, None);
     }
 
     #[test]

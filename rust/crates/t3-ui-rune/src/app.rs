@@ -60,6 +60,13 @@ pub enum UiCommand {
         /// The run to stop.
         run_id: String,
     },
+    /// Settle a thread (`thread.settle`), or bring a settled one back (`thread.unsettle`).
+    SetSettled {
+        /// The thread.
+        thread_id: String,
+        /// Whether it settles.
+        settled: bool,
+    },
     /// Create a thread (`thread.create`); the window already selected `thread_id`.
     CreateThread {
         /// The new thread's id.
@@ -307,8 +314,8 @@ pub struct App {
     pub palette_items: Vec<PaletteItem>,
     /// The highlighted palette row.
     pub palette_index: usize,
-    /// The settings dialog's page.
-    pub settings_tab: crate::view::settings::SettingsTab,
+    /// The settings dialog: its page, search, open dropdown and this device's preferences.
+    pub settings_ui: crate::view::settings::SettingsModalState,
     /// The settings form, once the settings arrived.
     pub settings_draft: Option<SettingsDraft>,
     /// The worktrees directory field.
@@ -321,6 +328,8 @@ pub struct App {
     pub project_error: Option<String>,
     /// The model picked per thread, applied with its next message.
     pub model_choices: HashMap<String, ModelSelection>,
+    /// The model picker's search, tab, highlight and open menus.
+    pub model_picker: crate::view::model_picker::ModelPickerState,
     /// The requests answered but not yet resolved by the server, each with its thread.
     pub responding: HashMap<String, String>,
     /// Question answers in progress, by request and question.
@@ -361,6 +370,8 @@ pub struct App {
     pub link: Option<Link>,
     /// The clock the age labels read, in Unix milliseconds.
     pub now_ms: i64,
+    /// Open work rows and turn folds, unwrapped code blocks and the last copy.
+    pub timeline_ui: crate::view::timeline::TimelineUiState,
 }
 
 impl Default for App {
@@ -414,13 +425,14 @@ impl App {
             palette_query: TextEdit::default(),
             palette_items: Vec::new(),
             palette_index: 0,
-            settings_tab: crate::view::settings::SettingsTab::General,
+            settings_ui: crate::view::settings::SettingsModalState::default(),
             settings_draft: None,
             settings_directory: TextEdit::default(),
             settings_errors: Vec::new(),
             project_path: TextEdit::default(),
             project_error: None,
             model_choices: HashMap::new(),
+            model_picker: crate::view::model_picker::ModelPickerState::default(),
             responding: HashMap::new(),
             input_drafts: HashMap::new(),
             input_text: HashMap::new(),
@@ -443,6 +455,7 @@ impl App {
             mac: cfg!(target_os = "macos"),
             link,
             now_ms,
+            timeline_ui: crate::view::timeline::TimelineUiState::default(),
         }
     }
 
@@ -452,6 +465,7 @@ impl App {
         let saved = AppearancePrefs::load(&home);
         self.theme = saved.mode;
         self.theme_id = saved.theme;
+        self.settings_ui = crate::view::settings::SettingsModalState::with_home(home.clone());
         self.appearance_home = Some(home);
         self
     }
@@ -494,6 +508,8 @@ impl App {
     /// Re-derives the view model from the store and the UI state.
     pub fn refresh(&mut self) {
         self.settle_creates();
+        let working = &crate::view::settings::general::WORKING_SECTION;
+        self.ui.working_shelf_off = !self.setting_on(working.key, working.scope, true);
         self.ui.model_choice = self
             .ui
             .selected_thread
@@ -585,7 +601,8 @@ impl App {
             if self.ui.archived_open && archive {
                 self.send(UiCommand::LoadArchived);
             }
-            if self.overlay == Overlay::Settings && settings {
+            // The composer reads the default mode and the starred models from them too.
+            if settings {
                 self.send(UiCommand::LoadSettings);
             }
             if let Some(panel) = self.panel {
@@ -641,7 +658,7 @@ impl App {
         }
     }
 
-    fn send(&self, command: UiCommand) {
+    pub(crate) fn send(&self, command: UiCommand) {
         if let Some(link) = &self.link {
             let _ = link.commands.send(command);
         }
@@ -747,6 +764,12 @@ impl App {
         self.refresh();
     }
 
+    /// Settles a thread, or (`settled: false`) brings a settled one back to the inbox.
+    pub fn set_settled(&mut self, thread_id: &str, settled: bool) {
+        let thread_id = thread_id.to_owned();
+        self.send(UiCommand::SetSettled { thread_id, settled });
+    }
+
     /// Expands or collapses the Archived section, fetching the archive on the way in.
     pub fn toggle_archived(&mut self) {
         self.ui.archived_open = !self.ui.archived_open;
@@ -826,10 +849,10 @@ impl App {
             .or_else(|| {
                 self.vm.settings.providers.iter().find_map(|provider| {
                     let first = provider.models.first().filter(|_| provider.enabled)?;
-                    Some(ModelSelection {
-                        instance_id: provider.instance_id.clone(),
-                        model: first.slug.clone(),
-                    })
+                    Some(ModelSelection::new(
+                        provider.instance_id.clone(),
+                        first.slug.clone(),
+                    ))
                 })
             })
         else {
@@ -884,6 +907,7 @@ impl App {
                 self.refresh_palette();
             }
             Overlay::Settings => {
+                self.settings_ui.reset();
                 self.settings_draft = None;
                 self.settings_errors.clear();
                 self.store.update(|state| {
@@ -894,7 +918,9 @@ impl App {
             }
             // The path survives a refused submit, to fix and retry.
             Overlay::AddProject => self.project_error = None,
-            Overlay::ModelPicker | Overlay::RuntimeMode | Overlay::None => {}
+            Overlay::ModelPicker => self.model_picker_opened(),
+            Overlay::RuntimeMode => self.model_picker.preview_mode = None,
+            Overlay::None => {}
         }
     }
 
@@ -1053,32 +1079,6 @@ impl App {
         }
     }
 
-    /// Picks the model the open thread's next message runs on.
-    pub fn pick_model(&mut self, selection: ModelSelection) {
-        self.close_overlay();
-        let Some(thread_id) = self.ui.selected_thread.clone() else {
-            return;
-        };
-        let current = self.store.read(|state| {
-            state.thread_or_archived(&thread_id).and_then(|thread| {
-                Some(ModelSelection {
-                    instance_id: thread
-                        .model_selection
-                        .get("instanceId")?
-                        .as_str()?
-                        .to_owned(),
-                    model: thread.model_selection.get("model")?.as_str()?.to_owned(),
-                })
-            })
-        });
-        if current.as_ref() == Some(&selection) {
-            self.model_choices.remove(&thread_id);
-        } else {
-            self.model_choices.insert(thread_id, selection);
-        }
-        self.refresh();
-    }
-
     /// Sets the open thread's runtime mode.
     pub fn set_runtime_mode(&mut self, mode: RuntimeMode) {
         self.close_overlay();
@@ -1093,9 +1093,6 @@ impl App {
     pub fn edit_settings(&mut self, edit: impl FnOnce(&mut SettingsDraft)) {
         if let Some(draft) = &mut self.settings_draft {
             edit(draft);
-            draft
-                .worktrees_directory
-                .clone_from(&self.settings_directory.text);
             self.settings_errors = draft.validate();
         }
     }
@@ -1911,12 +1908,13 @@ pub fn terminal_bytes(event: &KeyEvent) -> Option<String> {
 
 /// `AppSpec::poll`: re-derives when the runtime thread changed the store; PTY output alone
 /// re-reads only the drawer.
-pub fn poll(app: &mut App, _: f64, _: &mut Tx) -> bool {
+pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
+    let copied = app.timeline_ui.tick(clock, tx);
     let (revision, view_revision) = app
         .store
         .read(|state| (state.revision(), state.view_revision()));
     if revision == app.seen_revision {
-        return false;
+        return copied;
     }
     if view_revision == app.seen_view_revision {
         app.refresh_terminal();

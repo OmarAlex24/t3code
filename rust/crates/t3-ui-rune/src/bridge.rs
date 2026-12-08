@@ -780,6 +780,7 @@ async fn command_step(
         }
         UiCommand::Send { .. }
         | UiCommand::Interrupt { .. }
+        | UiCommand::SetSettled { .. }
         | UiCommand::SetRuntimeMode { .. }
         | UiCommand::RespondRuntimeRequest { .. } => {
             dispatch_command(&client, store, &command_id, command);
@@ -813,6 +814,14 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
         UiCommand::Interrupt { thread_id, run_id } => (
             "Could not stop the run",
             commands::run_interrupt(command_id, &thread_id, &run_id),
+        ),
+        UiCommand::SetSettled { thread_id, settled } => (
+            "Could not move the thread",
+            if settled {
+                commands::thread_settle(command_id, &thread_id)
+            } else {
+                commands::thread_unsettle(command_id, &thread_id)
+            },
         ),
         UiCommand::CreateThread {
             thread_id,

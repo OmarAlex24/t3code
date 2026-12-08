@@ -1,12 +1,13 @@
 //! The terminal drawer: ANSI-coloured scrollback, keyboard input to the shell, clear and resize.
 
-use rune::{El, KeyEvent, ScrollSpec, Span, Tx, col, el, row, text};
+use rune::{Cursor, El, KeyEvent, ScrollSpec, Span, Tx, col, el, row, text};
 use t3_client_runtime::ansi::{CellStyle, StyledLine};
 
 use crate::app::App;
 use crate::icons;
 use crate::theme::{Palette, metrics, rgb8, type_};
-use crate::view::glyph;
+use crate::view::workspace::pointer;
+use crate::view::{glyph, mod_key};
 
 /// Where a run's style puts its ink and fill, with inverse and dim applied.
 fn run_colors(style: &CellStyle, palette: &Palette) -> (rune::Color, Option<rune::Color>) {
@@ -60,16 +61,25 @@ pub fn styled_line(line: &StyledLine, palette: &Palette) -> El {
         .spans(spans)
 }
 
-/// `ThreadTerminalDrawer`'s action group: hairline-split icon buttons in one outlined pill.
+/// `ThreadTerminalDrawer`'s action group: hairline-split icon buttons in one outlined pill, each
+/// filling with the accent under the pointer.
 fn drawer_actions(palette: &Palette) -> El {
-    let action = |key: &str, label: &str, glyph_icon: &'static rune::Icon| {
-        el().key(key.to_owned())
-            .role("button")
-            .label(label.to_owned())
-            .size(22.0, 22.0)
-            .center()
-            .hover(palette.accent)
-            .child(glyph(glyph_icon, 13.0, palette.foreground.alpha(0.9)))
+    let action = |key: &str, label: &str, tip: String, glyph_icon: &'static rune::Icon| {
+        pointer(
+            el().key(key.to_owned())
+                .role("button")
+                .label(label.to_owned())
+                .help(tip)
+                .size(22.0, 22.0)
+                .center()
+                .hover_group()
+                .hover_fill(palette.accent)
+                .press_fill(palette.accent)
+                .child(
+                    glyph(glyph_icon, 13.0, palette.foreground.alpha(0.8))
+                        .group_color(palette.foreground),
+                ),
+        )
     };
     row()
         .h(24.0)
@@ -79,11 +89,24 @@ fn drawer_actions(palette: &Palette) -> El {
         .border(1.0, palette.border.alpha(0.8))
         .clip_rounded(6.0)
         .child(
-            action("terminal/clear", "Clear terminal", &icons::ERASER)
-                .on_press(App::clear_terminal),
+            action(
+                "terminal/clear",
+                "Clear terminal",
+                "Clear terminal".to_owned(),
+                &icons::ERASER,
+            )
+            .on_press(App::clear_terminal),
         )
         .child(el().w(1.0).h(14.0).fill(palette.border.alpha(0.8)))
-        .child(action("terminal/close", "Close terminal", &icons::X).on_press(App::toggle_terminal))
+        .child(
+            action(
+                "terminal/close",
+                "Close terminal",
+                format!("Close terminal ({})", mod_key("J")),
+                &icons::X,
+            )
+            .on_press(App::toggle_terminal),
+        )
 }
 
 /// The drawer.
@@ -173,6 +196,7 @@ pub fn drawer(app: &App, palette: &Palette) -> El {
                     app.terminal_focused = focused;
                 })
                 .on_layout(|app: &mut App, rect: [f32; 4]| app.terminal_resized(rect))
+                .cursor(Cursor::Text)
                 .scroll(ScrollSpec::stick_bottom())
                 .scroll_edge_fade(14.0)
                 .grow(1.0)

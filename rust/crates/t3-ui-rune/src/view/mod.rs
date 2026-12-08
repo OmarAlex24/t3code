@@ -6,6 +6,7 @@ pub mod git_panel;
 pub mod inspector;
 pub mod keybindings_panel;
 pub mod mcp_panel;
+pub mod model_picker;
 pub mod onboarding;
 pub mod overlays;
 pub mod parts;
@@ -15,7 +16,7 @@ pub mod terminal;
 pub mod timeline;
 pub mod workspace;
 
-use rune::{Color, Cx, El, Icon, Shadow, el, icon, row, text};
+use rune::{Anim, Color, Cursor, Curve, Cx, Easing, El, Icon, Shadow, el, icon, row, text};
 use t3_client_runtime::view_model::{ProjectBadge, RowStatus};
 
 use crate::app::{App, Overlay};
@@ -24,6 +25,7 @@ use crate::theme::{Palette, metrics, type_};
 
 /// The window: sidebar, workspace and details panel, with the open overlay above them.
 pub fn root(app: &App, cx: &mut Cx<App>) -> El {
+    web_cursors(cx);
     let palette = app.palette(cx.system_dark());
     let (width, height) = cx.window_size();
     let sidebar_visible = app.sidebar_visible(width);
@@ -56,14 +58,33 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         Overlay::None => {}
         Overlay::Palette => layers.extend(overlays::palette(app, &palette, height)),
         Overlay::Settings => layers.extend(settings::settings(app, &palette, width)),
-        Overlay::ModelPicker => layers.push(composer::model_picker(app, &palette)),
-        Overlay::RuntimeMode => layers.push(composer::mode_menu(app, &palette)),
+        Overlay::ModelPicker => layers.push(model_picker::model_picker(app, &palette)),
+        Overlay::RuntimeMode => layers.push(model_picker::mode_menu(app, &palette)),
         Overlay::AddProject => layers.push(overlays::add_project(app, &palette)),
     }
     if let Some(toast) = overlays::notice(app, &palette) {
         layers.push(toast);
     }
     el().key("root").w_full().h_full().children(layers)
+}
+
+/// The web's cursors on every view: the pointing hand over anything pressable (`cursor-pointer`
+/// on its controls and rows) and `not-allowed` over a disabled control. Set on every run.
+pub fn web_cursors<S>(cx: &mut Cx<S>) {
+    cx.press_cursor(Cursor::Pointer);
+    cx.disabled_cursor(Cursor::NotAllowed);
+}
+
+/// Tailwind's default transition: 150 ms on `cubic-bezier(0.4, 0, 0.2, 1)`.
+pub const TRANSITION: Curve = Curve::tween(0.15, Easing::cubic(0.4, 0.0, 0.2, 1.0));
+
+/// A control's interaction as `ui/button.tsx` has it: hover colours land and leave at once (it
+/// transitions only its shadow and scale), and the press scales to 97% and back over 150 ms.
+pub fn control_feel(control: El) -> El {
+    control
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .press_scale(0.97)
+        .press_motion(TRANSITION, TRANSITION)
 }
 
 /// The leading padding of a top bar that starts at the window's left edge: Rune Kit's 8 points
@@ -98,16 +119,15 @@ pub fn glyph(glyph: &'static Icon, size: f32, color: Color) -> El {
 
 /// A square, borderless icon button (the web's `ghost` `icon-sm`: 28pt, `--control-radius`).
 pub fn icon_button(key: &str, label: &str, glyph_icon: &'static Icon, palette: &Palette) -> El {
-    el().key(key.to_owned())
+    let control = el()
+        .key(key.to_owned())
         .role("button")
         .label(label.to_owned())
         .size(metrics::CONTROL_HEIGHT_SM, metrics::CONTROL_HEIGHT_SM)
         .radius(metrics::CONTROL_RADIUS)
         .center()
-        .hover_fill(palette.accent)
-        .press_fill(palette.accent)
-        .press_scale(0.97)
-        .child(glyph(glyph_icon, 16.0, palette.icon_muted))
+        .child(glyph(glyph_icon, 16.0, palette.icon_muted));
+    button_chrome(control, ButtonLook::Ghost, palette)
 }
 
 /// How a text button looks (`ui/button.tsx`'s variants).
@@ -121,7 +141,7 @@ pub enum ButtonLook {
     Ghost,
     /// `secondary`: a quiet filled button.
     Secondary,
-    /// `destructive-outline`: an outlined button in the error ink.
+    /// `destructive-outline`: an outlined button in the destructive ink, tinted when hovered.
     Destructive,
 }
 
@@ -130,7 +150,8 @@ pub fn button(key: &str, label: &str, look: ButtonLook, palette: &Palette) -> El
     let ink = match look {
         ButtonLook::Primary => palette.primary_foreground,
         ButtonLook::Destructive => palette.error,
-        ButtonLook::Outline | ButtonLook::Ghost | ButtonLook::Secondary => palette.foreground,
+        ButtonLook::Secondary => palette.secondary_foreground,
+        ButtonLook::Outline | ButtonLook::Ghost => palette.foreground,
     };
     let button = row()
         .key(key.to_owned())
@@ -141,13 +162,14 @@ pub fn button(key: &str, label: &str, look: ButtonLook, palette: &Palette) -> El
         .gap(6.0)
         .center()
         .radius(metrics::CONTROL_RADIUS)
-        .press_scale(0.97)
         .child(text(label.to_owned()).font(type_::BODY_MEDIUM).color(ink));
     button_chrome(button, look, palette)
 }
 
-/// The fill, outline and states of `look` on `control`.
+/// The fill, outline and states of `look` on `control`, with the web control's feel
+/// ([`control_feel`]).
 pub fn button_chrome(control: El, look: ButtonLook, palette: &Palette) -> El {
+    let control = control_feel(control);
     match look {
         ButtonLook::Primary => control
             .fill(palette.primary)
@@ -167,7 +189,7 @@ pub fn button_chrome(control: El, look: ButtonLook, palette: &Palette) -> El {
                 palette.popover
             };
             let hover = match (look, palette.dark) {
-                (ButtonLook::Destructive, _) => palette.error.alpha(0.04),
+                (ButtonLook::Destructive, _) => palette.destructive.alpha(0.04),
                 (_, true) => palette.input.alpha(palette.input.a * 0.64),
                 (_, false) => palette.accent.alpha(palette.accent.a * 0.5),
             };
@@ -177,7 +199,7 @@ pub fn button_chrome(control: El, look: ButtonLook, palette: &Palette) -> El {
                 .hover_fill(hover)
                 .shadow(1.0, 2.0, Color::BLACK.alpha(0.05));
             if look == ButtonLook::Destructive {
-                control.hover_border(palette.error.alpha(0.32))
+                control.hover_border(palette.destructive.alpha(0.32))
             } else {
                 control
             }
@@ -185,11 +207,13 @@ pub fn button_chrome(control: El, look: ButtonLook, palette: &Palette) -> El {
         ButtonLook::Ghost => control
             .hover_fill(palette.accent)
             .press_fill(palette.accent),
-        ButtonLook::Secondary => control.fill(palette.surface_secondary).hover_fill(
-            palette
-                .surface_secondary
-                .alpha(palette.surface_secondary.a * 0.9),
-        ),
+        ButtonLook::Secondary => {
+            let fill = palette.surface_secondary;
+            control
+                .fill(fill)
+                .hover_fill(fill.alpha(fill.a * 0.9))
+                .press_fill(fill.alpha(fill.a * 0.8))
+        }
     }
 }
 

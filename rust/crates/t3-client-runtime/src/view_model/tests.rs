@@ -42,7 +42,7 @@ fn store() -> ClientStore {
                 "settled",
                 "p1",
                 "Settled one",
-                &json!({ "settledAt": "2026-12-06T10:00:00.000Z" }),
+                &json!({ "settledOverride": "settled", "settledAt": "2026-12-06T10:00:00.000Z" }),
             ),
             thread_json(
                 "child",
@@ -145,13 +145,18 @@ fn labels_read_like_the_web_client() {
 }
 
 #[test]
-fn the_sidebar_lists_unsettled_root_threads_newest_first() {
+fn the_sidebar_splits_the_inbox_from_working_and_keeps_rows_in_list_order() {
     let store = store();
     let ui = UiState {
         selected_thread: Some("done".into()),
         ..UiState::default()
     };
     let model = AppViewModel::derive(&store, &ui, NOW);
+    let ids = |rows: &[SidebarRow]| {
+        rows.iter()
+            .map(|row| row.thread_id.clone())
+            .collect::<Vec<_>>()
+    };
     let rows: Vec<(&str, RowStatus, &str)> = model
         .sidebar
         .rows
@@ -161,18 +166,263 @@ fn the_sidebar_lists_unsettled_root_threads_newest_first() {
     assert_eq!(
         rows,
         vec![
-            ("busy", RowStatus::Working, "Working"),
             ("done", RowStatus::Done, "Done"),
             ("old", RowStatus::Idle, "29m"),
-        ]
+            ("busy", RowStatus::Working, "Working"),
+        ],
+        "the inbox, then Working; the subagent stays under its parent"
+    );
+    assert_eq!(ids(&model.sidebar.inbox), ["done", "old"]);
+    assert_eq!(model.sidebar.working_count, 1);
+    assert!(
+        model.sidebar.working.is_empty(),
+        "Working is folded by default, as on the web"
     );
     assert_eq!(model.sidebar.settled_count, 1);
-    let old = &model.sidebar.rows[2];
+    assert!(model.sidebar.settled.is_empty());
+    let old = &model.sidebar.rows[1];
     assert_eq!(old.branch.as_deref(), Some("t3/login"));
     assert_eq!(old.badge.monogram, "PN");
     assert_eq!(old.project_title, "postplan");
-    assert!(model.sidebar.rows[1].selected);
-    assert!(!model.sidebar.rows[0].selected);
+    assert!(model.sidebar.rows[0].selected);
+    assert!(!model.sidebar.rows[2].selected);
+}
+
+/// A store whose threads land in every section the web client's `partitionThreadList` knows.
+/// Each spec is a thread's overrides; `"running": true` starts from a live run.
+fn sections_store() -> ClientStore {
+    let running = json!({
+        "status": "running", "latestRunId": "run", "activeRunId": "run",
+        "latestRunRequestedAt": "2026-12-07T12:00:00.000Z",
+    });
+    let specs = json!([
+        { "id": "pin-b", "pinnedAt": "2026-12-07T09:00:00.000Z", "pinOrderKey": "a1" },
+        { "id": "pin-a", "pinnedAt": "2026-12-07T09:30:00.000Z", "pinOrderKey": "a0" },
+        { "id": "pin-run", "running": true, "pinnedAt": "2026-12-07T08:00:00.000Z" },
+        { "id": "run-old", "running": true,
+          "latestUserAuthoredMessageAt": "2026-12-07T12:10:00.000Z" },
+        { "id": "run-new", "running": true,
+          "latestUserAuthoredMessageAt": "2026-12-07T12:40:00.000Z" },
+        { "id": "parked", "status": "completed", "latestRunId": "run",
+          "latestRunCompletedAt": "2026-12-07T12:30:00.000Z",
+          "pendingBackgroundTasks": [{ "taskId": "t", "kind": "subagent" }] },
+        { "id": "refresh", "running": true, "status": "waiting",
+          "pendingRuntimeRequest": { "kind": "auth_refresh", "createdAt": "2026-12-07T12:50:00.000Z" } },
+        { "id": "approve", "running": true, "status": "waiting",
+          "pendingRuntimeRequest": { "kind": "command", "createdAt": "2026-12-07T13:15:00.000Z" } },
+        { "id": "question", "running": true, "status": "waiting",
+          "pendingRuntimeRequest": { "kind": "user_input", "createdAt": "2026-12-07T13:05:00.000Z" } },
+        { "id": "failed", "status": "failed", "latestRunId": "run",
+          "latestRunCompletedAt": "2026-12-07T12:20:00.000Z" },
+        { "id": "finished", "status": "completed", "latestRunId": "run",
+          "latestRunCompletedAt": "2026-12-07T13:00:00.000Z" },
+        { "id": "planned", "status": "completed", "interactionMode": "plan",
+          "hasActionableProposedPlan": true, "latestRunId": "run",
+          "latestRunCompletedAt": "2026-12-07T11:00:00.000Z" },
+        { "id": "coordinator", "running": true },
+        { "id": "sub", "running": true, "status": "waiting",
+          "lineage": { "parentThreadId": "coordinator", "rootThreadId": "coordinator",
+                       "relationshipToParent": "subagent" },
+          "pendingRuntimeRequest": { "kind": "command", "createdAt": "2026-12-07T12:55:00.000Z" } },
+        { "id": "settled-pin", "settledOverride": "settled",
+          "settledAt": "2026-12-07T11:30:00.000Z", "pinnedAt": "2026-12-07T08:00:00.000Z" },
+        { "id": "settled-old", "settledOverride": "settled",
+          "settledAt": "2026-12-06T10:00:00.000Z" },
+        { "id": "unsettled", "settledOverride": "active", "settledAt": "2026-12-06T09:00:00.000Z",
+          "unsettledAt": "2026-12-07T12:45:00.000Z" },
+    ]);
+    let threads: Vec<serde_json::Value> = specs
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|spec| {
+            let mut overrides = if spec["running"] == true {
+                running.clone()
+            } else {
+                json!({})
+            };
+            for (key, value) in spec.as_object().into_iter().flatten() {
+                if key != "running" {
+                    overrides[key] = value.clone();
+                }
+            }
+            let id = spec["id"].as_str().unwrap_or_default();
+            thread_json(id, "p1", id, &overrides)
+        })
+        .collect();
+    let mut store = ClientStore::new();
+    store.apply_shell_item(ShellStreamItem::Snapshot(Box::new(snapshot(
+        5,
+        &[project_json("p1", "postplan", "/w/postplan")],
+        &threads,
+    ))));
+    store
+}
+
+fn section_ids(rows: &[SidebarRow]) -> Vec<&str> {
+    rows.iter().map(|row| row.thread_id.as_str()).collect()
+}
+
+#[test]
+fn threads_fall_into_the_web_clients_sections_in_its_orders() {
+    let store = sections_store();
+    let ui = UiState {
+        working_open: true,
+        settled_open: true,
+        ..UiState::default()
+    };
+    let sidebar = AppViewModel::derive(&store, &ui, NOW).sidebar;
+    assert_eq!(
+        section_ids(&sidebar.pinned),
+        ["pin-a", "pin-b", "pin-run"],
+        "pinned by the user's order, unordered ones after; pinning outranks working"
+    );
+    assert_eq!(
+        section_ids(&sidebar.inbox),
+        [
+            "approve",
+            "question",
+            "finished",
+            "unsettled",
+            "failed",
+            "coordinator",
+            "planned"
+        ],
+        "the inbox by when each thread came back: asking, finishing, un-settling, failing"
+    );
+    assert_eq!(
+        section_ids(&sidebar.working),
+        ["run-new", "run-old", "refresh", "parked"],
+        "Working by the user's latest message; an auth refresh and awaited background work \
+         stay working"
+    );
+    assert_eq!(sidebar.working_count, 4);
+    assert_eq!(
+        section_ids(&sidebar.settled),
+        ["settled-pin", "settled-old"],
+        "settling outranks pinning; settled newest first"
+    );
+    assert_eq!(
+        section_ids(&sidebar.rows),
+        [
+            "pin-a",
+            "pin-b",
+            "pin-run",
+            "approve",
+            "question",
+            "finished",
+            "unsettled",
+            "failed",
+            "coordinator",
+            "planned",
+            "run-new",
+            "run-old",
+            "refresh",
+            "parked"
+        ],
+        "rows keep every unsettled root thread in list order"
+    );
+    let shelf_off = UiState {
+        working_shelf_off: true,
+        ..ui
+    };
+    let sidebar = AppViewModel::derive(&store, &shelf_off, NOW).sidebar;
+    assert_eq!(sidebar.working_count, 0, "Working section off: no shelf");
+    let inbox = section_ids(&sidebar.inbox);
+    for working in ["run-new", "run-old", "refresh", "parked"] {
+        assert!(inbox.contains(&working), "{working} stays in the inbox");
+    }
+}
+
+#[test]
+fn waiting_on_the_user_marks_a_row_and_a_subagents_approval_reaches_its_parent() {
+    let store = sections_store();
+    let sidebar = AppViewModel::derive(&store, &UiState::default(), NOW).sidebar;
+    let row = |id: &str| {
+        sidebar
+            .rows
+            .iter()
+            .find(|row| row.thread_id == id)
+            .unwrap_or_else(|| panic!("{id} is listed"))
+    };
+    for id in ["approve", "question", "failed", "coordinator"] {
+        assert!(row(id).needs_attention, "{id} waits on the user");
+    }
+    for id in [
+        "finished", "run-new", "refresh", "parked", "pin-a", "planned",
+    ] {
+        assert!(!row(id).needs_attention, "{id} does not");
+    }
+    assert_eq!(
+        (row("coordinator").status, row("coordinator").meta.as_str()),
+        (RowStatus::Approval, "Approval"),
+        "the parent reads as its subagent's approval"
+    );
+    assert!(row("pin-a").is_pinned && row("pin-run").is_pinned);
+    assert!(!row("approve").is_pinned);
+    assert_eq!(
+        row("finished").meta,
+        "Done",
+        "an unvisited completion reads Done"
+    );
+    assert_eq!(row("question").meta, "Input", "a question reads Input");
+    assert_eq!(
+        (row("refresh").status, row("refresh").meta.as_str()),
+        (RowStatus::Working, "Working"),
+        "an auth refresh asks nobody"
+    );
+}
+
+#[test]
+fn folded_sections_still_show_the_open_thread() {
+    let store = sections_store();
+    let folded = |selected: &str| {
+        let ui = UiState {
+            selected_thread: Some(selected.into()),
+            ..UiState::default()
+        };
+        AppViewModel::derive(&store, &ui, NOW).sidebar
+    };
+    let sidebar = folded("run-old");
+    assert_eq!(section_ids(&sidebar.working), ["run-old"]);
+    assert!(sidebar.working[0].selected);
+    assert!(sidebar.settled.is_empty());
+    let sidebar = folded("settled-old");
+    assert!(sidebar.working.is_empty());
+    assert_eq!(section_ids(&sidebar.settled), ["settled-old"]);
+    assert_eq!(
+        sidebar.settled[0].meta, "1d",
+        "a settled row's age counts from when it settled"
+    );
+}
+
+#[test]
+fn rows_name_the_provider_driver_the_server_lists() {
+    let store = sections_store();
+    let providers = ProviderSummary::list(&[json!({
+        "instanceId": "devReplay", "driver": "replay", "displayName": "Replay",
+        "enabled": true, "status": "ready", "models": []
+    })]);
+    let sidebar = sidebar::sidebar(&store, &UiState::default(), &providers, NOW);
+    let kind = |id: &str| {
+        sidebar
+            .rows
+            .iter()
+            .find(|row| row.thread_id == id)
+            .unwrap_or_else(|| panic!("{id} is listed"))
+            .provider_kind
+            .clone()
+    };
+    assert_eq!(
+        kind("unsettled").as_deref(),
+        Some("replay"),
+        "before a run, the model's provider"
+    );
+    assert_eq!(
+        kind("finished"),
+        None,
+        "its runtime's provider is not listed"
+    );
 }
 
 #[test]

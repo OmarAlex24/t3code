@@ -5,23 +5,26 @@ use serde_json::{Map, Value, json};
 
 use crate::error::ClientError;
 
-/// How much a thread's agent may do without asking (`OrchestrationV2RuntimeMode`), the three the
-/// web composer offers.
+/// How much a thread's agent may do without asking (`OrchestrationV2RuntimeMode`), the four the
+/// web composer's Permissions offer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RuntimeMode {
     /// Every command and edit asks first.
     ApprovalRequired,
     /// Edits go through; commands ask.
     AutoAcceptEdits,
+    /// Supported providers approve routine actions; others still ask.
+    Auto,
     /// Nothing asks.
     FullAccess,
 }
 
 impl RuntimeMode {
-    /// Every mode, most guarded first.
-    pub const ALL: [Self; 3] = [
+    /// Every mode, most guarded first (`runtimeModeConfig`'s order).
+    pub const ALL: [Self; 4] = [
         Self::ApprovalRequired,
         Self::AutoAcceptEdits,
+        Self::Auto,
         Self::FullAccess,
     ];
 
@@ -31,29 +34,37 @@ impl RuntimeMode {
         match self {
             Self::ApprovalRequired => "approval-required",
             Self::AutoAcceptEdits => "auto-accept-edits",
+            Self::Auto => "auto",
             Self::FullAccess => "full-access",
         }
     }
 
-    /// The label a picker shows.
+    /// The label a picker shows (`runtimeModeConfig`).
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::ApprovalRequired => "Approval required",
+            Self::ApprovalRequired => "Supervised",
             Self::AutoAcceptEdits => "Auto-accept edits",
+            Self::Auto => "Auto",
             Self::FullAccess => "Full access",
         }
     }
 
-    /// Parses a wire literal; `auto` (which this client does not offer) reads as auto-accept.
+    /// What it lets the agent do (`runtimeModeConfig`).
+    #[must_use]
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::ApprovalRequired => "Ask before commands and file changes.",
+            Self::AutoAcceptEdits => "Auto-approve edits, ask before other actions.",
+            Self::Auto => "Supported providers approve routine actions; others still ask.",
+            Self::FullAccess => "Allow commands and edits without prompts.",
+        }
+    }
+
+    /// Parses a wire literal.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "approval-required" => Some(Self::ApprovalRequired),
-            "auto-accept-edits" | "auto" => Some(Self::AutoAcceptEdits),
-            "full-access" => Some(Self::FullAccess),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|mode| mode.as_str() == text)
     }
 }
 
@@ -109,20 +120,84 @@ pub enum RuntimeResponse {
     Answers(Map<String, Value>),
 }
 
-/// The provider instance and model a thread runs on.
+/// The provider instance and model a thread runs on, with the model options picked for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSelection {
     /// The provider instance id (`server.getConfig` `providers[].instanceId`).
     pub instance_id: String,
     /// The model id.
     pub model: String,
+    /// The model options by id (`{ "effort": "xhigh", "fastMode": true }`); `None` leaves them
+    /// to the provider's defaults.
+    pub options: Option<Map<String, Value>>,
 }
 
 impl ModelSelection {
-    /// The wire object.
+    /// `model` on `instance_id`, with the provider's default options.
+    #[must_use]
+    pub fn new(instance_id: impl Into<String>, model: impl Into<String>) -> Self {
+        Self {
+            instance_id: instance_id.into(),
+            model: model.into(),
+            options: None,
+        }
+    }
+
+    /// Whether `other` names the same instance and model, whatever its options.
+    #[must_use]
+    pub fn same_model(&self, other: &Self) -> bool {
+        self.instance_id == other.instance_id && self.model == other.model
+    }
+
+    /// The wire object (`ModelSelection`). Options go out in the canonical `[{ id, value }]`
+    /// form the web client sends; only string and boolean values are valid selections.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        json!({ "instanceId": self.instance_id, "model": self.model })
+        let mut value = json!({ "instanceId": self.instance_id, "model": self.model });
+        let options: Vec<Value> = self
+            .options
+            .iter()
+            .flatten()
+            .filter(|(id, value)| {
+                !id.trim().is_empty()
+                    && (value.is_boolean()
+                        || value.as_str().is_some_and(|text| !text.trim().is_empty()))
+            })
+            .map(|(id, value)| json!({ "id": id, "value": value }))
+            .collect();
+        if !options.is_empty() {
+            value["options"] = Value::Array(options);
+        }
+        value
+    }
+
+    /// Reads a wire `modelSelection` (a thread's, or a command's): `provider` stands in for an
+    /// older `instanceId`, and options come as `[{ id, value }]` or the legacy `{ id: value }`.
+    #[must_use]
+    pub fn from_wire(selection: &Map<String, Value>) -> Option<Self> {
+        let instance_id = selection
+            .get("instanceId")
+            .or_else(|| selection.get("provider"))?
+            .as_str()?;
+        let model = selection.get("model")?.as_str()?;
+        let options: Map<String, Value> = match selection.get("options") {
+            Some(Value::Array(entries)) => entries
+                .iter()
+                .filter_map(|entry| {
+                    Some((
+                        entry.get("id")?.as_str()?.to_owned(),
+                        entry.get("value")?.clone(),
+                    ))
+                })
+                .collect(),
+            Some(Value::Object(entries)) => entries.clone(),
+            _ => Map::new(),
+        };
+        Some(Self {
+            instance_id: instance_id.to_owned(),
+            model: model.to_owned(),
+            options: Some(options).filter(|options| !options.is_empty()),
+        })
     }
 }
 
@@ -266,6 +341,12 @@ pub fn thread_settle(command_id: &str, thread_id: &str) -> Value {
     json!({ "type": "thread.settle", "commandId": command_id, "threadId": thread_id })
 }
 
+/// `thread.unsettle`: brings a settled thread back to the inbox.
+#[must_use]
+pub fn thread_unsettle(command_id: &str, thread_id: &str) -> Value {
+    json!({ "type": "thread.unsettle", "commandId": command_id, "threadId": thread_id, "reason": "user" })
+}
+
 /// `thread.archive`.
 #[must_use]
 pub fn thread_archive(command_id: &str, thread_id: &str) -> Value {
@@ -306,10 +387,87 @@ mod tests {
     use t3_contracts::orchestration_v2::OrchestrationV2Command;
 
     fn model() -> ModelSelection {
+        ModelSelection::new("devReplay", "showcase")
+    }
+
+    fn opus_xhigh() -> ModelSelection {
+        let mut options = Map::new();
+        options.insert("effort".into(), json!("xhigh"));
+        options.insert("fastMode".into(), json!(true));
         ModelSelection {
-            instance_id: "devReplay".into(),
-            model: "showcase".into(),
+            options: Some(options),
+            ..ModelSelection::new("claudeAgent", "claude-opus-5-5")
         }
+    }
+
+    #[test]
+    fn picked_options_reach_the_wire_and_decode_as_contract_commands() {
+        assert_eq!(
+            opus_xhigh().to_value(),
+            json!({
+                "instanceId": "claudeAgent", "model": "claude-opus-5-5",
+                "options": [{ "id": "effort", "value": "xhigh" }, { "id": "fastMode", "value": true }]
+            })
+        );
+        assert_eq!(
+            model().to_value(),
+            json!({ "instanceId": "devReplay", "model": "showcase" }),
+            "no options key without options"
+        );
+        let mut gemini = ModelSelection::new("antigravity", "gemini-4-neon");
+        let mut thought = Map::new();
+        thought.insert("thought_level".into(), json!("xhigh"));
+        thought.insert("bad".into(), json!(3));
+        gemini.options = Some(thought);
+        assert_eq!(
+            gemini.to_value()["options"],
+            json!([{ "id": "thought_level", "value": "xhigh" }]),
+            "only string and boolean values are selections"
+        );
+        for command in [
+            thread_create("c1", "t1", "p1", "Hi", &opus_xhigh(), RuntimeMode::Auto),
+            message_dispatch("c2", "t1", "m1", "Go", Some(&opus_xhigh())),
+        ] {
+            assert_eq!(
+                command["modelSelection"]["options"][0],
+                json!({ "id": "effort", "value": "xhigh" })
+            );
+            let decoded: OrchestrationV2Command = serde_json::from_value(command.clone()).unwrap();
+            let round_trip = serde_json::to_value(decoded).unwrap();
+            assert_eq!(round_trip["modelSelection"], command["modelSelection"]);
+        }
+        assert_eq!(
+            thread_create("c1", "t1", "p1", "Hi", &model(), RuntimeMode::Auto)["runtimeMode"],
+            "auto"
+        );
+    }
+
+    #[test]
+    fn wire_selections_read_both_option_forms() {
+        let canonical = json!({
+            "instanceId": "claudeAgent", "model": "claude-opus-5-5",
+            "options": [{ "id": "effort", "value": "xhigh" }, { "id": "fastMode", "value": true }]
+        });
+        assert_eq!(
+            ModelSelection::from_wire(canonical.as_object().unwrap()),
+            Some(opus_xhigh())
+        );
+        let legacy = json!({
+            "provider": "claudeAgent", "model": "claude-opus-5-5",
+            "options": { "effort": "xhigh", "fastMode": true }
+        });
+        assert_eq!(
+            ModelSelection::from_wire(legacy.as_object().unwrap()),
+            Some(opus_xhigh())
+        );
+        let bare = json!({ "instanceId": "devReplay", "model": "showcase", "options": [] });
+        assert_eq!(
+            ModelSelection::from_wire(bare.as_object().unwrap()),
+            Some(model())
+        );
+        assert!(ModelSelection::from_wire(json!({ "model": "x" }).as_object().unwrap()).is_none());
+        assert!(opus_xhigh().same_model(&ModelSelection::new("claudeAgent", "claude-opus-5-5")));
+        assert!(!opus_xhigh().same_model(&model()));
     }
 
     #[test]
@@ -364,6 +522,7 @@ mod tests {
                 thread_visit("cmd-4", "thread-1", &now_iso().unwrap()),
             ),
             ("thread.settle", thread_settle("cmd-5", "thread-1")),
+            ("thread.unsettle", thread_unsettle("cmd-7", "thread-1")),
             ("run.interrupt", run_interrupt("cmd-6", "thread-1", "run-1")),
         ];
         let mut checked = 0;
@@ -376,7 +535,7 @@ mod tests {
             assert_eq!(round_trip["commandId"], command["commandId"], "case {name}");
             checked += 1;
         }
-        assert_eq!(checked, 10);
+        assert_eq!(checked, 11);
         let dispatched = message_dispatch("c", "t", "m", "x", Some(&model()));
         assert_eq!(dispatched["modelSelection"]["model"], "showcase");
         let respond = runtime_request_respond(
@@ -393,11 +552,11 @@ mod tests {
     fn runtime_modes_round_trip_their_literals() {
         for mode in RuntimeMode::ALL {
             assert_eq!(RuntimeMode::parse(mode.as_str()), Some(mode));
+            let wire: t3_contracts::orchestration_v2::projections::OrchestrationV2RuntimeMode =
+                serde_json::from_value(json!(mode.as_str())).unwrap();
+            assert_eq!(serde_json::to_value(wire).unwrap(), json!(mode.as_str()));
         }
-        assert_eq!(
-            RuntimeMode::parse("auto"),
-            Some(RuntimeMode::AutoAcceptEdits)
-        );
+        assert_eq!(RuntimeMode::parse("auto"), Some(RuntimeMode::Auto));
         assert_eq!(RuntimeMode::parse("nope"), None);
     }
 
