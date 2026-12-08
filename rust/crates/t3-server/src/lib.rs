@@ -6,6 +6,7 @@ pub mod fs_ops;
 pub mod handlers;
 pub mod handlers_attachments;
 pub mod handlers_checkpoints;
+pub mod handlers_http_extra;
 pub mod handlers_launch;
 pub mod handlers_lifecycle;
 pub mod handlers_mcp_config;

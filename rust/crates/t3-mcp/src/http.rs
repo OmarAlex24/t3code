@@ -61,6 +61,22 @@ fn unauthorized() -> Response {
     response
 }
 
+fn invalid_mode_limit() -> Response {
+    let mut response = (
+        StatusCode::BAD_REQUEST,
+        axum::Json(json!({
+            "error": "invalid_mode_limit",
+            "message": "T3-Mode-Limit must be <runtimeMode>/<interactionMode>, e.g. auto/default."
+        })),
+    )
+        .into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
 fn empty(status: StatusCode) -> Response {
     status.into_response()
 }
@@ -156,6 +172,15 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
         return handle_delete(&state, &principal, &headers);
     }
 
+    // A malformed `T3-Mode-Limit` is refused, never ignored (`McpHttpServer.invalidModeLimit`).
+    let mode_limit = match headers.get(tools::MODE_LIMIT_HEADER) {
+        None => None,
+        Some(value) => match value.to_str().ok().and_then(tools::ModeLimit::parse) {
+            Some(limit) => Some(limit),
+            None => return invalid_mode_limit(),
+        },
+    };
+
     let message: Value = match serde_json::from_slice::<Value>(&body) {
         Ok(message) => message,
         Err(_) => return json_error(&Value::Null, PARSE_ERROR, "Parse error"),
@@ -202,7 +227,7 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
     }
     match method.as_str() {
         "tools/list" => json_result(&id, &json!({ "tools": tools::tool_descriptors() })),
-        "tools/call" => handle_tool_call(&state, &principal, &message, &id).await,
+        "tools/call" => handle_tool_call(&state, &principal, mode_limit, &message, &id).await,
         other => {
             let message = format!("Method not found: {other}");
             json_error(&id, METHOD_NOT_FOUND, &message)
@@ -261,6 +286,7 @@ fn handle_delete(
 async fn handle_tool_call(
     state: &std::sync::Arc<McpState>,
     principal: &crate::McpPrincipal,
+    mode_limit: Option<tools::ModeLimit>,
     message: &Value,
     id: &Value,
 ) -> Response {
@@ -273,7 +299,17 @@ async fn handle_tool_call(
         return json_error(id, INVALID_PARAMS, "Invalid params: name is required.");
     };
     let arguments = params.get("arguments");
-    match tools::call_tool(&state.pool, &name, arguments, &principal.scopes).await {
+    let access = tools::ToolAccess {
+        scopes: principal.scopes.clone(),
+        mode_limit,
+    };
+    let ctx = tools::ToolContext {
+        pool: &state.pool,
+        access: &access,
+        platform: &state.platform,
+        preview_device: &state.preview_device,
+    };
+    match tools::call_tool(&ctx, &name, arguments).await {
         Ok(result) => json_result(
             id,
             &json!({
@@ -528,7 +564,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "tools/list succeeds");
         let tools = body["result"]["tools"].as_array().expect("tools array");
-        assert_eq!(tools.len(), 4, "four tools are listed");
+        assert_eq!(tools.len(), 99, "all 99 TS tools are listed");
 
         let (status, body, _) = post(
             state.clone(),

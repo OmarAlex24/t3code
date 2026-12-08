@@ -46,6 +46,18 @@ pub enum ToolError {
         /// The failure message clients see.
         message: String,
     },
+    /// A read-only caller, or one limited to plan mode, asked for a tool that changes state.
+    #[error("capability_denied: {message}")]
+    CapabilityDenied {
+        /// The failure message clients see.
+        message: String,
+    },
+    /// The tool needs a runtime this server does not have (a live browser, a device, a forge).
+    #[error("unavailable: {message}")]
+    Unavailable {
+        /// The failure message clients see.
+        message: String,
+    },
 }
 
 impl ToolError {
@@ -55,9 +67,10 @@ impl ToolError {
         match self {
             Self::InvalidRequest { .. } => "invalid_request",
             Self::ThreadNotFound { .. } => "thread_not_found",
-            Self::Orchestration { .. } => "orchestration_error",
+            Self::Orchestration { .. } | Self::Unavailable { .. } => "orchestration_error",
             Self::UnknownTool { .. } => "unknown_tool",
             Self::InsufficientScope { .. } => "insufficient_scope",
+            Self::CapabilityDenied { .. } => "capability_denied",
         }
     }
 
@@ -68,7 +81,9 @@ impl ToolError {
             Self::InvalidRequest { message }
             | Self::ThreadNotFound { message }
             | Self::Orchestration { message }
-            | Self::InsufficientScope { message } => message,
+            | Self::InsufficientScope { message }
+            | Self::CapabilityDenied { message }
+            | Self::Unavailable { message } => message,
             Self::UnknownTool { name } => name,
         }
     }
@@ -84,6 +99,103 @@ impl From<t3_sqlite::SqliteError> for ToolError {
 
 /// The scope every tool of this endpoint reads its data with (`AuthOrchestrationReadScope`).
 pub const ORCHESTRATION_READ_SCOPE: &str = "orchestration:read";
+
+/// The scope every tool that changes state needs (`AuthOrchestrationOperateScope`); read-only
+/// MCP clients are granted only [`ORCHESTRATION_READ_SCOPE`].
+pub const ORCHESTRATION_OPERATE_SCOPE: &str = "orchestration:operate";
+
+/// The header a client narrows its modes with (`McpInvocationContext.MODE_LIMIT_HEADER`).
+pub const MODE_LIMIT_HEADER: &str = "t3-mode-limit";
+
+const RUNTIME_MODES: [&str; 4] = [
+    "approval-required",
+    "auto-accept-edits",
+    "auto",
+    "full-access",
+];
+const INTERACTION_MODES: [&str; 2] = ["default", "plan"];
+
+/// A `T3-Mode-Limit` value: `<runtimeMode>/<interactionMode>` (`McpHttpServer.parseModeLimit`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModeLimit {
+    /// One of `approval-required`, `auto-accept-edits`, `auto`, `full-access`.
+    pub runtime_mode: String,
+    /// `default` or `plan`.
+    pub interaction_mode: String,
+}
+
+impl ModeLimit {
+    /// Parses a header value; `None` when it is malformed.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        let mut parts = t3_contracts::js::js_trim(value).split('/');
+        let runtime_mode = parts.next()?;
+        let interaction_mode = parts.next()?;
+        if parts.next().is_some()
+            || !RUNTIME_MODES.contains(&runtime_mode)
+            || !INTERACTION_MODES.contains(&interaction_mode)
+        {
+            return None;
+        }
+        Some(Self {
+            runtime_mode: runtime_mode.to_owned(),
+            interaction_mode: interaction_mode.to_owned(),
+        })
+    }
+}
+
+/// What a caller may do: the scopes its token grants and the mode limit it asked for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolAccess {
+    /// The granted scopes, as wire strings.
+    pub scopes: Vec<String>,
+    /// The `T3-Mode-Limit` the request carried.
+    pub mode_limit: Option<ModeLimit>,
+}
+
+impl ToolAccess {
+    /// Whether the token grants `scope`.
+    #[must_use]
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.scopes.iter().any(|granted| granted == scope)
+    }
+
+    /// Refuses a tool that changes state for a read-only caller or one limited to plan mode
+    /// (`McpToolAccess` refuses read-only clients before any write).
+    pub fn require_write(&self, tool: &str) -> Result<(), ToolError> {
+        if !self.has_scope(ORCHESTRATION_OPERATE_SCOPE) {
+            return Err(ToolError::CapabilityDenied {
+                message: format!(
+                    "{tool} changes state; this client is read-only ({ORCHESTRATION_OPERATE_SCOPE} is required)."
+                ),
+            });
+        }
+        if self
+            .mode_limit
+            .as_ref()
+            .is_some_and(|limit| limit.interaction_mode == "plan")
+        {
+            return Err(ToolError::CapabilityDenied {
+                message: format!("{tool} changes state; this request is limited to plan mode."),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// What a `tools/call` handler reads: the state database, the caller's access and the
+/// in-process state of the tool modules.
+#[derive(Clone, Copy)]
+pub struct ToolContext<'a> {
+    /// The state database.
+    pub pool: &'a SqlitePool,
+    /// The caller's scopes and mode limit.
+    pub access: &'a ToolAccess,
+    /// The platform tools' state (`tools_platform.rs`).
+    pub platform: &'a crate::tools_platform::PlatformState,
+    /// The preview, device and HTML tools' state (`tools_preview_device.rs`).
+    pub preview_device: &'a crate::tools_preview_device::PreviewDeviceState,
+}
 
 /// The default `t3_thread_read` page size (`DEFAULT_THREAD_READ_LIMIT`).
 const DEFAULT_THREAD_READ_LIMIT: u64 = 10;
@@ -192,9 +304,27 @@ fn utf16_slice_from(text: &str, start: u64) -> &str {
     ""
 }
 
-/// The `tools/list` descriptors of the four tools, in toolkit order.
+/// Every `tools/list` descriptor: the core tools, then the platform and the preview/device
+/// modules, deduplicated by name so a tool another module already serves is listed once.
 #[must_use]
 pub fn tool_descriptors() -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    core_tool_descriptors()
+        .into_iter()
+        .chain(crate::tools_platform::tool_descriptors())
+        .chain(crate::tools_preview_device::tool_descriptors())
+        .filter(|descriptor| {
+            descriptor
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| seen.insert(name.to_owned()))
+        })
+        .collect()
+}
+
+/// The `tools/list` descriptors of the four core tools, in toolkit order.
+#[must_use]
+pub fn core_tool_descriptors() -> Vec<Value> {
     vec![
         json!({
             "name": "orchestrator_capabilities",
@@ -273,17 +403,19 @@ pub fn tool_descriptors() -> Vec<Value> {
     ]
 }
 
-/// Runs one `tools/call` with the caller's granted scopes and returns its `structuredContent`,
-/// or the [`ToolError`] the call fails with.
+/// Runs one `tools/call` with the caller's access and returns its `structuredContent`, or the
+/// [`ToolError`] the call fails with. The core tools answer first, then the platform module,
+/// then the preview/device module.
 ///
 /// # Errors
-/// Bad arguments, a missing scope, an unknown thread or tool, or a failed state-database read.
+/// Bad arguments, a missing scope, a refused write, an unknown thread or tool, or a failed
+/// state-database read.
 pub async fn call_tool(
-    pool: &SqlitePool,
+    ctx: &ToolContext<'_>,
     name: &str,
     arguments: Option<&Value>,
-    scopes: &[String],
 ) -> Result<Value, ToolError> {
+    let pool = ctx.pool;
     let arguments = arguments.unwrap_or(&Value::Null);
     if !arguments.is_object() {
         return Err(ToolError::InvalidRequest {
@@ -291,7 +423,7 @@ pub async fn call_tool(
         });
     }
     // Every tool of this endpoint reads orchestration data, so all of them need this scope.
-    if !scopes.iter().any(|scope| scope == ORCHESTRATION_READ_SCOPE) {
+    if !ctx.access.has_scope(ORCHESTRATION_READ_SCOPE) {
         return Err(ToolError::InsufficientScope {
             message: format!("The {ORCHESTRATION_READ_SCOPE} scope is required to call {name}."),
         });
@@ -301,9 +433,19 @@ pub async fn call_tool(
         "t3_project_list" => project_list(pool, arguments).await,
         "t3_thread_list" => thread_list(pool, arguments).await,
         "t3_thread_read" => thread_read(pool, arguments).await,
-        other => Err(ToolError::UnknownTool {
-            name: other.to_owned(),
-        }),
+        other => {
+            if let Some(result) = crate::tools_platform::call_tool(ctx, other, arguments).await {
+                return result;
+            }
+            if let Some(result) =
+                crate::tools_preview_device::call_tool(ctx, other, arguments).await
+            {
+                return result;
+            }
+            Err(ToolError::UnknownTool {
+                name: other.to_owned(),
+            })
+        }
     }
 }
 
@@ -1308,14 +1450,15 @@ async fn thread_read(pool: &SqlitePool, arguments: &Value) -> Result<Value, Tool
 #[cfg(test)]
 mod tests {
     use super::{
-        ThreadReadFilters, ThreadReadPage, capabilities, cut_utf16, thread_detail_lifecycle,
-        thread_list_item, thread_read_page, thread_run_value, timeline_item, tool_descriptors,
+        ThreadReadFilters, ThreadReadPage, capabilities, core_tool_descriptors, cut_utf16,
+        thread_detail_lifecycle, thread_list_item, thread_read_page, thread_run_value,
+        timeline_item,
     };
     use serde_json::json;
 
     #[test]
     fn descriptors_cover_the_four_tools() {
-        let descriptors = tool_descriptors();
+        let descriptors = core_tool_descriptors();
         assert_eq!(descriptors.len(), 4, "four tools are described");
         let names: Vec<&str> = descriptors
             .iter()

@@ -7,6 +7,8 @@
 pub mod http;
 pub mod session;
 pub mod tools;
+pub mod tools_platform;
+pub mod tools_preview_device;
 
 use std::sync::Arc;
 
@@ -49,6 +51,10 @@ pub struct McpState {
     pub sessions: Arc<session::McpSessionRegistry>,
     /// The `serverInfo.version` `initialize` reports.
     pub server_version: String,
+    /// In-process state of the platform tools (`tools_platform.rs`).
+    pub platform: Arc<tools_platform::PlatformState>,
+    /// In-process state of the preview, device and HTML tools (`tools_preview_device.rs`).
+    pub preview_device: Arc<tools_preview_device::PreviewDeviceState>,
 }
 
 impl McpState {
@@ -64,6 +70,8 @@ impl McpState {
             auth,
             sessions: Arc::new(session::McpSessionRegistry::new()),
             server_version: server_version.into(),
+            platform: Arc::new(tools_platform::PlatformState::default()),
+            preview_device: Arc::new(tools_preview_device::PreviewDeviceState::default()),
         }
     }
 }
