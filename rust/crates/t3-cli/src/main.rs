@@ -1,8 +1,9 @@
-//! `t3-cli`: the standalone T3 Code server binary and its `pair` / `auth` subcommands.
+//! `t3-cli`: the standalone T3 Code server binary and its `pair` / `auth` / `update` subcommands.
 
 mod args;
 mod auth_cli;
 mod pair;
+mod update;
 
 use args::{ArgsError, Invocation};
 
@@ -26,6 +27,12 @@ fn main() {
         Ok(Invocation::AuthPairingList(list_args)) => run_auth(auth_cli::pairing_list(&list_args)),
         Ok(Invocation::AuthPairingRevoke(revoke_args)) => {
             run_auth(auth_cli::pairing_revoke(&revoke_args));
+        }
+        Ok(Invocation::Update(update_args)) => {
+            if let Err(error) = update::run(&update_args) {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
         }
         Err(error) => usage_error(&error),
     }

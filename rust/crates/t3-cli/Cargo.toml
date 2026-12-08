@@ -19,14 +19,20 @@ t3-server.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+hyper-rustls.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+url.workspace = true
+sha2.workspace = true
+hex.workspace = true
+subtle.workspace = true
+nix.workspace = true
 tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "macros", "time", "net", "signal", "io-util", "fs", "process"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-hyper.workspace = true
-hyper-util.workspace = true
-http-body-util.workspace = true
-bytes.workspace = true
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 

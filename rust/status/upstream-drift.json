@@ -1,0 +1,230 @@
+{
+  "checkedAt": "2026-12-07T23:58:14.737Z",
+  "baseline": {
+    "version": "v0.1.14",
+    "commit": "c0eed7328db2609e5a535be704e90638aef1c111",
+    "contentHash": "622a4d01b97f1fcfeb4deaf9bdaae42a"
+  },
+  "stable": {
+    "version": "v0.1.14",
+    "commit": "c0eed7328db2609e5a535be704e90638aef1c111",
+    "committedAt": "2026-12-05T06:38:12-08:00",
+    "contentHash": "622a4d01b97f1fcfeb4deaf9bdaae42a",
+    "added": 0,
+    "removed": 0,
+    "changed": 0,
+    "byKind": {
+      "rpc": {
+        "baseline": 299,
+        "live": 299,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 299
+      },
+      "http": {
+        "baseline": 117,
+        "live": 117,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 117
+      },
+      "cli": {
+        "baseline": 151,
+        "live": 151,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 151
+      },
+      "mcp": {
+        "baseline": 99,
+        "live": 99,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 99
+      },
+      "ipc": {
+        "baseline": 163,
+        "live": 163,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 163
+      },
+      "routes": {
+        "baseline": 47,
+        "live": 47,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 47
+      },
+      "processes": {
+        "baseline": 72,
+        "live": 72,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 72
+      },
+      "env": {
+        "baseline": 348,
+        "live": 348,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 348
+      },
+      "migrations": {
+        "baseline": 121,
+        "live": 121,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 121
+      },
+      "flows": {
+        "baseline": 767,
+        "live": 767,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 767
+      },
+      "schemas": {
+        "baseline": 4296,
+        "live": 4296,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 4296
+      }
+    },
+    "sample": {
+      "added": [],
+      "removed": []
+    }
+  },
+  "nightly": {
+    "version": "v0.1.15-nightly.20261207.5864",
+    "commit": "886f8e20d2c706867ec29f0a7a21ccdd1f0765f8",
+    "committedAt": "2026-12-07T04:07:15-08:00",
+    "contentHash": "24c15fd470f2865ff92c932868e3dbb5",
+    "added": 169,
+    "removed": 6,
+    "changed": 271,
+    "byKind": {
+      "rpc": {
+        "baseline": 299,
+        "live": 299,
+        "added": 0,
+        "removed": 0,
+        "changed": 10,
+        "unchanged": 289
+      },
+      "http": {
+        "baseline": 117,
+        "live": 138,
+        "added": 21,
+        "removed": 0,
+        "changed": 3,
+        "unchanged": 114
+      },
+      "cli": {
+        "baseline": 151,
+        "live": 159,
+        "added": 8,
+        "removed": 0,
+        "changed": 6,
+        "unchanged": 145
+      },
+      "mcp": {
+        "baseline": 99,
+        "live": 99,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 99
+      },
+      "ipc": {
+        "baseline": 163,
+        "live": 164,
+        "added": 1,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 163
+      },
+      "routes": {
+        "baseline": 47,
+        "live": 47,
+        "added": 0,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 47
+      },
+      "processes": {
+        "baseline": 72,
+        "live": 73,
+        "added": 1,
+        "removed": 0,
+        "changed": 1,
+        "unchanged": 71
+      },
+      "env": {
+        "baseline": 348,
+        "live": 354,
+        "added": 6,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 348
+      },
+      "migrations": {
+        "baseline": 121,
+        "live": 122,
+        "added": 1,
+        "removed": 0,
+        "changed": 0,
+        "unchanged": 121
+      },
+      "flows": {
+        "baseline": 767,
+        "live": 797,
+        "added": 30,
+        "removed": 0,
+        "changed": 144,
+        "unchanged": 623
+      },
+      "schemas": {
+        "baseline": 4296,
+        "live": 4391,
+        "added": 101,
+        "removed": 6,
+        "changed": 107,
+        "unchanged": 4183
+      }
+    },
+    "sample": {
+      "added": [
+        "http:GET:/api/voice/cloud/openrouter/callback",
+        "http:GET:/api/voice/synthesis/:provider/models",
+        "http:GET:/api/voice/synthesis/audio",
+        "http:GET:/v1/client/host-requests",
+        "http:POST:/api/voice/cloud/openrouter/sign-in",
+        "http:POST:/api/voice/cloud/openrouter/sign-in/code",
+        "http:POST:/api/voice/cloud/openrouter/sign-in/status",
+        "http:POST:/api/voice/synthesis/:provider/stream"
+      ],
+      "removed": [
+        "schemas:OrchestrationV2ArchivedShellSnapshot",
+        "schemas:OrchestrationV2OlderSettledThreadsPage",
+        "schemas:OrchestrationV2ShellHttpSnapshot",
+        "schemas:OrchestrationV2ShellStreamItem",
+        "schemas:OrchestrationV2ThreadFamily",
+        "schemas:OrchestrationV2ThreadOpens"
+      ]
+    }
+  }
+}

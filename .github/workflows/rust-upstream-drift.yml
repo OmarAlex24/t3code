@@ -1,0 +1,87 @@
+name: Rust upstream drift
+
+# Every 3 hours: diff everdoc's live stable and nightly snapshots against the port's baseline and
+# commit rust/status/upstream-drift.json to feat/rust-migration when more than `checkedAt` moved.
+on:
+  schedule:
+    - cron: "15 */3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: rust-upstream-drift
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  # Pushes made with GITHUB_TOKEN start no workflows, so the site deploy is dispatched explicitly.
+  actions: write
+
+env:
+  TARGET_BRANCH: feat/rust-migration
+
+jobs:
+  drift:
+    if: github.repository == 'OmarAlex24/t3code'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            rust/scripts
+            rust/status
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+
+      - name: Diff everdoc against the baseline
+        run: node rust/scripts/check-upstream-drift.mjs
+
+      - name: Commit when the drift changed
+        id: commit
+        env:
+          DRIFT: rust/status/upstream-drift.json
+          INDEX: rust/status/everdoc-baseline-index.json
+        run: |
+          changed=false
+          if [ ! -f "$DRIFT" ]; then
+            echo "no drift report was written; nothing to commit"
+          elif jq -e '(.stable.stale == true) or (.nightly.stale == true)' "$DRIFT" > /dev/null; then
+            echo "a channel is stale after a fetch error; keeping the last committed drift"
+          else
+            if ! git cat-file -e "HEAD:${DRIFT}" 2>/dev/null; then
+              changed=true
+            elif ! diff -q \
+              <(git show "HEAD:${DRIFT}" | jq -S 'del(.checkedAt) | del(.stable.stale) | del(.stable.staleReason) | del(.nightly.stale) | del(.nightly.staleReason)') \
+              <(jq -S 'del(.checkedAt) | del(.stable.stale) | del(.stable.staleReason) | del(.nightly.stale) | del(.nightly.staleReason)' "$DRIFT") \
+              > /dev/null; then
+              changed=true
+            fi
+            if [ -n "$(git status --porcelain -- "$INDEX")" ]; then changed=true; fi
+          fi
+          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
+          if [ "$changed" != "true" ]; then
+            echo "nothing durable to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$DRIFT" "$INDEX"
+          git commit -m "chore(rust): refresh upstream everdoc drift"
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${TARGET_BRANCH}"; then exit 0; fi
+            git fetch origin "$TARGET_BRANCH"
+            git rebase "origin/${TARGET_BRANCH}"
+          done
+          echo "could not push after 3 attempts" >&2
+          exit 1
+
+      - name: Redeploy the tracker site
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run rust-site-deploy.yml -R "$GITHUB_REPOSITORY" --ref "$TARGET_BRANCH"

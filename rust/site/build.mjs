@@ -40,6 +40,17 @@ try {
   process.exit(1);
 }
 
+// Optional: the upstream drift panel renders an empty state until the drift workflow writes it.
+const driftPath = resolve(SITE, "../status/upstream-drift.json");
+let drift = null;
+if (NodeFS.existsSync(driftPath)) {
+  try {
+    drift = JSON.parse(await readFile(driftPath, "utf8"));
+  } catch (error) {
+    console.warn(`build: ignoring unreadable ${relative(REPO, driftPath)}: ${error.message}`);
+  }
+}
+
 const [modelSrc, renderSrc, appSrc, template] = await Promise.all(
   ["model.js", "render.js", "app.js", "index.html"].map((f) => readFile(join(SRC, f), "utf8")),
 );
@@ -72,6 +83,8 @@ const html = template.replace(/\{\{([A-Za-z_-]+)\}\}/g, (match, key) => {
       return esc(DESCRIPTION);
     case "SOURCE_PATH":
       return esc(sourceLabel);
+    case "DRIFT":
+      return T3RustRender.drift(drift);
     default:
       if (key in regions) return regions[key];
       throw new Error(`build: unknown template token ${match}`);
@@ -101,6 +114,7 @@ console.log(
     `source   ${sourceLabel}`,
     `phase    ${model.current.phase.id} ${model.current.phase.title}${model.current.wave ? ` · wave ${model.current.wave.id}` : ""}`,
     `total    ${T3RustRender.pct1(parity.overall)}  (${parity.ported} / ${parity.units} units)  tickets ${model.tickets.length}  workers ${model.workers.length}`,
+    `upstream ${drift?.nightly ? `nightly ${drift.nightly.version} +${drift.nightly.added} -${drift.nightly.removed}` : "no drift report"}`,
     `output   ${relative(process.cwd(), DIST) || "."}/`,
   ].join("\n"),
 );

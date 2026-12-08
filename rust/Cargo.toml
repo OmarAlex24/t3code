@@ -67,6 +67,8 @@ http-body-util = "0.1"
 # OpenCode driver: a plain HTTP/1.1 client for its REST + SSE server.
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+# `t3 update`: HTTPS for the release manifest without a system TLS library.
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
 bytes = "1"
 futures-util = { version = "0.3", features = ["sink"] }
 tokio-tungstenite = "0.27"

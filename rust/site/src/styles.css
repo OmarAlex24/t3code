@@ -1144,6 +1144,91 @@ h1 {
   margin-top: 6px;
 }
 
+/* Upstream drift & nightly builds */
+.dr-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.dr {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg-raised);
+  min-width: 0;
+}
+.dr[data-channel="baseline"] {
+  background: none;
+}
+.dr-k {
+  font-size: 13px;
+  font-weight: 560;
+}
+.dr-n {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-stretch: 92%;
+  white-space: nowrap;
+}
+.dr-n b {
+  font-family: var(--sans);
+  font-size: 22px;
+  font-weight: 700;
+  font-stretch: 110%;
+  letter-spacing: -0.02em;
+}
+.dr-n.is-empty,
+.dr-eq {
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.dr-add {
+  color: var(--live);
+}
+.dr-rem {
+  color: var(--oxide);
+}
+.dr-v {
+  font-size: 12.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.dr-v code {
+  color: var(--muted);
+}
+.drift .more-row {
+  margin-top: 6px;
+}
+.dr-tbl {
+  max-width: 360px;
+}
+.dr-names {
+  display: grid;
+  gap: 2px;
+}
+.dr-names li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.dr-names code {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.dr-ch {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
 /* Token volume & API equivalent */
 .cost-top {
   display: grid;
@@ -2102,6 +2187,40 @@ h1 {
       "g g"
       "m m";
     gap: 2px 12px;
+  }
+  .dr-grid {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--bg-raised);
+  }
+  .dr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .dr + .dr {
+    border-top: 1px solid var(--line);
+  }
+  .dr-n b {
+    font-size: 18px;
+    line-height: 1.2;
+  }
+  .drift .more-row {
+    display: flex;
+    gap: 0 24px;
+  }
+  .dr .dr-v {
+    grid-column: 1 / -1;
+  }
+  .dr-n {
+    grid-row: 1;
+    grid-column: 2;
   }
   .cost-top {
     grid-template-columns: minmax(0, 1fr);

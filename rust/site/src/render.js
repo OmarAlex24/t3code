@@ -1011,5 +1011,99 @@
     return { focus: model.current.phase.id, status: "all" };
   }
 
-  root.T3RustRender = { regions, initialState, esc, pct, pct1, pctd, utc };
+  const NIGHTLY_RELEASE = "https://github.com/OmarAlex24/t3code/releases/tag/nightly-rust";
+  const DRIFT_KINDS = [
+    ["rpc", "RPCs"],
+    ["http", "HTTP routes"],
+    ["cli", "CLI commands"],
+    ["mcp", "MCP tools"],
+    ["ipc", "IPC channels"],
+    ["routes", "Web routes"],
+    ["processes", "Processes"],
+    ["env", "Env vars"],
+    ["migrations", "Migrations"],
+    ["flows", "Flows"],
+    ["schemas", "Schemas"],
+  ];
+
+  // Static at build time from rust/status/upstream-drift.json; the live poll never repaints it.
+  function drift(report) {
+    const r = report && typeof report === "object" && !Array.isArray(report) ? report : {};
+    const count = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const text = (v) => (typeof v === "string" && v ? v : null);
+    const channel = (c) => (c && typeof c === "object" && !Array.isArray(c) ? c : null);
+    const delta = (c) => {
+      const add = count(c.added);
+      const rem = count(c.removed);
+      const chg = count(c.changed);
+      if (add === null && rem === null) return `<p class="dr-n is-empty">—</p>`;
+      if (!add && !rem && !chg) return `<p class="dr-n"><span class="dr-eq">In sync</span></p>`;
+      return `<p class="dr-n"><b class="dr-add">+${int(add || 0)}</b><b class="dr-rem">−${int(rem || 0)}</b>${chg ? `<span class="dim">~${int(chg)}</span>` : ""}</p>`;
+    };
+    const card = (key, label, c, withDelta) => {
+      const version = text(c && c.version);
+      const commit = text(c && c.commit);
+      return `<li class="dr" data-channel="${key}"${c && c.stale ? ' data-stale=""' : ""}>
+        <p class="dr-k">${label}${c && c.stale ? ` <span class="dim">stale</span>` : ""}</p>
+        ${withDelta ? delta(c || {}) : ""}
+        <p class="dr-v">${version ? esc(version) : "—"}${commit ? ` <code>${esc(commit.slice(0, 7))}</code>` : ""}</p>
+      </li>`;
+    };
+    const stable = channel(r.stable);
+    const nightly = channel(r.nightly);
+    const channels = [
+      ["stable", stable],
+      ["nightly", nightly],
+    ].filter(([, c]) => c && c.byKind && typeof c.byKind === "object");
+    const cell = (row) => {
+      if (!row || typeof row !== "object") return `<td class="dim">—</td>`;
+      const add = count(row.added) || 0;
+      const rem = count(row.removed) || 0;
+      if (!add && !rem) return `<td class="dim">0</td>`;
+      return `<td>${add ? `<span class="dr-add">+${int(add)}</span>` : ""}${add && rem ? " " : ""}${rem ? `<span class="dr-rem">−${int(rem)}</span>` : ""}</td>`;
+    };
+    const kinds = channels.length
+      ? `<details class="more" data-key="drift-kinds"><summary>By kind</summary><div class="more-body"><div class="tbl-scroll"><table class="passes dr-tbl">
+          <thead><tr><th scope="col">Kind</th>${channels.map(([k]) => `<th scope="col">${k === "stable" ? "Stable" : "Nightly"}</th>`).join("")}</tr></thead>
+          <tbody>${DRIFT_KINDS.map(
+            ([k, label]) =>
+              `<tr data-kind="${k}"><th scope="row">${label}</th>${channels.map(([, c]) => cell(c.byKind[k])).join("")}</tr>`,
+          ).join("")}</tbody>
+        </table></div></div></details>`
+      : "";
+    const sample =
+      nightly && nightly.sample && typeof nightly.sample === "object" ? nightly.sample : {};
+    const names = (list) =>
+      Array.isArray(list) ? list.filter((n) => typeof n === "string").slice(0, 8) : [];
+    const added = names(sample.added);
+    const removed = names(sample.removed);
+    const sampleList = (list, cls, sign) =>
+      list
+        .map((n) => `<li><span class="${cls}">${sign}</span><code>${esc(n)}</code></li>`)
+        .join("");
+    const samples =
+      added.length || removed.length
+        ? `<details class="more" data-key="drift-sample"><summary>Nightly sample</summary><div class="more-body"><ul class="dr-names">${sampleList(added, "dr-add", "+")}${sampleList(removed, "dr-rem", "−")}</ul></div></details>`
+        : "";
+    const baseline = channel(r.baseline);
+    // Right after a baseline sync stable is the baseline; one card says so instead of two.
+    const synced =
+      baseline &&
+      stable &&
+      text(baseline.contentHash) &&
+      baseline.contentHash === stable.contentHash;
+    const grid = baseline
+      ? `<ul class="dr-grid">${
+          synced
+            ? card("stable", "Baseline · everdoc stable", stable, true)
+            : card("baseline", "Baseline", baseline, false) +
+              card("stable", "everdoc stable", stable, true)
+        }${card("nightly", "everdoc nightly", nightly, true)}</ul>`
+      : `<p class="empty">No upstream drift report yet. It appears after the first scheduled everdoc check.</p>`;
+    return `${grid}
+      ${kinds || samples ? `<div class="more-row">${kinds}${samples}</div>` : ""}
+      <p class="dr-ch">Nightly Rust builds every 3 hours on the <a href="${NIGHTLY_RELEASE}" rel="noopener">nightly-rust release</a>. Check yours with <code>t3 update --check</code>.</p>`;
+  }
+
+  root.T3RustRender = { regions, initialState, drift, esc, pct, pct1, pctd, utc };
 })(typeof globalThis !== "undefined" ? globalThis : this);
