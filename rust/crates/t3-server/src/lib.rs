@@ -8,6 +8,7 @@ pub mod handlers_attachments;
 pub mod handlers_checkpoints;
 pub mod handlers_device;
 pub mod handlers_guest;
+pub mod handlers_http_extra;
 pub mod handlers_issues;
 pub mod handlers_launch;
 pub mod handlers_lifecycle;

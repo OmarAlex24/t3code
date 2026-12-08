@@ -9,6 +9,8 @@ pub mod schedule;
 pub mod session;
 pub mod tools;
 pub mod tools_extended;
+pub mod tools_platform;
+pub mod tools_preview_device;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -72,6 +74,10 @@ pub struct McpState {
     pub server_version: String,
     /// Live orchestration, absent only in read-only transport tests.
     pub orchestrator: Option<Arc<dyn McpOrchestrator>>,
+    /// In-process state of the platform tools (`tools_platform.rs`).
+    pub platform: Arc<tools_platform::PlatformState>,
+    /// In-process state of the preview, device and HTML tools (`tools_preview_device.rs`).
+    pub preview_device: Arc<tools_preview_device::PreviewDeviceState>,
 }
 
 impl McpState {
@@ -88,6 +94,8 @@ impl McpState {
             sessions: Arc::new(session::McpSessionRegistry::new()),
             server_version: server_version.into(),
             orchestrator: None,
+            platform: Arc::new(tools_platform::PlatformState::default()),
+            preview_device: Arc::new(tools_preview_device::PreviewDeviceState::default()),
         }
     }
 

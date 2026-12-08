@@ -870,13 +870,7 @@ async fn scheduled_tasks_webhooks_workflows_and_mcp_end_to_end() {
         .iter()
         .filter_map(|tool| tool["name"].as_str())
         .collect::<Vec<_>>();
-    assert_eq!(names.len(), 17, "case the supported MCP tools are exposed");
-    for hidden in ["delegate_task", "task_status", "task_cancel"] {
-        assert!(
-            !names.contains(&hidden),
-            "case unsupported delegation tool {hidden} is hidden"
-        );
-    }
+    assert_eq!(names.len(), 99, "case every TS MCP tool is listed once");
     for name in [
         "t3_project_list",
         "t3_thread_list",
