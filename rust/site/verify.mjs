@@ -612,12 +612,13 @@ try {
       typeof m.localShare === "number"
         ? m.localShare
         : lines.rustLinesByPiWorkers / (lines.rustLinesByPiWorkers + lines.rustLinesByCoordinator);
-    const wantShare = `${(Math.round(share * 1000) / 10).toFixed(1)}%`;
+    // Same as render.js pctd: one decimal, a trailing ".0" dropped.
+    const wantShare = `${(Math.round(share * 1000) / 10).toFixed(1).replace(/\.0$/, "")}%`;
     check(
       (await kpi("local")) === wantShare,
       `KPI local Rust ${await kpi("local")} = ${wantShare}`,
     );
-    const attrShare = `${(Math.round((lines.rustLinesByPiWorkers / (lines.rustLinesByPiWorkers + lines.rustLinesByCoordinator)) * 1000) / 10).toFixed(1)}%`;
+    const attrShare = `${(Math.round((lines.rustLinesByPiWorkers / (lines.rustLinesByPiWorkers + lines.rustLinesByCoordinator)) * 1000) / 10).toFixed(1).replace(/\.0$/, "")}%`;
     check(
       (await page.textContent(".attr-legend")).includes(attrShare),
       `line attribution bar is workers / (workers + coordinator) = ${attrShare}`,

@@ -22,6 +22,24 @@
     ],
     "served": [
       {
+        "name": "assets.createUrl",
+        "registration": "crates/t3-server/src/handlers_attachments.rs:108",
+        "helper": "typed_unary",
+        "index": 4878
+      },
+      {
+        "name": "attachments.createUploadUrl",
+        "registration": "crates/t3-server/src/handlers_attachments.rs:91",
+        "helper": "typed_unary",
+        "index": 4244
+      },
+      {
+        "name": "attachments.delete",
+        "registration": "crates/t3-server/src/handlers_attachments.rs:98",
+        "helper": "typed_unary",
+        "index": 4525
+      },
+      {
         "name": "filesystem.browse",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:64",
         "helper": "typed_unary",
@@ -34,28 +52,52 @@
         "index": 2613
       },
       {
-        "name": "orchestration.dispatchCommand",
-        "registration": "crates/t3-server/src/handlers.rs:405",
+        "name": "mcpGateway.serverIcons",
+        "registration": "crates/t3-server/src/handlers_mcp_config.rs:42",
         "helper": "typed_unary",
-        "index": 15524
+        "index": 1629
+      },
+      {
+        "name": "mcpGateway.servers",
+        "registration": "crates/t3-server/src/handlers_mcp_config.rs:32",
+        "helper": "typed_unary",
+        "index": 1253
+      },
+      {
+        "name": "orchestration.dispatchCommand",
+        "registration": "crates/t3-server/src/handlers.rs:407",
+        "helper": "typed_unary",
+        "index": 15651
       },
       {
         "name": "orchestration.getArchivedShellSnapshot",
-        "registration": "crates/t3-server/src/handlers.rs:387",
+        "registration": "crates/t3-server/src/handlers.rs:389",
         "helper": "typed_unary",
-        "index": 14816
+        "index": 14943
+      },
+      {
+        "name": "orchestration.getFullThreadDiff",
+        "registration": "crates/t3-server/src/handlers_checkpoints.rs:51",
+        "helper": "typed_unary",
+        "index": 2099
       },
       {
         "name": "orchestration.getThreadProjection",
-        "registration": "crates/t3-server/src/handlers.rs:417",
+        "registration": "crates/t3-server/src/handlers.rs:419",
         "helper": "typed_unary",
-        "index": 16024
+        "index": 16151
       },
       {
         "name": "orchestration.getThreadTitles",
-        "registration": "crates/t3-server/src/handlers.rs:424",
+        "registration": "crates/t3-server/src/handlers.rs:426",
         "helper": "typed_unary",
-        "index": 16317
+        "index": 16444
+      },
+      {
+        "name": "orchestration.getTurnDiff",
+        "registration": "crates/t3-server/src/handlers_checkpoints.rs:40",
+        "helper": "typed_unary",
+        "index": 1703
       },
       {
         "name": "orchestration.launchThread",
@@ -65,9 +107,9 @@
       },
       {
         "name": "orchestration.subscribeShell",
-        "registration": "crates/t3-server/src/handlers.rs:399",
+        "registration": "crates/t3-server/src/handlers.rs:401",
         "helper": "typed_stream",
-        "index": 15294
+        "index": 15421
       },
       {
         "name": "orchestration.subscribeThread",
@@ -89,9 +131,9 @@
       },
       {
         "name": "projects.mutate",
-        "registration": "crates/t3-server/src/handlers.rs:431",
+        "registration": "crates/t3-server/src/handlers.rs:433",
         "helper": "typed_unary",
-        "index": 16594
+        "index": 16721
       },
       {
         "name": "projects.readFile",
@@ -119,9 +161,9 @@
       },
       {
         "name": "server.getConfig",
-        "registration": "crates/t3-server/src/handlers.rs:360",
+        "registration": "crates/t3-server/src/handlers.rs:362",
         "helper": "typed_unary",
-        "index": 13884
+        "index": 14011
       },
       {
         "name": "server.getHostResources",
@@ -143,9 +185,9 @@
       },
       {
         "name": "server.probe",
-        "registration": "crates/t3-server/src/handlers.rs:372",
+        "registration": "crates/t3-server/src/handlers.rs:374",
         "helper": "typed_unary",
-        "index": 14304
+        "index": 14431
       },
       {
         "name": "server.refreshProviders",
@@ -191,9 +233,9 @@
       },
       {
         "name": "subscribeServerConfig",
-        "registration": "crates/t3-server/src/handlers.rs:381",
+        "registration": "crates/t3-server/src/handlers.rs:383",
         "helper": "typed_stream",
-        "index": 14592
+        "index": 14719
       },
       {
         "name": "subscribeServerLifecycle",
@@ -300,6 +342,21 @@
     ],
     "verified": [
       {
+        "name": "assets.createUrl",
+        "registration": "crates/t3-server/src/handlers_attachments.rs:108",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4482"
+      },
+      {
+        "name": "attachments.createUploadUrl",
+        "registration": "crates/t3-server/src/handlers_attachments.rs:91",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4463"
+      },
+      {
+        "name": "attachments.delete",
+        "registration": "crates/t3-server/src/handlers_attachments.rs:98",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4505"
+      },
+      {
         "name": "filesystem.browse",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:64",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:2749"
@@ -310,39 +367,59 @@
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:2750"
       },
       {
+        "name": "mcpGateway.serverIcons",
+        "registration": "crates/t3-server/src/handlers_mcp_config.rs:42",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4449"
+      },
+      {
+        "name": "mcpGateway.servers",
+        "registration": "crates/t3-server/src/handlers_mcp_config.rs:32",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4448"
+      },
+      {
         "name": "orchestration.dispatchCommand",
-        "registration": "crates/t3-server/src/handlers.rs:405",
+        "registration": "crates/t3-server/src/handlers.rs:407",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:1954"
       },
       {
         "name": "orchestration.getArchivedShellSnapshot",
-        "registration": "crates/t3-server/src/handlers.rs:387",
+        "registration": "crates/t3-server/src/handlers.rs:389",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:1297"
       },
       {
+        "name": "orchestration.getFullThreadDiff",
+        "registration": "crates/t3-server/src/handlers_checkpoints.rs:51",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4405"
+      },
+      {
         "name": "orchestration.getThreadProjection",
-        "registration": "crates/t3-server/src/handlers.rs:417",
+        "registration": "crates/t3-server/src/handlers.rs:419",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:2010"
       },
       {
         "name": "orchestration.getThreadTitles",
-        "registration": "crates/t3-server/src/handlers.rs:424",
+        "registration": "crates/t3-server/src/handlers.rs:426",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:2017"
+      },
+      {
+        "name": "orchestration.getTurnDiff",
+        "registration": "crates/t3-server/src/handlers_checkpoints.rs:40",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4384"
       },
       {
         "name": "orchestration.launchThread",
         "registration": "crates/t3-server/src/handlers_launch.rs:251",
-        "e2e": "scripts/smoke-web-ui-vs-rust.ts:313"
+        "e2e": "scripts/smoke-web-ui-vs-rust.ts:317"
       },
       {
         "name": "orchestration.subscribeShell",
-        "registration": "crates/t3-server/src/handlers.rs:399",
+        "registration": "crates/t3-server/src/handlers.rs:401",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:1321"
       },
       {
         "name": "orchestration.subscribeThread",
         "registration": "crates/t3-server/src/handlers_thread_stream.rs:272",
-        "e2e": "scripts/smoke-web-ui-vs-rust.ts:314"
+        "e2e": "scripts/smoke-web-ui-vs-rust.ts:318"
       },
       {
         "name": "projects.listEntries",
@@ -356,7 +433,7 @@
       },
       {
         "name": "projects.mutate",
-        "registration": "crates/t3-server/src/handlers.rs:431",
+        "registration": "crates/t3-server/src/handlers.rs:433",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:2068"
       },
       {
@@ -381,7 +458,7 @@
       },
       {
         "name": "server.getConfig",
-        "registration": "crates/t3-server/src/handlers.rs:360",
+        "registration": "crates/t3-server/src/handlers.rs:362",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:1234"
       },
       {
@@ -401,7 +478,7 @@
       },
       {
         "name": "server.probe",
-        "registration": "crates/t3-server/src/handlers.rs:372",
+        "registration": "crates/t3-server/src/handlers.rs:374",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:1288"
       },
       {
@@ -417,7 +494,7 @@
       {
         "name": "server.reportClientActivity",
         "registration": "crates/t3-server/src/handlers_lifecycle.rs:168",
-        "e2e": "scripts/smoke-web-ui-vs-rust.ts:312"
+        "e2e": "scripts/smoke-web-ui-vs-rust.ts:316"
       },
       {
         "name": "server.updateProvider",
@@ -437,17 +514,17 @@
       {
         "name": "subscribeDeviceState",
         "registration": "crates/t3-server/src/handlers_lifecycle.rs:157",
-        "e2e": "scripts/smoke-web-ui-vs-rust.ts:311"
+        "e2e": "scripts/smoke-web-ui-vs-rust.ts:315"
       },
       {
         "name": "subscribeServerConfig",
-        "registration": "crates/t3-server/src/handlers.rs:381",
+        "registration": "crates/t3-server/src/handlers.rs:383",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:1254"
       },
       {
         "name": "subscribeServerLifecycle",
         "registration": "crates/t3-server/src/handlers_lifecycle.rs:143",
-        "e2e": "scripts/smoke-web-ui-vs-rust.ts:310"
+        "e2e": "scripts/smoke-web-ui-vs-rust.ts:314"
       },
       {
         "name": "terminal.attach",
@@ -538,7 +615,7 @@
       {
         "name": "GET *",
         "id": "http-route:GET:*",
-        "rust": "crates/t3-server/src/http.rs:322",
+        "rust": "crates/t3-server/src/http.rs:323",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:4069"
       },
       {
@@ -554,6 +631,12 @@
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:886"
       },
       {
+        "name": "GET /api/assets/*",
+        "id": "http-route:GET:/api/assets/*",
+        "rust": "crates/t3-server/src/handlers_attachments.rs:121",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4486"
+      },
+      {
         "name": "GET /api/auth/session",
         "id": "http-route:GET:/api/auth/session",
         "rust": "crates/t3-server/src/http.rs:312",
@@ -564,6 +647,12 @@
         "id": "http-route:GET:/ws",
         "rust": "crates/t3-rpc/src/ws.rs:282",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:762"
+      },
+      {
+        "name": "POST /api/attachments/upload/*",
+        "id": "http-route:POST:/api/attachments/upload/*",
+        "rust": "crates/t3-server/src/handlers_attachments.rs:117",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4471"
       },
       {
         "name": "POST /api/auth/browser-session",
@@ -618,7 +707,7 @@
       {
         "name": "GET *",
         "id": "http-route:GET:*",
-        "rust": "crates/t3-server/src/http.rs:322",
+        "rust": "crates/t3-server/src/http.rs:323",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:4069"
       },
       {
@@ -634,6 +723,12 @@
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:886"
       },
       {
+        "name": "GET /api/assets/*",
+        "id": "http-route:GET:/api/assets/*",
+        "rust": "crates/t3-server/src/handlers_attachments.rs:121",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4486"
+      },
+      {
         "name": "GET /api/auth/session",
         "id": "http-route:GET:/api/auth/session",
         "rust": "crates/t3-server/src/http.rs:312",
@@ -644,6 +739,12 @@
         "id": "http-route:GET:/ws",
         "rust": "crates/t3-rpc/src/ws.rs:282",
         "e2e": "scripts/smoke-ts-client-vs-rust.ts:762"
+      },
+      {
+        "name": "POST /api/attachments/upload/*",
+        "id": "http-route:POST:/api/attachments/upload/*",
+        "rust": "crates/t3-server/src/handlers_attachments.rs:117",
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:4471"
       },
       {
         "name": "POST /api/auth/browser-session",
@@ -743,10 +844,6 @@
       {
         "name": "GET /.well-known/oauth-protected-resource/mcp",
         "id": "http-route:GET:/.well-known/oauth-protected-resource/mcp"
-      },
-      {
-        "name": "GET /api/assets/*",
-        "id": "http-route:GET:/api/assets/*"
       },
       {
         "name": "GET /api/connect/link-state",
@@ -891,10 +988,6 @@
       {
         "name": "PATCH /v1/hooks/:endpointKey/:hookId/:token",
         "id": "http-route:PATCH:/v1/hooks/%3AendpointKey/%3AhookId/%3Atoken"
-      },
-      {
-        "name": "POST /api/attachments/upload/*",
-        "id": "http-route:POST:/api/attachments/upload/*"
       },
       {
         "name": "POST /api/auth/connect-devices/approve",
@@ -1213,14 +1306,22 @@
     "items": [
       {
         "name": "HOME",
-        "evidence": "crates/t3-cli/src/args.rs:199"
+        "evidence": "crates/t3-cli/src/args.rs:206"
       },
       {
         "name": "T3CODE_HOME",
-        "evidence": "crates/t3-cli/src/args.rs:195"
+        "evidence": "crates/t3-cli/src/args.rs:202"
       }
     ],
     "envPassedToChildren": [
+      {
+        "name": "GIT_CONFIG_GLOBAL",
+        "evidence": "crates/t3-ui-rune/src/headless.rs:253"
+      },
+      {
+        "name": "GIT_CONFIG_NOSYSTEM",
+        "evidence": "crates/t3-ui-rune/src/headless.rs:254"
+      },
       {
         "name": "TERM",
         "evidence": "crates/t3-pty/src/manager.rs:618"
@@ -1237,24 +1338,24 @@
       },
       {
         "name": "git",
-        "evidence": "crates/t3-git/src/checkpoint.rs:586"
+        "evidence": "crates/t3-git/src/checkpoint.rs:668"
       }
     ],
     "exercised": [
       {
         "name": "git",
-        "evidence": "crates/t3-git/src/checkpoint.rs:833"
+        "evidence": "crates/t3-git/src/checkpoint.rs:1031"
       }
     ]
   },
   "flows": {
     "total": 767,
-    "ported": 67,
+    "ported": 76,
     "byTriggerKind": {
       "cli-command": 6,
-      "http-route": 13,
+      "http-route": 15,
       "mcp-tool": 4,
-      "rpc": 44
+      "rpc": 51
     },
     "multiEntity": 0,
     "overlapsTriggerSurfaces": true,
@@ -1268,8 +1369,10 @@
       "flow:http-route%3AGET%3A*",
       "flow:http-route%3AGET%3A/.well-known/t3/desktop-readiness",
       "flow:http-route%3AGET%3A/.well-known/t3/environment",
+      "flow:http-route%3AGET%3A/api/assets/*",
       "flow:http-route%3AGET%3A/api/auth/session",
       "flow:http-route%3AGET%3A/ws",
+      "flow:http-route%3APOST%3A/api/attachments/upload/*",
       "flow:http-route%3APOST%3A/api/auth/browser-session",
       "flow:http-route%3APOST%3A/api/auth/clients/revoke",
       "flow:http-route%3APOST%3A/api/auth/clients/revoke-others",
@@ -1282,12 +1385,19 @@
       "flow:mcp-tool%3At3_project_list",
       "flow:mcp-tool%3At3_thread_list",
       "flow:mcp-tool%3At3_thread_read",
+      "flow:rpc%3Aassets.createUrl",
+      "flow:rpc%3Aattachments.createUploadUrl",
+      "flow:rpc%3Aattachments.delete",
       "flow:rpc%3Afilesystem.browse",
       "flow:rpc%3Afilesystem.getMetadata",
+      "flow:rpc%3AmcpGateway.serverIcons",
+      "flow:rpc%3AmcpGateway.servers",
       "flow:rpc%3Aorchestration.dispatchCommand",
       "flow:rpc%3Aorchestration.getArchivedShellSnapshot",
+      "flow:rpc%3Aorchestration.getFullThreadDiff",
       "flow:rpc%3Aorchestration.getThreadProjection",
       "flow:rpc%3Aorchestration.getThreadTitles",
+      "flow:rpc%3Aorchestration.getTurnDiff",
       "flow:rpc%3Aorchestration.launchThread",
       "flow:rpc%3Aorchestration.subscribeShell",
       "flow:rpc%3Aorchestration.subscribeThread",
