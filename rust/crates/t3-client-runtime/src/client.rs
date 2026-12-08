@@ -302,16 +302,49 @@ impl T3Client {
         decode("mcp gateway servers", value)
     }
 
-    /// `server.upsertKeybinding`: binds `command` to `key` (`mod+shift+g`) under `when`.
+    /// Turns the MCP server `name` on or off. `server.updateSettings` replaces an `mcpServers`
+    /// entry whole, so the patch carries the saved entry (`server.getSettings`, its secrets
+    /// redacted, which the server restores on save) with only `enabled` changed.
+    pub async fn set_mcp_server_enabled(
+        &self,
+        name: &str,
+        enabled: bool,
+    ) -> Result<ServerSettings, ClientError> {
+        let settings = self
+            .connection
+            .call("server.getSettings", json!({}))
+            .await?;
+        let Some(mut entry) = settings
+            .get("mcpServers")
+            .and_then(|servers| servers.get(name))
+            .filter(|entry| entry.is_object())
+            .cloned()
+        else {
+            return Err(ClientError::decode(
+                "server settings",
+                format!("no MCP server named {name} is saved"),
+            ));
+        };
+        entry["enabled"] = Value::Bool(enabled);
+        let mut servers = serde_json::Map::new();
+        servers.insert(name.to_owned(), entry);
+        let mut patch = serde_json::Map::new();
+        patch.insert("mcpServers".into(), Value::Object(servers));
+        self.update_settings(patch).await
+    }
+
+    /// `server.upsertKeybinding`: binds `command` to `key` (`mod+shift+g`) under `when`, dropping
+    /// the user's `replace` rule (`(key, when)` of the same command) in the same write.
     pub async fn upsert_keybinding(
         &self,
         key: &str,
         command: &str,
         when: Option<&str>,
+        replace: Option<(&str, Option<&str>)>,
     ) -> Result<KeybindingsSnapshot, ClientError> {
-        let mut payload = json!({ "key": key, "command": command });
-        if let Some(when) = when {
-            payload["when"] = Value::from(when);
+        let mut payload = rule(key, command, when);
+        if let Some((old_key, old_when)) = replace {
+            payload["replace"] = rule(old_key, command, old_when);
         }
         let value = self
             .connection
@@ -320,21 +353,29 @@ impl T3Client {
         decode("keybindings", value)
     }
 
-    /// `server.removeKeybinding`: drops the user's `key` rule for `command`.
+    /// `server.removeKeybinding`: drops the user's `key` rule for `command` under `when` (the
+    /// server matches a rule by all three).
     pub async fn remove_keybinding(
         &self,
         key: &str,
         command: &str,
+        when: Option<&str>,
     ) -> Result<KeybindingsSnapshot, ClientError> {
         let value = self
             .connection
-            .call(
-                "server.removeKeybinding",
-                json!({ "key": key, "command": command }),
-            )
+            .call("server.removeKeybinding", rule(key, command, when))
             .await?;
         decode("keybindings", value)
     }
+}
+
+/// A keybinding rule as `server.upsertKeybinding` and `server.removeKeybinding` take it.
+fn rule(key: &str, command: &str, when: Option<&str>) -> Value {
+    let mut rule = json!({ "key": key, "command": command });
+    if let Some(when) = when {
+        rule["when"] = Value::from(when);
+    }
+    rule
 }
 
 /// An open `orchestration.subscribeShell` stream.

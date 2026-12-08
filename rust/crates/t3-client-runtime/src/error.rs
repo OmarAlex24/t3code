@@ -64,6 +64,9 @@ pub enum ClientError {
     /// The local server process could not be started or stopped.
     #[error("local server: {0}")]
     Process(String),
+    /// A local server exited because another server already owns its state directory.
+    #[error("another T3 server already owns {0}")]
+    StateDirOwned(String),
 }
 
 impl ClientError {

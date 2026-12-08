@@ -416,6 +416,7 @@ fn keys_fixture() -> KeybindingsPanel {
         filter: TextEdit::default(),
         category: Category::All,
         recording: Some(Recording {
+            index: 4,
             command: "thread.next".to_owned(),
             captured: vec!["⌥".to_owned(), "⌘".to_owned()],
         }),
@@ -502,7 +503,7 @@ fn env_fixture() -> Onboarding {
         ],
         ..Onboarding::default()
     };
-    model.pairing.server_url = TextEdit::new("https://studio.tail4b2e.ts.net");
+    model.pairing.server_url = TextEdit::new("http://studio.tail4b2e.ts.net:3773");
     model.pairing.token = TextEdit::new("t3p_9f2c41d7e0");
     model.pairing.access = Some(Access::Full);
     model.pairing.status = PairingStatus::Failed(
@@ -934,6 +935,7 @@ fn keybinding_rows_record_save_and_reset() {
     assert_eq!(
         runtime.state.keys.recording,
         Some(Recording {
+            index: 7,
             command: "terminal.clear".to_owned(),
             captured: Vec::new(),
         })
@@ -955,10 +957,10 @@ fn keybinding_rows_record_save_and_reset() {
         sent(&mut runtime),
         [
             Sent::Keys(KeybindingAction::Save(
-                "terminal.clear".to_owned(),
+                7,
                 vec!["⌃".to_owned(), "L".to_owned()],
             )),
-            Sent::Keys(KeybindingAction::Reset("terminal.toggle".to_owned())),
+            Sent::Keys(KeybindingAction::Reset(6)),
             Sent::Keys(KeybindingAction::OpenConfig),
         ],
         "an unmodified binding has nothing to reset"
@@ -990,15 +992,15 @@ fn pairing_reads_a_link_or_a_url_and_token() {
         token: token.to_owned(),
     };
     assert_eq!(
-        env::parse_pairing("", "https://boat.tail4b2e.ts.net/pair#token=abc123"),
-        Ok(target("https://boat.tail4b2e.ts.net", "abc123"))
+        env::parse_pairing("", "http://boat.tail4b2e.ts.net:3773/pair#token=abc123"),
+        Ok(target("http://boat.tail4b2e.ts.net:3773", "abc123"))
     );
     assert_eq!(
         env::parse_pairing(
-            "https://ignored.dev",
-            " https://boat.ts.net/pair#token=t1&x=1 "
+            "http://ignored.dev",
+            " http://boat.ts.net/pair#token=t1&x=1 "
         ),
-        Ok(target("https://boat.ts.net", "t1")),
+        Ok(target("http://boat.ts.net", "t1")),
         "a pasted link wins over the URL field"
     );
     assert_eq!(
@@ -1007,8 +1009,30 @@ fn pairing_reads_a_link_or_a_url_and_token() {
         "a link in the URL field"
     );
     assert_eq!(
-        env::parse_pairing(" https://studio.ts.net/ ", " t3p_1 "),
-        Ok(target("https://studio.ts.net", "t3p_1"))
+        env::parse_pairing(" http://studio.ts.net/ ", " t3p_1 "),
+        Ok(target("http://studio.ts.net", "t3p_1"))
+    );
+    assert_eq!(
+        env::parse_pairing("https://studio.ts.net", "t3p_1"),
+        Err(PairingError::TlsUnsupported),
+        "a TLS server is refused before anything is reset or sent"
+    );
+    assert_eq!(
+        env::parse_pairing("", "https://boat.ts.net/pair#token=abc"),
+        Err(PairingError::TlsUnsupported)
+    );
+    assert_eq!(
+        env::parse_pairing(
+            "",
+            "https://app.t3.codes/pair?host=http%3A%2F%2F10.0.0.2%3A3773#token=abc"
+        ),
+        Err(PairingError::InsecureDowngrade),
+        "an https link never silently sends its token to an http server"
+    );
+    assert_eq!(
+        env::parse_pairing("http://10.0.0.2:3773", "abc"),
+        Ok(target("http://10.0.0.2:3773", "abc")),
+        "typing the http address is the explicit way in"
     );
     assert_eq!(
         env::parse_pairing("", "t3p_1"),
@@ -1039,10 +1063,12 @@ fn pairing_validates_only_once_something_is_typed() {
     assert_eq!(model.target(), Err(PairingError::MissingUrl));
     model.pairing.server_url = TextEdit::new("ftp://box");
     assert_eq!(model.validation(), Some(PairingError::InvalidUrl));
-    model.pairing.server_url = TextEdit::new("https://box.ts.net");
+    model.pairing.server_url = TextEdit::new("http://box.ts.net");
     assert_eq!(model.validation(), Some(PairingError::MissingToken));
     model.pairing.token = TextEdit::new("t3p_1");
     assert_eq!(model.validation(), None);
+    model.pairing.server_url = TextEdit::new("https://box.ts.net");
+    assert_eq!(model.validation(), Some(PairingError::TlsUnsupported));
 }
 
 #[test]
@@ -1068,7 +1094,7 @@ fn environment_cards_switch_unlink_reconnect_and_connect() {
             Sent::Env(EnvironmentAction::Unlink("boat".to_owned())),
             Sent::Env(EnvironmentAction::Reconnect("pi".to_owned())),
             Sent::Env(EnvironmentAction::Connect(PairingTarget {
-                url: "https://studio.tail4b2e.ts.net".to_owned(),
+                url: "http://studio.tail4b2e.ts.net:3773".to_owned(),
                 token: "t3p_9f2c41d7e0".to_owned(),
             })),
         ]
@@ -1093,7 +1119,7 @@ fn first_run_welcomes_and_blocks_connect_until_the_form_is_valid() {
     settle(&mut runtime);
     assert!(runtime.presented("pair/validation").is_some());
     runtime.update(|host, _| {
-        host.env.pairing.token = TextEdit::new("https://box.ts.net/pair#token=t3p_2");
+        host.env.pairing.token = TextEdit::new("http://box.ts.net:3773/pair#token=t3p_2");
     });
     settle(&mut runtime);
     assert!(
@@ -1106,7 +1132,7 @@ fn first_run_welcomes_and_blocks_connect_until_the_form_is_valid() {
         sent(&mut runtime),
         [
             Sent::Env(EnvironmentAction::Connect(PairingTarget {
-                url: "https://box.ts.net".to_owned(),
+                url: "http://box.ts.net:3773".to_owned(),
                 token: "t3p_2".to_owned(),
             })),
             Sent::Env(EnvironmentAction::StartLocal),
@@ -2061,48 +2087,48 @@ fn pairing_reads_every_t3_link_shape() {
     let cases = [
         (
             "",
-            "https://boat.ts.net/pair#token=abc",
-            target("https://boat.ts.net", "abc"),
+            "http://boat.ts.net/pair#token=abc",
+            target("http://boat.ts.net", "abc"),
         ),
         (
             "",
-            "https://boat.ts.net/pair/#token=abc",
-            target("https://boat.ts.net", "abc"),
+            "http://boat.ts.net/pair/#token=abc",
+            target("http://boat.ts.net", "abc"),
         ),
         (
             "",
-            "HTTPS://Boat.TS.net:8443/pair#token=abc",
-            target("https://boat.ts.net:8443", "abc"),
+            "HTTP://Boat.TS.net:8443/pair#token=abc",
+            target("http://boat.ts.net:8443", "abc"),
         ),
         (
             "",
-            "https://boat.ts.net/pair#a=1&token=abc&b=2",
-            target("https://boat.ts.net", "abc"),
+            "http://boat.ts.net/pair#a=1&token=abc&b=2",
+            target("http://boat.ts.net", "abc"),
         ),
         (
             "",
-            "https://boat.ts.net/pair?token=abc",
-            target("https://boat.ts.net", "abc"),
+            "http://boat.ts.net/pair?token=abc",
+            target("http://boat.ts.net", "abc"),
         ),
         (
             "",
-            "https://app.t3.codes/pair?host=boat.ts.net%3A3773#token=abc",
-            target("https://boat.ts.net:3773", "abc"),
+            "http://app.t3.codes/pair?host=boat.ts.net%3A3773#token=abc",
+            Err(PairingError::TlsUnsupported),
         ),
         (
-            "https://app.t3.codes/pair?host=http%3A%2F%2F10.0.0.2%3A3773#token=abc",
+            "http://lan.example/pair?host=http%3A%2F%2F10.0.0.2%3A3773#token=abc",
             "",
             target("http://10.0.0.2:3773", "abc"),
         ),
         (
-            "wss://boat.ts.net/ws?x=1#y",
+            "ws://boat.ts.net/ws?x=1#y",
             "t3p_1",
-            target("wss://boat.ts.net", "t3p_1"),
+            target("http://boat.ts.net", "t3p_1"),
         ),
         (
-            "https://boat.ts.net/pair",
+            "http://boat.ts.net/pair",
             "t3p_1",
-            target("https://boat.ts.net", "t3p_1"),
+            target("http://boat.ts.net", "t3p_1"),
         ),
         (
             "http://[::1]:3773",

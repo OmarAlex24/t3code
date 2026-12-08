@@ -264,9 +264,12 @@ pub struct Conflict {
     pub bindings: Vec<usize>,
 }
 
-/// A chord being recorded for a command.
+/// A chord being recorded for one binding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recording {
+    /// The binding's index in [`KeybindingsPanel::bindings`]: a command bound in several
+    /// contexts has one row per `when`.
+    pub index: usize,
     /// The command being bound.
     pub command: String,
     /// The keys pressed so far.
@@ -305,14 +308,14 @@ impl Default for KeybindingsPanel {
 pub enum KeybindingAction {
     /// Show one category.
     SelectCategory(Category),
-    /// Start recording a chord for this command.
-    Record(String),
+    /// Start recording a chord for the binding at this index.
+    Record(usize),
     /// Stop recording without saving.
     CancelRecording,
-    /// Bind this command to these keys.
-    Save(String, Vec<String>),
-    /// Restore this command's default chord.
-    Reset(String),
+    /// Bind the binding at this index to these keys, keeping its `when`.
+    Save(usize, Vec<String>),
+    /// Restore the default chords of the binding's command at this index.
+    Reset(usize),
     /// Open the config file.
     OpenConfig,
 }
@@ -391,9 +394,13 @@ impl KeybindingsPanel {
                 self.category = *category;
                 false
             }
-            KeybindingAction::Record(command) => {
+            KeybindingAction::Record(index) => {
+                let Some(binding) = self.bindings.get(*index) else {
+                    return false;
+                };
                 self.recording = Some(Recording {
-                    command: command.clone(),
+                    index: *index,
+                    command: binding.command.clone(),
                     captured: Vec::new(),
                 });
                 false
@@ -565,7 +572,7 @@ fn recording_card<S: 'static>(
             ButtonLook::Primary,
             !recording.captured.is_empty(),
             bind.send(KeybindingAction::Save(
-                recording.command.clone(),
+                recording.index,
                 recording.captured.clone(),
             )),
             palette,
@@ -598,7 +605,7 @@ fn binding_row<S: 'static>(
         palette,
     );
     reset = if modified {
-        reset.on_press(bind.send(KeybindingAction::Reset(binding.command.clone())))
+        reset.on_press(bind.send(KeybindingAction::Reset(index)))
     } else {
         reset.disabled(true).opacity(0.35)
     };
@@ -660,7 +667,7 @@ fn binding_row<S: 'static>(
                     &icons::SQUARE_PEN,
                     palette,
                 )
-                .on_press(bind.send(KeybindingAction::Record(binding.command.clone()))),
+                .on_press(bind.send(KeybindingAction::Record(index))),
             ),
         );
     if recording {
@@ -725,7 +732,7 @@ fn table<S: 'static>(
         let recording = model
             .recording
             .as_ref()
-            .is_some_and(|recording| recording.command == binding.command);
+            .is_some_and(|recording| recording.index == index);
         table = table.child(binding_row(
             index, binding, conflicted, recording, bind, palette,
         ));
@@ -772,8 +779,7 @@ pub fn render<S: 'static>(
     if let Some(recording) = &model.recording {
         let title = model
             .bindings
-            .iter()
-            .find(|binding| binding.command == recording.command)
+            .get(recording.index)
             .map_or(recording.command.as_str(), |binding| binding.title.as_str());
         list = list.child(recording_card(recording, title, bind, palette));
     }

@@ -28,6 +28,9 @@ icu_properties.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "macros", "time", "net", "io-util", "process"] }
 
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["signal"] }
+
 [dev-dependencies]
 t3-parity-harness.workspace = true
 tempfile.workspace = true

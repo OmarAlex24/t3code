@@ -15,6 +15,9 @@ use t3_client_runtime::store::{ServerLink, ServerLinkKind};
 /// How long a started server may take to prove it is ready.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long a window that lost the start race waits for the winner's server to listen.
+const JOIN_RACE_WAIT: Duration = Duration::from_secs(3);
+
 /// Where the app's server keeps its state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
@@ -88,6 +91,15 @@ impl ManagedServer {
         self.server.bootstrap_token()
     }
 
+    /// Whether it is the server `plan` starts.
+    #[must_use]
+    pub fn serves(&self, plan: &Plan) -> bool {
+        match plan {
+            Plan::Home(home) => self.home() == home.as_path(),
+            Plan::Isolated => self.is_scratch(),
+        }
+    }
+
     /// Whether the process has exited on its own.
     pub fn has_exited(&mut self) -> bool {
         self.server.has_exited()
@@ -142,7 +154,20 @@ pub async fn start(options: &AutoStart) -> Result<Started, ClientError> {
     }
     match spawn(options, home.clone(), None).await {
         Ok(started) => Ok(started),
-        // Another window may have started the server for this directory in between.
+        // Another window started the server for this directory in between: join it once it
+        // listens.
+        Err(error @ ClientError::StateDirOwned(_)) => {
+            let deadline = tokio::time::Instant::now() + JOIN_RACE_WAIT;
+            loop {
+                if let Some(joined) = join(options, &home).await? {
+                    return Ok(joined);
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(error);
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
         Err(error) => join(options, &home).await?.ok_or(error),
     }
 }
@@ -195,8 +220,11 @@ async fn spawn(
                 "no t3-server beside the app; set T3_SERVER_BIN or pass --server-bin".into(),
             )
         })?;
-    std::fs::create_dir_all(&home)
-        .map_err(|error| ClientError::Process(format!("create {}: {error}", home.display())))?;
+    // The state holds pairing tokens and sessions: owner-only, the home and its userdata both.
+    for dir in [home.clone(), home.join("userdata")] {
+        t3_shared::pure::private_fs::create_private_dir_all(&dir)
+            .map_err(|error| ClientError::Process(format!("create {}: {error}", dir.display())))?;
+    }
     let server = LocalServer::start(
         &LocalServerOptions {
             binary,
@@ -232,11 +260,7 @@ async fn spawn(
 /// A server this app already started for `plan`, reconnected to instead of starting another.
 #[must_use]
 pub fn reuse(managed: &ManagedServer, plan: &Plan) -> Option<Started> {
-    let matches = match plan {
-        Plan::Home(home) => managed.home() == home.as_path(),
-        Plan::Isolated => managed.is_scratch(),
-    };
-    matches.then(|| Started {
+    managed.serves(plan).then(|| Started {
         endpoint: managed.endpoint().clone(),
         bootstrap_token: managed.bootstrap_token().to_owned(),
         link: link(

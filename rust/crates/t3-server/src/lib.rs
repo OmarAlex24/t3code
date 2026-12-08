@@ -85,6 +85,15 @@ pub async fn serve(prepared: Prepared) -> i32 {
     }
 }
 
+/// [`serve`], answering a startup failure instead of reporting it, so an in-process caller can
+/// tell another server owning the state directory from a real failure.
+///
+/// # Errors
+/// The [`BootstrapError`] that stopped the server from starting.
+pub async fn try_serve(prepared: Prepared) -> Result<i32, BootstrapError> {
+    start(prepared).await
+}
+
 /// Prepares and serves in one call, for in-process callers.
 pub async fn run(args: impl Iterator<Item = String>) -> i32 {
     match prepare(args) {

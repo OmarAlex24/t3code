@@ -3,12 +3,14 @@
 //! when asked and wakes the window.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use rune::Waker;
 use t3_client_runtime::auth::ServerEndpoint;
 use t3_client_runtime::commands;
+use t3_client_runtime::local_server::{discover_running_server, probe_environment};
 use t3_client_runtime::session::{BootstrapConnector, Session, SessionHandle};
 use t3_client_runtime::store::{
     ConnectionStatus, NoticeTone, ServerLink, ServerLinkKind, VcsOutcome,
@@ -255,22 +257,100 @@ async fn run(
             loop {
                 match commands_rx.recv().await? {
                     UiCommand::Reconnect => return Some(target.clone()),
-                    UiCommand::Connect(next) => return Some(next),
+                    UiCommand::Connect(next) => {
+                        if let Some(next) = preflight(store, next).await {
+                            return Some(next);
+                        }
+                    }
                     UiCommand::ConnectLocal => return Some(local_target(servers)),
                     command => refuse_offline(store, &command),
                 }
             }
         }
     };
-    store.update(|state| state.set_server_link(link));
+    let local = target.auto();
+    store.update(|state| state.set_server_link(link.clone()));
     let session = Session::new();
     let handle = session.handle();
-    tokio::select! {
-        () = session.run(store, || connector.connect()) => None,
-        next = serve(&handle, store, commands_rx) => match next? {
-            Switch::To(next) => Some(next),
-            Switch::Local => Some(local_target(servers)),
-        },
+    let switch = tokio::select! {
+        () = session.run(store, || connector.connect()) => return None,
+        next = serve(&handle, store, commands_rx, local.is_some()) => next?,
+        () = watch_local(store, servers, local.as_ref(), &link) => Switch::Restart,
+    };
+    match switch {
+        Switch::To(next) => Some(next),
+        Switch::Local => Some(local_target(servers)),
+        Switch::Restart => Some(target.clone()),
+    }
+}
+
+/// How often the bridge looks at the local server.
+const LOCAL_WATCH_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How many looks in a row a joined server may fail before it counts as gone.
+const JOINED_MISSES: u32 = 3;
+
+/// Resolves when the local server this window is connected to is gone, so it is found (or
+/// started) again instead of retrying a dead address forever: a server this window started has
+/// exited, or a joined one stopped answering while the window is disconnected. While the window
+/// is paired elsewhere (`local` is `None`), it never resolves and keeps the local card's status.
+async fn watch_local(
+    store: &StoreHandle,
+    servers: &mut Servers,
+    local: Option<&AutoStart>,
+    link: &ServerLink,
+) {
+    let mut misses = 0;
+    loop {
+        match (local, &link.kind) {
+            (None, _) => {
+                let live = local_server_live(servers).await;
+                store.update(|state| state.set_local_server_live(live));
+            }
+            (Some(auto), ServerLinkKind::Started { .. }) => {
+                let exited = servers
+                    .managed
+                    .iter_mut()
+                    .find(|server| server.serves(&auto.plan))
+                    .is_none_or(ManagedServer::has_exited);
+                if exited {
+                    return;
+                }
+            }
+            (Some(_), ServerLinkKind::Joined { t3_home }) => {
+                let connected = store.read(|state| state.connection() == ConnectionStatus::Live);
+                misses = if connected || discover_running_server(Path::new(t3_home)).await.is_some()
+                {
+                    0
+                } else {
+                    misses + 1
+                };
+                if misses >= JOINED_MISSES {
+                    return;
+                }
+            }
+            (Some(_), ServerLinkKind::Paired) => {}
+        }
+        tokio::time::sleep(LOCAL_WATCH_INTERVAL).await;
+    }
+}
+
+/// Whether this computer's own server answers: the one this window started for its plan, else
+/// the one another process runs for its state directory.
+async fn local_server_live(servers: &mut Servers) -> bool {
+    let Some(local) = servers.local.clone() else {
+        return false;
+    };
+    if let Some(server) = servers
+        .managed
+        .iter_mut()
+        .find(|server| server.serves(&local.plan))
+    {
+        return !server.has_exited();
+    }
+    match &local.plan {
+        Plan::Home(home) => discover_running_server(home).await.is_some(),
+        Plan::Isolated => false,
     }
 }
 
@@ -290,6 +370,31 @@ fn local_target(servers: &Servers) -> Target {
             },
             Target::Auto,
         )
+}
+
+/// How long a server being paired gets to describe itself.
+const PAIR_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Checks that a server the window was asked to pair with answers as a T3 server, before the
+/// window forgets the current one and before the pairing token is sent anywhere; a server that
+/// does not stays unpaired, with why in the pairing form.
+async fn preflight(store: &StoreHandle, next: Target) -> Option<Target> {
+    let Target::Remote { origin, .. } = &next else {
+        return Some(next);
+    };
+    let checked = match ServerEndpoint::parse(origin) {
+        Ok(endpoint) => probe_environment(&endpoint, PAIR_PROBE_TIMEOUT)
+            .await
+            .map(drop),
+        Err(error) => Err(error),
+    };
+    match checked {
+        Ok(()) => Some(next),
+        Err(error) => {
+            store.update(|state| state.fail_pairing(error.to_string()));
+            None
+        }
+    }
 }
 
 /// Answers a command the server never got because the window is offline.
@@ -323,6 +428,8 @@ enum Switch {
     To(Target),
     /// The window's own local server.
     Local,
+    /// The same local server, found (or started) again.
+    Restart,
 }
 
 /// What the command loop keeps between commands.
@@ -345,11 +452,13 @@ fn notice(store: &StoreHandle, what: &str, error: &ClientError) {
     store.update(|state| state.push_notice(NoticeTone::Error, text));
 }
 
-/// Runs commands against whichever client the session holds, and follows reconnects.
+/// Runs commands against whichever client the session holds, and follows reconnects. A retry
+/// of a `local` server finds (or starts) it again, since the one it reached may be gone.
 async fn serve(
     handle: &SessionHandle,
     store: &StoreHandle,
     commands_rx: &mut mpsc::UnboundedReceiver<UiCommand>,
+    local: bool,
 ) -> Option<Switch> {
     let mut clients = handle.subscribe();
     let mut revisions = store.subscribe();
@@ -360,8 +469,13 @@ async fn serve(
         tokio::select! {
             command = commands_rx.recv() => {
                 match command? {
-                    UiCommand::Connect(next) => return Some(Switch::To(next)),
+                    UiCommand::Connect(next) => {
+                        if let Some(next) = preflight(store, next).await {
+                            return Some(Switch::To(next));
+                        }
+                    }
                     UiCommand::ConnectLocal => return Some(Switch::Local),
+                    UiCommand::Reconnect if local => return Some(Switch::Restart),
                     command => command_step(handle, store, &mut open, &writes, command).await,
                 }
             }
@@ -714,12 +828,7 @@ fn panel_request(client: &T3Client, store: &StoreHandle, command: UiCommand) {
         UiCommand::SetMcpEnabled { name, enabled } => {
             let (client, store) = (client.clone(), store.clone());
             tokio::spawn(async move {
-                let mut patch = serde_json::Map::new();
-                patch.insert(
-                    "mcpServers".into(),
-                    serde_json::json!({ name.as_str(): { "enabled": enabled } }),
-                );
-                let saved = client.update_settings(patch).await;
+                let saved = client.set_mcp_server_enabled(&name, enabled).await;
                 if let Err(error) = &saved {
                     notice(&store, &format!("Could not update {name}"), error);
                 }
@@ -736,25 +845,30 @@ fn panel_request(client: &T3Client, store: &StoreHandle, command: UiCommand) {
         } => {
             let (client, store) = (client.clone(), store.clone());
             tokio::spawn(async move {
-                let mut saved = client
-                    .upsert_keybinding(&key, &command, when.as_deref())
+                // One write saves the new chord and drops the one it replaces, under its `when`.
+                let saved = client
+                    .upsert_keybinding(
+                        &key,
+                        &command,
+                        when.as_deref(),
+                        replace.as_deref().map(|old| (old, when.as_deref())),
+                    )
                     .await;
-                // The new chord is saved before the old one goes, so a failure loses nothing.
-                if let (Ok(_), Some(old)) = (&saved, replace.filter(|old| *old != key)) {
-                    saved = client.remove_keybinding(&old, &command).await;
-                }
                 match saved {
                     Ok(snapshot) => store.update(|state| state.set_keybindings(snapshot)),
                     Err(error) => notice(&store, "Could not save the shortcut", &error),
                 }
             });
         }
-        UiCommand::ResetKeybinding { command, keys } => {
+        UiCommand::ResetKeybinding { command, rules } => {
             let (client, store) = (client.clone(), store.clone());
             tokio::spawn(async move {
                 let mut last = None;
-                for key in keys {
-                    match client.remove_keybinding(&key, &command).await {
+                for (key, when) in rules {
+                    match client
+                        .remove_keybinding(&key, &command, when.as_deref())
+                        .await
+                    {
                         Ok(snapshot) => last = Some(snapshot),
                         Err(error) => {
                             notice(&store, "Could not reset the shortcut", &error);

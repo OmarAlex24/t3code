@@ -300,7 +300,7 @@ fn approval_glyph(kind: &str) -> &'static rune::Icon {
 
 fn approval(app: &App, card: &ApprovalCard, palette: &Palette) -> El {
     let open = card.state.is_open();
-    let responding = app.responding.contains(&card.request_id);
+    let responding = app.responding.contains_key(&card.request_id);
     let mut shell = request_shell(
         format!("approval/{}", card.request_id),
         &card.title,
@@ -431,7 +431,7 @@ fn option_chip(app: &App, card: &UserInputCard, question: &InputQuestion, palett
 
 fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> El {
     let open = card.state.is_open();
-    let responding = app.responding.contains(&card.request_id);
+    let responding = app.responding.contains_key(&card.request_id);
     let mut shell = request_shell(
         format!("input/{}", card.request_id),
         "The agent has a question",

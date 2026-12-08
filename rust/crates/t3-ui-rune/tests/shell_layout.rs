@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use t3_client_runtime::StoreHandle;
 use t3_client_runtime::commands::{ApprovalDecision, ModelSelection, RuntimeMode, RuntimeResponse};
 use t3_client_runtime::store::{ConnectionStatus, SettingsSave, VcsOutcome};
+use t3_client_runtime::view_model::keybindings::KeybindingRow;
 use t3_client_runtime::wire::{
     ServerSettings, ShellStreamItem, TerminalStreamEvent, VcsStatusSummary,
 };
@@ -1193,6 +1194,13 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
     settle(&mut runtime);
     assert_eq!(runtime.state.panel, Some(Panel::Keybindings));
     runtime.state.keys.bindings = vec![terminal_toggle_binding()];
+    // `sync_keybindings` fills the rows behind the panel's bindings, index for index.
+    runtime.state.key_rows = vec![KeybindingRow {
+        command: "terminal.toggle".into(),
+        keys: vec!["mod".into(), "j".into()],
+        default_keys: vec!["mod".into(), "j".into()],
+        when: None,
+    }];
     settle(&mut runtime);
     runtime.click("keys/row/0/terminal.toggle/edit");
     settle(&mut runtime);
@@ -1225,8 +1233,9 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
             command: "terminal.toggle".into(),
             key: "mod+shift+y".into(),
             when: None,
-            replace: None,
-        }
+            replace: Some("mod+j".into()),
+        },
+        "the edited row's chord is replaced in the same write"
     );
 
     runtime.click("sidebar/settings");

@@ -234,6 +234,8 @@ pub struct ClientStore {
     vcs_outcomes: Vec<VcsOutcome>,
     mcp_gateway: Option<McpGateway>,
     server_link: Option<ServerLink>,
+    local_server_live: bool,
+    pairing_failure: Option<String>,
     revision: u64,
     view_revision: u64,
 }
@@ -776,6 +778,31 @@ impl ClientStore {
             self.server_link = Some(link);
             self.changed();
         }
+    }
+
+    /// Whether this computer's own server answers, while the window is paired elsewhere.
+    #[must_use]
+    pub fn local_server_live(&self) -> bool {
+        self.local_server_live
+    }
+
+    /// Records whether this computer's own server answers.
+    pub fn set_local_server_live(&mut self, live: bool) {
+        if self.local_server_live != live {
+            self.local_server_live = live;
+            self.changed();
+        }
+    }
+
+    /// Records why pairing with another server failed before the window left this one.
+    pub fn fail_pairing(&mut self, reason: impl Into<String>) {
+        self.pairing_failure = Some(reason.into());
+        self.changed();
+    }
+
+    /// Why the last pairing failed, once.
+    pub fn take_pairing_failure(&mut self) -> Option<String> {
+        self.pairing_failure.take()
     }
 
     /// Forgets everything the previous server sent, before the window joins another one; the

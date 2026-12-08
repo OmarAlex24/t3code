@@ -48,38 +48,40 @@ fn main() {
 }
 
 fn serve(server_args: Vec<String>) {
+    let code = serve_until_stopped(server_args)
+        .unwrap_or_else(|error| t3_server::report_startup_error(&error));
+    std::process::exit(code);
+}
+
+/// Serves in this process until a signal; a startup failure is answered, not reported.
+fn serve_until_stopped(
+    server_args: Vec<String>,
+) -> Result<i32, t3_server::bootstrap::BootstrapError> {
     // The bootstrap descriptor is claimed before the runtime opens its own descriptors.
-    let prepared = match t3_server::prepare(server_args.into_iter()) {
-        Ok(prepared) => prepared,
-        Err(error) => std::process::exit(t3_server::report_startup_error(&error)),
-    };
-    let code = match tokio::runtime::Builder::new_multi_thread()
+    let prepared = t3_server::prepare(server_args.into_iter())?;
+    match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
     {
-        Ok(runtime) => runtime.block_on(t3_server::serve(prepared)),
+        Ok(runtime) => runtime.block_on(t3_server::try_serve(prepared)),
         Err(error) => {
             eprintln!("failed to start the async runtime: {error}");
-            1
+            Ok(1)
         }
-    };
-    std::process::exit(code);
+    }
 }
 
 /// `t3` with no arguments: serves the app's state directory on 3773 (or a free port when that is
 /// taken) and prints a pairing link once it listens; when a server already runs there, prints a
-/// link to it instead of starting a second one.
+/// link to it instead of starting a second one. Two `t3`s started at once print one link each:
+/// the one that loses the state directory's lock shows the winner's.
 fn plug_and_play() {
     let Some(home) = local_server::default_t3_home() else {
         eprintln!("t3: set HOME or T3CODE_HOME, or pass --t3-home <dir>");
         std::process::exit(2);
     };
     if let Some(origin) = launch::running_origin(&home) {
-        println!(
-            "T3 Code is already running at {origin} for {}.",
-            home.display()
-        );
-        launch::announce(&home);
+        already_running(&home, &origin);
         return;
     }
     let mut server_args =
@@ -89,11 +91,40 @@ fn plug_and_play() {
     }
     let announced = home.clone();
     std::thread::spawn(move || {
-        if launch::wait_until_running(&announced) {
+        if launch::wait_until_serving_here(&announced) {
             launch::announce(&announced);
         }
     });
-    serve(server_args);
+    let mut retried = false;
+    loop {
+        let error = match serve_until_stopped(server_args.clone()) {
+            Ok(code) => std::process::exit(code),
+            Err(error) => error,
+        };
+        if matches!(
+            error,
+            t3_server::bootstrap::BootstrapError::AlreadyRunning { .. }
+        ) && let Some(origin) = launch::wait_for_running_origin(&home)
+        {
+            already_running(&home, &origin);
+            return;
+        }
+        // 3773 was taken between the check and the bind: any free port will do.
+        if !retried && launch::is_addr_in_use(&error) {
+            retried = true;
+            server_args.extend(["--port".to_owned(), "0".to_owned()]);
+            continue;
+        }
+        std::process::exit(t3_server::report_startup_error(&error));
+    }
+}
+
+fn already_running(home: &std::path::Path, origin: &str) {
+    println!(
+        "T3 Code is already running at {origin} for {}.",
+        home.display()
+    );
+    launch::announce(home);
 }
 
 fn run_auth(result: Result<(), auth_cli::AuthCliError>) {

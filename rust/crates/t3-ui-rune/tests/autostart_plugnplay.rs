@@ -390,7 +390,7 @@ fn the_window_answers_a_live_approval_through_its_own_server() {
     let request_id = wait_for_open_card(&mut app);
     app.respond(&request_id, ApprovalDecision::Accept);
     assert!(
-        app.responding.contains(&request_id),
+        app.responding.contains_key(&request_id),
         "the card shows it is answering"
     );
     wait_until_answered(&mut app, &store, &thread_id);
@@ -402,4 +402,260 @@ fn the_window_answers_a_live_approval_through_its_own_server() {
         Vec::<u32>::new(),
         "closing the window stops its server"
     );
+}
+
+/// A window bridged to its own server for a fresh state directory seeded with `settings`, once
+/// live; the guard stops the server.
+fn live_window(
+    home: &Path,
+    settings: Option<serde_json::Value>,
+) -> (
+    StoreHandle,
+    t3_ui_rune::app::Link,
+    bridge::BridgeGuard,
+    tokio::runtime::Runtime,
+) {
+    if let Some(settings) = settings {
+        std::fs::create_dir_all(home.join("userdata")).expect("the state dir");
+        std::fs::write(home.join("userdata/settings.json"), settings.to_string())
+            .expect("settings.json");
+    }
+    let store = StoreHandle::new();
+    let (link, guard) = bridge::start(
+        Target::Auto(AutoStart {
+            plan: Plan::Home(home.to_path_buf()),
+            server_bin: Some(server_binary()),
+            cli_bin: None,
+        }),
+        &store,
+        Arc::default(),
+    );
+    let waiter = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    waiter.block_on(wait_for(&store, "the window's server", |state| {
+        state.connection() == ConnectionStatus::Live && state.config().is_some()
+    }));
+    (store, link, guard, waiter)
+}
+
+fn saved_settings(home: &Path) -> serde_json::Value {
+    serde_json::from_str(
+        &std::fs::read_to_string(home.join("userdata/settings.json")).expect("settings.json"),
+    )
+    .expect("settings JSON")
+}
+
+fn gateway_server(state: &ClientStore, name: &str) -> Option<(String, Option<String>)> {
+    state.mcp_gateway()?.servers.iter().find_map(|server| {
+        (server.name == name).then(|| (server.summary.clone(), server.unavailable.clone()))
+    })
+}
+
+/// `server.updateSettings` replaces an `mcpServers` entry whole: turning a server off and on
+/// again from the panel keeps its transport, headers, OAuth client and secrets.
+#[cfg(target_os = "linux")]
+#[test]
+fn toggling_an_mcp_server_keeps_its_whole_config() {
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let scratch = tempfile::tempdir().expect("a scratch dir");
+    let home = scratch.path().join("state");
+    let docs = json!({
+        "type": "http",
+        "url": "https://mcp.example.com/mcp",
+        "headers": [{ "name": "Authorization", "value": "Bearer header-secret", "sensitive": true }],
+        "oauth": { "clientId": "client-1", "clientSecret": { "value": "oauth-secret", "sensitive": true } },
+    });
+    let files = json!({
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "files-mcp"],
+        "env": [
+            { "name": "TOKEN", "value": "env-secret", "sensitive": true },
+            { "name": "MODE", "value": "fast", "sensitive": false },
+        ],
+    });
+    let (store, link, guard, waiter) = live_window(
+        &home,
+        Some(json!({
+            "mcpGatewayEnabled": true,
+            "mcpServers": {
+                "docs": { "enabled": true, "transport": docs },
+                "files": { "enabled": true, "transport": files },
+            },
+        })),
+    );
+    let send = |command: UiCommand| link.commands.send(command).expect("the bridge takes it");
+    send(UiCommand::LoadMcp);
+    waiter.block_on(wait_for(&store, "the MCP servers", |state| {
+        gateway_server(state, "docs").is_some()
+    }));
+
+    for (name, transport) in [("docs", &docs), ("files", &files)] {
+        send(UiCommand::SetMcpEnabled {
+            name: name.to_owned(),
+            enabled: false,
+        });
+        waiter.block_on(wait_for(&store, "the server turned off", |_| {
+            saved_settings(&home)["mcpServers"][name]["enabled"] == json!(false)
+        }));
+        let saved = saved_settings(&home);
+        assert_eq!(
+            &saved["mcpServers"][name]["transport"], transport,
+            "{name}: turning it off keeps its transport and secrets"
+        );
+        send(UiCommand::SetMcpEnabled {
+            name: name.to_owned(),
+            enabled: true,
+        });
+        waiter.block_on(wait_for(&store, "the server turned on", |_| {
+            saved_settings(&home)["mcpServers"][name]["enabled"] == json!(true)
+        }));
+        assert_eq!(
+            &saved_settings(&home)["mcpServers"][name]["transport"],
+            transport,
+            "{name}: turning it on again keeps its transport and secrets"
+        );
+    }
+    send(UiCommand::SetMcpEnabled {
+        name: "docs".to_owned(),
+        enabled: false,
+    });
+    waiter.block_on(wait_for(&store, "docs listed as turned off", |state| {
+        gateway_server(state, "docs").is_some_and(|(_, why)| why.as_deref() == Some("turned-off"))
+    }));
+    let listed = store.read(|state| {
+        (
+            gateway_server(state, "docs"),
+            gateway_server(state, "files"),
+        )
+    });
+    assert_eq!(
+        listed,
+        (
+            Some((
+                "https://mcp.example.com/mcp".to_owned(),
+                Some("turned-off".to_owned())
+            )),
+            Some((
+                "npx -y files-mcp".to_owned(),
+                Some("runs-locally".to_owned())
+            )),
+        ),
+        "both servers stay visible in mcpGateway.servers with their transports"
+    );
+    drop(guard);
+}
+
+/// The rules of `command` in the window's config, as `(key, when)`.
+fn rules_of(state: &ClientStore, command: &str) -> Vec<(String, Option<String>)> {
+    use t3_client_runtime::view_model::keybindings::{key_text, keybinding_rows};
+    state.config().map_or_else(Vec::new, |config| {
+        keybinding_rows(&config.keybindings)
+            .into_iter()
+            .filter(|row| row.command == command)
+            .map(|row| (key_text(&row.keys), row.when))
+            .collect()
+    })
+}
+
+/// The rules the keybindings file saves for `command`.
+fn saved_rules(path: &str, command: &str) -> Vec<serde_json::Value> {
+    let saved: serde_json::Value = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| json!([]));
+    saved
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|rule| rule["command"] == json!(command))
+        .cloned()
+        .collect()
+}
+
+/// The command bound in two contexts, and the context of its second (macOS) row.
+const COMMAND: &str = "terminal.previous";
+const MAC: &str = "terminalFocus && isMac";
+
+/// A command bound in two contexts: editing one row keeps that row's `when`, editing it again
+/// replaces the saved rule in one write, and resetting removes it, `when` and all.
+#[cfg(target_os = "linux")]
+#[test]
+fn editing_and_resetting_a_contextual_shortcut_keeps_its_when() {
+    use t3_ui_rune::app::keys_dispatch;
+    use t3_ui_rune::view::keybindings_panel::KeybindingAction;
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let scratch = tempfile::tempdir().expect("a scratch dir");
+    let home = scratch.path().join("state");
+    let (store, link, guard, waiter) = live_window(&home, None);
+    let config_path = store.read(|state| {
+        state
+            .config()
+            .map(|config| config.keybindings_config_path.to_string())
+            .expect("the config")
+    });
+    let mut app = App::new(store.clone(), Some(link), now_ms());
+    app.mac = true;
+    app.refresh();
+    let mac_row = |app: &App| {
+        app.key_rows
+            .iter()
+            .position(|row| row.command == COMMAND && row.when.as_deref() == Some(MAC))
+            .expect("the macOS row")
+    };
+    let defaults = store.read(|state| rules_of(state, COMMAND));
+    assert_eq!(defaults.len(), 2, "two contexts: {defaults:?}");
+    assert_eq!(
+        defaults[0].1.as_deref(),
+        Some("terminalFocus && !isMac"),
+        "the macOS row is not the command's first"
+    );
+
+    let record = |app: &mut App, keys: &[&str]| {
+        let index = mac_row(app);
+        keys_dispatch(app, KeybindingAction::Record(index));
+        keys_dispatch(
+            app,
+            KeybindingAction::Save(index, keys.iter().map(|&key| key.to_owned()).collect()),
+        );
+    };
+    record(&mut app, &["⌃", "⌥", "P"]);
+    waiter.block_on(wait_for(&store, "the edited shortcut", |state| {
+        rules_of(state, COMMAND) == vec![("ctrl+alt+p".to_owned(), Some(MAC.to_owned()))]
+    }));
+    assert_eq!(
+        saved_rules(&config_path, COMMAND),
+        vec![json!({ "key": "ctrl+alt+p", "command": COMMAND, "when": MAC })],
+        "the edited row keeps its own when"
+    );
+
+    app.refresh();
+    record(&mut app, &["⌃", "⌥", "O"]);
+    waiter.block_on(wait_for(&store, "the re-edited shortcut", |state| {
+        rules_of(state, COMMAND) == vec![("ctrl+alt+o".to_owned(), Some(MAC.to_owned()))]
+    }));
+    assert_eq!(
+        saved_rules(&config_path, COMMAND),
+        vec![json!({ "key": "ctrl+alt+o", "command": COMMAND, "when": MAC })],
+        "the replaced rule is gone in the same write"
+    );
+
+    app.refresh();
+    let index = mac_row(&app);
+    keys_dispatch(&mut app, KeybindingAction::Reset(index));
+    waiter.block_on(wait_for(&store, "the defaults back", |state| {
+        rules_of(state, COMMAND) == defaults
+    }));
+    assert_eq!(
+        saved_rules(&config_path, COMMAND),
+        Vec::<serde_json::Value>::new(),
+        "resetting removes the rule under its when"
+    );
+    drop(guard);
 }

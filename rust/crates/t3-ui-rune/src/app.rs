@@ -162,23 +162,24 @@ pub enum UiCommand {
         /// Whether agents may use it.
         enabled: bool,
     },
-    /// Bind a command (`server.upsertKeybinding`), dropping the user's chord it replaces.
+    /// Bind a command (`server.upsertKeybinding`), dropping the user's chord it replaces in the
+    /// same write.
     SaveKeybinding {
         /// The command.
         command: String,
         /// The chord, as the config spells it (`mod+shift+g`).
         key: String,
-        /// Its `when` clause.
+        /// Its `when` clause, the edited row's.
         when: Option<String>,
-        /// The user's own chord it replaces.
+        /// The user's own chord it replaces, under the same `when`.
         replace: Option<String>,
     },
-    /// Drop a command's own chords so its defaults apply again (`server.removeKeybinding`).
+    /// Drop a command's own rules so its defaults apply again (`server.removeKeybinding`).
     ResetKeybinding {
         /// The command.
         command: String,
-        /// Its chords, as the config spells them.
-        keys: Vec<String>,
+        /// Its rules: each chord as the config spells it, and its `when` clause.
+        rules: Vec<(String, Option<String>)>,
     },
     /// Leave this server for another one.
     Connect(Target),
@@ -336,8 +337,8 @@ pub struct App {
     pub project_error: Option<String>,
     /// The model picked per thread, applied with its next message.
     pub model_choices: HashMap<String, ModelSelection>,
-    /// The requests answered but not yet resolved by the server.
-    pub responding: HashSet<String>,
+    /// The requests answered but not yet resolved by the server, each with its thread.
+    pub responding: HashMap<String, String>,
     /// Question answers in progress, by request and question.
     pub input_drafts: HashMap<String, HashMap<String, InputDraft>>,
     /// Typed answers in progress, by `request/question`.
@@ -432,7 +433,7 @@ impl App {
             project_path: TextEdit::default(),
             project_error: None,
             model_choices: HashMap::new(),
-            responding: HashSet::new(),
+            responding: HashMap::new(),
             input_drafts: HashMap::new(),
             input_text: HashMap::new(),
             terminal_size: None,
@@ -481,6 +482,9 @@ impl App {
         let failed = self.store.update(ClientStore::take_failed_responses);
         for request_id in failed {
             self.responding.remove(&request_id);
+        }
+        if let Some(reason) = self.store.update(ClientStore::take_pairing_failure) {
+            self.environments.pairing.status = PairingStatus::Failed(reason);
         }
         self.settle_project();
         self.reload_after_reconnect();
@@ -551,16 +555,26 @@ impl App {
         self.was_live = live;
     }
 
-    /// Forgets "responding" marks of requests the server no longer holds open.
+    /// Forgets "responding" marks of the shown thread's requests the server no longer holds
+    /// open. Another thread's marks stay until their answer lands or fails: switching threads
+    /// says nothing about them.
     fn settle_requests(&mut self) {
         if self.responding.is_empty() {
             return;
         }
-        let open: HashSet<&str> = self
-            .vm
-            .conversation
+        let Some(conversation) = &self.vm.conversation else {
+            return;
+        };
+        let thread_id = conversation.thread_id.as_str();
+        if !self
+            .store
+            .read(|state| state.projection(thread_id).is_some())
+        {
+            return;
+        }
+        let open: HashSet<&str> = conversation
+            .entries
             .iter()
-            .flat_map(|conversation| conversation.entries.iter())
             .filter_map(|entry| match entry {
                 TimelineEntry::Approval(card) if card.state.is_open() => {
                     Some(card.request_id.as_str())
@@ -571,8 +585,9 @@ impl App {
                 _ => None,
             })
             .collect();
-        self.responding
-            .retain(|request| open.contains(request.as_str()));
+        self.responding.retain(|request, thread| {
+            thread.as_str() != thread_id || open.contains(request.as_str())
+        });
     }
 
     /// Starts the settings form once the settings arrive (never over the user's edits).
@@ -938,9 +953,11 @@ impl App {
         let Some(thread_id) = self.ui.selected_thread.clone() else {
             return;
         };
-        if !self.responding.insert(request_id.to_owned()) {
+        if self.responding.contains_key(request_id) {
             return;
         }
+        self.responding
+            .insert(request_id.to_owned(), thread_id.clone());
         self.send(UiCommand::RespondRuntimeRequest {
             thread_id,
             request_id: request_id.to_owned(),
@@ -1529,7 +1546,7 @@ impl App {
                 .map_or_else(|| "Starts on demand".to_owned(), host),
             local: true,
             connection: if paired {
-                if self.local_origin.is_some() {
+                if self.local_origin.is_some() && self.store.read(ClientStore::local_server_live) {
                     Connection::Live
                 } else {
                     Connection::Offline
@@ -1662,33 +1679,32 @@ pub fn keys_dispatch(app: &mut App, action: KeybindingAction) {
     if !app.keys.reduce(&action) {
         return;
     }
-    // The user's own rules of a command: the rows that differ from its defaults.
-    let own = |app: &App, command: &str| -> Vec<String> {
-        app.key_rows
-            .iter()
-            .filter(|row| row.command == command && row.keys != row.default_keys)
-            .map(|row| key_text(&row.keys))
-            .collect()
-    };
     match action {
-        KeybindingAction::Save(command, caps) => {
+        KeybindingAction::Save(index, caps) => {
+            let Some(row) = app.key_rows.get(index).cloned() else {
+                return;
+            };
             let tokens: Vec<String> = caps.iter().map(|cap| cap_token(cap, app.mac)).collect();
-            let replace = own(app, &command).into_iter().next();
-            let when = app
-                .key_rows
-                .iter()
-                .find(|row| row.command == command)
-                .and_then(|row| row.when.clone());
+            // The edited row's chord goes in the same write; a default the file lacks is a no-op.
             app.send(UiCommand::SaveKeybinding {
                 key: key_text(&parse_key(&key_text(&tokens))),
-                when,
-                replace,
-                command,
+                replace: Some(key_text(&row.keys)),
+                when: row.when,
+                command: row.command,
             });
         }
-        KeybindingAction::Reset(command) => {
-            let keys = own(app, &command);
-            app.send(UiCommand::ResetKeybinding { command, keys });
+        KeybindingAction::Reset(index) => {
+            let Some(command) = app.key_rows.get(index).map(|row| row.command.clone()) else {
+                return;
+            };
+            // A rebound command's rules are all the user's; removing one the file lacks is a no-op.
+            let rules = app
+                .key_rows
+                .iter()
+                .filter(|row| row.command == command)
+                .map(|row| (key_text(&row.keys), row.when.clone()))
+                .collect();
+            app.send(UiCommand::ResetKeybinding { command, rules });
         }
         KeybindingAction::OpenConfig => {
             let path = app.store.read(|state| {

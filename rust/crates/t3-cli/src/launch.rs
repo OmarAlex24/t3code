@@ -57,20 +57,69 @@ pub fn running_origin(t3_home: &Path) -> Option<String> {
         .map(|running| running.endpoint.origin().trim_end_matches('/').to_owned())
 }
 
-/// Waits until a server answers for `t3_home`; false after [`ANNOUNCE_WAIT`].
+/// How long a `t3` that lost the state directory's lock waits for the winner to listen.
+const LOST_RACE_WAIT: Duration = Duration::from_secs(3);
+
+/// Waits until this process's own server answers for `t3_home`; false after [`ANNOUNCE_WAIT`],
+/// or as soon as the home's runtime record names another process (another `t3` won the race).
 #[must_use]
-pub fn wait_until_running(t3_home: &Path) -> bool {
+pub fn wait_until_serving_here(t3_home: &Path) -> bool {
     let Some(runtime) = runtime() else {
         return false;
     };
+    let record = t3_server::runtime_state::runtime_state_path(&t3_home.join("userdata"));
+    let me = i32::try_from(std::process::id()).ok();
     let deadline = Instant::now() + ANNOUNCE_WAIT;
     while Instant::now() < deadline {
-        if runtime.block_on(discover_running_server(t3_home)).is_some() {
-            return true;
+        let owner = t3_server::runtime_state::read_runtime_state(&record)
+            .ok()
+            .flatten()
+            .map(|state| state.pid);
+        match owner {
+            Some(pid) if Some(pid) == me => {
+                if runtime.block_on(discover_running_server(t3_home)).is_some() {
+                    return true;
+                }
+            }
+            // A live server another process runs for this home: it won the race.
+            Some(pid)
+                if t3_server::runtime_state::is_process_alive(pid)
+                    && runtime.block_on(discover_running_server(t3_home)).is_some() =>
+            {
+                return false;
+            }
+            _ => {}
         }
         std::thread::sleep(Duration::from_millis(150));
     }
     false
+}
+
+/// The origin of the server another process is starting for `t3_home`, once it answers; `None`
+/// after [`LOST_RACE_WAIT`].
+#[must_use]
+pub fn wait_for_running_origin(t3_home: &Path) -> Option<String> {
+    let deadline = Instant::now() + LOST_RACE_WAIT;
+    loop {
+        if let Some(origin) = running_origin(t3_home) {
+            return Some(origin);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Whether the server failed to start because its port was taken.
+#[must_use]
+pub fn is_addr_in_use(error: &t3_server::bootstrap::BootstrapError) -> bool {
+    let t3_server::bootstrap::BootstrapError::Startup { cause, .. } = error else {
+        return false;
+    };
+    cause
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|cause| cause.kind() == std::io::ErrorKind::AddrInUse)
 }
 
 /// Prints the pairing link of the server running for `t3_home`, and how to open the native app.

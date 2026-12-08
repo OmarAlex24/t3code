@@ -13,6 +13,7 @@ use t3_shared::crypto::desktop_readiness_proof::{
 };
 
 use serde_json::Value;
+use t3_contracts::desktop_bootstrap::SERVER_EXIT_CODE_STATE_DIR_OWNED;
 use t3_contracts::environment::ORCHESTRATION_PROTOCOL_VERSION;
 
 use crate::auth::{ServerEndpoint, http_get_capped, http_request};
@@ -41,6 +42,7 @@ pub struct LocalServerOptions {
 /// A running local server; dropping it stops the process.
 pub struct LocalServer {
     child: Option<Child>,
+    t3_home: PathBuf,
     endpoint: ServerEndpoint,
     bootstrap_token: String,
     readiness_secret: String,
@@ -167,34 +169,65 @@ pub async fn discover_running_server(t3_home: &Path) -> Option<RunningServer> {
     if !matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]") {
         return None;
     }
-    let answer = http_get_capped(
-        &endpoint,
-        ENVIRONMENT_PROBE_PATH,
-        PROBE_TIMEOUT,
-        PROBE_BODY_LIMIT,
-    )
-    .await
-    .ok()?;
+    let environment = probe_environment(&endpoint, PROBE_TIMEOUT).await.ok()?;
+    (environment.environment_id == environment_id).then_some(RunningServer {
+        endpoint,
+        label: environment.label,
+    })
+}
+
+/// What a T3 server says about itself on `/.well-known/t3/environment`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvironmentDescriptor {
+    /// Its environment id.
+    pub environment_id: String,
+    /// Its label.
+    pub label: String,
+}
+
+/// Asks `endpoint` for its environment descriptor; fails unless it answers as a T3 server
+/// speaking this client's orchestration protocol. Nothing is sent but a `GET`, so it is safe
+/// before a credential goes anywhere.
+pub async fn probe_environment(
+    endpoint: &ServerEndpoint,
+    timeout: Duration,
+) -> Result<EnvironmentDescriptor, ClientError> {
+    let not_t3 = |why: &str| {
+        ClientError::Http(format!(
+            "{} is not a T3 Code server this app can use: {why}",
+            endpoint.authority()
+        ))
+    };
+    let answer =
+        http_get_capped(endpoint, ENVIRONMENT_PROBE_PATH, timeout, PROBE_BODY_LIMIT).await?;
     if answer.status != 200 {
-        return None;
+        return Err(not_t3(&format!("it answered {}", answer.status)));
     }
-    let descriptor: Value = serde_json::from_str(&answer.body).ok()?;
+    let descriptor: Value =
+        serde_json::from_str(&answer.body).map_err(|_| not_t3("no environment descriptor"))?;
     let protocol = descriptor
         .get("orchestrationProtocolVersion")
         .and_then(Value::as_i64)
         .unwrap_or(1);
-    if descriptor.get("environmentId").and_then(Value::as_str) != Some(environment_id)
-        || protocol != ORCHESTRATION_PROTOCOL_VERSION
-    {
-        return None;
+    if protocol != ORCHESTRATION_PROTOCOL_VERSION {
+        return Err(not_t3(&format!("it speaks protocol {protocol}")));
     }
+    let environment_id = descriptor
+        .get("environmentId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| not_t3("no environment id"))?
+        .to_owned();
     let label = descriptor
         .get("label")
         .and_then(Value::as_str)
         .filter(|label| !label.trim().is_empty())
         .unwrap_or("T3 Code")
         .to_owned();
-    Some(RunningServer { endpoint, label })
+    Ok(EnvironmentDescriptor {
+        environment_id,
+        label,
+    })
 }
 
 /// Mints a one-time pairing credential for the server running on `t3_home` with `t3 pair` (the
@@ -290,6 +323,7 @@ impl LocalServer {
             })?;
         let mut server = Self {
             child: None,
+            t3_home: options.t3_home.clone(),
             endpoint: ServerEndpoint::parse(&format!("http://127.0.0.1:{port}"))?,
             bootstrap_token,
             readiness_secret,
@@ -318,6 +352,12 @@ impl LocalServer {
             if let Some(child) = self.child.as_mut()
                 && let Ok(Some(status)) = child.try_wait()
             {
+                // Another server took the state directory first; another port would not help.
+                if status.code().map(i64::from) == Some(SERVER_EXIT_CODE_STATE_DIR_OWNED) {
+                    return Err(ClientError::StateDirOwned(
+                        self.t3_home.display().to_string(),
+                    ));
+                }
                 return Err(ClientError::Process(format!("the server exited: {status}")));
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -381,7 +421,9 @@ impl LocalServer {
         let Some(mut child) = self.child.take() else {
             return;
         };
-        terminate(&child);
+        if !terminate(&mut child) {
+            return;
+        }
         let deadline = Instant::now() + STOP_GRACE;
         while Instant::now() < deadline {
             if matches!(child.try_wait(), Ok(Some(_))) {
@@ -397,7 +439,9 @@ impl LocalServer {
         let Some(mut child) = self.child.take() else {
             return;
         };
-        terminate(&child);
+        if !terminate(&mut child) {
+            return;
+        }
         let deadline = Instant::now() + STOP_GRACE;
         while Instant::now() < deadline {
             if matches!(child.try_wait(), Ok(Some(_))) {
@@ -409,12 +453,22 @@ impl LocalServer {
     }
 }
 
-fn terminate(child: &Child) {
-    let _ = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+/// Asks `child` to stop; false when it had already exited (and is now reaped), so nothing was
+/// signalled. Until this process reaps it, the child's pid cannot be reused by another process.
+fn terminate(child: &mut Child) -> bool {
+    if matches!(child.try_wait(), Ok(Some(_))) {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use nix::sys::signal::{Signal, kill};
+        if let Ok(pid) = i32::try_from(child.id()) {
+            let _ = kill(nix::unistd::Pid::from_raw(pid), Signal::SIGTERM);
+            return true;
+        }
+    }
+    let _ = child.kill();
+    true
 }
 
 fn kill(child: &mut Child) {
@@ -497,6 +551,27 @@ mod tests {
         let hex = random_hex(16).unwrap();
         assert_eq!(hex.len(), 32);
         assert!(hex.chars().all(|char| char.is_ascii_hexdigit()));
+    }
+
+    /// A reaped child's pid may already belong to another process: it is never signalled.
+    #[cfg(unix)]
+    #[test]
+    fn an_exited_child_is_not_signalled_and_a_running_one_stops() {
+        let mut exited = Command::new("true").spawn().unwrap();
+        exited.wait().unwrap();
+        assert!(!terminate(&mut exited), "an exited child gets no signal");
+
+        let mut server = LocalServer {
+            child: Some(Command::new("sleep").arg("30").spawn().unwrap()),
+            t3_home: PathBuf::new(),
+            endpoint: ServerEndpoint::parse("http://127.0.0.1:9").unwrap(),
+            bootstrap_token: String::new(),
+            readiness_secret: String::new(),
+        };
+        let started = Instant::now();
+        server.stop();
+        assert!(server.has_exited(), "stopped and reaped");
+        assert!(started.elapsed() < STOP_GRACE, "SIGTERM stopped it");
     }
 
     #[test]

@@ -113,6 +113,11 @@ pub enum PairingError {
     MissingToken,
     /// A token with spaces or control characters in it.
     InvalidToken,
+    /// An `https://` link naming an `http://` server: pairing would send the token unencrypted
+    /// without the user choosing to.
+    InsecureDowngrade,
+    /// An `https://` or `wss://` server, which this app cannot reach yet.
+    TlsUnsupported,
 }
 
 impl PairingError {
@@ -121,9 +126,17 @@ impl PairingError {
     pub fn message(self) -> &'static str {
         match self {
             Self::MissingUrl => "Enter the server's URL, or paste a pairing link.",
-            Self::InvalidUrl => "Use an http:// or https:// address with a host.",
+            Self::InvalidUrl => "Use an http:// address with a host.",
             Self::MissingToken => "Paste the one-time pairing token.",
             Self::InvalidToken => "The pairing token has spaces or control characters in it.",
+            Self::InsecureDowngrade => {
+                "This https link points at an http:// server. To pair without encryption, enter \
+that address and the token yourself."
+            }
+            Self::TlsUnsupported => {
+                "https:// servers are not supported yet. Use the server's http:// address on your \
+network or tailnet."
+            }
         }
     }
 }
@@ -156,6 +169,25 @@ fn base_url(url: &Url) -> String {
     url.origin().ascii_serialization()
 }
 
+/// The `http://` origin the app connects to: `ws://` names the same server, and a TLS server is
+/// refused before anything is reset or any token is sent.
+fn reachable_origin(url: &Url) -> Result<String, PairingError> {
+    match url.scheme() {
+        "http" => Ok(base_url(url)),
+        "ws" => {
+            let mut http = url.clone();
+            http.set_scheme("http")
+                .map_err(|()| PairingError::InvalidUrl)?;
+            Ok(base_url(&http))
+        }
+        _ => Err(PairingError::TlsUnsupported),
+    }
+}
+
+fn is_tls(url: &Url) -> bool {
+    matches!(url.scheme(), "https" | "wss")
+}
+
 /// A hosted pairing link's `host` parameter; a bare host means `https://`, as on the web.
 fn hosted_url(host: &str) -> Result<Url, PairingError> {
     let host = host.trim().trim_start_matches('/');
@@ -186,14 +218,20 @@ fn pairing_link(link: &str) -> Option<Result<PairingTarget, PairingError>> {
         return None;
     }
     let server = match param(url.query(), "host").filter(|host| !host.trim().is_empty()) {
-        Some(host) => hosted_url(&host),
+        Some(host) => hosted_url(&host).and_then(|server| {
+            if is_tls(&url) && !is_tls(&server) {
+                Err(PairingError::InsecureDowngrade)
+            } else {
+                Ok(server)
+            }
+        }),
         None => Ok(url),
     };
     Some(server.and_then(|server| {
-        let token = token.unwrap_or_default();
+        let token = checked_token(&token.unwrap_or_default())?;
         Ok(PairingTarget {
-            url: base_url(&server),
-            token: checked_token(&token)?,
+            url: reachable_origin(&server)?,
+            token,
         })
     }))
 }
@@ -221,10 +259,11 @@ pub fn parse_pairing(url: &str, token: &str) -> Result<PairingTarget, PairingErr
     {
         return target;
     }
-    let url = base_url(&server_url(url)?);
+    let url = server_url(url)?;
+    let token = checked_token(token)?;
     Ok(PairingTarget {
-        url,
-        token: checked_token(token)?,
+        url: reachable_origin(&url)?,
+        token,
     })
 }
 

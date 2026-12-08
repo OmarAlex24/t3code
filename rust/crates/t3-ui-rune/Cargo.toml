@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 t3-client-runtime.workspace = true
+t3-shared.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

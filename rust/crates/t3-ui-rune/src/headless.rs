@@ -642,7 +642,7 @@ async fn seed_tools(client: &T3Client) -> Result<(), UiError> {
     patch.insert("mcpServers".into(), servers);
     client.update_settings(patch).await?;
     client
-        .upsert_keybinding("mod+shift+y", "terminal.toggle", None)
+        .upsert_keybinding("mod+shift+y", "terminal.toggle", None, None)
         .await?;
     Ok(())
 }
