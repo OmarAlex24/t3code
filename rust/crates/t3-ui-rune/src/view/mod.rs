@@ -2,8 +2,13 @@
 
 pub mod composer;
 pub mod diff;
+pub mod git_panel;
 pub mod inspector;
+pub mod keybindings_panel;
+pub mod mcp_panel;
+pub mod onboarding;
 pub mod overlays;
+pub mod parts;
 pub mod settings;
 pub mod sidebar;
 pub mod terminal;
