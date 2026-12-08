@@ -86,7 +86,10 @@ fn json_result(id: &Value, result: &Value) -> Response {
 }
 
 /// Verifies the `Authorization` header against [`McpAuthenticator`].
-fn authenticate(state: &McpState, headers: &HeaderMap) -> Result<crate::McpPrincipal, Response> {
+async fn authenticate(
+    state: &McpState,
+    headers: &HeaderMap,
+) -> Result<crate::McpPrincipal, Response> {
     let Some(value) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -108,7 +111,13 @@ fn authenticate(state: &McpState, headers: &HeaderMap) -> Result<crate::McpPrinc
         tracing::debug!(reason = "missing_bearer_token", "rejected /mcp request");
         return Err(unauthorized());
     }
-    let Some(principal) = state.auth.authenticate(token) else {
+    let auth = std::sync::Arc::clone(&state.auth);
+    let token_owned = token.to_owned();
+    let principal = tokio::task::spawn_blocking(move || auth.authenticate(&token_owned))
+        .await
+        .ok()
+        .flatten();
+    let Some(principal) = principal else {
         tracing::debug!(reason = "unknown_or_expired_token", "rejected /mcp request");
         return Err(unauthorized());
     };
@@ -128,6 +137,57 @@ fn session_id(headers: &HeaderMap) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ModeLimit {
+    pub(crate) runtime: &'static str,
+    pub(crate) interaction: &'static str,
+}
+
+fn parse_mode_limit(headers: &HeaderMap) -> Result<Option<ModeLimit>, Response> {
+    let Some(raw) = headers
+        .get("t3-mode-limit")
+        .and_then(|value| value.to_str().ok())
+    else {
+        return Ok(None);
+    };
+    let raw = raw.trim();
+    let Some((runtime, interaction)) = raw.split_once('/') else {
+        return Err(invalid_mode_limit());
+    };
+    let runtime = match runtime {
+        "approval-required" => "approval-required",
+        "auto-accept-edits" => "auto-accept-edits",
+        "auto" => "auto",
+        "full-access" => "full-access",
+        _ => return Err(invalid_mode_limit()),
+    };
+    let interaction = match interaction {
+        "default" => "default",
+        "plan" => "plan",
+        _ => return Err(invalid_mode_limit()),
+    };
+    if runtime.len() + interaction.len() + 1 != raw.len() {
+        return Err(invalid_mode_limit());
+    }
+    Ok(Some(ModeLimit {
+        runtime,
+        interaction,
+    }))
+}
+
+fn invalid_mode_limit() -> Response {
+    let mut response = (
+        StatusCode::BAD_REQUEST,
+        axum::Json(json!({ "error": "invalid_mode_limit" })),
+    )
+        .into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
 async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
     // The transport allows no browser Origin; refuse it before credentials.
     if request.headers().contains_key(header::ORIGIN) {
@@ -143,7 +203,11 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
         );
         return response;
     }
-    let Ok(principal) = authenticate(&state, request.headers()) else {
+    let mode_limit = match parse_mode_limit(request.headers()) {
+        Ok(limit) => limit,
+        Err(response) => return response,
+    };
+    let Ok(principal) = authenticate(&state, request.headers()).await else {
         return unauthorized();
     };
     let (parts, body_stream) = request.into_parts();
@@ -202,7 +266,7 @@ async fn handle(state: std::sync::Arc<McpState>, request: Request) -> Response {
     }
     match method.as_str() {
         "tools/list" => json_result(&id, &json!({ "tools": tools::tool_descriptors() })),
-        "tools/call" => handle_tool_call(&state, &principal, &message, &id).await,
+        "tools/call" => handle_tool_call(&state, &principal, &message, &id, mode_limit).await,
         other => {
             let message = format!("Method not found: {other}");
             json_error(&id, METHOD_NOT_FOUND, &message)
@@ -263,6 +327,7 @@ async fn handle_tool_call(
     principal: &crate::McpPrincipal,
     message: &Value,
     id: &Value,
+    mode_limit: Option<ModeLimit>,
 ) -> Response {
     let params = message.get("params").cloned().unwrap_or(Value::Null);
     let name = params
@@ -273,7 +338,16 @@ async fn handle_tool_call(
         return json_error(id, INVALID_PARAMS, "Invalid params: name is required.");
     };
     let arguments = params.get("arguments");
-    match tools::call_tool(&state.pool, &name, arguments, &principal.scopes).await {
+    match tools::call_tool(
+        &state.pool,
+        &name,
+        arguments,
+        &principal.scopes,
+        state.orchestrator.as_ref(),
+        mode_limit.map(|limit| (limit.runtime, limit.interaction)),
+    )
+    .await
+    {
         Ok(result) => json_result(
             id,
             &json!({
@@ -528,7 +602,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "tools/list succeeds");
         let tools = body["result"]["tools"].as_array().expect("tools array");
-        assert_eq!(tools.len(), 20, "twenty core tools are listed");
+        assert_eq!(tools.len(), 17, "seventeen core tools are listed");
 
         let (status, body, _) = post(
             state.clone(),

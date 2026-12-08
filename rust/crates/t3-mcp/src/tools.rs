@@ -283,6 +283,8 @@ pub async fn call_tool(
     name: &str,
     arguments: Option<&Value>,
     scopes: &[String],
+    orchestrator: Option<&std::sync::Arc<dyn crate::McpOrchestrator>>,
+    mode_limit: Option<(&str, &str)>,
 ) -> Result<Value, ToolError> {
     let arguments = arguments.unwrap_or(&Value::Null);
     if !arguments.is_object() {
@@ -301,7 +303,16 @@ pub async fn call_tool(
         "t3_project_list" => project_list(pool, arguments).await,
         "t3_thread_list" => thread_list(pool, arguments).await,
         "t3_thread_read" => thread_read(pool, arguments).await,
-        other => match crate::tools_extended::call_tool(pool, other, arguments, scopes).await? {
+        other => match crate::tools_extended::call_tool(
+            pool,
+            other,
+            arguments,
+            scopes,
+            orchestrator,
+            mode_limit,
+        )
+        .await?
+        {
             Some(result) => Ok(result),
             None => Err(ToolError::UnknownTool {
                 name: other.to_owned(),
@@ -332,9 +343,9 @@ fn capabilities() -> Value {
             }
         ],
         "features": {
-            "appOwnedSubagents": true,
-            "asyncPolling": true,
-            "cancellation": true,
+            "appOwnedSubagents": false,
+            "asyncPolling": false,
+            "cancellation": false,
             "batchThreadCreation": true,
             "threadManagement": true,
             "incrementalThreadRead": true,
@@ -1319,7 +1330,7 @@ mod tests {
     #[test]
     fn descriptors_cover_the_core_tools() {
         let descriptors = tool_descriptors();
-        assert_eq!(descriptors.len(), 20, "twenty core tools are described");
+        assert_eq!(descriptors.len(), 17, "seventeen core tools are described");
         let names: Vec<&str> = descriptors
             .iter()
             .filter_map(|tool| tool.get("name").and_then(serde_json::Value::as_str))
@@ -1336,9 +1347,6 @@ mod tests {
                 "t3_thread_interrupt",
                 "t3_thread_organize",
                 "create_threads",
-                "delegate_task",
-                "task_status",
-                "task_cancel",
                 "list_scheduled_tasks",
                 "schedule_task",
                 "delete_scheduled_task",

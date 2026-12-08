@@ -176,7 +176,10 @@ fn launch_error_generic(message: &str) -> RpcFailure {
     }))
 }
 
-async fn launch_thread(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
+pub(crate) async fn launch_thread(
+    ctx: Arc<ServerContext>,
+    input: Value,
+) -> Result<Value, RpcFailure> {
     let Value::Object(input) = input else {
         return Err(RpcFailure::Fail(json!({
             "_tag": "OrchestrationV2ThreadLaunchError",

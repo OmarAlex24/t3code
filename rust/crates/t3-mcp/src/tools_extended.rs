@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 use t3_sqlite::pool::SqlitePool;
 
 use crate::tools::ToolError;
+use crate::{McpOrchestrator, schedule as task_schedule};
 
 const OPERATE_SCOPE: &str = "orchestration:operate";
 
@@ -82,12 +83,6 @@ fn iso_now() -> String {
         |_| "1970-01-01T00:00:00.000Z".to_owned(),
         t3_contracts::DateTimeUtc::to_iso_string,
     )
-}
-
-fn parse_ms(iso: &str) -> Option<i64> {
-    t3_contracts::DateTimeUtc::parse(iso)
-        .ok()
-        .map(t3_contracts::DateTimeUtc::epoch_millis)
 }
 
 fn now_ms() -> i64 {
@@ -326,24 +321,47 @@ pub fn tool_descriptors() -> Vec<Value> {
             false,
         ),
     ]
+    .into_iter()
+    .filter(|descriptor| {
+        !matches!(
+            descriptor.get("name").and_then(Value::as_str),
+            Some("delegate_task" | "task_status" | "task_cancel")
+        )
+    })
+    .collect()
+}
+
+fn valid_remote_reference_url(parsed: &url::Url) -> bool {
+    matches!(parsed.scheme(), "http" | "https")
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+        && parsed.host_str().is_some_and(|host| !host.is_empty())
+}
+
+fn positive_id(segment: &str) -> Option<i64> {
+    if segment.is_empty() || !segment.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    segment.parse::<i64>().ok().filter(|number| *number > 0)
 }
 
 fn parse_pr_url(url: &str) -> Option<(String, String, i64, String)> {
     let parsed = url::Url::parse(url).ok()?;
-    if !matches!(parsed.scheme(), "http" | "https") {
+    if !valid_remote_reference_url(&parsed) {
         return None;
     }
     let segments = parsed
         .path_segments()?
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    if segments.len() != 4 || segments[2] != "pull" {
+    if segments.len() != 4
+        || segments[0].is_empty()
+        || segments[1].is_empty()
+        || segments[2] != "pull"
+    {
         return None;
     }
-    let number = segments[3]
-        .parse::<i64>()
-        .ok()
-        .filter(|number| *number > 0)?;
+    let number = positive_id(&segments[3])?;
     let host = parsed.host_str()?.to_ascii_lowercase();
     let repository = format!("{}/{}", segments[0], segments[1]);
     Some((host, repository, number, url.to_owned()))
@@ -403,7 +421,10 @@ fn scheduled_task_output(row: &rusqlite::Row<'_>) -> Result<Value, rusqlite::Err
     );
     task.insert(
         "freshSession".to_owned(),
-        Value::Bool(thread_mode.as_deref() == Some("reuse_thread_fresh_session")),
+        Value::Bool(matches!(
+            thread_mode.as_deref(),
+            Some("reuse_thread_fresh_session" | "fresh_session")
+        )),
     );
     task.insert("schedule".to_owned(), schedule);
     task.insert(
@@ -457,48 +478,7 @@ async fn list_scheduled(pool: &SqlitePool, arguments: &Value) -> Result<Value, T
 }
 
 fn validate_schedule(schedule: &Value) -> Result<(), ToolError> {
-    let Some(kind) = schedule.get("type").and_then(Value::as_str) else {
-        return Err(invalid("schedule.type is required."));
-    };
-    match kind {
-        "interval"
-            if schedule
-                .get("everyMs")
-                .and_then(Value::as_i64)
-                .is_some_and(|ms| (15_000..=86_400_000).contains(&ms)) =>
-        {
-            Ok(())
-        }
-        "once"
-            if schedule
-                .get("runAt")
-                .and_then(Value::as_str)
-                .and_then(parse_ms)
-                .is_some_and(|ms| ms > now_ms()) =>
-        {
-            Ok(())
-        }
-        "fixed_time"
-            if schedule
-                .get("hour")
-                .and_then(Value::as_i64)
-                .is_some_and(|hour| (0..24).contains(&hour))
-                && schedule
-                    .get("minute")
-                    .and_then(Value::as_i64)
-                    .is_some_and(|minute| (0..60).contains(&minute))
-                && schedule
-                    .get("weekdays")
-                    .and_then(Value::as_array)
-                    .is_some_and(|days| !days.is_empty()) =>
-        {
-            Ok(())
-        }
-        "webhook" => Ok(()),
-        _ => Err(invalid(
-            "schedule is not a valid interval, fixed_time, once, or webhook schedule.",
-        )),
-    }
+    task_schedule::validate_schedule(schedule).map_err(invalid)
 }
 
 fn next_run(schedule: &Value, enabled: bool) -> Option<String> {
@@ -507,6 +487,10 @@ fn next_run(schedule: &Value, enabled: bool) -> Option<String> {
     }
     match schedule.get("type").and_then(Value::as_str)? {
         "interval" => iso_from_ms(now_ms() + schedule.get("everyMs")?.as_i64()?),
+        "fixed_time" => schedule
+            .as_object()
+            .and_then(|schedule| task_schedule::next_fixed_time_ms(schedule, now_ms()))
+            .and_then(iso_from_ms),
         "once" => schedule.get("runAt")?.as_str().map(str::to_owned),
         _ => None,
     }
@@ -517,56 +501,120 @@ async fn schedule_task(
     pool: &SqlitePool,
     arguments: &Value,
     scopes: &[String],
+    mode_limit: Option<(&str, &str)>,
 ) -> Result<Value, ToolError> {
     require_operate(scopes, "schedule_task")?;
     let task_id = optional(arguments, "scheduledTaskId").map(str::to_owned);
     let now = iso_now();
     if let Some(task_id) = task_id {
-        let id = task_id.clone();
-        let patch = arguments.clone();
-        let write_result = pool
+        let existing = pool
+            .read({
+                let id = task_id.clone();
+                move |conn| {
+                    Ok(conn
+                        .query_row(
+                            "SELECT webhook_secret IS NOT NULL,webhook_token IS NOT NULL,schedule_json,enabled FROM scheduled_tasks WHERE task_id = ?1",
+                            [id],
+                            |row| {
+                                Ok((
+                                    row.get::<_, i64>(0)? != 0,
+                                    row.get::<_, i64>(1)? != 0,
+                                    row.get::<_, String>(2)?,
+                                    row.get::<_, i64>(3)? != 0,
+                                ))
+                            },
+                        )
+                        .ok())
+                }
+            })
+            .await
+            .map_err(ToolError::from)?;
+        let Some((has_secret, has_token, existing_schedule_json, existing_enabled)) = existing
+        else {
+            return Err(ToolError::InvalidRequest {
+                message: format!("Scheduled task {task_id} was not found."),
+            });
+        };
+        let mut updates: Vec<(&'static str, Box<dyn rusqlite::types::ToSql + Send>)> = Vec::new();
+        if let Some(prompt) = arguments.get("prompt").and_then(Value::as_str) {
+            updates.push(("prompt = ?", Box::new(prompt.to_owned())));
+        }
+        if let Some(title) = arguments.get("title").and_then(Value::as_str) {
+            updates.push(("title = ?", Box::new(title.to_owned())));
+        }
+        if let Some(enabled) = arguments.get("enabled").and_then(Value::as_bool) {
+            updates.push(("enabled = ?", Box::new(i64::from(enabled))));
+        }
+        if let Some(schedule) = arguments.get("schedule") {
+            validate_schedule(schedule)?;
+            let action =
+                task_schedule::secret_persistence(schedule, has_secret).map_err(invalid)?;
+            let sanitized = task_schedule::sanitized_schedule(schedule);
+            updates.push((
+                "schedule_json = ?",
+                Box::new(
+                    serde_json::to_string(&sanitized)
+                        .map_err(|error| invalid(error.to_string()))?,
+                ),
+            ));
+            match action {
+                task_schedule::SecretPersistence::Store(secret) => {
+                    updates.push(("webhook_secret = ?", Box::new(Some(secret))));
+                }
+                task_schedule::SecretPersistence::Clear => {
+                    updates.push(("webhook_secret = ?", Box::new(None::<String>)));
+                }
+                task_schedule::SecretPersistence::Preserve => {}
+            }
+            let webhook = schedule.get("type").and_then(Value::as_str) == Some("webhook");
+            if webhook && !has_token {
+                updates.push(("webhook_token = ?", Box::new(Some(token()?))));
+            } else if !webhook {
+                updates.push(("webhook_token = ?", Box::new(None::<String>)));
+            }
+        }
+        let effective_schedule = arguments.get("schedule").cloned().unwrap_or_else(|| {
+            serde_json::from_str(&existing_schedule_json).unwrap_or(Value::Null)
+        });
+        let effective_enabled = arguments
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(existing_enabled);
+        updates.push((
+            "next_run_at = ?",
+            Box::new(next_run(&effective_schedule, effective_enabled)),
+        ));
+        let (runtime_mode, interaction_mode) = mode_limit.unwrap_or(("full-access", "default"));
+        updates.push(("runtime_mode = ?", Box::new(runtime_mode.to_owned())));
+        updates.push((
+            "interaction_mode = ?",
+            Box::new(interaction_mode.to_owned()),
+        ));
+        updates.push(("updated_at = ?", Box::new(iso_now())));
+        let sql = format!(
+            "UPDATE scheduled_tasks SET {} WHERE task_id = ?",
+            updates
+                .iter()
+                .map(|(assignment, _)| *assignment)
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let mut values = updates
+            .into_iter()
+            .map(|(_, value)| value)
+            .collect::<Vec<_>>();
+        values.push(Box::new(task_id.clone()));
+        let update_count = pool
             .write(move |conn| {
-                let mut assignments = Vec::new();
-                let mut values: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-                if let Some(prompt) = patch.get("prompt").and_then(Value::as_str) {
-                    assignments.push("prompt = ?");
-                    values.push(Box::new(prompt.to_owned()));
-                }
-                if let Some(title) = patch.get("title").and_then(Value::as_str) {
-                    assignments.push("title = ?");
-                    values.push(Box::new(title.to_owned()));
-                }
-                if let Some(enabled) = patch.get("enabled").and_then(Value::as_bool) {
-                    assignments.push("enabled = ?");
-                    values.push(Box::new(i64::from(enabled)));
-                }
-                if let Some(schedule) = patch.get("schedule") {
-                    validate_schedule(schedule).map_err(|error| {
-                        rusqlite::Error::ToSqlConversionFailure(Box::new(error))
-                    })?;
-                    assignments.push("schedule_json = ?");
-                    values.push(Box::new(
-                        serde_json::to_string(schedule).unwrap_or_else(|_| "null".to_owned()),
-                    ));
-                }
-                assignments.push("updated_at = ?");
-                values.push(Box::new(iso_now()));
-                if assignments.len() == 1 {
-                    return Ok(0_usize);
-                }
-                values.push(Box::new(id.clone()));
-                let sql = format!(
-                    "UPDATE scheduled_tasks SET {} WHERE task_id = ?",
-                    assignments.join(",")
+                let params = rusqlite::params_from_iter(
+                    values
+                        .iter()
+                        .map(|value| value.as_ref() as &dyn rusqlite::types::ToSql),
                 );
-                let params = rusqlite::params_from_iter(values.iter().map(AsRef::as_ref));
                 Ok(conn.execute(&sql, params)?)
             })
-            .await;
-        let update_count = match write_result {
-            Ok(count) => count,
-            Err(error) => return Err(ToolError::from(error)),
-        };
+            .await
+            .map_err(ToolError::from)?;
         if update_count == 0 {
             return Err(ToolError::InvalidRequest {
                 message: format!("Scheduled task {task_id} was not found."),
@@ -606,23 +654,34 @@ async fn schedule_task(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let thread_mode = if bound && fresh {
-        "reuse_thread_fresh_session"
+        "fresh_session"
     } else if bound {
-        "existing_thread"
+        "continue"
     } else {
         "new_thread"
     };
     let id = format!("scheduled-task:{}", uuid()?);
     let webhook = schedule.get("type").and_then(Value::as_str) == Some("webhook");
     let webhook_token = if webhook { Some(token()?) } else { None };
+    let secret_action = task_schedule::secret_persistence(&schedule, false).map_err(invalid)?;
+    let webhook_secret = match secret_action {
+        task_schedule::SecretPersistence::Store(secret) => Some(secret),
+        task_schedule::SecretPersistence::Clear | task_schedule::SecretPersistence::Preserve => {
+            None
+        }
+    };
+    let sanitized = task_schedule::sanitized_schedule(&schedule);
     let next = next_run(&schedule, enabled);
     let schedule_json =
-        serde_json::to_string(&schedule).map_err(|error| invalid(error.to_string()))?;
+        serde_json::to_string(&sanitized).map_err(|error| invalid(error.to_string()))?;
+    let (runtime_mode, interaction_mode) = mode_limit.unwrap_or(("full-access", "default"));
+    let runtime_mode = runtime_mode.to_owned();
+    let interaction_mode = interaction_mode.to_owned();
     let id_insert = id.clone();
     pool.write(move |conn| {
         Ok(conn.execute(
             "INSERT INTO scheduled_tasks (task_id,title,prompt,enabled,schedule_json,project_id,thread_id,thread_mode,workspace_strategy_json,model_selection_json,runtime_mode,interaction_mode,created_by,creation_source,created_at,updated_at,next_run_at,last_run_at,last_run_status,last_run_error,run_count,webhook_token,webhook_secret)
-             VALUES (?1,?2,?3,?4,?5,?6,NULL,?7,?8,?9,'full-access','default','agent','mcp',?10,?10,?11,NULL,'never',NULL,0,?12,NULL)",
+             VALUES (?1,?2,?3,?4,?5,?6,NULL,?7,?8,?9,?13,?14,'agent','mcp',?10,?10,?11,NULL,'never',NULL,0,?12,?15)",
             rusqlite::params![
                 id_insert,
                 title,
@@ -631,11 +690,14 @@ async fn schedule_task(
                 schedule_json,
                 project_id,
                 thread_mode,
-                json!({"type":"project"}).to_string(),
-                json!({}).to_string(),
+                json!({"type":"root"}).to_string(),
+                json!({"instanceId":"devReplay","model":"default"}).to_string(),
                 now,
                 next,
                 webhook_token,
+                runtime_mode,
+                interaction_mode,
+                webhook_secret,
             ],
         )?)
     })
@@ -732,43 +794,54 @@ async fn link_prs(
         .and_then(Value::as_array)
         .ok_or_else(|| invalid("urls is required."))?;
     let mut invalid_urls = Vec::new();
-    let mut linked_groups: BTreeMap<String, Vec<i64>> = BTreeMap::new();
-    let mut already_groups: BTreeMap<String, Vec<i64>> = BTreeMap::new();
-    let mut linked_count = 0_i64;
+    let mut parsed = Vec::new();
     for value in urls {
         let Some(url) = value.as_str() else {
             invalid_urls.push(value.to_string());
             continue;
         };
-        let Some((host, repository, number, canonical_url)) = parse_pr_url(url) else {
+        if let Some(reference) = parse_pr_url(url) {
+            parsed.push(reference);
+        } else {
             invalid_urls.push(url.to_owned());
-            continue;
-        };
-        let now = iso_now();
-        let inserted = pool
-            .write({
-                let thread_id = thread_id.clone();
-                let host = host.clone();
-                let repository = repository.clone();
-                let canonical_url = canonical_url.clone();
-                move |conn| {
-                    Ok(conn.execute(
+        }
+    }
+    let now = iso_now();
+    let inserted_rows = pool
+        .write({
+            let thread_id = thread_id.clone();
+            move |conn| {
+                let transaction = conn.transaction()?;
+                let mut inserted = Vec::new();
+                for (host, repository, number, canonical_url) in parsed {
+                    let count = transaction.execute(
                         "INSERT OR IGNORE INTO projection_thread_pull_requests (thread_id,host,repository,number,url,source,linked_at,snapshot_json,stack_json)
                          VALUES (?1,?2,?3,?4,?5,'agent',?6,NULL,NULL)",
                         rusqlite::params![thread_id, host, repository, number, canonical_url, now],
-                    )?)
+                    )?;
+                    inserted.push((host, repository, number, count != 0));
                 }
-            })
-            .await
-            .map_err(ToolError::from)?;
+                transaction.commit()?;
+                Ok(inserted)
+            }
+        })
+        .await
+        .map_err(ToolError::from)?;
+    let mut linked_groups: BTreeMap<String, Vec<i64>> = BTreeMap::new();
+    let mut already_groups: BTreeMap<String, Vec<i64>> = BTreeMap::new();
+    let mut linked_count = 0_i64;
+    let mut counted = std::collections::BTreeSet::new();
+    for (host, repository, number, inserted) in inserted_rows {
         let group_key = format!("{host}/{repository}");
-        let groups = if inserted == 0 {
-            &mut already_groups
-        } else {
+        let groups = if inserted {
             &mut linked_groups
+        } else {
+            &mut already_groups
         };
         groups.entry(group_key).or_default().push(number);
-        linked_count += 1;
+        if inserted && counted.insert((host.clone(), repository.clone(), number)) {
+            linked_count += 1;
+        }
     }
     let groups = |groups: BTreeMap<String, Vec<i64>>| {
         groups.into_iter().map(|(key, numbers)| {
@@ -825,12 +898,20 @@ fn parse_issue_url(
     fallback_project: Option<&str>,
 ) -> Option<(String, String, String, String, String)> {
     let parsed = url::Url::parse(url).ok()?;
+    if !valid_remote_reference_url(&parsed) {
+        return None;
+    }
     let host = parsed.host_str()?.to_ascii_lowercase();
     let segments = parsed
         .path_segments()?
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    if segments.len() == 4 && segments[2] == "issues" && segments[3].parse::<i64>().is_ok() {
+    if segments.len() == 4
+        && !segments[0].is_empty()
+        && !segments[1].is_empty()
+        && segments[2] == "issues"
+        && positive_id(&segments[3]).is_some()
+    {
         let scope = format!("{}/{}", segments[0], segments[1]);
         let project_id = fallback_project.unwrap_or("project:unknown").to_owned();
         return Some((
@@ -868,7 +949,7 @@ async fn link_issue(
     require_operate(scopes, "link_issue")?;
     let thread_id = required(arguments, "threadId")?.to_owned();
     let url = required(arguments, "url")?.to_owned();
-    let (thread_project, mut payload) =
+    let (thread_project, _) =
         load_thread_payload(pool, &thread_id)
             .await
             .map_err(|_| ToolError::ThreadNotFound {
@@ -880,44 +961,65 @@ async fn link_issue(
     else {
         return Err(invalid("url is not a supported issue URL."));
     };
-    let now = iso_now();
-    let issue = json!({
-        "projectId": project_id,
-        "tracker": tracker,
-        "host": host,
-        "scope": scope,
-        "key": key,
-        "url": url,
-        "source": "agent",
-        "linkedAt": now,
-        "displayKey": format!("#{key}"),
-        "title": format!("Issue #{key}"),
-    });
-    let issues = payload
-        .get("issues")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let already = issues.iter().any(|existing| {
-        existing.get("host").and_then(Value::as_str) == Some(host.as_str())
-            && existing.get("scope").and_then(Value::as_str) == Some(scope.as_str())
-            && existing.get("key").and_then(Value::as_str) == Some(key.as_str())
-    });
-    if !already {
-        let mut issues = issues;
-        issues.push(issue);
-        payload["issues"] = Value::Array(issues);
-        let payload_json =
-            serde_json::to_string(&payload).map_err(|error| orchestration(error.to_string()))?;
-        pool.write(move |conn| {
-            Ok(conn.execute(
-                "UPDATE orchestration_v2_projection_threads SET payload_json = ?1,updated_at = ?2 WHERE thread_id = ?3",
-                rusqlite::params![payload_json, iso_now(), thread_id],
-            )?)
+    let already = pool
+        .write({
+            let thread_id = thread_id.clone();
+            let url = url.clone();
+            let project_id = project_id.clone();
+            let tracker = tracker.clone();
+            let host = host.clone();
+            let scope = scope.clone();
+            let key = key.clone();
+            move |conn| {
+                // Read, decide and write in one transaction so two simultaneous links cannot both
+                // observe the same pre-insert payload and lose one update.
+                let transaction = conn.transaction()?;
+                let mut payload = transaction.query_row(
+                    "SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ?1 AND deleted_at IS NULL",
+                    [&thread_id],
+                    |row| Ok(parse_json(&row.get::<_, String>(0)?)),
+                )?;
+                let now = iso_now();
+                let issue = json!({
+                    "projectId": project_id,
+                    "tracker": tracker,
+                    "host": host,
+                    "scope": scope,
+                    "key": key,
+                    "url": url,
+                    "source": "agent",
+                    "linkedAt": now,
+                    "displayKey": format!("#{key}"),
+                    "title": format!("Issue #{key}"),
+                });
+                let issues = payload
+                    .get("issues")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let already = issues.iter().any(|existing| {
+                    existing.get("host").and_then(Value::as_str) == Some(host.as_str())
+                        && existing.get("scope").and_then(Value::as_str) == Some(scope.as_str())
+                        && existing.get("key").and_then(Value::as_str) == Some(key.as_str())
+                });
+                if !already {
+                    let mut issues = issues;
+                    issues.push(issue);
+                    payload["issues"] = Value::Array(issues);
+                    let payload_json = serde_json::to_string(&payload).map_err(|error| {
+                        rusqlite::Error::ToSqlConversionFailure(Box::new(error))
+                    })?;
+                    transaction.execute(
+                        "UPDATE orchestration_v2_projection_threads SET payload_json = ?1,updated_at = ?2 WHERE thread_id = ?3",
+                        rusqlite::params![payload_json, iso_now(), thread_id],
+                    )?;
+                }
+                transaction.commit()?;
+                Ok(already)
+            }
         })
         .await
         .map_err(ToolError::from)?;
-    }
     Ok(json!({
         "projectId": project_id,
         "tracker": tracker,
@@ -960,12 +1062,242 @@ async fn list_issues(pool: &SqlitePool, arguments: &Value) -> Result<Value, Tool
     Ok(json!({ "issues": issues }))
 }
 
-fn unavailable(feature: &str) -> ToolError {
-    ToolError::Orchestration {
+fn require_orchestrator<'a>(
+    orchestrator: Option<&'a std::sync::Arc<dyn McpOrchestrator>>,
+    name: &str,
+) -> Result<&'a std::sync::Arc<dyn McpOrchestrator>, ToolError> {
+    orchestrator.ok_or_else(|| ToolError::Orchestration {
         message: format!(
-            "{feature} needs the live orchestration engine, which this Rust migration does not expose to MCP yet."
+            "{name} is unavailable because this MCP endpoint has no live orchestration engine."
         ),
+    })
+}
+
+fn runtime_rank(mode: &str) -> Option<i64> {
+    match mode {
+        "approval-required" => Some(0),
+        "auto-accept-edits" => Some(1),
+        "auto" => Some(2),
+        "full-access" => Some(3),
+        _ => None,
     }
+}
+
+fn interaction_rank(mode: &str) -> Option<i64> {
+    match mode {
+        "plan" => Some(0),
+        "default" => Some(1),
+        _ => None,
+    }
+}
+
+fn mode_or_ceiling(
+    arguments: &Value,
+    key: &str,
+    ceiling: &str,
+    rank: fn(&str) -> Option<i64>,
+) -> Result<String, ToolError> {
+    let requested = optional(arguments, key).unwrap_or(ceiling);
+    let Some(requested_rank) = rank(requested) else {
+        return Err(invalid(format!("{key} is not a supported mode.")));
+    };
+    if requested_rank > rank(ceiling).unwrap_or(0) {
+        return Err(invalid(format!(
+            "{key} may not exceed this request's T3-Mode-Limit ceiling."
+        )));
+    }
+    Ok(requested.to_owned())
+}
+
+fn launch_input(
+    arguments: &Value,
+    ceiling: Option<(&str, &str)>,
+    batch_index: Option<usize>,
+) -> Result<Value, ToolError> {
+    let project_id = required(arguments, "projectId")?;
+    let prompt = optional(arguments, "prompt");
+    let provider = optional(arguments, "providerInstanceId").unwrap_or("devReplay");
+    let model = optional(arguments, "model").unwrap_or("default");
+    let (runtime_ceiling, interaction_ceiling) = ceiling.unwrap_or(("full-access", "default"));
+    let runtime = mode_or_ceiling(arguments, "runtimeMode", runtime_ceiling, runtime_rank)?;
+    let interaction = mode_or_ceiling(
+        arguments,
+        "interactionMode",
+        interaction_ceiling,
+        interaction_rank,
+    )?;
+    let command_id = format!("mcp-launch:{}:{}", batch_index.unwrap_or(0), uuid()?);
+    let thread_id = format!("thread:{}", uuid()?);
+    let title = optional(arguments, "title").map_or_else(
+        || {
+            prompt.map_or_else(
+                || "MCP thread".to_owned(),
+                |prompt| prompt.chars().take(80).collect(),
+            )
+        },
+        str::to_owned,
+    );
+    let mut input = json!({
+        "commandId": command_id,
+        "threadId": thread_id,
+        "projectId": project_id,
+        "title": title,
+        "modelSelection": { "instanceId": provider, "model": model },
+        "runtimeMode": runtime,
+        "interactionMode": interaction,
+        "workspaceStrategy": { "type": "root" },
+        "creationSource": "mcp",
+    });
+    if let Some(prompt) = prompt {
+        input["initialMessage"] = json!({ "text": prompt, "attachments": [] });
+    }
+    Ok(input)
+}
+
+async fn thread_launch(
+    arguments: &Value,
+    scopes: &[String],
+    orchestrator: Option<&std::sync::Arc<dyn McpOrchestrator>>,
+    ceiling: Option<(&str, &str)>,
+) -> Result<Value, ToolError> {
+    require_operate(scopes, "t3_thread_launch")?;
+    let orchestrator = require_orchestrator(orchestrator, "t3_thread_launch")?;
+    if optional(arguments, "prompt").is_none() {
+        return Err(invalid("prompt is required."));
+    }
+    let input = launch_input(arguments, ceiling, None)?;
+    orchestrator
+        .launch_thread(input)
+        .await
+        .map_err(|error| ToolError::Orchestration { message: error })
+}
+
+async fn thread_send(
+    arguments: &Value,
+    scopes: &[String],
+    orchestrator: Option<&std::sync::Arc<dyn McpOrchestrator>>,
+) -> Result<Value, ToolError> {
+    require_operate(scopes, "t3_thread_send")?;
+    let orchestrator = require_orchestrator(orchestrator, "t3_thread_send")?;
+    let thread_id = required(arguments, "threadId")?;
+    let text = required(arguments, "text")?;
+    let command = json!({
+        "type": "message.dispatch",
+        "createdBy": "user",
+        "creationSource": "mcp",
+        "commandId": format!("mcp-send:{}", uuid()?),
+        "threadId": thread_id,
+        "messageId": format!("message:{}", uuid()?),
+        "text": text,
+        "attachments": arguments.get("attachments").cloned().unwrap_or_else(|| json!([])),
+        "dispatchMode": { "type": "start_immediately" },
+    });
+    let receipt = orchestrator
+        .dispatch_command(command)
+        .await
+        .map_err(|error| ToolError::Orchestration { message: error })?;
+    Ok(json!({
+        "threadId": thread_id,
+        "accepted": true,
+        "sequence": receipt.get("sequence").cloned().unwrap_or(Value::Null),
+    }))
+}
+
+async fn thread_interrupt(
+    arguments: &Value,
+    scopes: &[String],
+    orchestrator: Option<&std::sync::Arc<dyn McpOrchestrator>>,
+) -> Result<Value, ToolError> {
+    require_operate(scopes, "t3_thread_interrupt")?;
+    let orchestrator = require_orchestrator(orchestrator, "t3_thread_interrupt")?;
+    let thread_id = required(arguments, "threadId")?;
+    let receipt = orchestrator
+        .interrupt_thread(thread_id)
+        .await
+        .map_err(|error| ToolError::Orchestration { message: error })?;
+    Ok(json!({
+        "threadId": thread_id,
+        "interrupted": true,
+        "sequence": receipt.get("sequence").cloned().unwrap_or(Value::Null),
+    }))
+}
+
+async fn thread_organize(
+    arguments: &Value,
+    scopes: &[String],
+    orchestrator: Option<&std::sync::Arc<dyn McpOrchestrator>>,
+) -> Result<Value, ToolError> {
+    require_operate(scopes, "t3_thread_organize")?;
+    let orchestrator = require_orchestrator(orchestrator, "t3_thread_organize")?;
+    let thread_id = required(arguments, "threadId")?;
+    let mut operations = Vec::new();
+    if let Some(archived) = arguments.get("archived").and_then(Value::as_bool) {
+        operations.push(if archived {
+            "thread.archive"
+        } else {
+            "thread.unarchive"
+        });
+    }
+    if let Some(settled) = arguments.get("settled").and_then(Value::as_bool) {
+        operations.push(if settled {
+            "thread.settle"
+        } else {
+            "thread.unsettle"
+        });
+    }
+    if operations.is_empty() {
+        return Err(invalid("archived or settled is required."));
+    }
+    let mut sequence = Value::Null;
+    for operation in operations {
+        let receipt = orchestrator
+            .dispatch_command(json!({
+                "type": operation,
+                "commandId": format!("mcp-organize:{}:{}", operation, uuid()?),
+                "threadId": thread_id,
+            }))
+            .await
+            .map_err(|error| ToolError::Orchestration { message: error })?;
+        sequence = receipt.get("sequence").cloned().unwrap_or(Value::Null);
+    }
+    Ok(json!({
+        "threadId": thread_id,
+        "archived": arguments.get("archived").cloned().unwrap_or(Value::Null),
+        "settled": arguments.get("settled").cloned().unwrap_or(Value::Null),
+        "sequence": sequence,
+    }))
+}
+
+async fn create_threads(
+    arguments: &Value,
+    scopes: &[String],
+    orchestrator: Option<&std::sync::Arc<dyn McpOrchestrator>>,
+    ceiling: Option<(&str, &str)>,
+) -> Result<Value, ToolError> {
+    require_operate(scopes, "create_threads")?;
+    let orchestrator = require_orchestrator(orchestrator, "create_threads")?;
+    let threads = arguments
+        .get("threads")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("threads is required."))?;
+    if threads.is_empty() || threads.len() > 20 {
+        return Err(invalid("threads must contain between 1 and 20 requests."));
+    }
+    let mut created = Vec::with_capacity(threads.len());
+    for (index, request) in threads.iter().enumerate() {
+        let input = launch_input(request, ceiling, Some(index)).map_err(|error| {
+            invalid(format!("threads[{index}] is invalid: {}", error.message()))
+        })?;
+        let result =
+            orchestrator
+                .launch_thread(input)
+                .await
+                .map_err(|error| ToolError::Orchestration {
+                    message: format!("threads[{index}] failed to launch: {error}"),
+                })?;
+        created.push(result);
+    }
+    Ok(json!({ "threads": created, "createdCount": created.len() }))
 }
 
 /// Calls one Wave 4B tool. `Ok(None)` means the name belongs to the base read-only module.
@@ -977,27 +1309,23 @@ pub async fn call_tool(
     name: &str,
     arguments: &Value,
     scopes: &[String],
+    orchestrator: Option<&std::sync::Arc<dyn McpOrchestrator>>,
+    mode_limit: Option<(&str, &str)>,
 ) -> Result<Option<Value>, ToolError> {
     let result = match name {
         "list_scheduled_tasks" => list_scheduled(pool, arguments).await?,
-        "schedule_task" => schedule_task(pool, arguments, scopes).await?,
+        "schedule_task" => schedule_task(pool, arguments, scopes, mode_limit).await?,
         "delete_scheduled_task" => delete_scheduled(pool, arguments, scopes).await?,
         "link_pull_request" => link_pr(pool, arguments, scopes).await?,
         "link_pull_requests" => link_prs(pool, arguments, scopes).await?,
         "list_thread_pull_requests" => list_prs(pool, arguments).await?,
         "link_issue" => link_issue(pool, arguments, scopes).await?,
         "list_thread_issues" => list_issues(pool, arguments).await?,
-        "t3_thread_launch"
-        | "t3_thread_send"
-        | "t3_thread_interrupt"
-        | "t3_thread_organize"
-        | "create_threads"
-        | "delegate_task"
-        | "task_cancel" => {
-            require_operate(scopes, name)?;
-            return Err(unavailable(name));
-        }
-        "task_status" => return Err(unavailable(name)),
+        "t3_thread_launch" => thread_launch(arguments, scopes, orchestrator, mode_limit).await?,
+        "t3_thread_send" => thread_send(arguments, scopes, orchestrator).await?,
+        "t3_thread_interrupt" => thread_interrupt(arguments, scopes, orchestrator).await?,
+        "t3_thread_organize" => thread_organize(arguments, scopes, orchestrator).await?,
+        "create_threads" => create_threads(arguments, scopes, orchestrator, mode_limit).await?,
         _ => return Ok(None),
     };
     Ok(Some(result))

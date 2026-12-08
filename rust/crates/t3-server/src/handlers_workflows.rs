@@ -1,8 +1,6 @@
 //! Wave 4B workflow RPCs and workflow-definition file storage.
 
-// reason: definition handlers share the async RPC handler shape even though filesystem IO is synchronous.
-#![allow(clippy::unused_async)]
-
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -100,10 +98,7 @@ fn run_from_row(row: &rusqlite::Row<'_>, include_progress: bool) -> Result<Value
         row.get::<_, Option<String>>(16)?
             .map_or(Value::Null, Value::String),
     );
-    if include_progress {
-        // Progress is filled by list_runs where one grouped query can compute it.
-        run.insert("progress".to_owned(), Value::Null);
-    }
+    let _ = include_progress;
     Ok(Value::Object(run))
 }
 
@@ -366,18 +361,18 @@ async fn get_run(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFail
 async fn about(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let input_object = object(&input, "input")?;
     let subject = required_string(input_object, "subject")?.to_owned();
-    let subject_like = format!("%{subject}%");
+    let subject_key = subject.clone();
     let runs = ctx
         .pool
         .read(move |conn| {
             let mut statement = conn.prepare(&format!(
                 "SELECT {RUN_COLUMNS} FROM workflow_runs
-                 WHERE subject_json LIKE ?1 OR run_id IN (
-                    SELECT run_id FROM workflow_run_references WHERE key = ?2 OR url = ?2 OR address_json LIKE ?1
+                 WHERE subject_key = ?1 OR subject_url = ?1 OR run_id IN (
+                    SELECT run_id FROM workflow_run_references WHERE key = ?1 OR url = ?1
                  ) ORDER BY started_at DESC,rowid DESC LIMIT 500"
             ))?;
             let rows = statement
-                .query_map(rusqlite::params![subject_like, subject], |row| run_from_row(row, true))?
+                .query_map([subject_key], |row| run_from_row(row, true))?
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(rows)
         })
@@ -417,7 +412,8 @@ async fn answer(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailu
         .write(move |conn| {
             Ok(conn.execute(
                 "UPDATE workflow_waits SET signalled_at = ?1,woke_json = ?2
-                 WHERE run_id = ?3 AND name = ?4 AND request_json IS NOT NULL AND signalled_at IS NULL",
+                 WHERE run_id = ?3 AND name = ?4 AND request_json IS NOT NULL AND signalled_at IS NULL
+                   AND EXISTS (SELECT 1 FROM workflow_runs r WHERE r.run_id = workflow_waits.run_id AND r.ended_at IS NULL AND r.status != 'cancelled')",
                 rusqlite::params![answered_at, value_json, run_id, name],
             )?)
         })
@@ -481,6 +477,10 @@ async fn cancel(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailu
                  WHERE run_id = ?2 AND status = 'running'",
                 rusqlite::params![at, run_id],
             )?;
+            transaction.execute(
+                "DELETE FROM workflow_waits WHERE run_id = ?1 AND signalled_at IS NULL",
+                [run_id],
+            )?;
             transaction.commit()?;
             Ok(())
         })
@@ -528,16 +528,57 @@ fn workflows_dir(ctx: &ServerContext) -> PathBuf {
         .join("workflows")
 }
 
+fn looks_like_single_file(path: &Path) -> bool {
+    path.is_file()
+        || (!path.exists()
+            && path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| matches!(extension, "ts" | "mts" | "js" | "mjs")))
+}
+
+/// The canonical directory plus the single configured file, when `T3CODE_WORKFLOWS` names one.
+fn canonical_workflows_location(
+    ctx: &ServerContext,
+) -> Result<(PathBuf, Option<String>), RpcFailure> {
+    let configured = workflows_dir(ctx);
+    if looks_like_single_file(&configured) {
+        let parent = configured.parent().unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent)
+            .and_then(|()| std::fs::canonicalize(parent))
+            .map(|canonical| {
+                (
+                    canonical,
+                    configured
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned()),
+                )
+            })
+            .map_err(|error| {
+                workflow_error(format!("Could not open the workflows file folder: {error}"))
+            })
+    } else {
+        std::fs::create_dir_all(&configured)
+            .and_then(|()| std::fs::canonicalize(&configured))
+            .map(|canonical| (canonical, None))
+            .map_err(|error| {
+                workflow_error(format!("Could not open the workflows folder: {error}"))
+            })
+    }
+}
+
 fn definition_path(ctx: &ServerContext, name: &str) -> Result<PathBuf, RpcFailure> {
     if !valid_definition_name(name) {
         return Err(workflow_error(
             "Workflow file names start with a letter, number or underscore, use only letters, numbers, underscores, dashes and dots, and end in .ts, .mts, .js or .mjs.",
         ));
     }
-    let directory = workflows_dir(ctx);
-    let canonical = std::fs::create_dir_all(&directory)
-        .and_then(|()| std::fs::canonicalize(&directory))
-        .map_err(|error| workflow_error(format!("Could not open the workflows folder: {error}")))?;
+    let (canonical, single) = canonical_workflows_location(ctx)?;
+    if single.as_deref().is_some_and(|single| single != name) {
+        return Err(workflow_error(
+            "This server is configured with one workflow file; only that file may be changed.",
+        ));
+    }
     let path = canonical.join(name);
     if path.parent() != Some(canonical.as_path()) {
         return Err(workflow_error(
@@ -547,37 +588,79 @@ fn definition_path(ctx: &ServerContext, name: &str) -> Result<PathBuf, RpcFailur
     Ok(path)
 }
 
-async fn get_definition(ctx: Arc<ServerContext>, _input: Value) -> Result<Value, RpcFailure> {
-    let directory = workflows_dir(&ctx);
-    if let Err(error) = std::fs::create_dir_all(&directory) {
-        return Err(workflow_error(format!(
-            "Could not open the workflows folder: {error}"
-        )));
+fn open_options_read() -> std::fs::OpenOptions {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
     }
-    let canonical = std::fs::canonicalize(&directory).unwrap_or(directory);
+    options
+}
+
+fn read_definition_file(path: &Path) -> Result<String, String> {
+    let mut file = open_options_read()
+        .open(path)
+        .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("Could not inspect {}: {error}", path.display()))?;
+    if !metadata.is_file() {
+        return Err(format!("{} is not a regular file.", path.display()));
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::by_ref(&mut file)
+        .take((MAX_DEFINITION_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+    if bytes.len() > MAX_DEFINITION_BYTES {
+        return Err(format!("{} is larger than 1 MiB.", path.display()));
+    }
+    String::from_utf8(bytes).map_err(|error| format!("{} is not UTF-8: {error}", path.display()))
+}
+
+fn get_definition_sync(ctx: &Arc<ServerContext>) -> Result<Value, RpcFailure> {
+    let (canonical, single) = canonical_workflows_location(ctx)?;
     let mut files = Vec::new();
-    let entries = std::fs::read_dir(&canonical)
-        .map_err(|error| workflow_error(format!("Could not read the workflows folder: {error}")))?;
-    for entry in entries {
-        let entry = entry.map_err(|error| workflow_error(error.to_string()))?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !valid_definition_name(&name) {
-            continue;
+    let mut problems = Vec::new();
+    if let Some(ref single) = single {
+        let path = canonical.join(single);
+        match read_definition_file(&path) {
+            Ok(source) => files.push(json!({
+                "name": single,
+                "source": source,
+                "workflows": [],
+                "problems": [],
+            })),
+            Err(message) => problems.push(json!({ "message": message })),
         }
-        let metadata = entry
-            .metadata()
-            .map_err(|error| workflow_error(error.to_string()))?;
-        if !metadata.is_file() {
-            continue;
+    } else {
+        let entries = std::fs::read_dir(&canonical).map_err(|error| {
+            workflow_error(format!("Could not read the workflows folder: {error}"))
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|error| workflow_error(error.to_string()))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !valid_definition_name(&name) {
+                continue;
+            }
+            let metadata = entry
+                .metadata()
+                .map_err(|error| workflow_error(error.to_string()))?;
+            if !metadata.is_file() {
+                continue;
+            }
+            match read_definition_file(&entry.path()) {
+                Ok(source) => files.push(json!({
+                    "name": name,
+                    "source": source,
+                    "workflows": [],
+                    "problems": [],
+                })),
+                Err(message) => problems.push(json!({ "message": message })),
+            }
         }
-        let source = std::fs::read_to_string(entry.path())
-            .map_err(|error| workflow_error(error.to_string()))?;
-        files.push(json!({
-            "name": name,
-            "source": source,
-            "workflows": [],
-            "problems": [],
-        }));
     }
     files.sort_by(|left, right| {
         left.get("name")
@@ -586,34 +669,99 @@ async fn get_definition(ctx: Arc<ServerContext>, _input: Value) -> Result<Value,
     });
     Ok(json!({
         "directory": canonical.to_string_lossy(),
-        "single": false,
+        "single": single.is_some(),
         "files": files,
-        "problems": [],
+        "problems": problems,
         "revision": 0,
         "problem": Value::Null,
     }))
 }
 
+async fn get_definition(ctx: Arc<ServerContext>, _input: Value) -> Result<Value, RpcFailure> {
+    tokio::task::spawn_blocking(move || get_definition_sync(&ctx))
+        .await
+        .map_err(|error| workflow_error(format!("Workflow definition read failed: {error}")))?
+}
+
+fn save_definition_sync(
+    ctx: &Arc<ServerContext>,
+    name: &str,
+    source: &str,
+) -> Result<Value, RpcFailure> {
+    let path = definition_path(ctx, name)?;
+    if path
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        return Err(workflow_error(format!(
+            "Workflow file {name} is a symlink and will not be overwritten."
+        )));
+    }
+    let Some(directory) = path.parent().map(Path::to_path_buf) else {
+        return Err(workflow_error("Workflow file has no parent folder."));
+    };
+    let temporary = directory.join(format!(
+        ".{}.tmp-{}",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("workflow"),
+        std::process::id()
+    ));
+    let write_result = (|| -> Result<(), String> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.custom_flags(nix::libc::O_NOFOLLOW);
+        }
+        let mut file = options
+            .open(&temporary)
+            .map_err(|error| format!("Could not create a temporary workflow file: {error}"))?;
+        file.write_all(source.as_bytes())
+            .and_then(|()| file.sync_all())
+            .map_err(|error| format!("Could not write the temporary workflow file: {error}"))?;
+        drop(file);
+        if path
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(format!(
+                "Workflow file {name} is a symlink and will not be overwritten."
+            ));
+        }
+        std::fs::rename(&temporary, &path)
+            .map_err(|error| format!("Could not replace {}: {error}", path.display()))
+    })();
+    if write_result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    write_result
+        .map_err(|error| workflow_error(format!("Could not write {}: {error}", path.display())))?;
+    Ok(json!({ "changed": true, "problems": [] }))
+}
+
 async fn save_definition(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let input_object = object(&input, "input")?;
     let name = required_string(input_object, "name")?.to_owned();
-    let source = required_string(input_object, "source")?.to_owned();
+    let source = input_object
+        .get("source")
+        .and_then(Value::as_str)
+        .ok_or_else(|| workflow_error("Missing or invalid source."))?
+        .to_owned();
     if source.len() > MAX_DEFINITION_BYTES {
         return Ok(json!({
             "changed": false,
             "problems": [{ "message": "Workflow definitions may be at most 1 MiB." }],
         }));
     }
-    let path = definition_path(&ctx, &name)?;
-    std::fs::write(&path, source)
-        .map_err(|error| workflow_error(format!("Could not write {}: {error}", path.display())))?;
-    Ok(json!({ "changed": true, "problems": [] }))
+    tokio::task::spawn_blocking(move || save_definition_sync(&ctx, &name, &source))
+        .await
+        .map_err(|error| workflow_error(format!("Workflow definition write failed: {error}")))?
 }
 
-async fn delete_definition(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
-    let input_object = object(&input, "input")?;
-    let name = required_string(input_object, "name")?.to_owned();
-    let path = definition_path(&ctx, &name)?;
+fn delete_definition_sync(ctx: &Arc<ServerContext>, name: &str) -> Result<Value, RpcFailure> {
+    let path = definition_path(ctx, name)?;
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(json!({ "changed": true, "problems": [] })),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({
@@ -622,6 +770,14 @@ async fn delete_definition(ctx: Arc<ServerContext>, input: Value) -> Result<Valu
         })),
         Err(error) => Err(workflow_error(format!("Could not delete {name}: {error}"))),
     }
+}
+
+async fn delete_definition(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
+    let input_object = object(&input, "input")?;
+    let name = required_string(input_object, "name")?.to_owned();
+    tokio::task::spawn_blocking(move || delete_definition_sync(&ctx, &name))
+        .await
+        .map_err(|error| workflow_error(format!("Workflow definition delete failed: {error}")))?
 }
 
 pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
