@@ -355,8 +355,13 @@ fn no_thread(app: &App, palette: &Palette) -> El {
         .child(prompt)
 }
 
-/// A quiet status pill under the header while the server is not live; Reconnect retries now.
-fn connection_banner(connection: &ConnectionStatus, palette: &Palette) -> Option<El> {
+/// A quiet status pill under the header while the server is not live; Reconnect retries now,
+/// and `environments` offers the way to another server (or back to the local one).
+fn connection_banner(
+    connection: &ConnectionStatus,
+    environments: bool,
+    palette: &Palette,
+) -> Option<El> {
     let (glyph_icon, ink, title, detail, fill) = match connection {
         ConnectionStatus::Live => return None,
         ConnectionStatus::Connecting => (
@@ -427,6 +432,25 @@ fn connection_banner(connection: &ConnectionStatus, palette: &Palette) -> Option
                         .color(palette.foreground),
                 ),
         );
+        if environments {
+            pill = pill.child(
+                row()
+                    .key("connection/environments")
+                    .role("button")
+                    .label("Environments")
+                    .h(24.0)
+                    .px(10.0)
+                    .center()
+                    .radius(12.0)
+                    .hover(palette.foreground.alpha(0.08))
+                    .on_press(|app: &mut App| app.open_panel(Panel::Environments))
+                    .child(
+                        text("Environments")
+                            .font(type_::SMALL_MEDIUM)
+                            .color(palette.muted),
+                    ),
+            );
+        }
     } else {
         pill = pill.pr(12.0);
     }
@@ -443,7 +467,8 @@ pub fn workspace(app: &App, palette: &Palette, sidebar_visible: bool, width: f32
             .h_full()
             .min_w(0.0)
             .child(panel_header(app, panel, palette, sidebar_visible));
-        if let Some(banner) = connection_banner(&app.vm.connection, palette) {
+        let environments = panel != Panel::Environments;
+        if let Some(banner) = connection_banner(&app.vm.connection, environments, palette) {
             column = column.child(banner);
         }
         return column.child(panel_view(app, panel, palette, width));
@@ -460,7 +485,7 @@ pub fn workspace(app: &App, palette: &Palette, sidebar_visible: bool, width: f32
         .h_full()
         .min_w(0.0)
         .child(header(app, palette, sidebar_visible));
-    if let Some(banner) = connection_banner(&app.vm.connection, palette) {
+    if let Some(banner) = connection_banner(&app.vm.connection, true, palette) {
         column = column.child(banner);
     }
     column = column

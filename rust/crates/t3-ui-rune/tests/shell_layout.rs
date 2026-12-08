@@ -1245,6 +1245,11 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
     settle(&mut runtime);
     assert_eq!(runtime.state.overlay, Overlay::None);
     assert_eq!(runtime.state.panel, Some(Panel::Environments));
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::DiscoverLive,
+        "opening Environments looks for the live ~/.t3 server again"
+    );
     assert!(
         runtime.presented("env/local").is_some(),
         "this computer is listed"

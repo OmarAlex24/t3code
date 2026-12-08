@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 use t3_client_runtime::commands::{
     self, ApprovalDecision, ModelSelection, RuntimeMode, RuntimeResponse,
 };
+use t3_client_runtime::local_server::LiveT3Server;
+use t3_client_runtime::paired_session::SavedPairing;
 use t3_client_runtime::settings::{
     FieldError, SettingsDraft, server_path_problem, trim_trailing_separators,
 };
@@ -25,7 +27,8 @@ use crate::view::git_panel::{Branch, FileStatus, GitAction, GitFile, GitPanel, R
 use crate::view::keybindings_panel::{Category, Keybinding, KeybindingAction, KeybindingsPanel};
 use crate::view::mcp_panel::{Health, McpAction, McpPanel, McpServer, Transport};
 use crate::view::onboarding::{
-    Access, Connection, Environment, EnvironmentAction, Onboarding, Pairing, PairingStatus,
+    Access, Connection, Environment, EnvironmentAction, LiveServer, Onboarding, Pairing,
+    PairingStatus,
 };
 
 /// The terminal the drawer opens for a thread.
@@ -185,6 +188,13 @@ pub enum UiCommand {
     Connect(Target),
     /// Go back to this computer's own server.
     ConnectLocal,
+    /// Forget the saved paired session (`paired-session.json`); a window on it goes back to its
+    /// own server.
+    DisconnectPaired,
+    /// Reconnect to the saved paired session.
+    ConnectSaved,
+    /// Look for the server a TypeScript T3 Code runs on the live `~/.t3` again (read-only).
+    DiscoverLive,
 }
 
 /// A git command the panel runs.
@@ -1295,7 +1305,8 @@ impl App {
                 }
             }
             Panel::Mcp => self.send(UiCommand::LoadMcp),
-            Panel::Keybindings | Panel::Environments => {}
+            Panel::Environments => self.send(UiCommand::DiscoverLive),
+            Panel::Keybindings => {}
         }
     }
 
@@ -1498,6 +1509,9 @@ impl App {
                 .unwrap_or(u32::MAX),
             )
         });
+        let paired = link
+            .as_ref()
+            .is_some_and(|link| link.kind == ServerLinkKind::Paired);
         let connection = match &self.vm.connection {
             ConnectionStatus::Live => Connection::Live,
             ConnectionStatus::Connecting | ConnectionStatus::Reconnecting { .. } => {
@@ -1521,9 +1535,6 @@ impl App {
                 _ => {}
             }
         }
-        let paired = link
-            .as_ref()
-            .is_some_and(|link| link.kind == ServerLinkKind::Paired);
         if let Some(link) = link.as_ref().filter(|_| !paired) {
             self.local_origin = Some(link.origin.clone());
         }
@@ -1559,6 +1570,7 @@ impl App {
             active_threads: if paired { 0 } else { running },
             access: Access::Full,
             current: !paired,
+            saved: false,
         }];
         if let Some(link) = link.as_ref().filter(|_| paired) {
             environments.push(Environment {
@@ -1572,10 +1584,88 @@ impl App {
                 active_threads: running,
                 access: Access::Full,
                 current: true,
+                saved: false,
             });
         }
         self.environments.environments = environments;
+        self.sync_saved_session(connection);
     }
+
+    /// Marks the paired environment whose session is saved, lists a saved one the window is not
+    /// on, and offers the live `~/.t3` server unless the window is on it.
+    fn sync_saved_session(&mut self, connection: Connection) {
+        let (link, environment_id, saved, live) = self.store.read(|state| {
+            (
+                state.server_link().cloned(),
+                state
+                    .config()
+                    .map(|config| config.environment.environment_id.to_string()),
+                state.saved_session().cloned(),
+                state.live_t3_server().cloned(),
+            )
+        });
+        let remote = self
+            .environments
+            .environments
+            .iter_mut()
+            .find(|environment| !environment.local && environment.current);
+        let on_saved = match (remote, &saved) {
+            (Some(remote), Some(saved)) => {
+                remote.saved = environment_id.as_deref().map_or_else(
+                    || {
+                        link.as_ref()
+                            .is_some_and(|link| link.origin == saved.origin)
+                    },
+                    |id| id == saved.environment_id,
+                );
+                remote.saved
+            }
+            _ => false,
+        };
+        if let Some(saved) = saved.as_ref().filter(|_| !on_saved) {
+            let host = saved.origin.trim_start_matches("http://").to_owned();
+            self.environments
+                .environments
+                .push(saved_environment(saved, host));
+        }
+        let current = environment_id.filter(|_| connection == Connection::Live);
+        self.environments.live = live_card(live, current.as_deref(), saved.as_ref());
+    }
+}
+
+/// A saved paired session the window is not on, ready to connect to (or forget).
+fn saved_environment(saved: &SavedPairing, host: String) -> Environment {
+    Environment {
+        id: "saved".to_owned(),
+        name: saved.label.clone(),
+        host,
+        local: false,
+        connection: Connection::Idle,
+        latency_ms: None,
+        projects: 0,
+        active_threads: 0,
+        access: Access::Full,
+        current: false,
+        saved: true,
+    }
+}
+
+/// The live `~/.t3` server's card, unless the window is on it (`current`) or already has its
+/// saved session.
+fn live_card(
+    live: Option<LiveT3Server>,
+    current: Option<&str>,
+    saved: Option<&SavedPairing>,
+) -> Option<LiveServer> {
+    live.filter(|live| {
+        current != Some(live.environment_id.as_str())
+            && saved.is_none_or(|saved| saved.environment_id != live.environment_id)
+    })
+    .map(|live| LiveServer {
+        label: live.label,
+        origin: live.endpoint.origin().trim_end_matches('/').to_owned(),
+        version: live.server_version,
+    })
 }
 
 /// A command's words: `commandPalette.toggle` reads "Command palette toggle".
@@ -1749,11 +1839,15 @@ pub fn env_dispatch(app: &mut App, action: EnvironmentAction) {
                 UiCommand::ConnectLocal
             });
         }
+        EnvironmentAction::Switch(id) if id == "saved" => app.send(UiCommand::ConnectSaved),
         EnvironmentAction::Reconnect(_) => app.send(UiCommand::Reconnect),
         EnvironmentAction::Unlink(_) | EnvironmentAction::StartLocal => {
             app.send(UiCommand::ConnectLocal);
         }
-        EnvironmentAction::Switch(_) => {}
+        EnvironmentAction::ForgetSaved => app.send(UiCommand::DisconnectPaired),
+        EnvironmentAction::Switch(_)
+        | EnvironmentAction::UseLiveServer(_)
+        | EnvironmentAction::FocusPairing => {}
     }
 }
 

@@ -12,6 +12,8 @@ use t3_contracts::server::ServerConfig;
 use tokio::sync::watch;
 
 use crate::ansi::{StyledLine, TerminalScreen};
+use crate::local_server::LiveT3Server;
+use crate::paired_session::SavedPairing;
 use crate::wire::{
     ArchivedShellSnapshot, KeybindingsSnapshot, McpGateway, ServerSettings, ShellLocation,
     ShellStreamItem, TerminalSnapshot, TerminalStreamEvent, VcsRefList, VcsStatusSummary,
@@ -236,6 +238,8 @@ pub struct ClientStore {
     server_link: Option<ServerLink>,
     local_server_live: bool,
     pairing_failure: Option<String>,
+    saved_session: Option<SavedPairing>,
+    live_t3_server: Option<LiveT3Server>,
     revision: u64,
     view_revision: u64,
 }
@@ -805,18 +809,51 @@ impl ClientStore {
         self.pairing_failure.take()
     }
 
+    /// The paired session this app reconnects to on launch, when one is saved.
+    #[must_use]
+    pub fn saved_session(&self) -> Option<&SavedPairing> {
+        self.saved_session.as_ref()
+    }
+
+    /// Records the saved paired session (`None` once it is forgotten).
+    pub fn set_saved_session(&mut self, saved: Option<SavedPairing>) {
+        if self.saved_session != saved {
+            self.saved_session = saved;
+            self.changed();
+        }
+    }
+
+    /// The server a TypeScript T3 Code runs on the live `~/.t3`, when one answers.
+    #[must_use]
+    pub fn live_t3_server(&self) -> Option<&LiveT3Server> {
+        self.live_t3_server.as_ref()
+    }
+
+    /// Records the live `~/.t3` server.
+    pub fn set_live_t3_server(&mut self, live: Option<LiveT3Server>) {
+        if self.live_t3_server != live {
+            self.live_t3_server = live;
+            self.changed();
+        }
+    }
+
     /// Forgets everything the previous server sent, before the window joins another one; the
-    /// revisions keep counting so every reader re-derives.
+    /// revisions keep counting so every reader re-derives. What this machine has (a saved
+    /// session, the live `~/.t3` server) stays.
     pub fn reset_for_new_server(&mut self) {
-        let (revision, view_revision, next_notice, notice) = (
+        let (revision, view_revision, next_notice, notice, saved_session, live_t3_server) = (
             self.revision,
             self.view_revision,
             self.next_notice,
             self.notice.take(),
+            self.saved_session.take(),
+            self.live_t3_server.take(),
         );
         *self = Self {
             notice,
             next_notice,
+            saved_session,
+            live_t3_server,
             revision,
             view_revision,
             ..Self::default()

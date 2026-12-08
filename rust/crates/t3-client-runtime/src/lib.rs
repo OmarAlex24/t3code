@@ -8,6 +8,7 @@ pub mod client;
 pub mod commands;
 pub mod error;
 pub mod local_server;
+pub mod paired_session;
 pub mod rpc;
 pub mod session;
 pub mod settings;

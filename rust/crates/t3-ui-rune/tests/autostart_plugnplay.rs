@@ -659,3 +659,304 @@ fn editing_and_resetting_a_contextual_shortcut_keeps_its_when() {
     );
     drop(guard);
 }
+
+/// A real `t3-server` another app runs on `home` (standing in for T3 Code Nightly on `~/.t3`),
+/// and its environment id.
+fn external_server(
+    waiter: &tokio::runtime::Runtime,
+    home: &Path,
+) -> (
+    autostart::ManagedServer,
+    t3_client_runtime::auth::ServerEndpoint,
+    String,
+) {
+    let started = waiter
+        .block_on(autostart::start(&AutoStart {
+            plan: Plan::Home(home.to_path_buf()),
+            server_bin: Some(server_binary()),
+            cli_bin: Some(cli_binary()),
+        }))
+        .expect("the external server starts");
+    let environment_id = std::fs::read_to_string(home.join("userdata/environment-id"))
+        .expect("its environment id")
+        .trim()
+        .to_owned();
+    (
+        started.managed.expect("the test owns it"),
+        started.endpoint,
+        environment_id,
+    )
+}
+
+fn current_thread() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+}
+
+/// The app's zero-flag start on `state_dir`.
+fn app_target(state_dir: &Path) -> Target {
+    Target::Auto(AutoStart {
+        plan: Plan::Home(state_dir.to_path_buf()),
+        server_bin: Some(server_binary()),
+        cli_bin: None,
+    })
+}
+
+fn link_kind(state: &ClientStore) -> Option<ServerLinkKind> {
+    state.server_link().map(|link| link.kind.clone())
+}
+
+fn environment_of(state: &ClientStore) -> Option<String> {
+    state
+        .config()
+        .map(|config| config.environment.environment_id.to_string())
+}
+
+/// What a directory holds: every entry's name, length and modification time.
+fn listing(dir: &Path) -> Vec<(String, u64, std::time::SystemTime)> {
+    let mut entries: Vec<_> = walk(dir)
+        .into_iter()
+        .map(|path| {
+            let meta = std::fs::symlink_metadata(&path).expect("metadata");
+            (
+                path.display().to_string(),
+                meta.len(),
+                meta.modified().expect("mtime"),
+            )
+        })
+        .collect();
+    entries.sort();
+    entries
+}
+
+fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = vec![dir.to_path_buf()];
+    for entry in std::fs::read_dir(dir).expect("a directory").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(walk(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// Discovery only reads a T3 home's runtime record and environment id: it finds the real server
+/// they name, and refuses a record whose environment or host does not match, leaving the home
+/// exactly as it was.
+#[cfg(target_os = "linux")]
+#[test]
+fn live_server_discovery_is_read_only_and_verified() {
+    use t3_client_runtime::local_server::discover_running_server;
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let waiter = current_thread();
+    let scratch = tempfile::tempdir().expect("a scratch dir");
+    let (server, endpoint, environment_id) =
+        external_server(&waiter, &scratch.path().join("server"));
+    let runtime_record: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(scratch.path().join("server/userdata/server-runtime.json"))
+            .expect("the runtime record"),
+    )
+    .expect("JSON");
+    // A home holding only what discovery may read, so any write to it would show.
+    let observed = |name: &str, record: &serde_json::Value, id: &str| {
+        let home = scratch.path().join(name);
+        std::fs::create_dir_all(home.join("userdata")).expect("userdata");
+        std::fs::write(
+            home.join("userdata/server-runtime.json"),
+            record.to_string(),
+        )
+        .expect("record");
+        std::fs::write(home.join("userdata/environment-id"), id).expect("environment-id");
+        home
+    };
+    let home = observed("live", &runtime_record, &environment_id);
+    let before = listing(&home);
+    let found = waiter
+        .block_on(discover_running_server(&home))
+        .expect("the running server is found");
+    assert_eq!(found.endpoint, endpoint);
+    assert_eq!(found.environment_id, environment_id);
+    assert!(!found.label.is_empty());
+    assert!(
+        found
+            .server_version
+            .as_deref()
+            .is_some_and(|version| !version.is_empty()),
+        "{found:?}"
+    );
+    assert_eq!(listing(&home), before, "discovery wrote nothing");
+
+    let other = observed("other", &runtime_record, "another-environment");
+    assert!(
+        waiter.block_on(discover_running_server(&other)).is_none(),
+        "a record naming another environment is refused"
+    );
+    let mut remote = runtime_record.clone();
+    remote["origin"] = json!(format!(
+        "http://192.0.2.1:{}",
+        endpoint.authority().rsplit(':').next().expect("a port")
+    ));
+    let remote = observed("remote", &remote, &environment_id);
+    assert!(
+        waiter.block_on(discover_running_server(&remote)).is_none(),
+        "a non-loopback origin is refused"
+    );
+    waiter.block_on(server.shutdown());
+}
+
+/// Pairing with a server another app runs saves the bearer (`0600`); the next zero-flag launch
+/// reconnects to that same server with it, without pairing again and without starting a server
+/// of its own; "Disconnect & use local server" forgets it and starts the app's own server.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_paired_session_survives_a_restart_and_disconnects_to_local() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use t3_client_runtime::local_server::mint_pairing_token;
+    use t3_client_runtime::paired_session;
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let waiter = current_thread();
+    let scratch = tempfile::tempdir().expect("a scratch dir");
+    let live_home = scratch.path().join("live");
+    let (server, endpoint, environment_id) = external_server(&waiter, &live_home);
+    let external_pid = server.pid().expect("running");
+    let state_dir = scratch.path().join("rune");
+    let saved_file = paired_session::path(&state_dir);
+
+    // First launch: no saved session, so the app starts its own server, then pairs.
+    let store = StoreHandle::new();
+    let (link, guard) = bridge::start(app_target(&state_dir), &store, Arc::default());
+    waiter.block_on(wait_for(&store, "the app's own server", |state| {
+        state.connection() == ConnectionStatus::Live
+            && matches!(link_kind(state), Some(ServerLinkKind::Started { .. }))
+    }));
+    let token = mint_pairing_token(&cli_binary(), &live_home).expect("a pairing token");
+    link.commands
+        .send(UiCommand::Connect(Target::Remote {
+            origin: endpoint.origin().to_owned(),
+            bootstrap_token: token,
+        }))
+        .expect("the bridge takes it");
+    waiter.block_on(wait_for(&store, "the paired server", |state| {
+        state.connection() == ConnectionStatus::Live
+            && link_kind(state) == Some(ServerLinkKind::Paired)
+            && environment_of(state).as_deref() == Some(environment_id.as_str())
+            && state.saved_session().is_some()
+    }));
+    let mode = std::fs::metadata(&saved_file)
+        .expect("paired-session.json")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let saved = paired_session::load(&state_dir).expect("a usable saved session");
+    assert_eq!(saved.environment_id, environment_id);
+    assert_eq!(saved.origin, endpoint.origin().trim_end_matches('/'));
+    let project_id = id("project");
+    link.commands
+        .send(UiCommand::AddProject {
+            project_id: project_id.clone(),
+            title: "shared".to_owned(),
+            workspace_root: scratch.path().display().to_string(),
+        })
+        .expect("the bridge takes it");
+    waiter.block_on(wait_for(&store, "the project", |state| {
+        state.project(&project_id).is_some()
+    }));
+    drop(guard);
+    assert_eq!(
+        server_children(),
+        vec![external_pid],
+        "closing the app stopped only its own server"
+    );
+
+    // Second launch, zero flags: straight to the saved server with the saved bearer.
+    let store = StoreHandle::new();
+    let (link, guard) = bridge::start(app_target(&state_dir), &store, Arc::default());
+    waiter.block_on(wait_for(&store, "the saved session", |state| {
+        state.connection() == ConnectionStatus::Live
+            && link_kind(state) == Some(ServerLinkKind::Paired)
+            && state.project(&project_id).is_some()
+    }));
+    assert_eq!(
+        store.read(environment_of),
+        Some(environment_id.clone()),
+        "the same server"
+    );
+    assert!(store.read(|state| state.saved_session().is_some()));
+    assert_eq!(
+        server_children(),
+        vec![external_pid],
+        "no server of its own was started"
+    );
+
+    link.commands
+        .send(UiCommand::DisconnectPaired)
+        .expect("the bridge takes it");
+    waiter.block_on(wait_for(&store, "the app's own server again", |state| {
+        state.connection() == ConnectionStatus::Live
+            && matches!(link_kind(state), Some(ServerLinkKind::Started { .. }))
+    }));
+    assert!(!saved_file.exists(), "the saved session is forgotten");
+    assert!(store.read(|state| state.saved_session().is_none()));
+    assert_eq!(
+        server_children().len(),
+        2,
+        "the external one and the app's own"
+    );
+    drop(guard);
+    waiter.block_on(server.shutdown());
+    assert_eq!(server_children(), Vec::<u32>::new());
+}
+
+/// A saved bearer the verified server refuses (revoked, expired) is forgotten at once: the
+/// window goes `Offline` saying so, and switching to the local server recovers.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_revoked_saved_session_goes_offline_and_recovers_locally() {
+    use t3_client_runtime::auth::AccessToken;
+    use t3_client_runtime::paired_session::{self, PairedSession};
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let waiter = current_thread();
+    let scratch = tempfile::tempdir().expect("a scratch dir");
+    let (server, endpoint, environment_id) = external_server(&waiter, &scratch.path().join("live"));
+    let state_dir = scratch.path().join("rune");
+    let revoked = AccessToken {
+        token: "a-bearer-the-server-never-issued".to_owned(),
+        expires_in: None,
+        scope: String::new(),
+    };
+    paired_session::save(
+        &state_dir,
+        &PairedSession::new(&endpoint, &environment_id, "Nightly", &revoked),
+    )
+    .expect("a saved session");
+
+    let store = StoreHandle::new();
+    let (link, guard) = bridge::start(app_target(&state_dir), &store, Arc::default());
+    waiter.block_on(wait_for(&store, "the revoked session", |state| {
+        matches!(state.connection(), ConnectionStatus::Offline(why) if why.contains("expired or was revoked"))
+    }));
+    assert!(!paired_session::path(&state_dir).exists(), "forgotten");
+    assert!(store.read(|state| state.saved_session().is_none()));
+    assert_eq!(server_children().len(), 1, "nothing was started meanwhile");
+
+    link.commands
+        .send(UiCommand::ConnectLocal)
+        .expect("the bridge takes it");
+    waiter.block_on(wait_for(&store, "the local server", |state| {
+        state.connection() == ConnectionStatus::Live
+            && matches!(link_kind(state), Some(ServerLinkKind::Started { .. }))
+    }));
+    drop(guard);
+    waiter.block_on(server.shutdown());
+    assert_eq!(server_children(), Vec::<u32>::new());
+}

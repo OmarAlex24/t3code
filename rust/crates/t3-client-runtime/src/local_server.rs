@@ -125,7 +125,7 @@ pub fn default_t3_home() -> Option<PathBuf> {
 }
 
 /// How long probing an advertised server may take.
-const PROBE_TIMEOUT: Duration = Duration::from_millis(1_500);
+pub const PROBE_TIMEOUT: Duration = Duration::from_millis(1_500);
 
 /// The most an environment descriptor may weigh.
 const PROBE_BODY_LIMIT: usize = 64 * 1024;
@@ -134,12 +134,33 @@ const PROBE_BODY_LIMIT: usize = 64 * 1024;
 const ENVIRONMENT_PROBE_PATH: &str = "/.well-known/t3/environment";
 
 /// A server another process runs on a T3 home.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningServer {
     /// Where it listens.
     pub endpoint: ServerEndpoint,
+    /// The environment it answered as (the home's `environment-id`).
+    pub environment_id: String,
     /// Its environment label.
     pub label: String,
+    /// Its version, from its descriptor, else its runtime record.
+    pub server_version: Option<String>,
+}
+
+/// The server a TypeScript T3 Code (Nightly or Stable) runs on the user's live `~/.t3`.
+pub type LiveT3Server = RunningServer;
+
+/// The user's live T3 state, `$HOME/.t3`.
+#[must_use]
+pub fn live_t3_home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(|home| PathBuf::from(home).join(".t3"))
+}
+
+/// The server running on the live `~/.t3` right now, found read-only through
+/// [`discover_running_server`]; this app shares it by pairing, never by opening its state.
+pub async fn discover_live_t3_server() -> Option<LiveT3Server> {
+    discover_running_server(&live_t3_home()?).await
 }
 
 /// `<t3Home>/userdata`, where a server keeps its state.
@@ -149,7 +170,8 @@ fn state_dir(t3_home: &Path) -> PathBuf {
 
 /// The server `t3_home`'s runtime record advertises, when that origin answers right now as the
 /// environment this home owns. The record's pid is never trusted: a stale record, a port another
-/// process took, or a server of another home or protocol all fail the probe.
+/// process took, or a server of another home or protocol all fail the probe. It only reads
+/// `userdata/server-runtime.json` and `userdata/environment-id`: safe on the live `~/.t3`.
 pub async fn discover_running_server(t3_home: &Path) -> Option<RunningServer> {
     let state = state_dir(t3_home);
     let record: Value =
@@ -162,18 +184,31 @@ pub async fn discover_running_server(t3_home: &Path) -> Option<RunningServer> {
     }
     let endpoint = ServerEndpoint::parse(record.get("origin").and_then(Value::as_str)?).ok()?;
     // Auto-connecting mints a credential: it is only ever sent to this machine.
-    let host = url::Url::parse(endpoint.origin())
-        .ok()?
-        .host_str()?
-        .to_owned();
-    if !matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]") {
+    if !is_loopback(&endpoint) {
         return None;
     }
     let environment = probe_environment(&endpoint, PROBE_TIMEOUT).await.ok()?;
-    (environment.environment_id == environment_id).then_some(RunningServer {
+    (environment.environment_id == environment_id).then(|| RunningServer {
         endpoint,
+        environment_id: environment.environment_id,
         label: environment.label,
+        server_version: environment.server_version.or_else(|| {
+            record
+                .get("serverVersion")
+                .and_then(Value::as_str)
+                .filter(|version| !version.trim().is_empty())
+                .map(str::to_owned)
+        }),
     })
+}
+
+/// Whether `endpoint` is on this machine (`127.0.0.1`, `localhost` or `[::1]`).
+#[must_use]
+pub fn is_loopback(endpoint: &ServerEndpoint) -> bool {
+    url::Url::parse(endpoint.origin())
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .is_some_and(|host| matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]"))
 }
 
 /// What a T3 server says about itself on `/.well-known/t3/environment`.
@@ -183,6 +218,8 @@ pub struct EnvironmentDescriptor {
     pub environment_id: String,
     /// Its label.
     pub label: String,
+    /// Its `serverVersion`, when it says.
+    pub server_version: Option<String>,
 }
 
 /// Asks `endpoint` for its environment descriptor; fails unless it answers as a T3 server
@@ -224,9 +261,15 @@ pub async fn probe_environment(
         .filter(|label| !label.trim().is_empty())
         .unwrap_or("T3 Code")
         .to_owned();
+    let server_version = descriptor
+        .get("serverVersion")
+        .and_then(Value::as_str)
+        .filter(|version| !version.trim().is_empty())
+        .map(str::to_owned);
     Ok(EnvironmentDescriptor {
         environment_id,
         label,
+        server_version,
     })
 }
 

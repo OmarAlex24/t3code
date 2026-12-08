@@ -21,6 +21,8 @@ pub enum Connection {
     Reconnecting,
     /// Not reachable.
     Offline,
+    /// Saved, not connected now.
+    Idle,
 }
 
 /// What a pairing grants.
@@ -66,6 +68,20 @@ pub struct Environment {
     pub access: Access,
     /// Whether the window shows it now.
     pub current: bool,
+    /// Whether its session is saved, so the app reconnects to it on launch.
+    pub saved: bool,
+}
+
+/// The server a T3 Code install (Nightly or Stable) runs on this computer, which the app can
+/// share by pairing once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveServer {
+    /// Its label.
+    pub label: String,
+    /// Its origin (`http://127.0.0.1:3773`).
+    pub origin: String,
+    /// Its version, when it said.
+    pub version: Option<String>,
 }
 
 /// Where the pairing form stands.
@@ -274,6 +290,8 @@ pub struct Onboarding {
     pub environments: Vec<Environment>,
     /// The pairing form.
     pub pairing: Pairing,
+    /// The T3 Code server running on this computer, when the window is not on it.
+    pub live: Option<LiveServer>,
 }
 
 impl Onboarding {
@@ -292,8 +310,19 @@ impl Onboarding {
 
     /// Applies what the panel handles itself; returns whether the host has work to do.
     pub fn reduce(&mut self, action: &EnvironmentAction) -> bool {
-        if let EnvironmentAction::Connect(_) = action {
-            self.pairing.status = PairingStatus::Connecting;
+        match action {
+            EnvironmentAction::Connect(_) => self.pairing.status = PairingStatus::Connecting,
+            EnvironmentAction::UseLiveServer(origin) => {
+                self.pairing.server_url = TextEdit::new(origin.clone());
+                self.pairing.token.focused = true;
+                self.pairing.status = PairingStatus::Idle;
+                return false;
+            }
+            EnvironmentAction::FocusPairing => {
+                self.pairing.server_url.focused = true;
+                return false;
+            }
+            _ => {}
         }
         true
     }
@@ -312,6 +341,12 @@ pub enum EnvironmentAction {
     Connect(PairingTarget),
     /// Start this machine's own server.
     StartLocal,
+    /// Forget the saved session; the window goes back to its own server.
+    ForgetSaved,
+    /// Fill the pairing form with this server's origin and move to the token.
+    UseLiveServer(String),
+    /// Move to the pairing form.
+    FocusPairing,
 }
 
 fn connection_pill(environment: &Environment, palette: &Palette) -> El {
@@ -320,6 +355,7 @@ fn connection_pill(environment: &Environment, palette: &Palette) -> El {
         Connection::Live => status_pill(key, "Live", palette.success),
         Connection::Reconnecting => status_pill(key, "Reconnecting", palette.warning),
         Connection::Offline => status_pill(key, "Offline", palette.error),
+        Connection::Idle => status_pill(key, "Not connected", palette.muted),
     }
 }
 
@@ -386,7 +422,14 @@ fn environment_title(environment: &Environment, palette: &Palette) -> El {
                         .font(type_::MONO_SMALL)
                         .color(palette.secondary)
                         .truncate(),
-                ),
+                )
+                .children(environment.saved.then(|| {
+                    text("Saved session · auto-connects on launch")
+                        .key(format!("env/{}/saved", environment.id))
+                        .font(type_::SMALL)
+                        .color(palette.muted)
+                        .truncate()
+                })),
         )
         .child(connection_pill(environment, palette));
     if environment.current {
@@ -437,14 +480,29 @@ fn environment_footer<S: 'static>(
                 palette.muted
             },
         ));
-        actions = actions.child(action_button(
-            &format!("{key}/unlink"),
-            "Unlink",
-            ButtonLook::Ghost,
-            true,
-            bind.send(EnvironmentAction::Unlink(environment.id.clone())),
-            palette,
-        ));
+        actions = actions.child(if environment.saved {
+            action_button(
+                &format!("{key}/forget"),
+                if environment.current {
+                    "Disconnect & use local server"
+                } else {
+                    "Forget"
+                },
+                ButtonLook::Ghost,
+                true,
+                bind.send(EnvironmentAction::ForgetSaved),
+                palette,
+            )
+        } else {
+            action_button(
+                &format!("{key}/unlink"),
+                "Unlink",
+                ButtonLook::Ghost,
+                true,
+                bind.send(EnvironmentAction::Unlink(environment.id.clone())),
+                palette,
+            )
+        });
     }
     let actions = if environment.connection == Connection::Offline {
         actions.child(action_button(
@@ -458,10 +516,10 @@ fn environment_footer<S: 'static>(
     } else {
         actions.child(action_button(
             &format!("{key}/switch"),
-            if environment.current {
-                "Current"
-            } else {
-                "Switch"
+            match (environment.current, environment.connection) {
+                (true, _) => "Current",
+                (false, Connection::Idle) => "Connect",
+                (false, _) => "Switch",
             },
             if environment.current {
                 ButtonLook::Outline
@@ -634,6 +692,149 @@ fn pairing_panel<S: 'static>(
     )
 }
 
+/// The T3 Code server running on this computer, and how to share it: pair once, and the app
+/// reconnects on every launch while the other app keeps running.
+fn live_card<S: 'static>(
+    live: &LiveServer,
+    bind: Bind<S, Onboarding, EnvironmentAction>,
+    palette: &Palette,
+) -> El {
+    let origin = live
+        .origin
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_owned();
+    let address = match &live.version {
+        Some(version) => format!("{origin} · v{version}"),
+        None => origin,
+    };
+    card("env/live".to_owned(), palette)
+        .role("region")
+        .label("T3 Code is running on this computer")
+        .padding(16.0)
+        .gap(12.0)
+        .border(1.0, palette.info.alpha(0.4))
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .center_y()
+                .child(
+                    row()
+                        .size(32.0, 32.0)
+                        .center()
+                        .radius(8.0)
+                        .fill(palette.info.alpha(0.12))
+                        .child(glyph(&LAPTOP, 16.0, palette.info)),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(
+                            text(format!("{} is running on this computer", live.label))
+                                .font(type_::BODY_MEDIUM)
+                                .color(palette.foreground)
+                                .truncate(),
+                        )
+                        .child(
+                            text(address)
+                                .key("env/live/origin")
+                                .font(type_::MONO_SMALL)
+                                .color(palette.secondary)
+                                .truncate(),
+                        ),
+                ),
+        )
+        .child(
+            text(
+                "Share it with this app while T3 Code keeps running: create a pairing link in \
+T3 Code (or run t3 pair), paste it once, and this app reconnects on every launch.",
+            )
+            .font(type_::SMALL)
+            .color(palette.muted)
+            .wrap(),
+        )
+        .child(row().w_full().justify_end().child(action_button(
+            "env/live/use",
+            "Connect to this server",
+            ButtonLook::Primary,
+            true,
+            bind.send(EnvironmentAction::UseLiveServer(live.origin.clone())),
+            palette,
+        )))
+}
+
+/// What to do when the paired server the window is on does not answer: it may just be stopped.
+fn recovery<S: 'static>(
+    model: &Onboarding,
+    bind: Bind<S, Onboarding, EnvironmentAction>,
+    palette: &Palette,
+) -> Option<El> {
+    let lost = model.environments.iter().find(|environment| {
+        !environment.local
+            && environment.current
+            && matches!(
+                environment.connection,
+                Connection::Offline | Connection::Reconnecting
+            )
+    })?;
+    let local = model
+        .environments
+        .iter()
+        .find(|environment| environment.local)?;
+    let (tone, title) = if lost.connection == Connection::Offline {
+        (Tone::Error, format!("{} is not answering", lost.name))
+    } else {
+        (Tone::Warning, format!("Reconnecting to {}…", lost.name))
+    };
+    Some(
+        col()
+            .key("env/recovery")
+            .w_full()
+            .gap(10.0)
+            .child(banner(
+                "env/recovery/banner",
+                tone,
+                &title,
+                "It may be stopped (if it is T3 Code on this computer, open it again). Retry, pair \
+another server, or work on this computer's own server meanwhile.",
+                palette,
+            ))
+            .child(
+                row()
+                    .w_full()
+                    .flex_wrap()
+                    .gap(8.0)
+                    .justify_end()
+                    .child(action_button(
+                        "env/recovery/retry",
+                        "Retry",
+                        ButtonLook::Primary,
+                        true,
+                        bind.send(EnvironmentAction::Reconnect(lost.id.clone())),
+                        palette,
+                    ))
+                    .child(action_button(
+                        "env/recovery/pair",
+                        "Pair another server",
+                        ButtonLook::Outline,
+                        true,
+                        bind.send(EnvironmentAction::FocusPairing),
+                        palette,
+                    ))
+                    .child(action_button(
+                        "env/recovery/local",
+                        "Switch to local server",
+                        ButtonLook::Outline,
+                        true,
+                        bind.send(EnvironmentAction::Switch(local.id.clone())),
+                        palette,
+                    )),
+            ),
+    )
+}
+
 fn welcome<S: 'static>(
     model: &Onboarding,
     bind: Bind<S, Onboarding, EnvironmentAction>,
@@ -704,6 +905,7 @@ fn welcome<S: 'static>(
                         )),
                 ),
         )
+        .children(model.live.as_ref().map(|live| live_card(live, bind, palette)))
         .child(pairing_panel(model, bind, palette))
 }
 
@@ -751,7 +953,8 @@ pub fn render<S: 'static>(
             "Environments",
             Some(model.environments.len()),
             palette,
-        ));
+        ))
+        .children(recovery(model, bind, palette));
     for environment in &model.environments {
         cards = cards.child(environment_card(environment, bind, palette));
     }
@@ -786,6 +989,12 @@ pub fn render<S: 'static>(
                                 .min_w(380.0)
                                 .gap(12.0)
                                 .child(parts::section("Add an environment", None, palette))
+                                .children(
+                                    model
+                                        .live
+                                        .as_ref()
+                                        .map(|live| live_card(live, bind, palette)),
+                                )
                                 .child(pairing_panel(model, bind, palette)),
                         ),
                 ),

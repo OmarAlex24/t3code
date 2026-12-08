@@ -10,8 +10,13 @@ use std::time::Duration;
 use rune::Waker;
 use t3_client_runtime::auth::ServerEndpoint;
 use t3_client_runtime::commands;
-use t3_client_runtime::local_server::{discover_running_server, probe_environment};
-use t3_client_runtime::session::{BootstrapConnector, Session, SessionHandle};
+use t3_client_runtime::local_server::{
+    discover_live_t3_server, discover_running_server, is_live_t3_home, probe_environment,
+};
+use t3_client_runtime::paired_session::{self, PairedSession, SavedPairing};
+use t3_client_runtime::session::{
+    BearerConnector, BootstrapConnector, Connector, Session, SessionHandle,
+};
 use t3_client_runtime::store::{
     ConnectionStatus, NoticeTone, ServerLink, ServerLinkKind, VcsOutcome,
 };
@@ -41,19 +46,69 @@ pub enum Target {
     },
     /// The server already running for a state directory, else one this app starts.
     Auto(AutoStart),
+    /// A server paired with before, reconnected with the bearer saved in `local`'s state
+    /// directory; `local` is the window's own server to fall back to.
+    Paired {
+        /// The saved session.
+        session: PairedSession,
+        /// The window's own server.
+        local: AutoStart,
+    },
 }
 
 impl Target {
     /// The plan a local target follows; `None` for a remote one.
     fn auto(&self) -> Option<AutoStart> {
         match self {
-            Self::Remote { .. } => None,
+            Self::Remote { .. } | Self::Paired { .. } => None,
             Self::Local { binary, t3_home } => Some(AutoStart {
                 plan: Plan::Home(t3_home.clone()),
                 server_bin: Some(binary.clone()),
                 cli_bin: None,
             }),
             Self::Auto(auto) => Some(auto.clone()),
+        }
+    }
+
+    /// The window's own server: the target's local plan, or a paired target's fallback.
+    fn local(&self) -> Option<AutoStart> {
+        match self {
+            Self::Paired { local, .. } => Some(local.clone()),
+            other => other.auto(),
+        }
+    }
+
+    /// The state directory a pairing is remembered in: the app's own one, never a scratch
+    /// (`--isolated`), explicit (`--t3-home`) or `--server` window's.
+    fn paired_home(&self) -> Option<PathBuf> {
+        match self {
+            Self::Auto(AutoStart {
+                plan: Plan::Home(home),
+                ..
+            })
+            | Self::Paired {
+                local:
+                    AutoStart {
+                        plan: Plan::Home(home),
+                        ..
+                    },
+                ..
+            } if !is_live_t3_home(home) => Some(home.clone()),
+            _ => None,
+        }
+    }
+
+    /// The session saved in the app's state directory, when it has one, else this target.
+    fn resume_saved(self) -> Self {
+        match (&self, self.paired_home()) {
+            (Self::Auto(local), Some(home)) => match paired_session::load(&home) {
+                Some(session) => Self::Paired {
+                    session,
+                    local: local.clone(),
+                },
+                None => self,
+            },
+            _ => self,
         }
     }
 }
@@ -72,6 +127,11 @@ impl std::fmt::Debug for Target {
                 .field("t3_home", t3_home)
                 .finish(),
             Self::Auto(auto) => formatter.debug_tuple("Auto").field(auto).finish(),
+            Self::Paired { session, local } => formatter
+                .debug_struct("Paired")
+                .field("session", session)
+                .field("local", local)
+                .finish(),
         }
     }
 }
@@ -152,10 +212,66 @@ fn wake(slot: &WakerSlot) {
 }
 
 /// The servers this window started, kept running while it is connected elsewhere so switching
-/// back is instant, and the plan its own local server follows.
+/// back is instant, the plan its own local server follows, and where a pairing is remembered.
 struct Servers {
     managed: Vec<ManagedServer>,
     local: Option<AutoStart>,
+    paired_home: Option<PathBuf>,
+}
+
+impl Servers {
+    fn saved(&self) -> SavedHome {
+        SavedHome {
+            home: self.paired_home.clone(),
+            local: self.local.clone(),
+        }
+    }
+}
+
+/// Where the window remembers a pairing, and its own server to fall back to.
+#[derive(Clone)]
+struct SavedHome {
+    home: Option<PathBuf>,
+    local: Option<AutoStart>,
+}
+
+impl SavedHome {
+    fn session(&self) -> Option<PairedSession> {
+        paired_session::load(self.home.as_deref()?)
+    }
+
+    /// Shows what is saved on disk now.
+    fn show(&self, store: &StoreHandle) {
+        let saved = self.session().map(|session| SavedPairing::from(&session));
+        store.update(|state| state.set_saved_session(saved));
+    }
+
+    /// The saved paired session, as a target.
+    fn target(&self) -> Option<Target> {
+        Some(Target::Paired {
+            session: self.session()?,
+            local: self.local.clone()?,
+        })
+    }
+
+    /// Forgets the saved paired session.
+    fn forget(&self, store: &StoreHandle) {
+        if let Some(home) = &self.home
+            && let Err(error) = paired_session::clear(home)
+        {
+            tracing::warn!(%error, "could not forget the saved pairing");
+        }
+        store.update(|state| state.set_saved_session(None));
+    }
+}
+
+/// Looks for the live `~/.t3` server in the background (read-only) and records what it found.
+fn discover_live(store: &StoreHandle) {
+    let store = store.clone();
+    tokio::spawn(async move {
+        let live = discover_live_t3_server().await;
+        store.update(|state| state.set_live_t3_server(live));
+    });
 }
 
 /// Serves `target` until the window shuts the bridge down (or drops its link), switching servers
@@ -176,11 +292,14 @@ async fn run_until_shutdown(
             }
         }
     });
+    let mut target = target.resume_saved();
     let mut servers = Servers {
         managed: Vec::new(),
-        local: target.auto(),
+        local: target.local(),
+        paired_home: target.paired_home(),
     };
-    let mut target = target;
+    servers.saved().show(&store);
+    discover_live(&store);
     loop {
         let next = tokio::select! {
             next = run(&target, &store, &mut commands_rx, &mut servers) => next,
@@ -202,24 +321,36 @@ async fn run_until_shutdown(
 async fn connector(
     target: &Target,
     servers: &mut Servers,
-) -> Result<(BootstrapConnector, ServerLink), ClientError> {
+) -> Result<(Connector, ServerLink), ClientError> {
+    let paired = |endpoint: &ServerEndpoint| ServerLink {
+        origin: endpoint.origin().trim_end_matches('/').to_owned(),
+        kind: ServerLinkKind::Paired,
+    };
     let Some(auto) = target.auto() else {
-        let Target::Remote {
-            origin,
-            bootstrap_token,
-        } = target
-        else {
-            return Err(ClientError::Process("no server to connect to".into()));
+        return match (target, &servers.paired_home) {
+            (
+                Target::Remote {
+                    origin,
+                    bootstrap_token,
+                },
+                home,
+            ) => {
+                let endpoint = ServerEndpoint::parse(origin)?;
+                let link = paired(&endpoint);
+                let connector = BootstrapConnector::new(endpoint, bootstrap_token.clone());
+                let connector = match home {
+                    Some(home) => connector.remembering(home.clone()),
+                    None => connector,
+                };
+                Ok((Connector::Bootstrap(connector), link))
+            }
+            (Target::Paired { session, .. }, Some(home)) => {
+                let link = paired(&session.endpoint()?);
+                let connector = BearerConnector::new(home.clone(), session.clone());
+                Ok((Connector::Bearer(connector), link))
+            }
+            _ => Err(ClientError::Process("no server to connect to".into())),
         };
-        let endpoint = ServerEndpoint::parse(origin)?;
-        let link = ServerLink {
-            origin: endpoint.origin().trim_end_matches('/').to_owned(),
-            kind: ServerLinkKind::Paired,
-        };
-        return Ok((
-            BootstrapConnector::new(endpoint, bootstrap_token.clone()),
-            link,
-        ));
     };
     servers.managed.retain_mut(|server| !server.has_exited());
     let started = match servers
@@ -234,7 +365,10 @@ async fn connector(
         servers.managed.push(managed);
     }
     Ok((
-        BootstrapConnector::new(started.endpoint, started.bootstrap_token),
+        Connector::Bootstrap(BootstrapConnector::new(
+            started.endpoint,
+            started.bootstrap_token,
+        )),
         started.link,
     ))
 }
@@ -263,6 +397,18 @@ async fn run(
                         }
                     }
                     UiCommand::ConnectLocal => return Some(local_target(servers)),
+                    UiCommand::DisconnectPaired => {
+                        servers.saved().forget(store);
+                        if target.auto().is_none() {
+                            return Some(local_target(servers));
+                        }
+                    }
+                    UiCommand::ConnectSaved => {
+                        if let Some(saved) = servers.saved().target() {
+                            return Some(saved);
+                        }
+                    }
+                    UiCommand::DiscoverLive => discover_live(store),
                     command => refuse_offline(store, &command),
                 }
             }
@@ -270,15 +416,16 @@ async fn run(
     };
     let local = target.auto();
     store.update(|state| state.set_server_link(link.clone()));
+    let saved = servers.saved();
     let session = Session::new();
     let handle = session.handle();
     let switch = tokio::select! {
         () = session.run(store, || connector.connect()) => return None,
-        next = serve(&handle, store, commands_rx, local.is_some()) => next?,
+        next = serve(&handle, store, commands_rx, &saved, local.is_some()) => next?,
         () = watch_local(store, servers, local.as_ref(), &link) => Switch::Restart,
     };
     match switch {
-        Switch::To(next) => Some(next),
+        Switch::To(next) => Some(*next),
         Switch::Local => Some(local_target(servers)),
         Switch::Restart => Some(target.clone()),
     }
@@ -425,7 +572,7 @@ fn refuse_offline(store: &StoreHandle, command: &UiCommand) {
 /// Where the window asked to go next.
 enum Switch {
     /// Another server.
-    To(Target),
+    To(Box<Target>),
     /// The window's own local server.
     Local,
     /// The same local server, found (or started) again.
@@ -458,6 +605,7 @@ async fn serve(
     handle: &SessionHandle,
     store: &StoreHandle,
     commands_rx: &mut mpsc::UnboundedReceiver<UiCommand>,
+    saved: &SavedHome,
     local: bool,
 ) -> Option<Switch> {
     let mut clients = handle.subscribe();
@@ -471,10 +619,22 @@ async fn serve(
                 match command? {
                     UiCommand::Connect(next) => {
                         if let Some(next) = preflight(store, next).await {
-                            return Some(Switch::To(next));
+                            return Some(Switch::To(Box::new(next)));
                         }
                     }
                     UiCommand::ConnectLocal => return Some(Switch::Local),
+                    UiCommand::DisconnectPaired => {
+                        saved.forget(store);
+                        if !local {
+                            return Some(Switch::Local);
+                        }
+                    }
+                    UiCommand::ConnectSaved => {
+                        if let Some(saved) = saved.target() {
+                            return Some(Switch::To(Box::new(saved)));
+                        }
+                    }
+                    UiCommand::DiscoverLive => discover_live(store),
                     UiCommand::Reconnect if local => return Some(Switch::Restart),
                     command => command_step(handle, store, &mut open, &writes, command).await,
                 }
@@ -488,6 +648,8 @@ async fn serve(
                 }
                 open.loaded_sequence = None;
                 if let Some(client) = handle.client() {
+                    // A pairing saves its session as it connects; a followed server moved it.
+                    saved.show(store);
                     refresh_open(&client, store, &mut open).await;
                     if let Some((thread_id, cwd)) = open.drawer.clone()
                         && let Some(observer) =

@@ -67,6 +67,12 @@ pub enum ClientError {
     /// A local server exited because another server already owns its state directory.
     #[error("another T3 server already owns {0}")]
     StateDirOwned(String),
+    /// The paired server refused the saved bearer and no credential is left to exchange; only
+    /// the user can pair again, so retrying is pointless.
+    #[error(
+        "Saved pairing session expired or was revoked. Pair again or switch to your local server."
+    )]
+    SessionRevoked,
 }
 
 impl ClientError {

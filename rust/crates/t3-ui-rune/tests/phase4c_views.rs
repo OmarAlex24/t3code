@@ -19,8 +19,8 @@ use t3_ui_rune::view::mcp_panel::{
     self as mcp, Health, McpAction, McpPanel, McpServer, McpTool, Transport,
 };
 use t3_ui_rune::view::onboarding::{
-    self as env, Access, Connection, Environment, EnvironmentAction, Onboarding, PairingError,
-    PairingStatus, PairingTarget,
+    self as env, Access, Connection, Environment, EnvironmentAction, LiveServer, Onboarding,
+    PairingError, PairingStatus, PairingTarget,
 };
 use t3_ui_rune::view::parts::Bind;
 
@@ -36,17 +36,19 @@ enum Scene {
     McpEmpty,
     Keys,
     Environments,
+    SavedOffline,
     Welcome,
 }
 
 impl Scene {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Git,
         Self::GitEmpty,
         Self::Mcp,
         Self::McpEmpty,
         Self::Keys,
         Self::Environments,
+        Self::SavedOffline,
         Self::Welcome,
     ];
 
@@ -58,6 +60,7 @@ impl Scene {
             Self::McpEmpty => "mcp-empty",
             Self::Keys => "keybindings",
             Self::Environments => "environments",
+            Self::SavedOffline => "environments-saved-offline",
             Self::Welcome => "welcome",
         }
     }
@@ -115,6 +118,18 @@ impl Scene {
                 "pair/access",
                 "pair/error",
                 "pair/connect",
+            ],
+            Self::SavedOffline => &[
+                "env/recovery/banner",
+                "env/recovery/retry",
+                "env/recovery/pair",
+                "env/recovery/local",
+                "env/remote/saved",
+                "env/remote/forget",
+                "env/live",
+                "env/live/origin",
+                "env/live/use",
+                "pair",
             ],
             Self::Welcome => &["env/welcome", "env/start-local", "pair", "pair/connect"],
         }
@@ -199,7 +214,7 @@ fn view(host: &Host, cx: &mut Cx<Host>) -> El {
                 dispatch: keys_dispatch,
             },
         ),
-        Scene::Environments | Scene::Welcome => env::render(
+        Scene::Environments | Scene::SavedOffline | Scene::Welcome => env::render(
             &host.env,
             &palette,
             Bind {
@@ -450,6 +465,7 @@ fn environment(
         active_threads: counts.1,
         access,
         current,
+        saved: false,
     }
 }
 
@@ -512,6 +528,45 @@ fn env_fixture() -> Onboarding {
     model
 }
 
+/// The app relaunched onto a saved paired server that is not answering (T3 Code Nightly is
+/// closed), while a T3 Code server is running on this computer.
+fn saved_offline_fixture() -> Onboarding {
+    let mut remote = environment(
+        "remote",
+        "Nightly",
+        "127.0.0.1:3773",
+        false,
+        Connection::Offline,
+        None,
+        (0, 0),
+        Access::Full,
+        true,
+    );
+    remote.saved = true;
+    Onboarding {
+        environments: vec![
+            environment(
+                "local",
+                "This computer",
+                "Starts on demand",
+                true,
+                Connection::Offline,
+                None,
+                (0, 0),
+                Access::Full,
+                false,
+            ),
+            remote,
+        ],
+        live: Some(LiveServer {
+            label: "T3 Code (Stable)".to_owned(),
+            origin: "http://127.0.0.1:3780".to_owned(),
+            version: Some("0.0.27".to_owned()),
+        }),
+        ..Onboarding::default()
+    }
+}
+
 fn host(scene: Scene) -> Host {
     let mut host = Host {
         scene,
@@ -525,6 +580,7 @@ fn host(scene: Scene) -> Host {
         Scene::GitEmpty => host.git = GitPanel::default(),
         Scene::McpEmpty => host.mcp = McpPanel::default(),
         Scene::Welcome => host.env = Onboarding::default(),
+        Scene::SavedOffline => host.env = saved_offline_fixture(),
         _ => {}
     }
     host
@@ -1103,6 +1159,34 @@ fn environment_cards_switch_unlink_reconnect_and_connect() {
     assert!(runtime.presented("pair/error").is_none());
     click(&mut runtime, "pair/connect");
     assert!(sent(&mut runtime).is_empty(), "one connection at a time");
+}
+
+/// A saved session that does not answer offers every way out, and the live server's card fills
+/// the pairing form and moves to the token.
+#[test]
+fn an_offline_saved_session_offers_recovery_and_the_live_server_fills_the_form() {
+    let mut runtime = runtime(Scene::SavedOffline, true);
+    click(&mut runtime, "env/recovery/retry");
+    click(&mut runtime, "env/recovery/local");
+    click(&mut runtime, "env/remote/forget");
+    assert_eq!(
+        sent(&mut runtime),
+        [
+            Sent::Env(EnvironmentAction::Reconnect("remote".to_owned())),
+            Sent::Env(EnvironmentAction::Switch("local".to_owned())),
+            Sent::Env(EnvironmentAction::ForgetSaved),
+        ]
+    );
+    click(&mut runtime, "env/recovery/pair");
+    assert!(runtime.state.env.pairing.server_url.focused);
+    click(&mut runtime, "env/live/use");
+    assert!(
+        sent(&mut runtime).is_empty(),
+        "the form handles both itself"
+    );
+    let pairing = &runtime.state.env.pairing;
+    assert_eq!(pairing.server_url.text, "http://127.0.0.1:3780");
+    assert!(pairing.token.focused, "the token is next");
 }
 
 #[test]

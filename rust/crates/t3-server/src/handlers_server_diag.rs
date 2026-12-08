@@ -64,6 +64,7 @@ const MIN_BUCKET_MS: i64 = 1_000;
 const DAY_MS: u64 = 86_400_000;
 
 /// The Linux clock tick rate for `/proc` start times, the kernel's USER_HZ.
+#[cfg(target_os = "linux")]
 const PROC_CLOCK_TICKS_PER_SECOND: u64 = 100;
 
 /// The RPC tags whose success is a stream; a subscription span is not latency.
@@ -1572,6 +1573,7 @@ fn invalid_endpoint_failure() -> RpcFailure {
 }
 
 /// One parsed `/proc` stat row.
+#[cfg(any(target_os = "linux", test))]
 #[derive(Debug, Clone)]
 struct ProcStat {
     /// The parent process id.
@@ -1593,6 +1595,7 @@ fn parse_proc_stat(pid: u64) -> Option<ProcStat> {
 
 /// One `/proc/<pid>/stat` line: `pid (comm) state ppid ...`, where `comm` may hold spaces and
 /// parentheses, so it spans the first `(` to the last `)`.
+#[cfg(any(target_os = "linux", test))]
 fn parse_proc_stat_text(text: &str) -> Option<ProcStat> {
     let open = text.find('(')?;
     let close = text.rfind(')')?;
