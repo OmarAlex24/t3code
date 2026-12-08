@@ -77,6 +77,10 @@ struct ItemState {
 struct PendingApproval {
     /// The `runtime-request.updated` payload as emitted.
     payload: Value,
+    /// The request's `node.updated` payload as emitted.
+    node: Value,
+    /// The approval's `turn-item.updated` payload as emitted.
+    item: Value,
 }
 
 /// The payload inputs of one `turn-item.updated` event.
@@ -270,11 +274,8 @@ impl TurnProjector {
                 let _ = stop_reason;
                 self.turn_completed()
             }
-            ProviderRuntimeEvent::TurnInterrupted => self.turn_ended("interrupted"),
-            ProviderRuntimeEvent::TurnFailed { message } => {
-                let _ = message;
-                self.turn_ended("failed")
-            }
+            ProviderRuntimeEvent::TurnInterrupted => self.turn_ended("interrupted", None),
+            ProviderRuntimeEvent::TurnFailed { message } => self.turn_failed(message),
         }
     }
 
@@ -346,6 +347,16 @@ impl TurnProjector {
             .and_then(|provider_thread| provider_thread.get("id"))
             .cloned()
             .unwrap_or(Value::Null)
+    }
+
+    /// The provider session id the projector stamps on `provider-thread.updated`, once built.
+    #[must_use]
+    pub fn provider_session_id(&self) -> Option<String> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.get("id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
     }
 
     fn root_node_id(&self) -> Value {
@@ -883,6 +894,8 @@ impl TurnProjector {
             request_id.to_owned(),
             PendingApproval {
                 payload: request.clone(),
+                node: node.clone(),
+                item: item.clone(),
             },
         );
         vec![
@@ -905,12 +918,28 @@ impl TurnProjector {
         let Some(approval) = self.pending_approvals.remove(request_id) else {
             return Vec::new();
         };
+        let now = self.now();
         let mut cancelled = approval.payload;
         if let Some(map) = cancelled.as_object_mut() {
             map.insert("status".into(), Value::from("cancelled"));
-            map.insert("resolvedAt".into(), Value::from(self.now()));
+            map.insert("resolvedAt".into(), Value::from(now.clone()));
         }
-        vec![self.envelope(Envelope::Turn, "runtime-request.updated", cancelled)]
+        let mut node = approval.node;
+        if let Some(map) = node.as_object_mut() {
+            map.insert("status".into(), Value::from("cancelled"));
+            map.insert("completedAt".into(), Value::from(now.clone()));
+        }
+        let mut item = approval.item;
+        if let Some(map) = item.as_object_mut() {
+            map.insert("status".into(), Value::from("cancelled"));
+            map.insert("completedAt".into(), Value::from(now.clone()));
+            map.insert("updatedAt".into(), Value::from(now));
+        }
+        vec![
+            self.envelope(Envelope::Turn, "runtime-request.updated", cancelled),
+            self.envelope(Envelope::Turn, "node.updated", node),
+            self.envelope(Envelope::Turn, "turn-item.updated", item),
+        ]
     }
 
     /// The completed assistant item commits its reasoning node/turn-item pair, its assistant
@@ -1298,10 +1327,17 @@ impl TurnProjector {
         events
     }
 
+    /// Ends a turn that failed: like [`TurnProjector::turn_ended`], but the signal item is the
+    /// TS `makeProviderFailureTurnItem` shape (`type: "error"`, the real error text) instead of
+    /// the interrupt's "Stopped by user".
+    fn turn_failed(&mut self, message: &str) -> Vec<Value> {
+        self.turn_ended("failed", Some(message))
+    }
+
     /// Ends a turn that stopped or failed, mirroring the `turn_interrupt/acpRegistry` golden
     /// sequence: the provider turn, the provider thread, the run attempt, the interrupt-result
     /// signal item, the run, the root node and the idle provider thread.
-    fn turn_ended(&mut self, status: &str) -> Vec<Value> {
+    fn turn_ended(&mut self, status: &str, failure: Option<&str>) -> Vec<Value> {
         if self.terminal {
             return Vec::new();
         }
@@ -1345,36 +1381,8 @@ impl TurnProjector {
                 self.attempt_payload(status, Some(&now)),
             ));
         }
-        self.item_order += 1;
-        let signal_item_id = join_id(
-            "turn-item",
-            &["run", &self.request.run_id, "signal", "interrupt-result"],
-        );
-        let signal_request_item_id = join_id(
-            "turn-item",
-            &["run", &self.request.run_id, "signal", "interrupt-request"],
-        );
-        let mut signal = Map::new();
-        signal.insert("id".into(), Value::from(signal_item_id));
-        signal.insert(
-            "threadId".into(),
-            Value::from(self.request.thread_id.clone()),
-        );
-        signal.insert("runId".into(), Value::from(self.request.run_id.clone()));
-        signal.insert("nodeId".into(), self.root_node_id());
-        signal.insert("providerThreadId".into(), self.provider_thread_id());
-        signal.insert("providerTurnId".into(), Value::Null);
-        signal.insert("nativeItemRef".into(), Value::Null);
-        signal.insert("parentItemId".into(), Value::from(signal_request_item_id));
-        signal.insert("ordinal".into(), Value::from(self.item_order));
-        signal.insert("status".into(), Value::from(status.to_owned()));
-        signal.insert("title".into(), Value::from("Interrupted"));
-        signal.insert("startedAt".into(), Value::from(now.clone()));
-        signal.insert("completedAt".into(), Value::from(now.clone()));
-        signal.insert("updatedAt".into(), Value::from(now.clone()));
-        signal.insert("type".into(), Value::from("run_interrupt_result"));
-        signal.insert("message".into(), Value::from("Stopped by user"));
-        events.push(self.envelope(Envelope::Run, "turn-item.updated", Value::Object(signal)));
+        let signal_item = self.turn_end_signal_item(status, &now, failure);
+        events.push(self.envelope(Envelope::Run, "turn-item.updated", signal_item));
         if let Some(run) = self.run.clone() {
             let mut run = run;
             run.insert("status".into(), Value::from(status.to_owned()));
@@ -1398,6 +1406,76 @@ impl TurnProjector {
             ));
         }
         events
+    }
+
+    /// Builds the terminal turn item: the interrupt's "Interrupted" signal or the provider
+    /// failure item carrying `failure`.
+    fn turn_end_signal_item(&mut self, status: &str, now: &str, failure: Option<&str>) -> Value {
+        self.item_order += 1;
+        let signal_item_id = join_id(
+            "turn-item",
+            &["run", &self.request.run_id, "signal", "interrupt-result"],
+        );
+        let signal_request_item_id = join_id(
+            "turn-item",
+            &["run", &self.request.run_id, "signal", "interrupt-request"],
+        );
+        match failure {
+            None => {
+                let mut signal = Map::new();
+                signal.insert("id".into(), Value::from(signal_item_id));
+                signal.insert(
+                    "threadId".into(),
+                    Value::from(self.request.thread_id.clone()),
+                );
+                signal.insert("runId".into(), Value::from(self.request.run_id.clone()));
+                signal.insert("nodeId".into(), self.root_node_id());
+                signal.insert("providerThreadId".into(), self.provider_thread_id());
+                signal.insert("providerTurnId".into(), Value::Null);
+                signal.insert("nativeItemRef".into(), Value::Null);
+                signal.insert("parentItemId".into(), Value::from(signal_request_item_id));
+                signal.insert("ordinal".into(), Value::from(self.item_order));
+                signal.insert("status".into(), Value::from(status.to_owned()));
+                signal.insert("title".into(), Value::from("Interrupted"));
+                signal.insert("startedAt".into(), Value::from(now));
+                signal.insert("completedAt".into(), Value::from(now));
+                signal.insert("updatedAt".into(), Value::from(now));
+                signal.insert("type".into(), Value::from("run_interrupt_result"));
+                signal.insert("message".into(), Value::from("Stopped by user"));
+                Value::Object(signal)
+            }
+            Some(message) => {
+                let native_id = format!(
+                    "terminal-failure:{}",
+                    self.turn_id_str().unwrap_or_default()
+                );
+                let (_, item_id, _) = self.item_ids(&native_id);
+                let mut signal = Map::new();
+                signal.insert("id".into(), Value::from(item_id));
+                signal.insert(
+                    "threadId".into(),
+                    Value::from(self.request.thread_id.clone()),
+                );
+                signal.insert("runId".into(), Value::from(self.request.run_id.clone()));
+                signal.insert("nodeId".into(), self.root_node_id());
+                signal.insert("providerThreadId".into(), self.provider_thread_id());
+                signal.insert("providerTurnId".into(), Value::Null);
+                signal.insert("nativeItemRef".into(), Value::Null);
+                signal.insert("parentItemId".into(), Value::Null);
+                signal.insert("ordinal".into(), Value::from(self.item_order));
+                signal.insert("status".into(), Value::from("failed"));
+                signal.insert("title".into(), Value::from("Provider error"));
+                signal.insert("startedAt".into(), Value::from(now));
+                signal.insert("completedAt".into(), Value::from(now));
+                signal.insert("updatedAt".into(), Value::from(now));
+                signal.insert("type".into(), Value::from("error"));
+                signal.insert(
+                    "failure".into(),
+                    json!({ "class": "unknown", "message": message, "code": null, "retryable": null }),
+                );
+                Value::Object(signal)
+            }
+        }
     }
 }
 
@@ -1576,7 +1654,12 @@ fn build_token_usage(usage: &Value, now: &str) -> Option<Value> {
     }
     if let Some(cached) = pick_counter(
         usage,
-        &["cachedInputTokens", "cachedReadTokens", "cachedTokens"],
+        &[
+            "cachedInputTokens",
+            "cacheRead",
+            "cachedReadTokens",
+            "cachedTokens",
+        ],
     ) {
         map.insert("cachedInputTokens".into(), json!(cached));
     }

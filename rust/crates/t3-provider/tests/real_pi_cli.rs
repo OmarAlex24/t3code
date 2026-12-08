@@ -1,6 +1,7 @@
 //! The real `pi` CLI: every case here runs the installed binary instead of a mock, so each one is
-//! gated on `T3_REAL_PI_CLI=1` and on `pi` being on `PATH`. Everything else stays skipped, since
-//! a machine without `pi` must still be able to run the suite.
+//! `#[ignore]`d and must be opted into with `--ignored` (with `T3_REAL_PI_CLI=1` documented as the
+//! switch and `pi` on `PATH`). The default run skips them, since a machine without `pi` must still
+//! be able to run the suite.
 
 // reason: tests may panic on an unexpected fixture shape or a transport failure.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -14,17 +15,10 @@ use t3_provider::traits::ProviderDriver;
 use t3_provider::traits::ProviderRuntimeEvent;
 use t3_provider::traits::ProviderTurnRequest;
 
-/// The environment switch that turns these cases on.
-const GATE: &str = "T3_REAL_PI_CLI";
 /// How long the installed CLI may take to report its version.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a real turn may take: a model has to answer.
 const TURN_TIMEOUT: Duration = Duration::from_secs(180);
-
-/// Whether this run asked for the real CLI, TS `providerMaintenanceRunner`'s `pi` probe.
-fn gated() -> bool {
-    std::env::var(GATE).is_ok_and(|value| value == "1" || value == "true")
-}
 
 /// Whether `pi --version` succeeds within [`VERSION_TIMEOUT`].
 fn pi_available() -> bool {
@@ -34,13 +28,9 @@ fn pi_available() -> bool {
     output.status.success()
 }
 
-/// Runs `body` when the gate is open and `pi` is installed, and skips the case otherwise.
+/// Skips the case when `pi` is not installed, so `--ignored` stays usable anywhere.
 macro_rules! require_real_pi {
     () => {
-        if !gated() {
-            eprintln!("skipping: {GATE} is not set to 1");
-            return;
-        }
         if !pi_available() {
             eprintln!("skipping: pi is not on PATH");
             return;
@@ -50,6 +40,7 @@ macro_rules! require_real_pi {
 
 /// The installed CLI's version, `pi --version`.
 #[tokio::test]
+#[ignore = "requires T3_REAL_PI_CLI=1 and installed pi binary"]
 async fn the_installed_pi_cli_reports_its_version() {
     require_real_pi!();
     let probe = tokio::time::timeout(
@@ -124,6 +115,7 @@ async fn collect(
 /// The real CLI drives a whole turn: a session is announced, the reply streams and the turn
 /// completes.
 #[tokio::test]
+#[ignore = "requires T3_REAL_PI_CLI=1 and installed pi binary"]
 async fn the_installed_pi_cli_answers_a_turn() {
     require_real_pi!();
     let approvals = ApprovalBroker::new();

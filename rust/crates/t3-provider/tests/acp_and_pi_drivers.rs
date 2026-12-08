@@ -397,7 +397,7 @@ async fn acp_permission_accept_selects_the_allow_once_option() {
             break request_id;
         }
     };
-    assert!(approvals.resolve(&request_id, ApprovalDecision::Accept));
+    assert!(approvals.resolve("thread-1", &request_id, ApprovalDecision::Accept));
 
     let events = collect_until_terminal(&mut events, handle).await;
 
@@ -457,7 +457,7 @@ async fn acp_permission_decline_selects_the_reject_option() {
             break request_id;
         }
     };
-    assert!(approvals.resolve(&request_id, ApprovalDecision::Decline));
+    assert!(approvals.resolve("thread-1", &request_id, ApprovalDecision::Decline));
 
     let events = collect_until_terminal(&mut events, handle).await;
 
@@ -785,6 +785,37 @@ async fn pi_happy_path_maps_deltas_tools_and_usage() {
     );
 }
 
+/// Every run gets its own native turn id: `"<session>:turn:<run id>"`, never a shared constant.
+#[tokio::test]
+async fn pi_every_run_names_its_own_native_turn_id() {
+    require_node!();
+    make_executable(mock().as_path());
+    for run_id in ["run-42", "run-43"] {
+        let trace = trace_file();
+        let approvals = ApprovalBroker::new();
+        let driver = PiDriver::new(pi_config(trace.path(), "pi-happy"), approvals);
+        let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let (_interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+        let mut turn_request = request("hello", None);
+        run_id.clone_into(&mut turn_request.run_id);
+        let handle =
+            tokio::spawn(
+                async move { driver.run_turn(turn_request, events_tx, interrupt_rx).await },
+            );
+        let events = collect_until_terminal(&mut events, handle).await;
+        let expected = format!("pi-session-1:turn:{run_id}");
+        let reported = events.iter().find_map(|event| match event {
+            ProviderRuntimeEvent::TurnStarted { native_turn_id } => Some(native_turn_id.clone()),
+            _ => None,
+        });
+        assert_eq!(
+            reported.as_deref(),
+            Some(expected.as_str()),
+            "case {run_id}: the turn names its own native turn id"
+        );
+    }
+}
+
 #[tokio::test]
 async fn pi_ui_request_confirm_accepts_and_completes() {
     require_node!();
@@ -813,7 +844,7 @@ async fn pi_ui_request_confirm_accepts_and_completes() {
             break request_id;
         }
     };
-    assert!(approvals.resolve(&request_id, ApprovalDecision::Accept));
+    assert!(approvals.resolve("thread-1", &request_id, ApprovalDecision::Accept));
 
     let events = collect_until_terminal(&mut events, handle).await;
 
@@ -1128,7 +1159,7 @@ async fn pi_dropping_the_interrupt_sender_does_not_cancel_the_turn() {
     drop(interrupt_tx);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
-        approvals.resolve(&request_id, ApprovalDecision::Accept),
+        approvals.resolve("thread-1", &request_id, ApprovalDecision::Accept),
         "the pending approval is still answerable after the sender is dropped"
     );
 
@@ -1152,6 +1183,221 @@ async fn pi_dropping_the_interrupt_sender_does_not_cancel_the_turn() {
         "a dropped sender is not a cancel: {events:?}"
     );
     assert_eq!(assistant_text(&events), "allowed");
+}
+
+type TurnHandle = tokio::task::JoinHandle<Result<(), t3_provider::traits::ProviderError>>;
+
+/// Spawns one ACP turn that opens a permission request, so two turns can overlap.
+fn spawn_acp_permission_turn(
+    approvals: &ApprovalBroker,
+    trace: &Path,
+    thread_id: &str,
+    run_id: &str,
+) -> (
+    TurnHandle,
+    tokio::sync::mpsc::UnboundedReceiver<ProviderRuntimeEvent>,
+    tokio::sync::watch::Sender<bool>,
+) {
+    let mut request = request("delete everything", None);
+    thread_id.clone_into(&mut request.thread_id);
+    run_id.clone_into(&mut request.run_id);
+    let driver = AcpDriver::new(acp_config(trace, "acp-permission"), approvals.clone());
+    let (events_tx, events) = tokio::sync::mpsc::unbounded_channel();
+    let (interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+    let handle =
+        tokio::spawn(async move { driver.run_turn(request, events_tx, interrupt_rx).await });
+    (handle, events, interrupt_tx)
+}
+
+/// The mock asks for the fixed permission id `perm-1` on every turn: two threads may hold it at
+/// the same time, and answering one turn must not settle the other's request.
+#[tokio::test]
+async fn acp_two_threads_pending_the_same_permission_id_do_not_collide() {
+    require_node!();
+    let approvals = ApprovalBroker::new();
+    let trace_a = trace_file();
+    let trace_b = trace_file();
+    let (handle_a, mut events_a, _interrupt_a) =
+        spawn_acp_permission_turn(&approvals, trace_a.path(), "thread-1", "run-a");
+    let (handle_b, mut events_b, interrupt_b) =
+        spawn_acp_permission_turn(&approvals, trace_b.path(), "thread-2", "run-b");
+
+    let request_id = loop {
+        if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } =
+            recv_event(&mut events_a).await
+        {
+            break request_id;
+        }
+    };
+    let other_id = loop {
+        if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } =
+            recv_event(&mut events_b).await
+        {
+            break request_id;
+        }
+    };
+    assert_eq!(
+        request_id, other_id,
+        "the mock reuses its permission id across turns"
+    );
+    assert_eq!(
+        approvals.pending_ids(),
+        vec![
+            format!("thread-1/{request_id}"),
+            format!("thread-2/{other_id}"),
+        ],
+        "both threads hold the request at once"
+    );
+
+    assert!(
+        approvals.resolve("thread-1", &request_id, ApprovalDecision::Accept),
+        "thread-1's request is the one that resolves"
+    );
+    let events_a = collect_until_terminal(&mut events_a, handle_a).await;
+    assert_eq!(
+        assistant_text(&events_a),
+        "allowed",
+        "the answered turn completes: {events_a:?}"
+    );
+
+    // The other thread keeps waiting, and only its own interrupt clears it.
+    assert_eq!(
+        approvals.pending_ids(),
+        vec![format!("thread-2/{other_id}")],
+        "thread-2 still waits for its answer"
+    );
+    interrupt_b.send(true).expect("the watch receiver is alive");
+    let events_b = collect_until_terminal(&mut events_b, handle_b).await;
+    assert!(
+        find(&events_b, |event| matches!(
+            event,
+            ProviderRuntimeEvent::TurnInterrupted
+        ))
+        .is_some(),
+        "the interrupted turn reports the interrupt: {events_b:?}"
+    );
+    assert!(
+        approvals.pending_ids().is_empty(),
+        "the interrupt cancels the pending permission: {:?}",
+        approvals.pending_ids()
+    );
+}
+
+/// The same collision on the `pi` driver: `ui-1` is the mock's fixed request id, so two threads
+/// overlap on it and each turn owns its own copy.
+#[tokio::test]
+async fn pi_two_threads_pending_the_same_ui_request_id_do_not_collide() {
+    require_node!();
+    make_executable(mock().as_path());
+    let approvals = ApprovalBroker::new();
+    let trace_a = trace_file();
+    let trace_b = trace_file();
+    let spawn = |trace: &Path, thread_id: &str, run_id: &str| {
+        let mut request = request("run bash", None);
+        request.thread_id = thread_id.to_owned();
+        request.run_id = run_id.to_owned();
+        let driver = PiDriver::new(pi_config(trace, "pi-approval"), approvals.clone());
+        let (events_tx, events) = tokio::sync::mpsc::unbounded_channel();
+        let (interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+        let handle =
+            tokio::spawn(async move { driver.run_turn(request, events_tx, interrupt_rx).await });
+        (handle, events, interrupt_tx)
+    };
+    let (handle_a, mut events_a, _interrupt_a) = spawn(trace_a.path(), "thread-1", "run-a");
+    let (handle_b, mut events_b, _interrupt_b) = spawn(trace_b.path(), "thread-2", "run-b");
+
+    let request_id = loop {
+        if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } =
+            recv_event(&mut events_a).await
+        {
+            break request_id;
+        }
+    };
+    let other_id = loop {
+        if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } =
+            recv_event(&mut events_b).await
+        {
+            break request_id;
+        }
+    };
+    assert_eq!(
+        request_id, other_id,
+        "the mock reuses its UI request id across turns"
+    );
+    assert_eq!(
+        approvals.pending_ids(),
+        vec![
+            format!("thread-1/{request_id}"),
+            format!("thread-2/{other_id}"),
+        ],
+        "both threads hold the request at once"
+    );
+
+    assert!(
+        approvals.resolve("thread-2", &other_id, ApprovalDecision::Decline),
+        "thread-2's request is the one that resolves"
+    );
+    let events_b = collect_until_terminal(&mut events_b, handle_b).await;
+    assert!(
+        find(&events_b, |event| {
+            matches!(event, ProviderRuntimeEvent::ApprovalResolved { decision, .. }
+            if *decision == ApprovalDecision::Decline)
+        })
+        .is_some(),
+        "the declined request resolves for its own thread: {events_b:?}"
+    );
+
+    assert!(
+        approvals.resolve("thread-1", &request_id, ApprovalDecision::Accept),
+        "thread-1 keeps its own pending request"
+    );
+    let events_a = collect_until_terminal(&mut events_a, handle_a).await;
+    assert_eq!(
+        assistant_text(&events_a),
+        "allowed",
+        "the answered turn completes: {events_a:?}"
+    );
+    assert!(
+        approvals.pending_ids().is_empty(),
+        "nothing stays pending: {:?}",
+        approvals.pending_ids()
+    );
+}
+
+#[tokio::test]
+async fn pi_overlapping_ui_requests_are_each_answered_in_any_order() {
+    require_node!();
+    make_executable(mock().as_path());
+    let approvals = ApprovalBroker::new();
+    let trace = trace_file();
+    let driver = PiDriver::new(
+        pi_config(trace.path(), "pi-approval-twice"),
+        approvals.clone(),
+    );
+    let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (_interrupt_tx, interrupt_rx) = tokio::sync::watch::channel(false);
+    let request = request("run bash", None);
+    let thread_id = request.thread_id.clone();
+    let handle =
+        tokio::spawn(async move { driver.run_turn(request, events_tx, interrupt_rx).await });
+    let mut requested = Vec::new();
+    while requested.len() < 2 {
+        if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } =
+            recv_event(&mut events).await
+        {
+            requested.push(request_id);
+        }
+    }
+    // The second request is answered first: the first must not be orphaned or starve it.
+    assert!(approvals.resolve(&thread_id, &requested[1], ApprovalDecision::Accept));
+    assert!(approvals.resolve(&thread_id, &requested[0], ApprovalDecision::Accept));
+    let events = collect_until_terminal(&mut events, handle).await;
+    assert_eq!(
+        assistant_text(&events),
+        "ui-2,ui-1",
+        "both requests are answered, in the order the user answered them: {events:?}"
+    );
+    assert!(approvals.pending_ids().is_empty(), "nothing stays pending");
 }
 
 #[tokio::test]
@@ -1181,7 +1427,7 @@ async fn acp_dropping_the_interrupt_sender_does_not_cancel_the_turn() {
     drop(interrupt_tx);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
-        approvals.resolve(&request_id, ApprovalDecision::Accept),
+        approvals.resolve("thread-1", &request_id, ApprovalDecision::Accept),
         "the pending permission is still answerable after the sender is dropped"
     );
 

@@ -2,7 +2,7 @@
 //! `extension_ui_response`) over [`crate::drivers::NdjsonProcess`], mapped onto T3 runtime
 //! events.
 
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -76,6 +76,7 @@ impl PiDriverConfig {
 }
 
 /// An `extension_ui_request` the user must answer.
+#[derive(Clone)]
 struct UiRequest {
     /// The broker key the decision arrives under.
     request_id: String,
@@ -83,11 +84,10 @@ struct UiRequest {
     rpc_id: String,
     /// The `method` the request used.
     method: String,
-    /// The user's decision once the bridge task received it.
-    decision: Arc<std::sync::Mutex<Option<ApprovalDecision>>>,
-    /// Wakes the turn loop when `decision` lands.
-    notify: Arc<tokio::sync::Notify>,
 }
+
+/// A broker answer for one UI request: its request id and the decision (`None` once forgotten).
+type UiDecision = (String, Option<ApprovalDecision>);
 
 /// The mutable per-turn protocol state.
 struct TurnState {
@@ -105,12 +105,14 @@ struct TurnState {
     segment: u32,
     /// The last assistant `message_end` stop reason.
     stop_reason: Option<String>,
-    /// The interactive UI request awaiting its decision.
-    ui_request: Option<UiRequest>,
+    /// The UI requests awaiting their decisions, keyed by request id.
+    ui_requests: HashMap<String, UiRequest>,
+    /// Where each request's broker task delivers its answer, so no answer is ever missed.
+    decisions: mpsc::UnboundedSender<UiDecision>,
 }
 
 impl TurnState {
-    fn new() -> Self {
+    fn new(decisions: mpsc::UnboundedSender<UiDecision>) -> Self {
         Self {
             next_request_id: 1,
             aborted: false,
@@ -119,7 +121,8 @@ impl TurnState {
             reasoning_item: None,
             segment: 0,
             stop_reason: None,
-            ui_request: None,
+            ui_requests: HashMap::new(),
+            decisions,
         }
     }
 
@@ -279,7 +282,8 @@ impl PiDriver {
         process
             .send(&json!({ "type": "get_state", "id": get_state_id }))
             .await?;
-        let mut state = TurnState::new();
+        let (decisions, mut decision_rx) = mpsc::unbounded_channel::<UiDecision>();
+        let mut state = TurnState::new(decisions);
         state.next_request_id = 1;
         let mut interrupt_watch = interrupt.clone();
         let mut interrupt_open = true;
@@ -287,11 +291,6 @@ impl PiDriver {
         let deadline = tokio::time::sleep(GET_STATE_TIMEOUT);
         tokio::pin!(deadline);
         let outcome = loop {
-            // The wait future owns an `Arc` clone, so the handlers may mutate `state` freely.
-            let ui_notify = state
-                .ui_request
-                .as_ref()
-                .map(|ui_request| Arc::clone(&ui_request.notify));
             let tick_deadline = interrupt_deadline;
             let next_tick = async {
                 match tick_deadline {
@@ -299,17 +298,11 @@ impl PiDriver {
                     None => std::future::pending::<()>().await,
                 }
             };
-            let ui_wait = async move {
-                match ui_notify {
-                    Some(notify) => notify.notified().await,
-                    None => std::future::pending::<()>().await,
-                }
-            };
             if interrupt_open
                 && !state.aborted
                 && state.session_announced
                 && *interrupt_watch.borrow()
-                && self.abort_turn(process, &mut state).await?
+                && self.abort_turn(&request, process, &mut state).await?
             {
                 interrupt_deadline = Some(tokio::time::Instant::now() + INTERRUPT_GRACE);
             }
@@ -321,7 +314,7 @@ impl PiDriver {
                     let NdjsonLine::Json(frame) = line else {
                         continue;
                     };
-                    match self.handle_frame(events, &frame, &mut state)? {
+                    match self.handle_frame(&request, events, &frame, &mut state)? {
                         FrameAction::Continue => {}
                         FrameAction::Settled => break TurnOutcome::Settled {
                             aborted: state.aborted,
@@ -341,7 +334,7 @@ impl PiDriver {
                     if !*interrupt_watch.borrow_and_update() {
                         continue;
                     }
-                    if self.abort_turn(process, &mut state).await? {
+                    if self.abort_turn(&request, process, &mut state).await? {
                         interrupt_deadline = Some(tokio::time::Instant::now() + INTERRUPT_GRACE);
                     }
                 }
@@ -359,15 +352,11 @@ impl PiDriver {
                     );
                     return Ok(());
                 }
-                () = ui_wait => {
-                    let Some(ui_request) = state.ui_request.take() else {
+                Some((request_id, decision)) = decision_rx.recv() => {
+                    // A request already cancelled by an abort has nothing left to answer.
+                    let Some(ui_request) = state.ui_requests.remove(&request_id) else {
                         continue;
                     };
-                    let decision = ui_request
-                        .decision
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .take();
                     match decision {
                         Some(decision) => {
                             Self::answer_ui_request(events, process, &ui_request, decision)
@@ -429,6 +418,7 @@ impl PiDriver {
     /// Answers one inbound Pi frame.
     fn handle_frame(
         &self,
+        request: &ProviderTurnRequest,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
         frame: &Value,
         state: &mut TurnState,
@@ -454,13 +444,13 @@ impl PiDriver {
                     emit(
                         events,
                         ProviderRuntimeEvent::SessionReady {
-                            native_thread_id: session_id,
+                            native_thread_id: session_id.clone(),
                         },
                     )?;
                     emit(
                         events,
                         ProviderRuntimeEvent::TurnStarted {
-                            native_turn_id: "pi-turn:1".to_owned(),
+                            native_turn_id: format!("{}:turn:{}", session_id, request.run_id),
                         },
                     )?;
                     return Ok(FrameAction::PromptNeeded);
@@ -473,7 +463,7 @@ impl PiDriver {
                     .and_then(Value::as_str)
                     .unwrap_or_default();
                 if matches!(method, "select" | "confirm" | "input" | "editor") {
-                    self.register_ui_request(events, frame, state)?;
+                    self.register_ui_request(&request.thread_id, events, frame, state)?;
                 }
                 Ok(FrameAction::Continue)
             }
@@ -517,6 +507,7 @@ impl PiDriver {
     /// so the caller can arm the interrupt grace deadline.
     async fn abort_turn(
         &self,
+        request: &ProviderTurnRequest,
         process: &mut NdjsonProcess,
         state: &mut TurnState,
     ) -> Result<bool, ProviderError> {
@@ -528,7 +519,7 @@ impl PiDriver {
         let _ = process
             .send(&json!({ "type": "abort", "id": abort_id }))
             .await;
-        if let Some(ui_request) = state.ui_request.take() {
+        for (_, ui_request) in state.ui_requests.drain() {
             let _ = process
                 .send(&json!({
                     "type": "extension_ui_response",
@@ -536,7 +527,8 @@ impl PiDriver {
                     "cancelled": true,
                 }))
                 .await;
-            self.approvals.forget(&ui_request.request_id);
+            self.approvals
+                .forget(&request.thread_id, &ui_request.request_id);
         }
         Ok(true)
     }
@@ -664,6 +656,7 @@ impl PiDriver {
 
     fn register_ui_request(
         &self,
+        thread_id: &str,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
         frame: &Value,
         state: &mut TurnState,
@@ -685,18 +678,11 @@ impl PiDriver {
             .unwrap_or_default()
             .to_owned();
         let request_id = format!("pi-{rpc_id}");
-        let broker_receiver = self.approvals.register(&request_id);
-        let decision: Arc<std::sync::Mutex<Option<ApprovalDecision>>> =
-            Arc::new(std::sync::Mutex::new(None));
-        let notify = Arc::new(tokio::sync::Notify::new());
-        let task_decision = Arc::clone(&decision);
-        let task_notify = Arc::clone(&notify);
+        let broker_receiver = self.approvals.register(thread_id, &request_id);
+        let decisions = state.decisions.clone();
+        let answered = request_id.clone();
         tokio::spawn(async move {
-            let received = broker_receiver.await.ok();
-            *task_decision
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = received;
-            task_notify.notify_waiters();
+            let _ = decisions.send((answered, broker_receiver.await.ok()));
         });
         emit(
             events,
@@ -710,13 +696,14 @@ impl PiDriver {
                     .unwrap_or_else(|| frame.get("defaultValue").cloned().unwrap_or(Value::Null)),
             },
         )?;
-        state.ui_request = Some(UiRequest {
-            request_id,
-            rpc_id,
-            method,
-            decision,
-            notify,
-        });
+        state.ui_requests.insert(
+            request_id.clone(),
+            UiRequest {
+                request_id,
+                rpc_id,
+                method,
+            },
+        );
         Ok(())
     }
 

@@ -1,7 +1,7 @@
 //! The `acpRegistry` driver family: the shared ACP turn protocol (`initialize` -> `session/new` or `session/load` -> `session/prompt`, `session/update` streaming, `session/request_permission`, `session/cancel`) over [`crate::acp::AcpConnection`], for the `antigravity`, `fx`, `kiro` and `acpRegistry` drivers.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -153,6 +153,7 @@ impl AcpDriver {
 }
 
 /// A `session/request_permission` the agent awaits an answer for.
+#[derive(Clone)]
 struct PendingPermission {
     /// The broker key the decision arrives under.
     request_id: String,
@@ -160,11 +161,10 @@ struct PendingPermission {
     rpc_id: Value,
     /// The agent's offered options as `(optionId, kind)`.
     options: Vec<(String, String)>,
-    /// The user's decision once the bridge task received it.
-    decision: Arc<std::sync::Mutex<Option<ApprovalDecision>>>,
-    /// Wakes the turn loop when `decision` lands.
-    notify: Arc<tokio::sync::Notify>,
 }
+
+/// A broker answer for one permission: its request id and the decision (`None` once forgotten).
+type PermissionDecision = (String, Option<ApprovalDecision>);
 
 /// The mutable per-turn protocol state.
 struct TurnState {
@@ -178,8 +178,10 @@ struct TurnState {
     segment: u32,
     /// `true` once the interrupt sent `session/cancel`.
     interrupted: bool,
-    /// The permission request awaiting its decision.
-    permission: Option<PendingPermission>,
+    /// The permission requests awaiting their decisions, keyed by request id.
+    permissions: HashMap<String, PendingPermission>,
+    /// Where each permission's broker task delivers its answer, so no answer is ever missed.
+    decisions: mpsc::UnboundedSender<PermissionDecision>,
     /// The thread runs `full-access`: permissions are answered without asking (`clientPolicy.ts`).
     full_access: bool,
 }
@@ -215,14 +217,15 @@ enum Terminal {
 }
 
 impl TurnState {
-    fn new(session_id: String) -> Self {
+    fn new(session_id: String, decisions: mpsc::UnboundedSender<PermissionDecision>) -> Self {
         Self {
             session_id,
+            decisions,
             assistant_item: None,
             reasoning_item: None,
             segment: 0,
             interrupted: false,
-            permission: None,
+            permissions: HashMap::new(),
             full_access: false,
         }
     }
@@ -399,7 +402,8 @@ impl AcpDriver {
                 "prompt": [{ "type": "text", "text": request.input_text }],
             }),
         );
-        let mut state = TurnState::new(session_id);
+        let (decisions, mut decision_rx) = mpsc::unbounded_channel::<PermissionDecision>();
+        let mut state = TurnState::new(session_id, decisions);
         state.full_access = request
             .projection
             .get("thread")
@@ -413,31 +417,21 @@ impl AcpDriver {
 
         while terminal.is_none() {
             if interrupt_open && !state.interrupted && *interrupt.borrow() {
-                self.interrupt_turn(events, session, &mut state).await?;
+                self.interrupt_turn(&request.thread_id, events, session, &mut state)
+                    .await?;
                 terminal = Some(
                     self.wait_after_cancel(events, session, &mut prompt, incoming, &mut state)
                         .await?,
                 );
                 break;
             }
-            // The wait future owns an `Arc` clone, so the handlers may mutate `state` freely.
-            let permission_notify = state
-                .permission
-                .as_ref()
-                .map(|permission| Arc::clone(&permission.notify));
-            let permission_wait = async move {
-                match permission_notify {
-                    Some(notify) => notify.notified().await,
-                    None => std::future::pending::<()>().await,
-                }
-            };
             tokio::select! {
                 prompt_result = &mut prompt => {
                     // The agent sends its final `session/update` notifications before the
                     // prompt answer; drain whatever the reader already buffered so a `select!`
                     // that picks this arm first never drops them.
                     while let Ok(message) = incoming.try_recv() {
-                        self.handle_incoming(events, session, message, &mut state).await?;
+                        self.handle_incoming(&request.thread_id, events, session, message, &mut state).await?;
                     }
                     match prompt_result {
                         Ok(result) => {
@@ -462,7 +456,7 @@ impl AcpDriver {
                 }
                 message = incoming.recv() => {
                     if let Some(message) = message {
-                        self.handle_incoming(events, session, message, &mut state).await?;
+                        self.handle_incoming(&request.thread_id, events, session, message, &mut state).await?;
                     }
                 }
                 changed = interrupt_watch.changed(), if interrupt_open => {
@@ -474,22 +468,18 @@ impl AcpDriver {
                     if !*interrupt_watch.borrow_and_update() {
                         continue;
                     }
-                    self.interrupt_turn(events, session, &mut state).await?;
+                    self.interrupt_turn(&request.thread_id, events, session, &mut state).await?;
                     terminal = Some(
                         self.wait_after_cancel(events, session, &mut prompt, incoming, &mut state)
                             .await?,
                     );
                     break;
                 }
-                () = permission_wait => {
-                    let Some(permission) = state.permission.take() else {
+                Some((request_id, decision)) = decision_rx.recv() => {
+                    // A permission already cancelled by an interrupt has nothing left to answer.
+                    let Some(permission) = state.permissions.remove(&request_id) else {
                         continue;
                     };
-                    let decision = permission
-                        .decision
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .take();
                     match decision {
                         Some(decision) => {
                             Self::resolve_permission(events, session, permission, decision).await?;
@@ -530,6 +520,7 @@ impl AcpDriver {
     /// JSON-RPC error for any other agent-to-client request.
     async fn handle_incoming(
         &self,
+        thread_id: &str,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
         session: &mut AcpSession,
         message: AcpIncoming,
@@ -550,7 +541,7 @@ impl AcpDriver {
                         .await;
                     return Ok(());
                 }
-                self.register_permission(events, id, params.as_ref(), state)
+                self.register_permission(thread_id, events, id, params.as_ref(), state)
             }
             AcpIncoming::Request { id, .. } => {
                 let _ = session
@@ -692,6 +683,7 @@ impl AcpDriver {
 
     fn register_permission(
         &self,
+        thread_id: &str,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
         rpc_id: Value,
         params: Option<&Value>,
@@ -730,18 +722,11 @@ impl AcpDriver {
                     .collect()
             })
             .unwrap_or_default();
-        let broker_receiver = self.approvals.register(&request_id);
-        let decision: Arc<std::sync::Mutex<Option<ApprovalDecision>>> =
-            Arc::new(std::sync::Mutex::new(None));
-        let notify = Arc::new(tokio::sync::Notify::new());
-        let task_decision = Arc::clone(&decision);
-        let task_notify = Arc::clone(&notify);
+        let broker_receiver = self.approvals.register(thread_id, &request_id);
+        let decisions = state.decisions.clone();
+        let answered = request_id.clone();
         tokio::spawn(async move {
-            let received = broker_receiver.await.ok();
-            *task_decision
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = received;
-            task_notify.notify_waiters();
+            let _ = decisions.send((answered, broker_receiver.await.ok()));
         });
         emit(
             events,
@@ -752,13 +737,14 @@ impl AcpDriver {
                 detail,
             },
         )?;
-        state.permission = Some(PendingPermission {
-            request_id,
-            rpc_id,
-            options,
-            decision,
-            notify,
-        });
+        state.permissions.insert(
+            request_id.clone(),
+            PendingPermission {
+                request_id,
+                rpc_id,
+                options,
+            },
+        );
         Ok(())
     }
 
@@ -808,14 +794,15 @@ impl AcpDriver {
     /// Sends the `session/cancel` notification, then cancels any pending permission.
     async fn interrupt_turn(
         &self,
+        thread_id: &str,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
         session: &mut AcpSession,
         state: &mut TurnState,
     ) -> Result<(), ProviderError> {
         // `session/cancel` goes first, like `AcpSessionRuntime.ts`: the agent then answers the
-        // prompt `cancelled` once its pending permission is answered.
+        // prompt `cancelled` once its pending permissions are answered.
         let _ = session.cancel(&state.session_id).await;
-        if let Some(permission) = state.permission.take() {
+        for (_, permission) in state.permissions.drain() {
             let _ = session
                 .connection()
                 .respond(
@@ -823,7 +810,7 @@ impl AcpDriver {
                     json!({ "outcome": { "outcome": "cancelled" } }),
                 )
                 .await;
-            self.approvals.forget(&permission.request_id);
+            self.approvals.forget(thread_id, &permission.request_id);
             emit(
                 events,
                 ProviderRuntimeEvent::ApprovalResolved {

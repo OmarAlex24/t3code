@@ -349,6 +349,7 @@ impl OpenCodeDriver {
     #[allow(clippy::too_many_lines)]
     fn handle_event(
         &self,
+        thread_id: &str,
         event: &SseEvent,
         session_id: &str,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
@@ -509,7 +510,7 @@ impl OpenCodeDriver {
                         detail: payload.clone(),
                     },
                 )?;
-                let receiver = self.approvals.register(&request_id);
+                let receiver = self.approvals.register(thread_id, &request_id);
                 let reply_tx = reply_tx.clone();
                 let waiter_id = request_id.clone();
                 let handle = tokio::spawn(async move {
@@ -580,9 +581,9 @@ impl OpenCodeDriver {
     }
 
     /// Drops every pending approval: the broker forgets the request and its waiter is aborted.
-    fn forget_approvals(&self, state: &mut OpenCodeState) {
+    fn forget_approvals(&self, thread_id: &str, state: &mut OpenCodeState) {
         for (request_id, handle) in state.pending_approvals.drain(..) {
-            self.approvals.forget(&request_id);
+            self.approvals.forget(thread_id, &request_id);
             handle.abort();
         }
         state.pending_permissions.clear();
@@ -693,7 +694,14 @@ impl OpenCodeDriver {
                     match message {
                         Some(StreamMessage::Event(event)) => {
                             if let Some(terminal) = self
-                                .handle_event(&event, &session_id, events, &mut state, &reply_tx)?
+                                .handle_event(
+                                    &request.thread_id,
+                                    &event,
+                                    &session_id,
+                                    events,
+                                    &mut state,
+                                    &reply_tx,
+                                )?
                             {
                                 if state.pending_permissions.is_empty() {
                                     emit(events, terminal)?;
@@ -786,7 +794,7 @@ impl OpenCodeDriver {
             }
         }
         stream.abort();
-        self.forget_approvals(&mut state);
+        self.forget_approvals(&request.thread_id, &mut state);
         Ok(())
     }
 }

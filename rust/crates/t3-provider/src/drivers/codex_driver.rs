@@ -294,7 +294,7 @@ impl ProviderDriver for CodexDriver {
                                             title: approval.title.clone(),
                                             detail: approval.detail.clone(),
                                         })?;
-                                        let receiver = self.approvals.register(&approval.request_id);
+                                        let receiver = self.approvals.register(&request.thread_id, &approval.request_id);
                                         let reply_tx = reply_tx.clone();
                                         let reply_id = id.clone();
                                         let reply_request_id = approval.request_id.clone();
@@ -572,7 +572,7 @@ impl ProviderDriver for CodexDriver {
         }
         process.shutdown(RESULT_EXIT_GRACE).await;
         for (request_id, handle) in pending_approvals {
-            self.approvals.forget(&request_id);
+            self.approvals.forget(&request.thread_id, &request_id);
             handle.abort();
         }
         Ok(())
