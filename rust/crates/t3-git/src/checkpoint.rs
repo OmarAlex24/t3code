@@ -7,8 +7,10 @@
 //! ignored workspace folders, `excludePaths` filters and the `fallbackToHead` restore option.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -16,6 +18,11 @@ use sha2::{Digest as _, Sha256};
 
 /// Ref namespace the checkpoint store owns; nothing else under `refs/t3` is a checkpoint.
 pub const CHECKPOINT_REFS_PREFIX: &str = "refs/t3/orchestration-v2/checkpoints";
+
+/// TS `CHECKPOINT_DIFF_MAX_OUTPUT_BYTES`.
+pub const CHECKPOINT_DIFF_MAX_OUTPUT_BYTES: usize = 10_000_000;
+const GIT_DIFF_TIMEOUT: Duration = Duration::from_secs(60);
+const GIT_STDERR_MAX_BYTES: usize = 1024 * 1024;
 
 /// Author and committer of every checkpoint commit, matching the TS driver's `checkpointIdentity`.
 const CHECKPOINT_AUTHOR_NAME: &str = "T3 Code";
@@ -65,6 +72,38 @@ pub enum CheckpointError {
         code: i32,
         /// Trimmed stderr.
         stderr: String,
+    },
+    /// A git process exceeded its output cap.
+    #[error("git {command} in {cwd} exceeded {max_bytes} bytes of {stream} output")]
+    OutputLimit {
+        /// Command line that overflowed.
+        command: String,
+        /// Working directory the command ran in.
+        cwd: String,
+        /// The output stream that overflowed.
+        stream: &'static str,
+        /// The configured byte cap.
+        max_bytes: usize,
+    },
+    /// A git process did not finish in time and was killed and reaped.
+    #[error("git {command} in {cwd} timed out after {timeout_ms}ms")]
+    Timeout {
+        /// Command line that timed out.
+        command: String,
+        /// Working directory the command ran in.
+        cwd: String,
+        /// The command timeout.
+        timeout_ms: u128,
+    },
+    /// A git process pipe could not be read.
+    #[error("git {command} in {cwd}: {message}")]
+    Process {
+        /// Command line that failed.
+        command: String,
+        /// Working directory the command ran in.
+        cwd: String,
+        /// What failed.
+        message: String,
     },
     /// A checkpoint ref failed validation and was never passed to git.
     #[error("invalid checkpoint ref {checkpoint_ref}: {reason}")]
@@ -148,6 +187,15 @@ struct GitOutput {
     stdout: String,
     stderr: String,
     code: i32,
+}
+
+/// One finished capped process. A truncated stdout is kept; the child was killed as soon as the
+/// cap was crossed, so nothing larger is ever buffered.
+struct CappedGitOutput {
+    stdout: String,
+    stderr: String,
+    code: i32,
+    stdout_truncated: bool,
 }
 
 /// Reads and writes checkpoint refs in one repository by running `git`.
@@ -341,13 +389,24 @@ impl CheckpointStore {
         Ok(true)
     }
 
-    /// Renders the diff between two checkpoint refs, in the requested format.
+    /// Renders the diff between two checkpoint refs, capped at the TS default output size.
     ///
     /// An empty `file_paths` list produces an empty string, as the TS driver does.
     pub fn diff_checkpoints(
         &self,
         cwd: &Path,
         input: &DiffInput,
+    ) -> Result<String, CheckpointError> {
+        self.diff_checkpoints_with_limit(cwd, input, CHECKPOINT_DIFF_MAX_OUTPUT_BYTES)
+    }
+
+    /// Renders the diff with an explicit stdout byte cap. Patch output is truncated at the cap;
+    /// numstat output instead errors because a cut NUL record stream is not meaningful.
+    pub fn diff_checkpoints_with_limit(
+        &self,
+        cwd: &Path,
+        input: &DiffInput,
+        max_output_bytes: usize,
     ) -> Result<String, CheckpointError> {
         validate_checkpoint_ref(&input.from)?;
         validate_checkpoint_ref(&input.to)?;
@@ -391,8 +450,16 @@ impl CheckpointStore {
             args.push("--");
             args.extend(pathspecs.iter().map(String::as_str));
         }
-        let result = self.git(cwd, &args, &[])?;
-        if result.code != 0 {
+        let result = self.run_capped(cwd, &args, &[], max_output_bytes, GIT_DIFF_TIMEOUT)?;
+        if result.stdout_truncated && input.format == DiffFormat::Numstat {
+            return Err(CheckpointError::OutputLimit {
+                command: "git diff".to_owned(),
+                cwd: cwd.display().to_string(),
+                stream: "stdout",
+                max_bytes: max_output_bytes,
+            });
+        }
+        if !result.stdout_truncated && result.code != 0 {
             let stderr = result.stderr.trim();
             return Err(CheckpointError::Git {
                 command: "git diff".to_owned(),
@@ -583,6 +650,21 @@ impl CheckpointStore {
         args: &[&str],
         extra_env: &[(String, String)],
     ) -> Result<GitOutput, CheckpointError> {
+        let mut command = self.command(cwd, args, extra_env);
+        let output = command
+            .output()
+            .map_err(|error| CheckpointError::Spawn(error.to_string()))?;
+        Ok(GitOutput {
+            stdout: decode_stdout(&output.stdout),
+            stderr: decode_stdout(&output.stderr),
+            code: output.status.code().ok_or_else(|| {
+                CheckpointError::Spawn("git was terminated by a signal".to_owned())
+            })?,
+        })
+    }
+
+    /// Builds the shared git command line, replacing inherited repository selectors.
+    fn command(&self, cwd: &Path, args: &[&str], extra_env: &[(String, String)]) -> Command {
         let mut command = Command::new("git");
         command.args(args).current_dir(cwd);
         for name in FORBIDDEN_GIT_ENV {
@@ -594,15 +676,100 @@ impl CheckpointStore {
         for (name, value) in extra_env {
             command.env(name, value);
         }
-        let output = command
-            .output()
+        command
+    }
+
+    /// Runs one git process with streamed, capped output and a timeout. The stdout reader
+    /// discards bytes after the cap and flips an atomic flag; the supervising thread kills and
+    /// reaps the child as soon as that flag or the deadline is reached.
+    fn run_capped(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        extra_env: &[(String, String)],
+        max_stdout_bytes: usize,
+        timeout: Duration,
+    ) -> Result<CappedGitOutput, CheckpointError> {
+        let mut command = self.command(cwd, args, extra_env);
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command
+            .spawn()
             .map_err(|error| CheckpointError::Spawn(error.to_string()))?;
-        Ok(GitOutput {
-            stdout: decode_stdout(&output.stdout),
-            stderr: decode_stdout(&output.stderr),
-            code: output.status.code().ok_or_else(|| {
-                CheckpointError::Spawn("git was terminated by a signal".to_owned())
-            })?,
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| CheckpointError::Spawn("git stdout could not be piped".to_owned()))?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| CheckpointError::Spawn("git stderr could not be piped".to_owned()))?;
+        let stdout_overflow = Arc::new(AtomicBool::new(false));
+        let stderr_overflow = Arc::new(AtomicBool::new(false));
+        let stdout_thread = capture_capped(stdout, max_stdout_bytes, Arc::clone(&stdout_overflow));
+        let stderr_thread =
+            capture_capped(stderr, GIT_STDERR_MAX_BYTES, Arc::clone(&stderr_overflow));
+        let started = Instant::now();
+        let mut timeout_hit = false;
+        let status = loop {
+            if stdout_overflow.load(Ordering::Relaxed) || stderr_overflow.load(Ordering::Relaxed) {
+                let _ = child.kill();
+            }
+            if started.elapsed() >= timeout {
+                timeout_hit = true;
+                let _ = child.kill();
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+                Err(error) => {
+                    return Err(CheckpointError::Process {
+                        command: args.join(" "),
+                        cwd: cwd.display().to_string(),
+                        message: format!("failed to wait for git: {error}"),
+                    });
+                }
+            }
+        };
+        let stdout_bytes = stdout_thread.join().map_err(|_| CheckpointError::Process {
+            command: args.join(" "),
+            cwd: cwd.display().to_string(),
+            message: "the stdout reader panicked".to_owned(),
+        })?;
+        let stderr_bytes = stderr_thread.join().map_err(|_| CheckpointError::Process {
+            command: args.join(" "),
+            cwd: cwd.display().to_string(),
+            message: "the stderr reader panicked".to_owned(),
+        })?;
+        if timeout_hit {
+            return Err(CheckpointError::Timeout {
+                command: args.join(" "),
+                cwd: cwd.display().to_string(),
+                timeout_ms: timeout.as_millis(),
+            });
+        }
+        if stderr_overflow.load(Ordering::Relaxed) {
+            return Err(CheckpointError::OutputLimit {
+                command: args.join(" "),
+                cwd: cwd.display().to_string(),
+                stream: "stderr",
+                max_bytes: GIT_STDERR_MAX_BYTES,
+            });
+        }
+        let stdout_bytes = stdout_bytes.map_err(|error| CheckpointError::Process {
+            command: args.join(" "),
+            cwd: cwd.display().to_string(),
+            message: format!("failed to read git stdout: {error}"),
+        })?;
+        let stderr_bytes = stderr_bytes.map_err(|error| CheckpointError::Process {
+            command: args.join(" "),
+            cwd: cwd.display().to_string(),
+            message: format!("failed to read git stderr: {error}"),
+        })?;
+        Ok(CappedGitOutput {
+            stdout: decode_stdout(&stdout_bytes),
+            stderr: decode_stdout(&stderr_bytes),
+            code: status.code().unwrap_or(-1),
+            stdout_truncated: stdout_overflow.load(Ordering::Relaxed),
         })
     }
 
@@ -715,6 +882,37 @@ impl Drop for TempIndex {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+/// Reads a process stream into at most `max_bytes`; overflow is discarded while the flag tells
+/// the supervising thread to kill the child immediately.
+fn capture_capped<R: std::io::Read + Send + 'static>(
+    mut reader: R,
+    max_bytes: usize,
+    overflowed: Arc<AtomicBool>,
+) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
+    std::thread::spawn(move || {
+        let mut captured = Vec::new();
+        let mut total = 0u64;
+        let mut buffer = [0u8; 16 * 1024];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => return Ok(captured),
+                Ok(read) => {
+                    total = total.saturating_add(read as u64);
+                    if total > max_bytes as u64 {
+                        overflowed.store(true, Ordering::Relaxed);
+                    }
+                    let remaining = max_bytes.saturating_sub(captured.len());
+                    if remaining > 0 {
+                        captured.extend_from_slice(&buffer[..read.min(remaining)]);
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+    })
 }
 
 /// Turns captured bytes into text, decoding invalid UTF-8 with replacement characters as TS does.
@@ -1032,5 +1230,79 @@ mod tests {
         assert_eq!(head_mark(&moves, Some("a")).as_deref(), Some("5 2"));
         assert_eq!(head_mark(&moves, Some("c")), None);
         assert_eq!(head_mark(&[], Some("a")), None);
+    }
+
+    #[test]
+    fn patch_diff_stdout_is_capped_and_truncated_without_unbounded_output() {
+        let (repo, env) = init_repo();
+        let store = CheckpointStore::with_env(env);
+        let ref_zero = checkpoint_ref_for_scope_ordinal("scope:thread-1", 0);
+        store
+            .capture_checkpoint(repo.path(), &ref_zero, None)
+            .expect("capture zero");
+        std::fs::write(repo.path().join("large.txt"), "x".repeat(4096)).expect("large file");
+        let run = |args: &[&str]| {
+            let status = Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args(args)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env("GIT_AUTHOR_NAME", "Test")
+                .env("GIT_AUTHOR_EMAIL", "t3code@users.noreply.github.com")
+                .env("GIT_COMMITTER_NAME", "Test")
+                .env("GIT_COMMITTER_EMAIL", "t3code@users.noreply.github.com")
+                .status()
+                .expect("git");
+            assert!(status.success(), "git {args:?}");
+        };
+        run(&["add", "-A"]);
+        run(&["commit", "-q", "-m", "large"]);
+        let ref_one = checkpoint_ref_for_scope_ordinal("scope:thread-1", 1);
+        store
+            .capture_checkpoint(repo.path(), &ref_one, Some(&ref_zero))
+            .expect("capture one");
+        let output = store
+            .diff_checkpoints_with_limit(
+                repo.path(),
+                &DiffInput {
+                    from: ref_zero,
+                    to: ref_one,
+                    ignore_whitespace: false,
+                    format: DiffFormat::Patch,
+                    file_paths: None,
+                },
+                512,
+            )
+            .expect("truncated patch");
+        assert!(output.len() <= 512, "case output length {}", output.len());
+    }
+
+    #[test]
+    fn numstat_diff_errors_instead_of_returning_a_cut_stream() {
+        let (repo, env) = init_repo();
+        let store = CheckpointStore::with_env(env);
+        let ref_zero = checkpoint_ref_for_scope_ordinal("scope:thread-1", 0);
+        store
+            .capture_checkpoint(repo.path(), &ref_zero, None)
+            .expect("capture zero");
+        let ref_one = checkpoint_ref_for_scope_ordinal("scope:thread-1", 1);
+        std::fs::write(repo.path().join("b.txt"), "two\n").expect("write b");
+        store
+            .capture_checkpoint(repo.path(), &ref_one, Some(&ref_zero))
+            .expect("capture one");
+        let result = store.diff_checkpoints_with_limit(
+            repo.path(),
+            &DiffInput {
+                from: ref_zero,
+                to: ref_one,
+                ignore_whitespace: false,
+                format: DiffFormat::Numstat,
+                file_paths: None,
+            },
+            1,
+        );
+        assert!(matches!(result, Err(CheckpointError::OutputLimit { .. })));
     }
 }

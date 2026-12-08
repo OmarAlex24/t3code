@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use t3_contracts::DateTimeUtc;
+use t3_contracts::assets::AssetResource;
 use t3_contracts::auth::{
     AUTH_ADMINISTRATIVE_CLIENT_SCOPES, AuthEnvironmentScope, AuthWebSocketTicketUse,
     ServerAuthSessionMethod, auth_scope_required_response,
@@ -1773,6 +1774,17 @@ pub fn required_scopes_for_call(
         .ok_or_else(|| AuthorizationError::UnknownMethod(method.to_owned()))
 }
 
+/// TS `assets.createUrl`: a resource read from the filesystem needs `filesystem:read`.
+fn asset_url_scopes(payload: &Value) -> Option<Vec<AuthEnvironmentScope>> {
+    let resource = payload.get("resource")?;
+    let resource = serde_json::from_value::<AssetResource>(resource.clone()).ok()?;
+    Some(vec![if resource.reads_filesystem() {
+        AuthEnvironmentScope::FilesystemRead
+    } else {
+        AuthEnvironmentScope::OrchestrationRead
+    }])
+}
+
 /// TS `requiredScopesForServerSettingsPatch` (settings.ts): which authority a settings patch
 /// exercises, in the TS order settings, providers, access, operate.
 fn settings_patch_scopes(patch: &Map<String, Value>) -> Vec<AuthEnvironmentScope> {
@@ -1911,6 +1923,7 @@ fn payload_dependent_scopes(
             Ok(Some(scopes))
         }
         "orchestration.launchThread" => launch_thread_scopes(payload).map(Some).ok_or_else(invalid),
+        "assets.createUrl" => asset_url_scopes(payload).map(Some).ok_or_else(invalid),
         "server.listTextGeneratorModels" => text_generator_scopes(method, payload).map(Some),
         "projects.mutate" => {
             let mutation = payload.as_object().ok_or_else(invalid)?;
@@ -2289,11 +2302,55 @@ mod tests {
             ))
         );
         assert_eq!(
-            required_scopes_for_call("assets.createUrl", &json!({})),
+            required_scopes_for_call("secrets.answerRequest", &json!({})),
             Err(AuthorizationError::Unsupported(
-                "assets.createUrl".to_owned()
+                "secrets.answerRequest".to_owned()
             ))
         );
+        let asset = |resource: Value| json!({ "resource": resource });
+        assert_eq!(
+            required_scopes_for_call(
+                "assets.createUrl",
+                &asset(json!({ "_tag": "attachment", "attachmentId": "a" }))
+            ),
+            Ok(vec![AuthEnvironmentScope::OrchestrationRead])
+        );
+        assert_eq!(
+            required_scopes_for_call(
+                "assets.createUrl",
+                &asset(json!({ "_tag": "workspace-file", "threadId": "t", "path": "a" }))
+            ),
+            Ok(vec![AuthEnvironmentScope::FilesystemRead])
+        );
+        assert_eq!(
+            required_scopes_for_call(
+                "assets.createUrl",
+                &asset(
+                    json!({ "_tag": "native-app-icon", "app": { "_tag": "app-path", "path": "/A" } })
+                )
+            ),
+            Ok(vec![AuthEnvironmentScope::FilesystemRead])
+        );
+        assert_eq!(
+            required_scopes_for_call("assets.createUrl", &json!({})),
+            Err(AuthorizationError::InvalidPayload(
+                "invalid input for assets.createUrl".to_owned()
+            ))
+        );
+        for resource in [
+            json!({ "_tag": "not-a-resource" }),
+            json!({ "_tag": "attachment" }),
+            json!({ "_tag": "workspace-file", "threadId": "t" }),
+            json!({ "_tag": "attachment", "attachmentId": "a", "mimeType": null }),
+        ] {
+            assert!(
+                matches!(
+                    required_scopes_for_call("assets.createUrl", &asset(resource.clone())),
+                    Err(AuthorizationError::InvalidPayload(_))
+                ),
+                "case {resource}"
+            );
+        }
         assert_eq!(
             required_scopes_for_call("nope", &json!(null)),
             Err(AuthorizationError::UnknownMethod("nope".to_owned()))

@@ -4,8 +4,11 @@ pub mod auth;
 pub mod bootstrap;
 pub mod fs_ops;
 pub mod handlers;
+pub mod handlers_attachments;
+pub mod handlers_checkpoints;
 pub mod handlers_launch;
 pub mod handlers_lifecycle;
+pub mod handlers_mcp_config;
 pub mod handlers_projects_fs;
 pub mod handlers_settings;
 pub mod handlers_terminal;
@@ -159,6 +162,7 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
         shell_bus: Arc::new(shell_bus::ShellBus::new()),
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         effects_available: Arc::new(tokio::sync::Notify::new()),
+        asset_signing_key: Arc::new(std::sync::OnceLock::new()),
         web_dist: cli.web_dist.clone(),
     });
     let rpc = RpcState {

@@ -52,6 +52,8 @@ pub struct ServerContext {
     pub terminals: Arc<t3_pty::manager::TerminalManager>,
     /// Wakes the EffectWorker loops when a commit enqueued outbox effects.
     pub effects_available: Arc<tokio::sync::Notify>,
+    /// The asset URL signing key, loaded once for this server.
+    pub asset_signing_key: Arc<std::sync::OnceLock<[u8; 32]>>,
     /// The built web app `--web-dist` names; `None` serves no static files.
     pub web_dist: Option<std::path::PathBuf>,
 }
@@ -441,6 +443,9 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let router = crate::handlers_lifecycle::register(router, ctx);
     let router = crate::handlers_launch::register(router, ctx);
     let router = crate::handlers_thread_stream::register(router, ctx);
+    let router = crate::handlers_checkpoints::register(router, ctx);
+    let router = crate::handlers_mcp_config::register(router, ctx);
+    let router = crate::handlers_attachments::register(router, ctx);
     crate::handlers_projects_fs::register(router, ctx)
 }
 
@@ -1892,6 +1897,7 @@ mod tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
         });
         (dir, ctx)
@@ -2018,12 +2024,19 @@ mod tests {
         assert_eq!(
             router.methods(),
             vec![
+                "assets.createUrl",
+                "attachments.createUploadUrl",
+                "attachments.delete",
                 "filesystem.browse",
                 "filesystem.getMetadata",
+                "mcpGateway.serverIcons",
+                "mcpGateway.servers",
                 "orchestration.dispatchCommand",
                 "orchestration.getArchivedShellSnapshot",
+                "orchestration.getFullThreadDiff",
                 "orchestration.getThreadProjection",
                 "orchestration.getThreadTitles",
+                "orchestration.getTurnDiff",
                 "orchestration.launchThread",
                 "orchestration.subscribeShell",
                 "orchestration.subscribeThread",
@@ -2335,6 +2348,7 @@ mod shell_tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
         });
         (dir, ctx)
@@ -2632,6 +2646,7 @@ mod dispatch_tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
         });
         (dir, ctx)
