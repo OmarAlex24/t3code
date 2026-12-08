@@ -64,13 +64,22 @@ fn trace_id() -> Result<TrimmedNonEmptyString, Response> {
         .map_err(|_| crate::http::internal_error())
 }
 
-/// Authenticates the request and requires the orchestration read scope, like every route in
-/// `orchestration-v2/http.ts` does before it reads.
+/// Authenticates the request, decodes the `OrchestrationProtocolHeaders` every
+/// `/api/orchestration` endpoint declares, then requires the orchestration read scope, in the
+/// order `orchestration-v2/http.ts` runs them.
 async fn authorized(rpc: &t3_rpc::ws::RpcState, headers: HeaderMap) -> Result<(), Response> {
-    let (session, _method) = match crate::http::authenticated(&rpc.auth, headers).await {
+    let protocol = headers
+        .get(t3_contracts::environment::ORCHESTRATION_PROTOCOL_HEADER)
+        .map(axum::http::HeaderValue::as_bytes);
+    let (session, _method) = match crate::http::authenticated(&rpc.auth, headers.clone()).await {
         Ok(authenticated) => authenticated,
         Err(response) => return Err(response),
     };
+    if protocol != Some(t3_contracts::environment::ORCHESTRATION_PROTOCOL_VERSION_TEXT.as_bytes()) {
+        return Err(crate::http::bad_request(
+            "the x-t3-orchestration-protocol header must be 2",
+        ));
+    }
     if !session
         .scopes
         .contains(&AuthEnvironmentScope::OrchestrationRead)
@@ -306,6 +315,56 @@ struct ThreadHistoryQuery {
     compact_ids: Option<String>,
 }
 
+/// TS `THREAD_HISTORY_CURSOR_MAX_LENGTH`.
+const THREAD_HISTORY_CURSOR_MAX_LENGTH: usize = 4_096;
+
+/// TS `decodeThreadHistoryCursor`'s shape check: base64url JSON `{ v: 1, seq, st, si, p, o?,
+/// inclusive? }` with non-negative integer positions and non-empty ids.
+fn is_valid_thread_history_cursor(cursor: &str) -> bool {
+    if cursor.is_empty() || cursor.len() > THREAD_HISTORY_CURSOR_MAX_LENGTH {
+        return false;
+    }
+    let Ok(bytes) = URL_SAFE_NO_PAD.decode(cursor.trim_end_matches('=')) else {
+        return false;
+    };
+    let Ok(Value::Object(parsed)) = serde_json::from_slice::<Value>(&bytes) else {
+        return false;
+    };
+    let non_negative_int = |key: &str| parsed.get(key).and_then(Value::as_u64).is_some();
+    let non_empty_string = |key: &str| {
+        parsed
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty())
+    };
+    parsed.get("v").and_then(Value::as_i64) == Some(1)
+        && non_negative_int("seq")
+        && non_empty_string("st")
+        && non_empty_string("si")
+        && non_negative_int("p")
+        && (!parsed.contains_key("o") || non_negative_int("o"))
+        && parsed.get("inclusive").is_none_or(Value::is_boolean)
+}
+
+/// TS `failEnvironmentInvalidRequest("invalid_history_cursor")`: HTTP 400.
+fn invalid_history_cursor() -> Response {
+    let Ok(trace_id) = trace_id() else {
+        return crate::http::internal_error();
+    };
+    let mut response = (
+        axum::http::StatusCode::BAD_REQUEST,
+        axum::Json(t3_rpc::http_types::EnvironmentRequestInvalidError {
+            tag: t3_rpc::http_types::RequestInvalidTag::Tag,
+            code: t3_rpc::http_types::RequestInvalidCode::InvalidRequest,
+            reason: t3_rpc::http_types::EnvironmentRequestInvalidReason::InvalidHistoryCursor,
+            trace_id,
+        }),
+    )
+        .into_response();
+    crate::http::credential_headers(&mut response);
+    response
+}
+
 /// `GET /api/orchestration/threads/:threadId/history`.
 async fn thread_history_page(
     State(state): State<OrchState>,
@@ -316,12 +375,15 @@ async fn thread_history_page(
     if let Err(response) = authorized(&state.rpc, headers).await {
         return response;
     }
-    let Some(cursor) = query.cursor.as_deref() else {
-        return crate::http::bad_request("invalid_history_cursor");
-    };
-    // The TS handler decodes the cursor into an entry position; this server encodes no history
-    // cursors, so any non-empty one is accepted and the whole visible timeline is answered,
-    // whichever entry, view or compaction the client asked for.
+    if !query
+        .cursor
+        .as_deref()
+        .is_some_and(is_valid_thread_history_cursor)
+    {
+        return invalid_history_cursor();
+    }
+    // A well-formed cursor is accepted, but this server pages nothing: the whole visible timeline
+    // is answered, whichever entry, view or compaction the client asked for.
     let _ = (
         &query.through_entry_id,
         &query.view,
@@ -329,7 +391,6 @@ async fn thread_history_page(
         &query.defer_work,
         &query.compact_ids,
     );
-    let _ = cursor;
     let Ok(Some(projection)) = projection_or_none(&state.ctx, &thread_id).await else {
         return thread_not_found();
     };
@@ -443,7 +504,8 @@ struct ForceStopThreadPayload {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OlderSettledCursor {
-    /// Settle time the page starts below.
+    /// Settle time the page starts below, an `IsoDateTime`.
+    #[serde(deserialize_with = "iso_date_time")]
     settled_at: String,
     /// With the settle time, the id the page continues after.
     #[serde(default)]
@@ -459,8 +521,29 @@ struct OlderSettledThreadsPayload {
     /// Every project when absent.
     #[serde(default)]
     project_ids: Option<Vec<String>>,
-    /// `0` reads only the counts.
+    /// `0` reads only the counts; the contract bounds it to `0..=50`.
+    #[serde(deserialize_with = "older_settled_limit")]
     limit: i64,
+}
+
+/// `Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 50 }))`.
+fn older_settled_limit<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {
+    let limit = i64::deserialize(deserializer)?;
+    if (0..=50).contains(&limit) {
+        Ok(limit)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "limit {limit} is outside 0..=50"
+        )))
+    }
+}
+
+/// `IsoDateTime`: a string `DateTimeUtc` parses.
+fn iso_date_time<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    t3_contracts::DateTimeUtc::parse(&text)
+        .map_err(|_| serde::de::Error::custom("settledAt is not an ISO date-time"))?;
+    Ok(text)
 }
 
 /// `OrchestrationV2SearchThreadInput`, where only the keys this search reads are decoded.
@@ -747,56 +830,47 @@ fn older_settled_listing(
         AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1 \
         AND json_type(t.payload_json, '$.delegatedFrom') IS NOT 'object' \
         AND json_extract(t.payload_json, '$.settledOverride') = 'settled' \
-        AND json_extract(t.payload_json, '$.settledAt') IS NOT NULL";
-    let project_filter = match project_ids {
-        Some(ids) if !ids.is_empty() => {
-            " AND t.project_id IN (SELECT value FROM json_each(?2))".to_owned()
-        }
-        _ => String::new(),
-    };
+        AND json_extract(t.payload_json, '$.settledAt') IS NOT NULL \
+        AND (?3 IS NULL OR t.project_id IN (SELECT value FROM json_each(?3)))";
+    // Every caller value is a bound parameter: ?1 settle time, ?2 cursor id, ?3 project list,
+    // ?4 page size.
+    let below_cursor = "(older.settled_at < ?1 \
+        OR (?2 IS NOT NULL AND older.settled_at = ?1 AND older.thread_id > ?2))";
     let list = project_ids
         .filter(|ids| !ids.is_empty())
         .map(id_list)
         .transpose()?;
-    // One settled-at parameter, and the project list only when a project filter exists.
-    let mut params: Vec<&dyn rusqlite::types::ToSql> = vec![&before.settled_at];
-    if let Some(project_list) = list.as_ref() {
-        params.push(project_list);
-    }
-    let below_cursor = match before.thread_id.as_deref() {
-        Some(thread_id) => format!(
-            "(older.settled_at < ?1 OR (older.settled_at = ?1 AND older.thread_id > '{thread_id}'))"
-        ),
-        None => "older.settled_at < ?1".to_owned(),
-    };
+    let cursor_id = before.thread_id.as_deref();
     let mut counts = Vec::new();
     let mut thread_ids = Vec::new();
     if limit == 0 {
         let sql = format!(
-            "WITH older AS ({older}{project_filter}) \
+            "WITH older AS ({older}) \
              SELECT older.project_id, COUNT(*) AS count FROM older WHERE {below_cursor} \
              GROUP BY older.project_id"
         );
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt
-            .query_map(rusqlite::params_from_iter(params.iter()), |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-            })?
+            .query_map(
+                rusqlite::params![before.settled_at, cursor_id, list],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+            )?
             .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
         for (project_id, count) in rows {
             counts.push(json!({ "projectId": project_id, "count": count }));
         }
     } else {
         let sql = format!(
-            "WITH older AS ({older}{project_filter}) \
+            "WITH older AS ({older}) \
              SELECT older.thread_id FROM older WHERE {below_cursor} \
-             ORDER BY older.settled_at DESC, older.thread_id ASC LIMIT {limit}"
+             ORDER BY older.settled_at DESC, older.thread_id ASC LIMIT ?4"
         );
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt
-            .query_map(rusqlite::params_from_iter(params.iter()), |row| {
-                row.get::<_, String>(0)
-            })?
+            .query_map(
+                rusqlite::params![before.settled_at, cursor_id, list, limit],
+                |row| row.get::<_, String>(0),
+            )?
             .collect::<rusqlite::Result<Vec<String>>>()?;
         thread_ids = rows;
     }
@@ -927,18 +1001,21 @@ fn search_active_index(
     payload: &SearchThreadPayload,
     total_matches: i64,
 ) -> i64 {
+    // `activeIndex` is a `NonNegativeInt`, so a search with no matches answers 0.
+    if total_matches <= 0 {
+        return 0;
+    }
     let start_index = match (payload.index, payload.start.as_ref()) {
         (Some(index), _) => index.max(0),
         (None, Some(start)) => documents
             .iter()
             .position(|document| document.entry_id == start.entry_id)
             .map_or(0, |position| {
-                let before: i64 = documents[..position]
+                let before = documents[..position]
                     .iter()
-                    .map(|document| document.count)
-                    .sum();
+                    .fold(0_i64, |sum, document| sum.saturating_add(document.count));
                 let occurrence = start.occurrence.max(0);
-                let requested = before + occurrence.min(documents[position].count);
+                let requested = before.saturating_add(occurrence.min(documents[position].count));
                 if requested >= total_matches {
                     0
                 } else {
@@ -947,11 +1024,13 @@ fn search_active_index(
             }),
         (None, None) => 0,
     };
-    if payload.index.is_none() && total_matches > 0 {
-        let offset = payload.offset.unwrap_or(0);
-        (start_index + offset).rem_euclid(total_matches)
+    if payload.index.is_none() {
+        // Widened so a client offset near `i64::MAX` wraps instead of overflowing.
+        let offset = i128::from(payload.offset.unwrap_or(0));
+        let wrapped = (i128::from(start_index) + offset).rem_euclid(i128::from(total_matches));
+        i64::try_from(wrapped).unwrap_or(0)
     } else {
-        start_index.min(total_matches.max(0).saturating_sub(1))
+        start_index.min(total_matches - 1)
     }
 }
 
@@ -1051,17 +1130,19 @@ async fn search_threads(
     if payload.titles_only == Some(true) {
         return Ok(json!({ "matches": [] }));
     }
-    // This server ranks no older settled titles, so `olderSettledBefore`, `projectIds` and
-    // `environmentLabel` are decoded unread and add no rows.
-    let _ = (
-        payload.older_settled_before,
-        payload.project_ids,
-        payload.environment_label,
-    );
+    // This server ranks no older settled titles, so `olderSettledBefore` and `environmentLabel`
+    // are decoded unread and add no rows.
+    let _ = (payload.older_settled_before, payload.environment_label);
+    let projects = payload
+        .project_ids
+        .filter(|ids| !ids.is_empty())
+        .map(|ids| id_list(&ids))
+        .transpose()
+        .map_err(|error| RpcFailure::Die(Value::String(error.to_string())))?;
     let owned_query = trimmed.to_owned();
     let read = ctx
         .pool
-        .read(move |conn| message_search_matches(conn, &owned_query, limit));
+        .read(move |conn| message_search_matches(conn, &owned_query, projects.as_deref(), limit));
     match read.await {
         Ok(matches) => Ok(json!({ "matches": matches })),
         Err(error) => Err(RpcFailure::Fail(json!({
@@ -1076,6 +1157,7 @@ async fn search_threads(
 fn message_search_matches(
     conn: &rusqlite::Connection,
     query: &str,
+    projects: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Value>, SqliteError> {
     let needle = query.to_lowercase();
@@ -1086,10 +1168,11 @@ fn message_search_matches(
          FROM orchestration_v2_projection_messages messages \
          INNER JOIN orchestration_v2_projection_threads threads ON threads.thread_id = messages.thread_id \
          WHERE threads.deleted_at IS NULL AND messages.payload_json LIKE ?1 ESCAPE '\\' \
+           AND (?2 IS NULL OR threads.project_id IN (SELECT value FROM json_each(?2))) \
          ORDER BY messages.created_at DESC, messages.message_id DESC LIMIT 500",
     )?;
     let rows = stmt
-        .query_map([pattern], |row| {
+        .query_map(rusqlite::params![pattern, projects], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -1141,14 +1224,22 @@ fn like_pattern(needle: &str) -> String {
 
 /// A snippet around the first match, at most 240 characters, like `buildSearchSnippet`.
 fn snippet(text: &str, needle: &str) -> String {
-    let haystack = text.to_lowercase();
-    let at = haystack
-        .find(needle)
-        .unwrap_or(0)
+    // Lowercasing can change a character's byte length (`İ` becomes three bytes), so the match
+    // offset in the lowered text is mapped back to the original character it came from.
+    let mut lowered = String::with_capacity(text.len());
+    let mut origins: Vec<(usize, usize)> = Vec::with_capacity(text.len());
+    for (byte, ch) in text.char_indices() {
+        origins.push((lowered.len(), byte));
+        lowered.extend(ch.to_lowercase());
+    }
+    let matched = lowered.find(needle).unwrap_or(0);
+    let at = origins
+        .partition_point(|(offset, _)| *offset <= matched)
+        .checked_sub(1)
+        .map_or(0, |index| origins[index].1)
         .min(text.len().saturating_sub(120));
-    let end = (at + 160).min(text.len());
     let start = floor_char_boundary(text, at);
-    let end = ceil_char_boundary(text, end);
+    let end = ceil_char_boundary(text, (start + 160).min(text.len()));
     text[start..end].trim().chars().take(240).collect()
 }
 
@@ -2281,6 +2372,7 @@ mod tests {
             axum::http::Request::builder()
                 .uri(path)
                 .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"))
+                .header("x-t3-orchestration-protocol", "2")
                 .body(axum::body::Body::empty())
                 .expect("request"),
         )
@@ -2331,8 +2423,9 @@ mod tests {
             "case {bounded} body {body}"
         );
         assert_eq!(body["hasMoreHistory"], json!(false), "case {body}");
-        let history =
-            ORCHESTRATION_THREAD_HISTORY_ROUTE.replace("{threadId}", "thread-http") + "?cursor=c-1";
+        let history = ORCHESTRATION_THREAD_HISTORY_ROUTE.replace("{threadId}", "thread-http")
+            + "?cursor="
+            + &history_cursor();
         let (status, body) = get_with(Arc::clone(&ctx), &rpc, &token, &history).await;
         assert_eq!(
             status,
@@ -2410,5 +2503,114 @@ mod tests {
             axum::http::StatusCode::UNAUTHORIZED,
             "a made-up credential is refused"
         );
+    }
+
+    /// A cursor in the TS `encodeThreadHistoryCursor` shape.
+    fn history_cursor() -> String {
+        URL_SAFE_NO_PAD.encode(
+            json!({ "v": 1, "seq": 3, "st": "thread-http", "si": "item-1", "p": 0 }).to_string(),
+        )
+    }
+
+    #[test]
+    fn a_history_cursor_must_have_the_ts_shape() {
+        assert!(is_valid_thread_history_cursor(&history_cursor()));
+        let encode = |value: Value| URL_SAFE_NO_PAD.encode(value.to_string());
+        for (case, cursor) in [
+            ("empty", String::new()),
+            ("not base64", "%%%".to_owned()),
+            ("not json", URL_SAFE_NO_PAD.encode("c-1")),
+            (
+                "wrong version",
+                encode(json!({ "v": 2, "seq": 1, "st": "t", "si": "i", "p": 0 })),
+            ),
+            (
+                "negative seq",
+                encode(json!({ "v": 1, "seq": -1, "st": "t", "si": "i", "p": 0 })),
+            ),
+            (
+                "empty source",
+                encode(json!({ "v": 1, "seq": 1, "st": "", "si": "i", "p": 0 })),
+            ),
+            (
+                "bad inclusive",
+                encode(json!({ "v": 1, "seq": 1, "st": "t", "si": "i", "p": 0, "inclusive": 1 })),
+            ),
+            ("too long", "a".repeat(THREAD_HISTORY_CURSOR_MAX_LENGTH + 1)),
+        ] {
+            assert!(!is_valid_thread_history_cursor(&cursor), "case {case}");
+        }
+    }
+
+    #[test]
+    fn a_search_with_no_matches_or_a_huge_offset_answers_a_non_negative_index() {
+        let payload = |index: Option<i64>, offset: Option<i64>| SearchThreadPayload {
+            thread_id: "thread".to_owned(),
+            query: "q".to_owned(),
+            index,
+            offset,
+            start: None,
+        };
+        assert_eq!(search_active_index(&[], &payload(None, None), 0), 0);
+        assert_eq!(search_active_index(&[], &payload(Some(5), None), 0), 0);
+        let documents = [FindDocument {
+            entry_id: "entry".to_owned(),
+            run_id: Value::Null,
+            count: 3,
+        }];
+        let wrapped = search_active_index(&documents, &payload(None, Some(i64::MAX)), 3);
+        assert_eq!(wrapped, i64::MAX.rem_euclid(3));
+        let wrapped = search_active_index(&documents, &payload(None, Some(i64::MIN)), 3);
+        assert_eq!(wrapped, i64::MIN.rem_euclid(3));
+        assert_eq!(
+            search_active_index(&documents, &payload(Some(9), None), 3),
+            2
+        );
+    }
+
+    #[test]
+    fn a_snippet_survives_case_folding_that_changes_byte_lengths() {
+        let text = format!("{}needle and more", "\u{130}".repeat(200));
+        let found = snippet(&text, "needle");
+        assert!(found.contains("needle"), "case {found}");
+        for text in ["\u{130}\u{130}x", "x\u{130}", "\u{130}"] {
+            let _ = snippet(text, "x");
+            let _ = snippet(text, "zz");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_routes_require_the_orchestration_protocol_header() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let ctx = test_context(home.path());
+        seed(&ctx, "thread-http", Seed::new("thread-http")).await;
+        let (rpc, token) = scoped_rpc(&[AuthEnvironmentScope::OrchestrationRead]);
+        for (case, protocol) in [("missing", None), ("wrong", Some("1"))] {
+            let mut request = axum::http::Request::builder()
+                .uri(ORCHESTRATION_SHELL_ROUTE)
+                .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"));
+            if let Some(protocol) = protocol {
+                request = request.header("x-t3-orchestration-protocol", protocol);
+            }
+            let response = tower::ServiceExt::oneshot(
+                routes(Arc::clone(&ctx), rpc.clone()),
+                request.body(axum::body::Body::empty()).expect("request"),
+            )
+            .await
+            .expect("response");
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::BAD_REQUEST,
+                "case {case}"
+            );
+            assert_eq!(
+                response
+                    .headers()
+                    .get("cache-control")
+                    .map(axum::http::HeaderValue::as_bytes),
+                Some(&b"no-store"[..]),
+                "case {case}"
+            );
+        }
     }
 }

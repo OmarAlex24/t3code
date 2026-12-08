@@ -289,15 +289,58 @@ struct CreateNewPayload {
     name: String,
 }
 
+/// Latin-1 Supplement and Latin Extended-A letters with their single-letter fold, position by
+/// position: what TS `foldLatinDiacritics` (its `LATIN_FOLDS` table, then NFKD minus combining
+/// marks) answers for them.
+const LATIN_FOLD_FROM: &str = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝàáâãäåçèéêëìíîïðñòóôõöøùúûüýÿ\
+    ĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦħĨĩĪīĬĭĮįİıĴĵĶķĸĹĺĻļĽľĿŀŁłŃńŅņŇňŉŊŋŌōŎŏŐőŔŕŖŗŘř\
+    ŚśŜŝŞşŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžſ";
+/// The fold of each `LATIN_FOLD_FROM` letter.
+const LATIN_FOLD_TO: &str = "AAAAAACEEEEIIIIDNOOOOOOUUUUYaaaaaaceeeeiiiidnoooooouuuuyy\
+    AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiJjKkqLlLlLlLlLlNnNnNnnNnOoOoOoRrRrRr\
+    SsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+
+/// TS `foldLatinDiacritics` for the Latin letters a project name commonly carries.
+fn fold_latin_diacritics(text: &str) -> String {
+    let mut folded = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            // Combining marks a decomposed name carries, which NFKD then strips.
+            '\u{0300}'..='\u{036f}' => {}
+            'Æ' => folded.push_str("AE"),
+            'æ' => folded.push_str("ae"),
+            'Œ' => folded.push_str("OE"),
+            'œ' => folded.push_str("oe"),
+            'Þ' => folded.push_str("TH"),
+            'þ' => folded.push_str("th"),
+            'Ĳ' => folded.push_str("IJ"),
+            'ĳ' => folded.push_str("ij"),
+            'ß' => folded.push_str("ss"),
+            'ẞ' => folded.push_str("SS"),
+            _ => folded.push(
+                LATIN_FOLD_FROM
+                    .chars()
+                    .position(|from| from == ch)
+                    .and_then(|index| LATIN_FOLD_TO.chars().nth(index))
+                    .unwrap_or(ch),
+            ),
+        }
+    }
+    folded
+}
+
 /// TS `newProjectFolderName`: the slug of a project name.
-// reason: the port slugs ASCII directly; TS folds Latin diacritics with NFKD first, which needs
-// no extra dependency for the ASCII names the RPC contract tests.
 fn new_project_folder_name(name: &str) -> String {
-    let lowered = name.to_lowercase();
-    let slug: String = lowered
-        .chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
-        .collect();
+    let lowered = fold_latin_diacritics(name).to_lowercase();
+    // `replace(/[^a-z0-9]+/g, "-")`: one dash per run of other characters.
+    let mut slug = String::with_capacity(lowered.len());
+    for ch in lowered.chars() {
+        if ch.is_ascii_lowercase() || ch.is_ascii_digit() {
+            slug.push(ch);
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
     let slug = slug.trim_start_matches('-');
     let slug = slice_utf16(slug, 64);
     let slug = slug.trim_end_matches('-');
@@ -392,6 +435,16 @@ async fn create_new(
         std::fs::canonicalize(&projects_root).map_err(|cause| ProjectsExtraError::Dispatch {
             message: format!("Could not resolve the projects root: {cause}"),
         })?;
+    let home_canonical =
+        std::fs::canonicalize(managed_home(ctx)).map_err(|cause| ProjectsExtraError::Dispatch {
+            message: format!("Could not resolve the managed home: {cause}"),
+        })?;
+    // A symlinked `<t3Home>/projects` must not move new folders outside the managed home.
+    if !root_canonical.starts_with(&home_canonical) {
+        return Err(ProjectsExtraError::Dispatch {
+            message: "The projects root escaped the managed home.".to_owned(),
+        });
+    }
     let folder_name = new_project_folder_name(&title);
     let folder = claim_named_folder(&projects_root, &folder_name)?;
     let folder_canonical =
@@ -491,6 +544,17 @@ async fn create_from_thread(
     if !(is_scratch || already_promoted)
         || real_path_or_self(folder_parent) != real_path_or_self(&scratch_root)
     {
+        return Err(ProjectsExtraError::Dispatch {
+            message: PROMOTE_REFUSAL.to_owned(),
+        });
+    }
+    // The folder itself, not only its parent, must resolve inside the scratch root: a symlinked
+    // scratch folder would otherwise register a project anywhere on disk.
+    let inside_scratch = std::fs::canonicalize(&scratch_root)
+        .ok()
+        .zip(std::fs::canonicalize(&folder).ok())
+        .is_some_and(|(root, real)| real != root && real.starts_with(&root));
+    if !inside_scratch {
         return Err(ProjectsExtraError::Dispatch {
             message: PROMOTE_REFUSAL.to_owned(),
         });
@@ -738,6 +802,7 @@ async fn persist_chat_attachments(
     let invalid_payload = |name: &str| ProjectsExtraError::Persist {
         message: format!("Attachment {name} has an invalid image payload."),
     };
+    validate_persist_input(payload)?;
     let mut files: Vec<(String, String, Vec<u8>)> = Vec::new();
     let mut attachments: Vec<Value> = Vec::new();
     for (index, attachment) in payload.attachments.iter().enumerate() {
@@ -797,10 +862,7 @@ async fn persist_chat_attachments(
     }
     let ctx = Arc::clone(ctx);
     tokio::task::spawn_blocking(move || {
-        let dir = ctx.paths.state_dir.join("attachments");
-        std::fs::create_dir_all(&dir).map_err(|cause| ProjectsExtraError::Persist {
-            message: format!("Could not persist attachments: {cause}"),
-        })?;
+        let dir = attachments_dir(&ctx.paths.state_dir)?;
         for (name, relative, bytes) in &files {
             write_attachment_file(&dir, name, relative, bytes)?;
         }
@@ -813,20 +875,106 @@ async fn persist_chat_attachments(
     Ok(json!({ "attachments": attachments }))
 }
 
-/// One attachment file, written atomically as a temp file plus rename.
+/// TS `PROVIDER_SEND_TURN_MAX_ATTACHMENTS`.
+const MAX_ATTACHMENTS: usize = 100;
+/// TS `PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES`.
+const MAX_TOTAL_IMAGE_BYTES: u64 = 80 * 1024 * 1024;
+/// TS `PROVIDER_SEND_TURN_MAX_IMAGE_DATA_URL_CHARS`.
+const MAX_IMAGE_DATA_URL_CHARS: usize = 14_000_000;
+/// The `name` maximum of `UploadChatImageAttachment`, in UTF-16 code units.
+const MAX_ATTACHMENT_NAME_CHARS: usize = 255;
+/// The `mimeType` maximum of `UploadChatImageAttachment`, in UTF-16 code units.
+const MAX_ATTACHMENT_MIME_CHARS: usize = 100;
+
+/// The `PersistChatAttachmentsInput` bounds and `getProviderAttachmentLimitError`, checked
+/// before any data URL is parsed or decoded so an oversized request costs no decode.
+fn validate_persist_input(
+    payload: &PersistChatAttachmentsPayload,
+) -> Result<(), ProjectsExtraError> {
+    let refuse = |message: String| Err(ProjectsExtraError::Persist { message });
+    if js_trim(&payload.thread_id).is_empty() || js_trim(&payload.message_id).is_empty() {
+        return refuse("The thread and message ids must be non-empty.".to_owned());
+    }
+    if payload.attachments.len() > MAX_ATTACHMENTS {
+        return refuse(format!(
+            "You can attach up to {MAX_ATTACHMENTS} files per message or question response."
+        ));
+    }
+    let total = payload.attachments.iter().fold(0_u64, |total, attachment| {
+        total.saturating_add(attachment.size_bytes)
+    });
+    if total > MAX_TOTAL_IMAGE_BYTES {
+        return refuse(
+            "Images can total up to 80 MiB per message or question response. Use smaller images \
+             or send fewer at once."
+                .to_owned(),
+        );
+    }
+    for attachment in &payload.attachments {
+        let name = js_trim(&attachment.name);
+        let mime_type = js_trim(&attachment.mime_type);
+        if name.is_empty()
+            || js_length(name) > MAX_ATTACHMENT_NAME_CHARS
+            || mime_type.is_empty()
+            || js_length(mime_type) > MAX_ATTACHMENT_MIME_CHARS
+            || js_trim(&attachment.data_url).is_empty()
+            || js_length(&attachment.data_url) > MAX_IMAGE_DATA_URL_CHARS
+        {
+            return refuse("An attachment's name, type or payload is out of bounds.".to_owned());
+        }
+    }
+    Ok(())
+}
+
+/// `<stateDir>/attachments`, created on demand and refused when it resolves outside the state
+/// directory (a symlink planted there must not redirect writes).
+fn attachments_dir(state_dir: &Path) -> Result<PathBuf, ProjectsExtraError> {
+    let failure = |cause: &dyn std::fmt::Display| ProjectsExtraError::Persist {
+        message: format!("Could not persist attachments: {cause}"),
+    };
+    let dir = state_dir.join("attachments");
+    std::fs::create_dir_all(&dir).map_err(|cause| failure(&cause))?;
+    let is_symlink = std::fs::symlink_metadata(&dir)
+        .map_err(|cause| failure(&cause))?
+        .file_type()
+        .is_symlink();
+    let state_real = std::fs::canonicalize(state_dir).map_err(|cause| failure(&cause))?;
+    let dir_real = std::fs::canonicalize(&dir).map_err(|cause| failure(&cause))?;
+    if is_symlink || dir_real != state_real.join("attachments") {
+        return Err(failure(
+            &"the attachments directory escapes the state directory",
+        ));
+    }
+    Ok(dir_real)
+}
+
+/// One attachment file, written atomically as a fresh temp file plus rename.
 fn write_attachment_file(
     dir: &Path,
     name: &str,
     relative: &str,
     bytes: &[u8],
 ) -> Result<(), ProjectsExtraError> {
+    use std::io::Write as _;
     let persist_failure = || ProjectsExtraError::Persist {
         message: format!("Could not persist attachment {name}."),
     };
     let token = new_uuid().map_err(|_| persist_failure())?;
     let temp = dir.join(format!(".{relative}.{token}.tmp"));
-    std::fs::write(&temp, bytes).map_err(|_| persist_failure())?;
-    std::fs::rename(&temp, dir.join(relative)).map_err(|_| persist_failure())?;
+    // `create_new` never opens a pre-existing path, so a planted symlink is not followed.
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+        return Err(persist_failure());
+    }
+    if std::fs::rename(&temp, dir.join(relative)).is_err() {
+        let _ = std::fs::remove_file(&temp);
+        return Err(persist_failure());
+    }
     Ok(())
 }
 
@@ -855,7 +1003,7 @@ fn invalid_command_response() -> Response {
     let Ok(trace_id) = trace_id() else {
         return crate::http::internal_error();
     };
-    (
+    let mut response = (
         StatusCode::BAD_REQUEST,
         axum::Json(t3_rpc::http_types::EnvironmentRequestInvalidError {
             tag: t3_rpc::http_types::RequestInvalidTag::Tag,
@@ -864,7 +1012,9 @@ fn invalid_command_response() -> Response {
             trace_id,
         }),
     )
-        .into_response()
+        .into_response();
+    crate::http::credential_headers(&mut response);
+    response
 }
 
 /// One `projection_projects` row under the `Project` wire key order.
@@ -1002,6 +1152,17 @@ async fn project_mutate(
     let Ok(value) = serde_json::from_str::<Value>(&body) else {
         return crate::http::bad_request("the projects mutate payload");
     };
+    // The socket's scope table: `scripts` also needs `settings:write`, and a `$secret:` reference
+    // in them `providers:manage`.
+    let Ok(required) = t3_rpc::auth::required_scopes_for_call("projects.mutate", &value) else {
+        return crate::http::bad_request("the projects mutate payload");
+    };
+    if let Some(missing) = required
+        .into_iter()
+        .find(|scope| !session.scopes.contains(scope))
+    {
+        return crate::http::scope_required(missing);
+    }
     let Ok(mutation) = serde_json::from_value::<ProjectMutationPayload>(value) else {
         return crate::http::bad_request("the projects mutate payload");
     };
@@ -1223,5 +1384,48 @@ mod tests {
         .await
         .expect("a response");
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn the_latin_fold_table_pairs_every_letter() {
+        assert_eq!(
+            LATIN_FOLD_FROM.chars().count(),
+            LATIN_FOLD_TO.chars().count()
+        );
+        assert!(LATIN_FOLD_TO.chars().all(|ch| ch.is_ascii_alphabetic()));
+    }
+
+    #[test]
+    fn folder_names_collapse_dash_runs_and_fold_diacritics_like_ts() {
+        for (name, slug) in [
+            ("Foo   Bar", "foo-bar"),
+            ("  --Hello__World--  ", "hello-world"),
+            ("Café Déjà vu", "cafe-deja-vu"),
+            ("Straße Œuvre Łódź", "strasse-oeuvre-lodz"),
+            ("Cafe\u{301}", "cafe"),
+            ("日本語", "project"),
+            ("CON", "con-project"),
+        ] {
+            assert_eq!(new_project_folder_name(name), slug, "case {name:?}");
+        }
+    }
+
+    #[test]
+    fn a_data_url_past_the_contract_length_is_refused_before_decoding() {
+        let payload = |data_url: String| PersistChatAttachmentsPayload {
+            thread_id: "thread".to_owned(),
+            message_id: "message".to_owned(),
+            attachments: vec![UploadImageAttachment {
+                kind: "image".to_owned(),
+                name: "a.png".to_owned(),
+                mime_type: "image/png".to_owned(),
+                size_bytes: 1,
+                data_url,
+            }],
+        };
+        let at_limit = "a".repeat(MAX_IMAGE_DATA_URL_CHARS);
+        assert!(validate_persist_input(&payload(at_limit)).is_ok());
+        let over = "a".repeat(MAX_IMAGE_DATA_URL_CHARS + 1);
+        assert!(validate_persist_input(&payload(over)).is_err());
     }
 }

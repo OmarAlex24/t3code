@@ -2052,7 +2052,7 @@ fn is_secret_reference(value: &Value) -> bool {
 /// `redactConfiguredUrl` from `packages/shared/src/httpObservability.ts`: the userinfo and every
 /// query value are replaced. A URL without a scheme is answered unchanged.
 #[must_use]
-fn redact_configured_url(url: &str) -> String {
+pub(crate) fn redact_configured_url(url: &str) -> String {
     let Some((prefix, after_scheme)) = url.split_once("://") else {
         return url.to_owned();
     };

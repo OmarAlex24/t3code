@@ -4633,7 +4633,9 @@ try {
       const storage: any = Array.from(
         yield* Stream.runCollect(client["server.getDatabaseStorage"]({}).pipe(Stream.take(1))),
       )[0];
-      yield* client["server.reclaimDatabaseSpace"]({});
+      // `canReclaim: false` (no desktop restart path): the reclaim names the offline command.
+      const reclaim = yield* Effect.exit(client["server.reclaimDatabaseSpace"]({}));
+      const reclaimError: any = Exit.isFailure(reclaim) ? Cause.squash(reclaim.cause) : null;
       const cleanup = yield* client["server.runStorageCleanup"]({});
       const cleanupStream: any = Array.from(
         yield* Stream.runCollect(client["server.getStorageCleanupReport"]({}).pipe(Stream.take(1))),
@@ -4650,9 +4652,12 @@ try {
       });
       record(
         "wave 4A server diagnostics decode through the TS client",
-        "getDatabaseStorage streams real SQLite sizes, reclaimDatabaseSpace and runStorageCleanup succeed, getStorageCleanupReport streams the manual report, process diagnostics name the Rust server pid, histories/usage/limits/traces decode, checkOtlpEndpoint reports a closed port unreachable without echoing userinfo",
+        "getDatabaseStorage streams real SQLite sizes, reclaimDatabaseSpace fails with DatabaseReclaimError naming the compactCommand, runStorageCleanup succeeds, getStorageCleanupReport streams the manual report, process diagnostics name the Rust server pid, histories/usage/limits/traces decode, checkOtlpEndpoint reports a closed port unreachable without echoing userinfo",
         storage !== null &&
           storage.databaseBytes > 0 &&
+          storage.canReclaim === false &&
+          reclaimError?._tag === "DatabaseReclaimError" &&
+          String(reclaimError?.reason).endsWith(storage.compactCommand) &&
           cleanup.trigger === "manual" &&
           cleanupStream?.trigger === "manual" &&
           processes.serverPid === convergenceServer.pid &&
@@ -4663,7 +4668,7 @@ try {
           traces !== undefined &&
           otlp._tag === "Unreachable" &&
           !JSON.stringify(otlp).includes("hunter2"),
-        `db=${storage?.databaseBytes} cleanup=${cleanup.trigger} pid=${processes.serverPid}/${convergenceServer.pid} otlp=${otlp._tag}`,
+        `db=${storage?.databaseBytes} reclaim=${reclaimError?._tag} cleanup=${cleanup.trigger} pid=${processes.serverPid}/${convergenceServer.pid} otlp=${otlp._tag}`,
       );
     }),
   );

@@ -31,6 +31,8 @@ const FULL_ACCESS: [AuthEnvironmentScope; 6] = [
     AuthEnvironmentScope::FilesystemRead,
 ];
 const READ_ONLY: [AuthEnvironmentScope; 1] = [AuthEnvironmentScope::OrchestrationRead];
+/// `OrchestrationProtocolHeaders`, which every `/api/orchestration` route requires.
+const PROTOCOL: (&str, &str) = ("x-t3-orchestration-protocol", "2");
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
 ];
@@ -44,6 +46,8 @@ struct Server {
     read_only_bearer: String,
     /// The bearer of a session with no orchestration scope at all.
     no_scope_bearer: String,
+    /// The bearer of a session that may operate orchestration but not write settings.
+    operate_bearer: String,
 }
 
 fn now_ms() -> i64 {
@@ -90,6 +94,11 @@ async fn start() -> Server {
     let full_bearer = issue(&FULL_ACCESS).access_token;
     let read_only_bearer = issue(&READ_ONLY).access_token;
     let no_scope_bearer = issue(&[AuthEnvironmentScope::TerminalRead]).access_token;
+    let operate_bearer = issue(&[
+        AuthEnvironmentScope::OrchestrationRead,
+        AuthEnvironmentScope::OrchestrationOperate,
+    ])
+    .access_token;
     let ctx = Arc::new(ServerContext {
         pool,
         config,
@@ -119,6 +128,7 @@ async fn start() -> Server {
         full_bearer,
         read_only_bearer,
         no_scope_bearer,
+        operate_bearer,
     }
 }
 
@@ -462,7 +472,7 @@ async fn the_new_http_routes_need_a_credential_and_the_read_scope() {
             server.addr,
             method,
             path,
-            &[("Content-Type", "application/json")],
+            &[("Content-Type", "application/json"), PROTOCOL],
             b"{}",
         )
         .await;
@@ -475,6 +485,7 @@ async fn the_new_http_routes_need_a_credential_and_the_read_scope() {
             &[
                 ("Authorization", no_scope.as_str()),
                 ("Content-Type", "application/json"),
+                PROTOCOL,
             ],
             b"{}",
         )
@@ -484,6 +495,16 @@ async fn the_new_http_routes_need_a_credential_and_the_read_scope() {
             403,
             "case {method} {path} without the scope: {}",
             String::from_utf8_lossy(&reply.body)
+        );
+        assert_eq!(
+            reply.header("cache-control"),
+            Some("no-store"),
+            "case {method} {path} 403 is not cacheable"
+        );
+        assert_eq!(
+            reply.header("pragma"),
+            Some("no-cache"),
+            "case {method} {path}"
         );
     }
 }
@@ -979,8 +1000,28 @@ async fn database_storage_and_reclaim_read_the_real_sqlite_file() {
             .is_some_and(|bytes| bytes > 0),
         "case database bytes {status}"
     );
+    // P1-10: `--base-dir` is the T3 home, the parent of `userdata`.
+    let home = server.home.path().display().to_string();
+    let compact = status["compactCommand"].as_str().expect("compact command");
+    assert_eq!(
+        compact,
+        format!("t3 doctor --base-dir {home}"),
+        "case {status}"
+    );
+    assert_eq!(status["canReclaim"], json!(false));
+    // P2-5: with `canReclaim: false` the reclaim answers the offline command, never a live VACUUM.
     let reclaim = call(&mut ws, "server.reclaimDatabaseSpace", json!({})).await;
-    success(&reclaim);
+    let cause = failure(&reclaim);
+    assert_eq!(
+        cause["error"]["_tag"], "DatabaseReclaimError",
+        "case {reclaim}"
+    );
+    assert!(
+        cause["error"]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.ends_with(compact)),
+        "case {reclaim}"
+    );
 }
 
 #[tokio::test]
@@ -1083,4 +1124,677 @@ async fn the_otlp_check_redacts_userinfo_and_refuses_other_schemes() {
     )
     .await;
     assert_eq!(refused["_tag"], "Failure", "case ftp {refused}");
+}
+
+// ── Wave 4A hardening regressions ────────────────────────────────────
+
+/// One thread row in `project_id`, with extra payload keys merged over the defaults.
+fn seed_thread_in(server: &Server, thread_id: &str, project_id: &str, extra: &Value) {
+    let paths = t3_server::bootstrap::derive_server_paths(server.home.path());
+    let conn = rusqlite::Connection::open(&paths.db_path).expect("open db");
+    let at = "2026-01-01T00:00:00.000Z";
+    let mut payload = json!({
+        "id": thread_id,
+        "projectId": project_id,
+        "title": thread_id,
+        "createdAt": at,
+        "updatedAt": at,
+        "lineage": { "rootThreadId": thread_id, "parentThreadId": null },
+        "settledAt": at,
+        "settledOverride": "settled",
+    });
+    if let (Some(payload), Some(extra)) = (payload.as_object_mut(), extra.as_object()) {
+        payload.extend(extra.clone());
+    }
+    conn.execute(
+        "INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, title, \
+         default_provider, runtime_mode, interaction_mode, created_at, updated_at, archived_at, \
+         payload_json) VALUES (?1, ?2, ?1, 'codex', 'full-access', 'default', ?3, ?3, NULL, ?4)",
+        rusqlite::params![thread_id, project_id, at, payload.to_string()],
+    )
+    .expect("thread");
+}
+
+/// One user message row whose text the thread search reads.
+fn seed_message(server: &Server, thread_id: &str, message_id: &str, text: &str) {
+    let paths = t3_server::bootstrap::derive_server_paths(server.home.path());
+    let conn = rusqlite::Connection::open(&paths.db_path).expect("open db");
+    conn.execute(
+        "INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, node_id, \
+         role, streaming, created_at, updated_at, payload_json) VALUES (?1, ?2, NULL, NULL, 'user', \
+         0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ?3)",
+        rusqlite::params![message_id, thread_id, json!({ "text": text }).to_string()],
+    )
+    .expect("message");
+}
+
+/// Opens a stream, acknowledges its first chunk and returns the request id with that value.
+async fn open_stream(ws: &mut Ws, method: &str) -> (String, Value) {
+    let id = request_id(method);
+    let request =
+        json!({ "_tag": "Request", "id": id, "tag": method, "payload": {}, "headers": [] });
+    ws.send(Message::Text(request.to_string().into()))
+        .await
+        .expect("send");
+    let value = next_chunk(ws, &id).await;
+    (id, value)
+}
+
+/// The next `Chunk` value of an open stream, acknowledged so the next one can flow.
+async fn next_chunk(ws: &mut Ws, id: &str) -> Value {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(30), ws.next())
+            .await
+            .expect("chunk in time")
+            .expect("open socket")
+            .expect("frame");
+        let Message::Text(text) = message else {
+            continue;
+        };
+        let frame: Value = serde_json::from_str(&text).expect("json frame");
+        if frame["requestId"] != id || frame["_tag"] != "Chunk" {
+            continue;
+        }
+        let ack = json!({ "_tag": "Ack", "requestId": id });
+        ws.send(Message::Text(ack.to_string().into()))
+            .await
+            .expect("ack");
+        return frame["values"][0].clone();
+    }
+}
+
+/// An `UploadChatImageAttachment` carrying `PNG`, with overrides merged in.
+fn png_attachment(overrides: &Value) -> Value {
+    use base64::Engine as _;
+    let mut attachment = json!({
+        "type": "image",
+        "name": "pixel.png",
+        "mimeType": "image/png",
+        "sizeBytes": PNG.len(),
+        "dataUrl": format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(PNG)
+        ),
+    });
+    if let (Some(attachment), Some(overrides)) = (attachment.as_object_mut(), overrides.as_object())
+    {
+        attachment.extend(overrides.clone());
+    }
+    attachment
+}
+
+// P0-1
+#[tokio::test]
+async fn older_settled_cursor_ids_are_bound_parameters_and_the_limit_is_bounded() {
+    let server = start().await;
+    seed_thread(&server, "thread-alpha", "Alpha", "/work/alpha");
+    let mut ws = connect(&server, &server.read_only).await;
+    let at = "2026-01-01T00:00:00.000Z";
+    // Interpolated, this id would read `older.thread_id > 'z') OR 1=1 OR (''` and list every row.
+    let injected = call(
+        &mut ws,
+        "orchestration.getOlderSettledThreads",
+        json!({ "before": { "settledAt": at, "threadId": "z') OR 1=1 OR ('" }, "limit": 10 }),
+    )
+    .await;
+    assert_eq!(success(&injected)["threads"], json!([]), "case {injected}");
+    let quoted = call(
+        &mut ws,
+        "orchestration.getOlderSettledThreads",
+        json!({ "before": { "settledAt": at, "threadId": "o'brien" }, "limit": 0 }),
+    )
+    .await;
+    // `'thread-alpha' > 'o''brien'`: the quote is data, so the row below the cursor is counted.
+    assert_eq!(
+        success(&quoted)["counts"],
+        json!([{ "projectId": "project-1", "count": 1 }]),
+        "case {quoted}"
+    );
+    let paged = call(
+        &mut ws,
+        "orchestration.getOlderSettledThreads",
+        json!({ "before": { "settledAt": at, "threadId": "thread-a" }, "limit": 10 }),
+    )
+    .await;
+    let threads = success(&paged)["threads"].as_array().expect("threads");
+    assert_eq!(threads.len(), 1, "case the cursor id still pages: {paged}");
+    for limit in [-1, 51, 1_000_000] {
+        let refused = call(
+            &mut ws,
+            "orchestration.getOlderSettledThreads",
+            json!({ "before": { "settledAt": at }, "limit": limit }),
+        )
+        .await;
+        assert_eq!(refused["_tag"], "Failure", "case limit {limit}: {refused}");
+    }
+    let not_a_date = call(
+        &mut ws,
+        "orchestration.getOlderSettledThreads",
+        json!({ "before": { "settledAt": "1' OR '1'='1" }, "limit": 1 }),
+    )
+    .await;
+    assert_eq!(not_a_date["_tag"], "Failure", "case {not_a_date}");
+}
+
+// P0-2 + P2-4
+#[tokio::test]
+async fn projects_mutate_over_http_enforces_every_scope_the_payload_needs() {
+    let server = start().await;
+    let root = workspace(&server, "scoped-project");
+    let post = |token: String, body: Value| async move {
+        let auth = bearer(&token);
+        http(
+            server.addr,
+            "POST",
+            "/api/projects/mutate",
+            &[
+                ("Authorization", auth.as_str()),
+                ("Content-Type", "application/json"),
+            ],
+            body.to_string().as_bytes(),
+        )
+        .await
+    };
+    let create = |scripts: Value| {
+        json!({
+            "type": "project.create",
+            "commandId": "command-scoped",
+            "projectId": "project-scoped",
+            "title": "Scoped",
+            "workspaceRoot": root.display().to_string(),
+            "scripts": scripts,
+        })
+    };
+    let denied = post(server.operate_bearer.clone(), create(json!([]))).await;
+    assert_eq!(denied.status, 403, "case scripts need settings:write");
+    assert_eq!(denied.json()["requiredPermission"], "settings:write");
+    assert_eq!(denied.header("cache-control"), Some("no-store"));
+    let secret = json!([{
+        "id": "script-1",
+        "name": "Deploy",
+        "command": "deploy",
+        "env": { "TOKEN": { "provider": "env", "reference": "DEPLOY_TOKEN" } },
+    }]);
+    let denied = post(server.full_bearer.clone(), create(secret)).await;
+    assert_eq!(
+        denied.status, 403,
+        "case secret references need providers:manage"
+    );
+    assert_eq!(denied.json()["requiredPermission"], "providers:manage");
+    let paths = t3_server::bootstrap::derive_server_paths(server.home.path());
+    let conn = rusqlite::Connection::open(&paths.db_path).expect("open db");
+    let stored: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM projection_projects WHERE project_id = 'project-scoped'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count");
+    assert_eq!(stored, 0, "case no denied mutation committed");
+    let mut plain = create(json!([]));
+    plain.as_object_mut().expect("object").remove("scripts");
+    let created = post(server.operate_bearer.clone(), plain).await;
+    assert_eq!(
+        created.status,
+        200,
+        "case no scripts needs only operate: {}",
+        String::from_utf8_lossy(&created.body)
+    );
+    let invalid = post(server.operate_bearer.clone(), json!({ "type": "nope" })).await;
+    assert_eq!(invalid.status, 400);
+    assert_eq!(invalid.header("cache-control"), Some("no-store"));
+}
+
+// P0-3
+#[tokio::test]
+async fn storage_cleanup_never_follows_a_symlinked_logs_folder() {
+    let server = start().await;
+    let paths = t3_server::bootstrap::derive_server_paths(server.home.path());
+    let elsewhere = tempfile::tempdir().expect("outside");
+    let victim = elsewhere.path().join("precious.log.1");
+    std::fs::write(&victim, "keep me").expect("victim");
+    std::fs::File::options()
+        .write(true)
+        .open(&victim)
+        .expect("open victim")
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(400 * 86_400))
+        .expect("age victim");
+    let _ = std::fs::remove_dir_all(&paths.logs_dir);
+    std::os::unix::fs::symlink(elsewhere.path(), &paths.logs_dir).expect("symlink logs");
+    let mut ws = connect(&server, &server.full).await;
+    let enabled = call(
+        &mut ws,
+        "server.updateSettings",
+        json!({ "patch": { "storageCleanup": { "logsAfterDays": 30 } } }),
+    )
+    .await;
+    success(&enabled);
+    let report = call(&mut ws, "server.runStorageCleanup", json!({})).await;
+    let report = success(&report);
+    assert!(victim.exists(), "case the file behind the symlink stays");
+    assert_eq!(report["counts"]["failed"], json!(1), "case {report}");
+    assert_eq!(report["counts"]["removed"], json!(0), "case {report}");
+}
+
+// P1-1 + P1-9
+#[tokio::test]
+async fn thread_search_answers_a_non_negative_index_and_honors_project_ids() {
+    let server = start().await;
+    seed_thread_in(&server, "thread-one", "project-1", &json!({}));
+    seed_thread_in(&server, "thread-two", "project-2", &json!({}));
+    seed_message(
+        &server,
+        "thread-one",
+        "message-one",
+        "the needle in project one",
+    );
+    seed_message(
+        &server,
+        "thread-two",
+        "message-two",
+        "the needle in project two",
+    );
+    let mut ws = connect(&server, &server.read_only).await;
+    let none = call(
+        &mut ws,
+        "orchestration.searchThread",
+        json!({ "threadId": "thread-one", "query": "absent-term" }),
+    )
+    .await;
+    let none = success(&none);
+    assert_eq!(none["totalMatches"], json!(0), "case {none}");
+    assert_eq!(none["activeIndex"], json!(0), "case NonNegativeInt: {none}");
+    let huge = call(
+        &mut ws,
+        "orchestration.searchThread",
+        json!({ "threadId": "thread-one", "query": "absent-term", "offset": i64::MAX }),
+    )
+    .await;
+    assert_eq!(success(&huge)["activeIndex"], json!(0), "case {huge}");
+
+    let everywhere = call(
+        &mut ws,
+        "orchestration.searchThreads",
+        json!({ "query": "needle" }),
+    )
+    .await;
+    assert_eq!(
+        success(&everywhere)["matches"].as_array().map(Vec::len),
+        Some(2),
+        "case {everywhere}"
+    );
+    let scoped = call(
+        &mut ws,
+        "orchestration.searchThreads",
+        json!({ "query": "needle", "projectIds": ["project-2"] }),
+    )
+    .await;
+    let matches = success(&scoped)["matches"].as_array().expect("matches");
+    assert_eq!(matches.len(), 1, "case {scoped}");
+    assert_eq!(matches[0]["projectId"], "project-2", "case {scoped}");
+}
+
+// P1-2
+#[tokio::test]
+async fn trace_diagnostics_scan_ten_down_to_one_and_keep_fast_spans() {
+    let server = start().await;
+    let paths = t3_server::bootstrap::derive_server_paths(server.home.path());
+    std::fs::create_dir_all(&paths.logs_dir).expect("logs dir");
+    let span = |name: &str, duration: u64, end_ms: u64| {
+        json!({
+            "name": name,
+            "traceId": format!("trace-{name}"),
+            "spanId": format!("span-{name}"),
+            "durationMs": duration,
+            "startTimeUnixNano": format!("{}", (end_ms - duration) * 1_000_000),
+            "endTimeUnixNano": format!("{}", end_ms * 1_000_000),
+            "exit": { "_tag": "Success" },
+            "attributes": {},
+        })
+        .to_string()
+    };
+    let oldest = format!(
+        "{}\n{}\n",
+        span("fast", 12, 5_000),
+        span("slower", 40, 6_000)
+    );
+    std::fs::write(paths.logs_dir.join("server.trace.ndjson.10"), oldest).expect("trace .10");
+    std::fs::write(
+        paths.logs_dir.join("server.trace.ndjson.0"),
+        span("zero", 5, 10),
+    )
+    .expect(".0");
+    let mut ws = connect(&server, &server.full).await;
+    let exit = call(&mut ws, "server.getTraceDiagnostics", json!({})).await;
+    let diagnostics = success(&exit);
+    let scanned = diagnostics["scannedFilePaths"].as_array().expect("paths");
+    assert!(
+        scanned[0]
+            .as_str()
+            .is_some_and(|path| path.ends_with(".ndjson.10")),
+        "case {diagnostics}"
+    );
+    assert!(
+        !scanned
+            .iter()
+            .any(|path| path.as_str().is_some_and(|p| p.ends_with(".0")))
+    );
+    assert_eq!(diagnostics["recordCount"], json!(2), "case {diagnostics}");
+    assert_eq!(diagnostics["slowSpanCount"], json!(0));
+    let slowest: Vec<&str> = diagnostics["slowestSpans"]
+        .as_array()
+        .expect("slowest")
+        .iter()
+        .filter_map(|span| span["name"].as_str())
+        .collect();
+    assert_eq!(
+        slowest,
+        ["slower", "fast"],
+        "case slowest first: {diagnostics}"
+    );
+}
+
+// P1-3
+#[tokio::test]
+async fn a_favicon_override_into_server_state_is_never_signed() {
+    let server = start().await;
+    let paths = t3_server::bootstrap::derive_server_paths(server.home.path());
+    let secrets = paths.state_dir.join("secrets");
+    std::fs::create_dir_all(&secrets).expect("secrets dir");
+    let secret_icon = std::fs::canonicalize(&secrets)
+        .expect("canonical secrets")
+        .join("icon.png");
+    std::fs::write(&secret_icon, PNG).expect("secret icon");
+    let root = workspace(&server, "favicon-internal");
+    let mut ws = connect(&server, &server.full).await;
+    create_project(&mut ws, "project-internal", &root).await;
+    let updated = call(
+        &mut ws,
+        "projects.mutate",
+        json!({
+            "type": "project.update",
+            "commandId": "command-favicon-internal",
+            "projectId": "project-internal",
+            "faviconPath": secret_icon.display().to_string(),
+        }),
+    )
+    .await;
+    success(&updated);
+    let exit = favicon_url(&mut ws, &root).await;
+    let url = success(&exit)["relativeUrl"]
+        .as_str()
+        .expect("url")
+        .to_owned();
+    assert!(
+        url.ends_with("/project-favicon-missing"),
+        "case a secrets-dir favicon is not signed: {url}"
+    );
+}
+
+// P1-3
+#[tokio::test]
+async fn favicon_failures_carry_the_contract_cause() {
+    let server = start().await;
+    let root = workspace(&server, "favicon-gone");
+    let mut ws = connect(&server, &server.full).await;
+    create_project(&mut ws, "project-gone", &root).await;
+    std::fs::remove_dir_all(&root).expect("remove root");
+    let exit = favicon_url(&mut ws, &root).await;
+    let error = &failure(&exit)["error"];
+    assert_eq!(
+        error["_tag"], "AssetWorkspaceRootNormalizationError",
+        "case {exit}"
+    );
+    assert!(
+        error["cause"].is_object(),
+        "case the required cause: {exit}"
+    );
+}
+
+// P1-4
+#[tokio::test]
+async fn project_creation_refuses_symlinked_managed_folders_and_slugs_like_ts() {
+    let server = start().await;
+    let mut ws = connect(&server, &server.full).await;
+    for (name, folder) in [("Foo   Bar", "foo-bar"), ("Café Déjà vu", "cafe-deja-vu")] {
+        let created = call(&mut ws, "projects.createNew", json!({ "name": name })).await;
+        let root = success(&created)["workspaceRoot"]
+            .as_str()
+            .expect("workspace root")
+            .to_owned();
+        assert!(
+            root.ends_with(&format!("/projects/{folder}")),
+            "case {name:?} → {root}"
+        );
+    }
+
+    // `projects.createFromThread`: a scratch folder that is a symlink out of the scratch root.
+    let scratch = call(&mut ws, "projects.ensureScratch", json!({})).await;
+    let scratch_id = success(&scratch)["projectId"]
+        .as_str()
+        .expect("scratch id")
+        .to_owned();
+    let outside = tempfile::tempdir().expect("outside");
+    let scratch_root = std::fs::canonicalize(server.home.path().join("scratch")).expect("scratch");
+    let escape = scratch_root.join("escape");
+    std::os::unix::fs::symlink(outside.path(), &escape).expect("symlink");
+    seed_thread_in(
+        &server,
+        "thread-escape",
+        &scratch_id,
+        &json!({ "worktreePath": escape.display().to_string() }),
+    );
+    let promoted = call(
+        &mut ws,
+        "projects.createFromThread",
+        json!({ "threadId": "thread-escape" }),
+    )
+    .await;
+    assert_eq!(
+        failure(&promoted)["error"]["message"],
+        "Only a No project thread with its own folder can become a project.",
+        "case {promoted}"
+    );
+
+    // `projects.createNew`: `<t3Home>/projects` repointed outside the home.
+    let projects = server.home.path().join("projects");
+    std::fs::remove_dir_all(&projects).expect("remove projects");
+    let target = tempfile::tempdir().expect("target");
+    std::os::unix::fs::symlink(target.path(), &projects).expect("symlink projects");
+    let refused = call(&mut ws, "projects.createNew", json!({ "name": "Escape" })).await;
+    assert_eq!(refused["_tag"], "Failure", "case {refused}");
+    assert_eq!(
+        std::fs::read_dir(target.path()).expect("target").count(),
+        0,
+        "case nothing was created outside the home"
+    );
+}
+
+// P1-5
+#[tokio::test]
+async fn persisted_attachments_enforce_the_contract_bounds_before_decoding() {
+    let server = start().await;
+    let mut ws = connect(&server, &server.full).await;
+    let persist = |thread_id: &str, attachments: Vec<Value>| json!({ "threadId": thread_id, "messageId": "message-1", "attachments": attachments });
+    let message = |exit: &Value| {
+        failure(exit)["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned()
+    };
+
+    let too_many = vec![png_attachment(&json!({})); 101];
+    let exit = call(
+        &mut ws,
+        "assets.persistChatAttachments",
+        persist("thread-a", too_many),
+    )
+    .await;
+    assert!(message(&exit).contains("up to 100 files"), "case {exit}");
+
+    let large = png_attachment(&json!({ "sizeBytes": 10 * 1024 * 1024 }));
+    let exit = call(
+        &mut ws,
+        "assets.persistChatAttachments",
+        persist("thread-a", vec![large; 9]),
+    )
+    .await;
+    assert!(message(&exit).contains("80 MiB"), "case {exit}");
+
+    let long_name = png_attachment(&json!({ "name": format!("{}.png", "n".repeat(252)) }));
+    let exit = call(
+        &mut ws,
+        "assets.persistChatAttachments",
+        persist("thread-a", vec![long_name]),
+    )
+    .await;
+    assert!(message(&exit).contains("out of bounds"), "case {exit}");
+
+    let exit = call(
+        &mut ws,
+        "assets.persistChatAttachments",
+        persist("   ", vec![png_attachment(&json!({}))]),
+    )
+    .await;
+    assert!(message(&exit).contains("non-empty"), "case {exit}");
+
+    // A symlinked attachments folder must not redirect the write.
+    let paths = t3_server::bootstrap::derive_server_paths(server.home.path());
+    let outside = tempfile::tempdir().expect("outside");
+    let _ = std::fs::remove_dir_all(paths.state_dir.join("attachments"));
+    std::os::unix::fs::symlink(outside.path(), paths.state_dir.join("attachments"))
+        .expect("symlink attachments");
+    let exit = call(
+        &mut ws,
+        "assets.persistChatAttachments",
+        persist("thread-a", vec![png_attachment(&json!({}))]),
+    )
+    .await;
+    assert_eq!(exit["_tag"], "Failure", "case {exit}");
+    assert_eq!(
+        std::fs::read_dir(outside.path()).expect("outside").count(),
+        0
+    );
+}
+
+// P1-6
+#[tokio::test]
+async fn the_otlp_check_never_reaches_an_unspecified_or_link_local_host() {
+    let server = start().await;
+    let mut ws = connect(&server, &server.full).await;
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:0")
+        .await
+        .expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    for url in [
+        format!("http://0.0.0.0:{port}/v1/traces"),
+        "http://169.254.169.254/latest/meta-data".to_owned(),
+        "http://[fe80::1]:4318/v1/traces".to_owned(),
+    ] {
+        let exit = call(
+            &mut ws,
+            "server.checkOtlpEndpoint",
+            json!({ "signal": "traces", "url": url }),
+        )
+        .await;
+        assert_eq!(
+            success(&exit),
+            &json!({ "_tag": "Unreachable", "timedOut": false }),
+            "case {url}"
+        );
+    }
+    let accepted = tokio::time::timeout(Duration::from_millis(100), listener.accept()).await;
+    assert!(accepted.is_err(), "case the probe never connected");
+}
+
+// P1-7
+#[tokio::test]
+async fn orchestration_http_requires_the_protocol_header_and_a_valid_history_cursor() {
+    use base64::Engine as _;
+    let server = start().await;
+    seed_thread(&server, "thread-history", "History", "/work/history");
+    let token = bearer(&server.read_only_bearer);
+    let without = http(
+        server.addr,
+        "GET",
+        "/api/orchestration/threads/thread-history",
+        &[("Authorization", token.as_str())],
+        b"",
+    )
+    .await;
+    assert_eq!(without.status, 400, "case missing protocol header");
+    let headers = [("Authorization", token.as_str()), PROTOCOL];
+    for path in [
+        "/api/orchestration/threads/thread-history/history",
+        "/api/orchestration/threads/thread-history/history?cursor=garbage",
+    ] {
+        let reply = http(server.addr, "GET", path, &headers, b"").await;
+        assert_eq!(reply.status, 400, "case {path}");
+        let body = reply.json();
+        assert_eq!(
+            body["_tag"], "EnvironmentRequestInvalidError",
+            "case {path}: {body}"
+        );
+        assert_eq!(body["code"], "invalid_request");
+        assert_eq!(body["reason"], "invalid_history_cursor");
+        assert!(body["traceId"].is_string());
+    }
+    let cursor = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
+        json!({ "v": 1, "seq": 1, "st": "thread-history", "si": "item-1", "p": 0 }).to_string(),
+    );
+    let reply = http(
+        server.addr,
+        "GET",
+        &format!("/api/orchestration/threads/thread-history/history?cursor={cursor}"),
+        &headers,
+        b"",
+    )
+    .await;
+    assert_eq!(reply.status, 200, "case a well-formed cursor");
+}
+
+// P1-8
+#[tokio::test]
+async fn the_storage_cleanup_report_stream_sends_each_report_once() {
+    let server = start().await;
+    let mut ws = connect(&server, &server.full).await;
+    let first = call(&mut ws, "server.runStorageCleanup", json!({})).await;
+    let first = success(&first).clone();
+    assert_eq!(first["entries"], json!([]));
+    let (id, streamed) = open_stream(&mut ws, "server.getStorageCleanupReport").await;
+    assert_eq!(streamed, first);
+    let enabled = call(
+        &mut ws,
+        "server.updateSettings",
+        json!({ "patch": { "storageCleanup": { "logsAfterDays": 30 } } }),
+    )
+    .await;
+    success(&enabled);
+    let second = call(&mut ws, "server.runStorageCleanup", json!({})).await;
+    let second = success(&second).clone();
+    assert_eq!(second["entries"].as_array().map(Vec::len), Some(1));
+    // A re-sent first report would arrive here instead of the second run.
+    let next = next_chunk(&mut ws, &id).await;
+    assert_eq!(next, second, "case the stream skips the duplicate");
+}
+
+// P2-2
+#[tokio::test]
+async fn process_diagnostics_answer_only_contract_keys() {
+    let server = start().await;
+    let mut ws = connect(&server, &server.full).await;
+    let diagnostics = call(&mut ws, "server.getProcessDiagnostics", json!({})).await;
+    assert!(
+        success(&diagnostics).get("runTimeMs").is_none(),
+        "case {diagnostics}"
+    );
+    let history = call(
+        &mut ws,
+        "server.getProcessResourceHistory",
+        json!({ "windowMs": 10_000, "bucketMs": 5_000 }),
+    )
+    .await;
+    let bucket = &success(&history)["buckets"][0];
+    assert!(bucket.get("ioReadBytes").is_none(), "case {history}");
+    assert!(bucket.get("ioWriteBytes").is_none(), "case {history}");
 }
