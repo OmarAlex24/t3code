@@ -4,6 +4,7 @@
 //! decoder. Pair them with the attributes documented on each module.
 
 use serde::de::{DeserializeOwned, Error as _};
+use serde::ser::SerializeMap as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
@@ -11,7 +12,7 @@ use serde_json::Value;
 ///
 /// Use with `#[serde(default, with = "forward_compatible_optional", skip_serializing_if = "Option::is_none")]`.
 pub mod forward_compatible_optional {
-    use super::{Deserialize, DeserializeOwned, Deserializer, Serialize, Serializer, Value};
+    use super::{DeserializeOwned, Deserializer, Serialize, Serializer, Value};
 
     /// Encodes a present value; `None` is skipped by `skip_serializing_if`.
     pub fn serialize<T: Serialize, S: Serializer>(
@@ -25,7 +26,7 @@ pub mod forward_compatible_optional {
     pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<T>, D::Error> {
-        let raw = Value::deserialize(deserializer)?;
+        let raw = <Value as serde::Deserialize>::deserialize(deserializer)?;
         Ok(serde_json::from_value(raw).ok())
     }
 }
@@ -39,7 +40,7 @@ pub use forward_compatible_optional as omitted_when_null;
 ///
 /// Use with `#[serde(with = "forward_compatible_nullable")]` and no `default`.
 pub mod forward_compatible_nullable {
-    use super::{Deserialize, DeserializeOwned, Deserializer, Serialize, Serializer, Value};
+    use super::{DeserializeOwned, Deserializer, Serialize, Serializer, Value};
 
     /// Encodes the value, or `null` for `None`.
     pub fn serialize<T: Serialize, S: Serializer>(
@@ -53,7 +54,7 @@ pub mod forward_compatible_nullable {
     pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<T>, D::Error> {
-        let raw = Value::deserialize(deserializer)?;
+        let raw = <Value as serde::Deserialize>::deserialize(deserializer)?;
         Ok(serde_json::from_value(raw).ok())
     }
 }
@@ -62,7 +63,7 @@ pub mod forward_compatible_nullable {
 ///
 /// Use with `#[serde(with = "forward_compatible_array")]`.
 pub mod forward_compatible_array {
-    use super::{Deserialize, DeserializeOwned, Deserializer, Serialize, Serializer, Value};
+    use super::{DeserializeOwned, Deserializer, Serialize, Serializer, Value};
 
     /// Encodes every element.
     pub fn serialize<T: Serialize, S: Serializer>(
@@ -76,7 +77,7 @@ pub mod forward_compatible_array {
     pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Vec<T>, D::Error> {
-        let raw = Vec::<Value>::deserialize(deserializer)?;
+        let raw = <Vec<Value> as serde::Deserialize>::deserialize(deserializer)?;
         Ok(raw
             .into_iter()
             .filter_map(|value| serde_json::from_value(value).ok())
@@ -126,7 +127,7 @@ pub mod optional_nullable {
     pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<Option<T>>, D::Error> {
-        Option::<T>::deserialize(deserializer).map(Some)
+        <Option<T> as serde::Deserialize>::deserialize(deserializer).map(Some)
     }
 }
 
@@ -178,7 +179,7 @@ impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for NullableOptional<
     where
         D: Deserializer<'de>,
     {
-        match Value::deserialize(deserializer)? {
+        match <Value as serde::Deserialize>::deserialize(deserializer)? {
             Value::Null => Ok(Self::Null),
             raw => serde_json::from_value(raw)
                 .map(Self::Value)
@@ -205,7 +206,94 @@ pub mod required_nullable {
     pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<T>, D::Error> {
-        Option::<T>::deserialize(deserializer)
+        <Option<T> as serde::Deserialize>::deserialize(deserializer)
+    }
+}
+
+/// Map-only object decoding for generated schemas.
+///
+/// Serde's derived struct visitor also accepts JSON arrays as positional structs. These helpers
+/// decode from an owned JSON object after the caller has rejected every non-object value.
+pub mod object_guard {
+    use serde::de::{DeserializeOwned, Error as DeError};
+    use serde_json::{Map, Value};
+
+    pub type Object = Map<String, Value>;
+
+    /// Returns the object map, rejecting arrays and every other non-object JSON value.
+    pub fn object<'de, D>(deserializer: D) -> Result<Object, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        match <Value as serde::Deserialize>::deserialize(deserializer)? {
+            Value::Object(object) => Ok(object),
+            _ => Err(D::Error::custom("expected a JSON object")),
+        }
+    }
+
+    fn decode<T: DeserializeOwned, E: DeError>(key: &'static str, value: Value) -> Result<T, E> {
+        serde_json::from_value(value)
+            .map_err(|error| E::custom(format!("invalid field `{key}`: {error}")))
+    }
+
+    pub fn required<T: DeserializeOwned, E: DeError>(
+        object: &mut Object,
+        key: &'static str,
+    ) -> Result<T, E> {
+        let value = object
+            .remove(key)
+            .ok_or_else(|| E::custom(format!("missing field `{key}`")))?;
+        decode(key, value)
+    }
+
+    pub fn optional_key<T: DeserializeOwned, E: DeError>(
+        object: &mut Object,
+        key: &'static str,
+    ) -> Result<Option<T>, E> {
+        object
+            .remove(key)
+            .map_or(Ok(None), |value| decode(key, value).map(Some))
+    }
+
+    pub fn nullable_optional<T: DeserializeOwned, E: DeError>(
+        object: &mut Object,
+        key: &'static str,
+    ) -> Result<super::NullableOptional<T>, E> {
+        match object.remove(key) {
+            None => Ok(super::NullableOptional::Absent),
+            Some(Value::Null) => Ok(super::NullableOptional::Null),
+            Some(value) => decode::<T, E>(key, value).map(super::NullableOptional::Value),
+        }
+    }
+
+    fn decode_default_json<T: DeserializeOwned, E: DeError>(
+        key: &'static str,
+        default_json: &'static str,
+    ) -> Result<T, E> {
+        serde_json::from_str(default_json)
+            .map_err(|error| E::custom(format!("invalid generated default for `{key}`: {error}")))
+    }
+
+    pub fn decoding_default<T: DeserializeOwned, E: DeError>(
+        object: &mut Object,
+        key: &'static str,
+        default_json: &'static str,
+    ) -> Result<T, E> {
+        match object.remove(key) {
+            None => decode_default_json(key, default_json),
+            Some(value) => decode(key, value),
+        }
+    }
+
+    pub fn decoding_default_or_null<T: DeserializeOwned, E: DeError>(
+        object: &mut Object,
+        key: &'static str,
+        default_json: &'static str,
+    ) -> Result<T, E> {
+        match object.remove(key) {
+            None | Some(Value::Null) => decode_default_json(key, default_json),
+            Some(value) => decode(key, value),
+        }
     }
 }
 
@@ -243,7 +331,7 @@ pub enum ForwardCompatibleUnion<T> {
 
 impl<'de, T: TaggedUnion> Deserialize<'de> for ForwardCompatibleUnion<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = Value::deserialize(deserializer)?;
+        let raw = <Value as serde::Deserialize>::deserialize(deserializer)?;
         if read_tag::<T>(&raw).map_err(D::Error::custom)?.is_some() {
             return serde_json::from_value(raw)
                 .map(Self::Known)
@@ -274,7 +362,7 @@ impl<T: Serialize> Serialize for ForwardCompatibleUnion<T> {
 ///
 /// Use with `#[serde(with = "forward_compatible_union_array")]`.
 pub mod forward_compatible_union_array {
-    use super::{Deserialize, Deserializer, Serialize, Serializer, TaggedUnion, Value, read_tag};
+    use super::{Deserializer, Serialize, Serializer, TaggedUnion, Value, read_tag};
     use serde::de::Error as _;
 
     /// Encodes every member.
@@ -289,7 +377,7 @@ pub mod forward_compatible_union_array {
     pub fn deserialize<'de, T: TaggedUnion, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Vec<T>, D::Error> {
-        let raw = Vec::<Value>::deserialize(deserializer)?;
+        let raw = <Vec<Value> as serde::Deserialize>::deserialize(deserializer)?;
         let mut out = Vec::with_capacity(raw.len());
         for value in raw {
             if read_tag::<T>(&value).map_err(D::Error::custom)?.is_some() {
@@ -297,6 +385,92 @@ pub mod forward_compatible_union_array {
             }
         }
         Ok(out)
+    }
+}
+
+/// Effect's `Schema.Option` JSON wire form: `{"_tag":"None"}` or
+/// `{"_tag":"Some","value":...}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "_tag")]
+pub enum EffectOption<T> {
+    /// A present value.
+    Some {
+        /// The wrapped value.
+        value: T,
+    },
+    /// No value.
+    None,
+}
+
+/// A JSON object with JavaScript property ordering and typed values.
+///
+/// JavaScript objects enumerate canonical array-index keys first in ascending numeric order, then
+/// every other string key in insertion order. `serde_json`'s ordered map keeps textual input order,
+/// so decoding reorders integer-like keys before storing the entries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JsRecord<T>(Vec<(String, T)>);
+
+impl<T> JsRecord<T> {
+    /// The stored entries in JavaScript enumeration order.
+    #[must_use]
+    pub fn entries(&self) -> &[(String, T)] {
+        &self.0
+    }
+}
+
+fn js_array_index(key: &str) -> Option<u32> {
+    if key.is_empty() || key.len() > 10 || (key.len() > 1 && key.starts_with('0')) {
+        return None;
+    }
+    let value = key.parse::<u32>().ok()?;
+    (value < u32::MAX && value.to_string() == key).then_some(value)
+}
+
+fn js_key_order(
+    left: &(usize, String, Value),
+    right: &(usize, String, Value),
+) -> std::cmp::Ordering {
+    match (js_array_index(&left.1), js_array_index(&right.1)) {
+        (Some(a), Some(b)) => a.cmp(&b),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => left.0.cmp(&right.0),
+    }
+}
+
+impl<T: Serialize> Serialize for JsRecord<T> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let mut object = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, value) in &self.0 {
+            object.serialize_entry(key, value)?;
+        }
+        object.end()
+    }
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for JsRecord<T> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let object = serde_json::Map::<String, Value>::deserialize(deserializer)?;
+        let mut entries: Vec<(usize, String, Value)> = object
+            .into_iter()
+            .enumerate()
+            .map(|(index, (key, value))| (index, key, value))
+            .collect();
+        entries.sort_by(js_key_order);
+        let mut out = Vec::with_capacity(entries.len());
+        for (_, key, value) in entries {
+            out.push((
+                key,
+                serde_json::from_value(value).map_err(D::Error::custom)?,
+            ));
+        }
+        Ok(Self(out))
     }
 }
 
@@ -445,5 +619,83 @@ mod tests {
         if let Ok(member) = member {
             assert!(serde_json::to_string(&member).is_err());
         }
+    }
+
+    #[test]
+    fn json_numbers_compare_by_numeric_value() {
+        assert_ne!(serde_json::json!(1), serde_json::json!(1.0));
+        assert_ne!(
+            serde_json::from_str::<serde_json::Value>("1").expect("integer parses"),
+            serde_json::from_str::<serde_json::Value>("1.0").expect("float parses")
+        );
+    }
+
+    #[test]
+    fn effect_option_f64_round_trips_from_json_text() {
+        let decoded: EffectOption<f64> =
+            serde_json::from_str(r#"{"_tag":"Some","value":1.25}"#).expect("EffectOption decodes");
+        assert_eq!(decoded, EffectOption::Some { value: 1.25 });
+        assert_eq!(
+            serde_json::to_string(&decoded).expect("EffectOption encodes"),
+            r#"{"_tag":"Some","value":1.25}"#
+        );
+    }
+
+    #[derive(Debug, Deserialize, Serialize, PartialEq)]
+    #[serde(tag = "type")]
+    enum NumericTagged {
+        Metric { ratio: f64, count: u32 },
+    }
+
+    #[test]
+    fn tagged_enum_numeric_fields_round_trip_from_json_text() {
+        let decoded: NumericTagged =
+            serde_json::from_str(r#"{"type":"Metric","ratio":1.0,"count":3}"#)
+                .expect("tagged numeric payload decodes");
+        assert_eq!(
+            decoded,
+            NumericTagged::Metric {
+                ratio: 1.0,
+                count: 3
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&decoded).expect("tagged numeric payload encodes"),
+            r#"{"type":"Metric","ratio":1.0,"count":3}"#
+        );
+    }
+
+    #[derive(Debug, Deserialize, Serialize, PartialEq)]
+    struct NumericFields {
+        ratio: f64,
+        count: u32,
+    }
+
+    #[derive(Debug, Deserialize, Serialize, PartialEq)]
+    struct FlattenedNumeric {
+        name: String,
+        #[serde(flatten)]
+        numeric: NumericFields,
+    }
+
+    #[test]
+    fn flattened_numeric_fields_round_trip_from_json_text() {
+        let decoded: FlattenedNumeric =
+            serde_json::from_str(r#"{"name":"probe","ratio":0.5,"count":30}"#)
+                .expect("flattened numeric payload decodes");
+        assert_eq!(
+            decoded,
+            FlattenedNumeric {
+                name: "probe".to_string(),
+                numeric: NumericFields {
+                    ratio: 0.5,
+                    count: 30
+                }
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&decoded).expect("flattened numeric payload encodes"),
+            r#"{"name":"probe","ratio":0.5,"count":30}"#
+        );
     }
 }

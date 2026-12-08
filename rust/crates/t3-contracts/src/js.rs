@@ -59,6 +59,81 @@ mod tests {
     }
 }
 
+/// JSON wire form of `Schema.Defect()` with default options.
+///
+/// Error-shaped objects decode to JavaScript `Error` values and encode back with exactly
+/// `name`, `message`, and an optional normalized `cause` (stack and extra input keys are dropped).
+/// Every other JSON value passes through unchanged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DefectJson(pub serde_json::Value);
+
+fn normalize_defect_json(value: serde_json::Value) -> serde_json::Value {
+    let serde_json::Value::Object(object) = value else {
+        return value;
+    };
+    let Some(serde_json::Value::String(message)) = object.get("message").cloned() else {
+        return serde_json::Value::Object(object);
+    };
+    let name = match object.get("name") {
+        Some(serde_json::Value::String(name)) => name.clone(),
+        _ => "Error".to_string(),
+    };
+    let mut normalized = serde_json::Map::new();
+    normalized.insert("name".to_string(), serde_json::Value::String(name));
+    normalized.insert("message".to_string(), serde_json::Value::String(message));
+    if let Some(cause) = object.get("cause").cloned() {
+        normalized.insert("cause".to_string(), normalize_defect_json(cause));
+    }
+    serde_json::Value::Object(normalized)
+}
+
+struct DefectJsonValue<'a>(&'a serde_json::Value);
+
+impl serde::Serialize for DefectJsonValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeMap as _, SerializeSeq as _};
+
+        match self.0 {
+            serde_json::Value::Null => serializer.serialize_unit(),
+            serde_json::Value::Bool(value) => serializer.serialize_bool(*value),
+            serde_json::Value::Number(number) => {
+                let value = number
+                    .as_f64()
+                    .ok_or_else(|| serde::ser::Error::custom("number outside f64 range"))?;
+                serde::Serialize::serialize(&JsNumber(value), serializer)
+            }
+            serde_json::Value::String(value) => serializer.serialize_str(value),
+            serde_json::Value::Array(values) => {
+                let mut sequence = serializer.serialize_seq(Some(values.len()))?;
+                for value in values {
+                    sequence.serialize_element(&DefectJsonValue(value))?;
+                }
+                sequence.end()
+            }
+            serde_json::Value::Object(entries) => {
+                let mut object = serializer.serialize_map(Some(entries.len()))?;
+                for (key, value) in entries {
+                    object.serialize_entry(key, &DefectJsonValue(value))?;
+                }
+                object.end()
+            }
+        }
+    }
+}
+
+impl serde::Serialize for DefectJson {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serde::Serialize::serialize(&DefectJsonValue(&self.0), serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DefectJson {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(normalize_defect_json(value)))
+    }
+}
+
 /// A JSON number with JavaScript's `JSON.stringify` output: integral values print without `.0`.
 ///
 /// `Schema.Number` fields hold any JS number; serde's `f64` would print `3600` as `3600.0`.
@@ -71,61 +146,22 @@ pub fn js_number_to_string(value: f64) -> Option<String> {
     if !value.is_finite() {
         return None;
     }
-    if value == 0.0 {
-        return Some("0".to_string());
-    }
-    let negative = value.is_sign_negative();
-    // `{:e}` prints the shortest round-trip form: e.g. `1.152921504606847e18`.
-    let exp_repr = format!("{:e}", value.abs());
-    let (mantissa, exp) = exp_repr.split_once('e')?;
-    let Ok(exp) = exp.parse::<i32>() else {
-        return None;
-    };
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = i64::try_from(digits.len()).unwrap_or(i64::MAX);
-    let n = i64::from(exp) + 1;
-    let mut out = String::new();
-    if negative {
-        out.push('-');
-    }
-    if k <= n && n <= 21 {
-        out.push_str(&digits);
-        for _ in 0..n - k {
-            out.push('0');
-        }
-    } else if 0 < n && n <= 21 {
-        // reason: the branch bounds guarantee n fits in usize.
-        let n_us = usize::try_from(n).unwrap_or(0);
-        out.push_str(&digits[..n_us]);
-        out.push('.');
-        out.push_str(&digits[n_us..]);
-    } else if -6 < n && n <= 0 {
-        out.push_str("0.");
-        for _ in 0..-n {
-            out.push('0');
-        }
-        out.push_str(&digits);
-    } else {
-        out.push_str(&digits[..1]);
-        if k > 1 {
-            out.push('.');
-            out.push_str(&digits[1..]);
-        }
-        out.push('e');
-        if n > 0 {
-            out.push('+');
-        } else {
-            out.push('-');
-        }
-        out.push_str(&(n - 1).abs().to_string());
-    }
-    Some(out)
+    let mut buffer = ryu_js::Buffer::new();
+    Some(buffer.format(value).to_string())
 }
 
 impl serde::Serialize for JsNumber {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.0.is_nan() {
+            return serializer.serialize_str("NaN");
+        }
+        if self.0 == f64::INFINITY {
+            return serializer.serialize_str("Infinity");
+        }
+        if self.0 == f64::NEG_INFINITY {
+            return serializer.serialize_str("-Infinity");
+        }
         let Some(text) = js_number_to_string(self.0) else {
-            // JSON.stringify writes NaN and the infinities as null.
             return serializer.serialize_none();
         };
         let raw =
@@ -136,7 +172,20 @@ impl serde::Serialize for JsNumber {
 
 impl<'de> serde::Deserialize<'de> for JsNumber {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        <f64 as serde::Deserialize>::deserialize(deserializer).map(JsNumber)
+        match serde_json::Value::deserialize(deserializer)? {
+            serde_json::Value::Number(number) => number
+                .as_f64()
+                .map(JsNumber)
+                .ok_or_else(|| serde::de::Error::custom("number outside f64 range")),
+            serde_json::Value::String(text) if text == "NaN" => Ok(JsNumber(f64::NAN)),
+            serde_json::Value::String(text) if text == "Infinity" => Ok(JsNumber(f64::INFINITY)),
+            serde_json::Value::String(text) if text == "-Infinity" => {
+                Ok(JsNumber(f64::NEG_INFINITY))
+            }
+            _ => Err(serde::de::Error::custom(
+                "expected a JSON number or non-finite number string",
+            )),
+        }
     }
 }
 
@@ -167,9 +216,9 @@ mod js_number_tests {
             (-0.0, "0"),
             (3600.0, "3600"),
             (59.5, "59.5"),
-            (f64::NAN, "null"),
-            (f64::INFINITY, "null"),
-            (f64::NEG_INFINITY, "null"),
+            (f64::NAN, "\"NaN\""),
+            (f64::INFINITY, "\"Infinity\""),
+            (f64::NEG_INFINITY, "\"-Infinity\""),
             (5e-324, "5e-324"),
             (f64::MAX, "1.7976931348623157e+308"),
         ];
@@ -200,8 +249,61 @@ mod js_number_tests {
     }
 
     #[test]
+    fn decodes_machine_and_non_finite_numbers() {
+        let finite: &[(f64, &str)] = &[
+            (-0.0, "-0"),
+            (1.0, "1"),
+            (1.0, "1.0"),
+            (1e21, "1e21"),
+            (1e21, "1e+21"),
+        ];
+        for &(expected, input) in finite {
+            let parsed: JsNumber = serde_json::from_str(input).expect("finite number parses");
+            assert_eq!(parsed.0.to_bits(), expected.to_bits(), "input {input}");
+        }
+        for (input, predicate) in [
+            ("\"NaN\"", f64::is_nan as fn(f64) -> bool),
+            ("\"Infinity\"", f64::is_infinite as fn(f64) -> bool),
+            ("\"-Infinity\"", f64::is_infinite as fn(f64) -> bool),
+        ] {
+            let parsed: JsNumber = serde_json::from_str(input).expect("non-finite string parses");
+            assert!(predicate(parsed.0), "input {input}");
+        }
+        let negative_infinity: JsNumber =
+            serde_json::from_str("\"-Infinity\"").expect("negative infinity parses");
+        assert!(negative_infinity.0.is_sign_negative());
+    }
+
+    #[test]
     fn rejects_non_numeric_json() {
         let parsed: Result<JsNumber, _> = serde_json::from_str("\"1\"");
         assert!(parsed.is_err());
+    }
+}
+
+#[cfg(test)]
+mod defect_json_tests {
+    use super::DefectJson;
+
+    #[test]
+    fn defect_errors_normalize_and_print_causes_like_json_stringify() {
+        let defect: DefectJson = serde_json::from_str(
+            r#"{"message":"outer","cause":{"message":"inner","cause":-0,"extra":true},"stack":"dropped","extra":true}"#,
+        )
+        .expect("defect parses");
+        assert_eq!(
+            serde_json::to_string(&defect).expect("defect serializes"),
+            r#"{"name":"Error","message":"outer","cause":{"name":"Error","message":"inner","cause":0}}"#
+        );
+    }
+
+    #[test]
+    fn arbitrary_defect_json_prints_numbers_like_json_stringify() {
+        let defect: DefectJson =
+            serde_json::from_str(r#"{"nested":[1.0,1e20,0.1]}"#).expect("defect parses");
+        assert_eq!(
+            serde_json::to_string(&defect).expect("defect serializes"),
+            r#"{"nested":[1,100000000000000000000,0.1]}"#
+        );
     }
 }
