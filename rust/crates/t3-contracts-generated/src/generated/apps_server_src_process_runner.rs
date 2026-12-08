@@ -199,35 +199,34 @@ impl<'de> serde::Deserialize<'de> for ProcessRunError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_process_runner::ProcessSpawnError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProcessRunErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_process_runner::ProcessStdinError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProcessRunErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_process_runner::ProcessOutputLimitError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProcessRunErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_process_runner::ProcessReadError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProcessRunErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_process_runner::ProcessTimeoutError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProcessRunErrorMember5(value));
         }

@@ -12,12 +12,11 @@ impl<'de> serde::Deserialize<'de> for ProviderEventIngestorV2Error {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_provider_event_ingestor::ProviderEventNormalizeError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_provider_event_ingestor::ProviderEventNormalizeError>(raw.clone()) {
 return Ok(Self::ProviderEventIngestorV2ErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_provider_event_ingestor::ProviderEventPublishError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_provider_event_ingestor::ProviderEventPublishError>(raw.clone()) {
 return Ok(Self::ProviderEventIngestorV2ErrorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

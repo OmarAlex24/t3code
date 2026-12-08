@@ -324,12 +324,11 @@ impl<'de> serde::Deserialize<'de> for PullRequestActionSummaryAuthor {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_mutations_graphql::User>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_mutations_graphql::User>(raw.clone()) {
 return Ok(Self::PullRequestActionSummaryAuthorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_mutations_graphql::ActorOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_mutations_graphql::ActorOther>(raw.clone()) {
 return Ok(Self::PullRequestActionSummaryAuthorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

@@ -162,12 +162,11 @@ impl<'de> serde::Deserialize<'de> for AgentSessionImportSourceInode {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<String>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<String>(raw.clone()) {
             return Ok(Self::AgentSessionImportSourceInodeMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<t3_contracts::js::JsNumber>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<t3_contracts::js::JsNumber>(raw.clone()) {
             return Ok(Self::AgentSessionImportSourceInodeMember2(value));
         }
         Err(<D::Error as serde::de::Error>::custom(

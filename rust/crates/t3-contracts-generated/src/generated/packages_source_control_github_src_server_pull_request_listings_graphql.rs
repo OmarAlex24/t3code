@@ -282,12 +282,11 @@ impl<'de> serde::Deserialize<'de> for PullRequestAuthor {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::AuthorUser>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::AuthorUser>(raw.clone()) {
 return Ok(Self::PullRequestAuthorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::ActorOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::ActorOther>(raw.clone()) {
 return Ok(Self::PullRequestAuthorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -899,15 +898,14 @@ impl<'de> serde::Deserialize<'de> for ReviewRequestRequestedReviewer {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::RequestedReviewerUser>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::RequestedReviewerUser>(raw.clone()) {
 return Ok(Self::ReviewRequestRequestedReviewerMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::Team>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::Team>(raw.clone()) {
 return Ok(Self::ReviewRequestRequestedReviewerMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::RequestedReviewerOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::RequestedReviewerOther>(raw.clone()) {
 return Ok(Self::ReviewRequestRequestedReviewerMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -967,12 +965,11 @@ impl<'de> serde::Deserialize<'de> for SearchResultItemConnectionNodesItemValue {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::PullRequest>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::PullRequest>(raw.clone()) {
 return Ok(Self::SearchResultItemConnectionNodesItemValueMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::SearchResultItemOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_listings_graphql::SearchResultItemOther>(raw.clone()) {
 return Ok(Self::SearchResultItemConnectionNodesItemValueMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

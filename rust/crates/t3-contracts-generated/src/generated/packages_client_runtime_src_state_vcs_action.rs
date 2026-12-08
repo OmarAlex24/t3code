@@ -12,12 +12,11 @@ impl<'de> serde::Deserialize<'de> for VcsActionExecutionError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_state_vcs_action::VcsActionRemoteFailureError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_state_vcs_action::VcsActionRemoteFailureError>(raw.clone()) {
 return Ok(Self::VcsActionExecutionErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_state_vcs_action::VcsActionMissingTerminalEventError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_state_vcs_action::VcsActionMissingTerminalEventError>(raw.clone()) {
 return Ok(Self::VcsActionExecutionErrorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

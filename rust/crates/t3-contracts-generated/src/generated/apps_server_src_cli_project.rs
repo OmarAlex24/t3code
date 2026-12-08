@@ -128,65 +128,64 @@ impl<'de> serde::Deserialize<'de> for ProjectCommandError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectCommandIdGenerationError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectLiveServerDeclaredResponseError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectLiveServerUndeclaredStatusError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectTitleEmptyError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectIdentifierEmptyError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectNotFoundError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectAlreadyExistsError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember7(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectTooManyTrackedFoldersError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember8(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectTrackedFolderEmptyError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember9(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cli_project::ProjectPathEmptyError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProjectCommandErrorMember10(value));
         }

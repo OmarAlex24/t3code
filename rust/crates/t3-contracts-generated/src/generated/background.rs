@@ -99,57 +99,49 @@ pub enum BackgroundScope {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum BackgroundScopeWire {
-    #[serde(rename = "server-config")]
-    ServerConfig {},
-    #[serde(rename = "provider-status")]
-    ProviderStatus {
-        #[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-        #[serde(rename = "instanceId")]
-        instance_id: Option<crate::generated::background::BackgroundScopeProviderStatusInstanceId>,
-    },
-    #[serde(rename = "vcs-status")]
-    VcsStatus {
-        #[serde(rename = "cwd")]
-        cwd: String,
-    },
-    #[serde(rename = "git-refs")]
-    GitRefs {
-        #[serde(rename = "cwd")]
-        cwd: String,
-    },
-    #[serde(rename = "diagnostics")]
-    Diagnostics {},
-    #[serde(rename = "thread")]
-    Thread {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for BackgroundScope {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: BackgroundScopeWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            BackgroundScopeWire::ServerConfig {} => Self::ServerConfig {},
-            BackgroundScopeWire::ProviderStatus { instance_id } => {
-                Self::ProviderStatus { instance_id }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            BackgroundScopeWire::VcsStatus { cwd } => Self::VcsStatus { cwd },
-            BackgroundScopeWire::GitRefs { cwd } => Self::GitRefs { cwd },
-            BackgroundScopeWire::Diagnostics {} => Self::Diagnostics {},
-            BackgroundScopeWire::Thread { thread_id } => Self::Thread { thread_id },
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "server-config" => Ok(Self::ServerConfig {}),
+            "provider-status" => {
+                let instance_id = generated_object_field!(&mut object, "instanceId", optional_key)?;
+                Ok(Self::ProviderStatus { instance_id })
+            }
+            "vcs-status" => {
+                let cwd = generated_object_field!(&mut object, "cwd", required)?;
+                Ok(Self::VcsStatus { cwd })
+            }
+            "git-refs" => {
+                let cwd = generated_object_field!(&mut object, "cwd", required)?;
+                Ok(Self::GitRefs { cwd })
+            }
+            "diagnostics" => Ok(Self::Diagnostics {}),
+            "thread" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                Ok(Self::Thread { thread_id })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

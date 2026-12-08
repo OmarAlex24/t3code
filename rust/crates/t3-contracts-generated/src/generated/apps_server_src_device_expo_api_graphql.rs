@@ -267,12 +267,11 @@ impl<'de> serde::Deserialize<'de> for ByIdDeviceRunSessionRemoteConfig {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_device_expo_api_graphql::AgentDeviceRunSessionRemoteConfig>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_device_expo_api_graphql::AgentDeviceRunSessionRemoteConfig>(raw.clone()) {
 return Ok(Self::ByIdDeviceRunSessionRemoteConfigMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_device_expo_api_graphql::DeviceRunSessionRemoteConfigOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_device_expo_api_graphql::DeviceRunSessionRemoteConfigOther>(raw.clone()) {
 return Ok(Self::ByIdDeviceRunSessionRemoteConfigMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

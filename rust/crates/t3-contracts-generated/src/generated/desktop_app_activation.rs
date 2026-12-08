@@ -232,17 +232,16 @@ impl<'de> serde::Deserialize<'de> for DesktopAppActivationResponse {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::desktop_app_activation::DesktopAppActivationSuccess,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DesktopAppActivationResponseMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::desktop_app_activation::DesktopAppActivationFailure,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DesktopAppActivationResponseMember2(value));
         }

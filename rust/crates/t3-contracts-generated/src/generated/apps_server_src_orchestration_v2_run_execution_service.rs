@@ -65,12 +65,11 @@ impl<'de> serde::Deserialize<'de> for RunExecutionServiceV2Error {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_run_execution_service::RunExecutionStartError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_run_execution_service::RunExecutionStartError>(raw.clone()) {
 return Ok(Self::RunExecutionServiceV2ErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_run_execution_service::RunExecutionIngestError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_run_execution_service::RunExecutionIngestError>(raw.clone()) {
 return Ok(Self::RunExecutionServiceV2ErrorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

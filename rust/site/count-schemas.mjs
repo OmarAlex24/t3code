@@ -29,9 +29,16 @@ const orch = read("contracts/orchestration_v2.json");
 const orchFull = read("contracts/orchestration_v2_full.json");
 const rpc = read("wire/rpc_v4.json");
 const generatedPath = NodePath.join(GOLDEN, "contracts/generated_schemas.json");
-const generated = NodeFS.existsSync(generatedPath) ? read("contracts/generated_schemas.json") : null;
-const generatedTestPath = NodePath.resolve(GOLDEN, "../crates/t3-contracts-generated/tests/generated_schemas_golden.rs");
-const generatedTest = NodeFS.existsSync(generatedTestPath) ? NodeFS.readFileSync(generatedTestPath, "utf8") : "";
+const generated = NodeFS.existsSync(generatedPath)
+  ? read("contracts/generated_schemas.json")
+  : null;
+const generatedTestPath = NodePath.resolve(
+  GOLDEN,
+  "../crates/t3-contracts-generated/tests/generated_schemas_golden.rs",
+);
+const generatedTest = NodeFS.existsSync(generatedTestPath)
+  ? NodeFS.readFileSync(generatedTestPath, "utf8")
+  : "";
 
 const everdoc = new Map();
 for (const e of snapshot.entities)
@@ -41,7 +48,12 @@ const entries = [];
 const add = (fixture, group, kind) => {
   for (const [name, value] of Object.entries(group ?? {})) {
     const own = typeof value?.source === "string" ? [value.source.split(":")[0]] : null;
-    entries.push({ name, value, kind, files: own ?? Object.keys(fixture.sources) });
+    entries.push({
+      name: typeof value?.name === "string" ? value.name : name,
+      value,
+      kind,
+      files: own ?? Object.keys(fixture.sources),
+    });
   }
 };
 add(base, base.schemas, "schema");
@@ -57,8 +69,10 @@ add(rpc, rpc.http.queries, "query");
 if (generated) {
   const tested = Object.fromEntries(
     Object.entries(generated.schemas ?? {})
-      .filter(([key, value]) => generatedTest.includes(`"${key}"`) && (value.valid?.length ?? 0) > 0)
-      .map(([, value]) => [value.name, value]),
+      .filter(
+        ([key, value]) => generatedTest.includes(`"${key}"`) && (value.valid?.length ?? 0) > 0,
+      )
+      .map(([, value]) => [`${value.source}#${value.name}`, value]),
   );
   add({ sources: generated.sources }, tested, "schema");
 }
@@ -87,7 +101,9 @@ const partial = counted.filter(passthrough);
 const duplicateCountedEntities = counted.length - new Set(counted.map((e) => e.entityKey)).size;
 console.log(`matched by name + source file   ${matched.length}`);
 console.log(`duplicate counted entities      ${duplicateCountedEntities}`);
-console.log(`everdoc schema entities         ${snapshot.entities.filter((e) => e.kind === "schema").length}`);
+console.log(
+  `everdoc schema entities         ${snapshot.entities.filter((e) => e.kind === "schema").length}`,
+);
 console.log(
   `unions left out                 ${unions.length} (${unions.map((u) => `${u.name} ${u.value.typedTags.length}/${u.value.tags.length} typed`).join(", ")})`,
 );

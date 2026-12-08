@@ -1947,21 +1947,20 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ContextTransferResolution {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember1>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember1>(raw.clone()) {
 return Ok(Self::OrchestrationV2ContextTransferResolutionMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember2>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember2>(raw.clone()) {
 return Ok(Self::OrchestrationV2ContextTransferResolutionMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember3>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember3>(raw.clone()) {
 return Ok(Self::OrchestrationV2ContextTransferResolutionMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember4>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember4>(raw.clone()) {
 return Ok(Self::OrchestrationV2ContextTransferResolutionMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember5>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ContextTransferResolutionOrchestrationV2ContextTransferResolutionMember5>(raw.clone()) {
 return Ok(Self::OrchestrationV2ContextTransferResolutionMember5(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -3703,15 +3702,14 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2PendingRuntimeRequestSummar
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::provider_policy::ProviderRequestKind,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::OrchestrationV2PendingRuntimeRequestSummaryKindMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2PendingRuntimeRequestSummaryKindOrchestrationV2PendingRuntimeRequestSummaryKindMember2>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2PendingRuntimeRequestSummaryKindOrchestrationV2PendingRuntimeRequestSummaryKindMember2>(raw.clone()) {
 return Ok(Self::OrchestrationV2PendingRuntimeRequestSummaryKindMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -3870,101 +3868,72 @@ explanation: t3_contracts::forward_compat::NullableOptional<String>,
 },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum OrchestrationV2PlanArtifactWire {
-    #[serde(rename = "proposed_plan")]
-ProposedPlan {
-#[serde(rename = "id")]
-id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "threadId")]
-thread_id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(with = "t3_contracts::forward_compat::required_nullable")]
-#[serde(rename = "runId")]
-run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-#[serde(rename = "nodeId")]
-node_id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "status")]
-status: crate::generated::orchestration_v2::OrchestrationV2PlanArtifactProposedPlanStatus,
-#[serde(default)]
-#[serde(rename = "detailInTurnItem")]
-detail_in_turn_item: t3_contracts::forward_compat::NullableOptional<crate::generated::orchestration_v2::OrchestrationV2PlanArtifactProposedPlanDetailInTurnItem>,
-#[serde(rename = "markdown")]
-markdown: String,
-},
-#[serde(rename = "todo_list")]
-TodoList {
-#[serde(rename = "id")]
-id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "threadId")]
-thread_id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(with = "t3_contracts::forward_compat::required_nullable")]
-#[serde(rename = "runId")]
-run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-#[serde(rename = "nodeId")]
-node_id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "status")]
-status: crate::generated::orchestration_v2::OrchestrationV2PlanArtifactProposedPlanStatus,
-#[serde(default)]
-#[serde(rename = "detailInTurnItem")]
-detail_in_turn_item: t3_contracts::forward_compat::NullableOptional<crate::generated::orchestration_v2::OrchestrationV2PlanArtifactProposedPlanDetailInTurnItem>,
-#[serde(rename = "steps")]
-steps: Vec<crate::generated::orchestration_v2::OrchestrationV2PlanStep>,
-#[serde(default)]
-#[serde(rename = "explanation")]
-explanation: t3_contracts::forward_compat::NullableOptional<String>,
-},
-}
-
 impl<'de> serde::Deserialize<'de> for OrchestrationV2PlanArtifact {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: OrchestrationV2PlanArtifactWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            OrchestrationV2PlanArtifactWire::ProposedPlan {
-                id,
-                thread_id,
-                run_id,
-                node_id,
-                status,
-                detail_in_turn_item,
-                markdown,
-            } => Self::ProposedPlan {
-                id,
-                thread_id,
-                run_id,
-                node_id,
-                status,
-                detail_in_turn_item,
-                markdown,
-            },
-            OrchestrationV2PlanArtifactWire::TodoList {
-                id,
-                thread_id,
-                run_id,
-                node_id,
-                status,
-                detail_in_turn_item,
-                steps,
-                explanation,
-            } => Self::TodoList {
-                id,
-                thread_id,
-                run_id,
-                node_id,
-                status,
-                detail_in_turn_item,
-                steps,
-                explanation,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "proposed_plan" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let run_id = generated_object_field!(&mut object, "runId", required)?;
+                let node_id = generated_object_field!(&mut object, "nodeId", required)?;
+                let status = generated_object_field!(&mut object, "status", required)?;
+                let detail_in_turn_item =
+                    generated_object_field!(&mut object, "detailInTurnItem", nullable_optional)?;
+                let markdown = generated_object_field!(&mut object, "markdown", required)?;
+                Ok(Self::ProposedPlan {
+                    id,
+                    thread_id,
+                    run_id,
+                    node_id,
+                    status,
+                    detail_in_turn_item,
+                    markdown,
+                })
+            }
+            "todo_list" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let run_id = generated_object_field!(&mut object, "runId", required)?;
+                let node_id = generated_object_field!(&mut object, "nodeId", required)?;
+                let status = generated_object_field!(&mut object, "status", required)?;
+                let detail_in_turn_item =
+                    generated_object_field!(&mut object, "detailInTurnItem", nullable_optional)?;
+                let steps = generated_object_field!(&mut object, "steps", required)?;
+                let explanation =
+                    generated_object_field!(&mut object, "explanation", nullable_optional)?;
+                Ok(Self::TodoList {
+                    id,
+                    thread_id,
+                    run_id,
+                    node_id,
+                    status,
+                    detail_in_turn_item,
+                    steps,
+                    explanation,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -4191,7 +4160,6 @@ pub struct OrchestrationV2ProviderCapabilities {
     pub checkpointing: crate::generated::orchestration_v2::OrchestrationV2CheckpointCapabilities,
     #[serde(rename = "identity")]
     pub identity: crate::generated::orchestration_v2::OrchestrationV2IdentityCapabilities,
-    #[serde(default = "generated_default_orchestration_v2_provider_capabilities_runtime_policy")]
     #[serde(rename = "runtimePolicy")]
     pub runtime_policy:
         crate::generated::orchestration_v2::OrchestrationV2ProviderCapabilitiesRuntimePolicy,
@@ -4217,7 +4185,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderCapabilities {
         let runtime_policy = generated_object_field!(
             &mut object,
             "runtimePolicy",
-            decoding_default,
+            decoding_default_or_null,
             "{\"enforcement\":\"client-boundary\"}"
         )?;
         Ok(Self {
@@ -4742,7 +4710,6 @@ pub struct OrchestrationV2ProviderSession {
     pub model: Option<t3_contracts::base::TrimmedNonEmptyString>,
     #[serde(rename = "capabilities")]
     pub capabilities: crate::generated::orchestration_v2::OrchestrationV2ProviderCapabilities,
-    #[serde(default = "generated_default_orchestration_v2_provider_session_extension_statuses")]
     #[serde(rename = "extensionStatuses")]
     pub extension_statuses:
         crate::generated::orchestration_v2::OrchestrationV2ProviderSessionExtensionStatuses,
@@ -4785,8 +4752,12 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderSession {
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let model = generated_object_field!(&mut object, "model", required)?;
         let capabilities = generated_object_field!(&mut object, "capabilities", required)?;
-        let extension_statuses =
-            generated_object_field!(&mut object, "extensionStatuses", decoding_default, "[]")?;
+        let extension_statuses = generated_object_field!(
+            &mut object,
+            "extensionStatuses",
+            decoding_default_or_null,
+            "[]"
+        )?;
         let startup_phase = generated_object_field!(&mut object, "startupPhase", optional_key)?;
         let startup_phase_thread_id =
             generated_object_field!(&mut object, "startupPhaseThreadId", optional_key)?;
@@ -4892,9 +4863,6 @@ pub struct OrchestrationV2ProviderSessionJson {
     pub model: Option<t3_contracts::base::TrimmedNonEmptyString>,
     #[serde(rename = "capabilities")]
     pub capabilities: crate::generated::orchestration_v2::OrchestrationV2ProviderCapabilities,
-    #[serde(
-        default = "generated_default_orchestration_v2_provider_session_json_extension_statuses"
-    )]
     #[serde(rename = "extensionStatuses")]
     pub extension_statuses:
         crate::generated::orchestration_v2::OrchestrationV2ProviderSessionExtensionStatuses,
@@ -4937,8 +4905,12 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ProviderSessionJson {
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let model = generated_object_field!(&mut object, "model", required)?;
         let capabilities = generated_object_field!(&mut object, "capabilities", required)?;
-        let extension_statuses =
-            generated_object_field!(&mut object, "extensionStatuses", decoding_default, "[]")?;
+        let extension_statuses = generated_object_field!(
+            &mut object,
+            "extensionStatuses",
+            decoding_default_or_null,
+            "[]"
+        )?;
         let startup_phase = generated_object_field!(&mut object, "startupPhase", optional_key)?;
         let startup_phase_thread_id =
             generated_object_field!(&mut object, "startupPhaseThreadId", optional_key)?;
@@ -5827,50 +5799,46 @@ pub enum OrchestrationV2RuntimeRequestResponseCapability {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum OrchestrationV2RuntimeRequestResponseCapabilityWire {
-    #[serde(rename = "live")]
-    Live {
-        #[serde(rename = "providerSessionId")]
-        provider_session_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(default)]
-        #[serde(rename = "supportsFeedback")]
-        supports_feedback: t3_contracts::forward_compat::NullableOptional<bool>,
-    },
-    #[serde(rename = "message")]
-    Message {},
-    #[serde(rename = "not_resumable")]
-    NotResumable {
-        #[serde(rename = "reason")]
-        reason: String,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for OrchestrationV2RuntimeRequestResponseCapability {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: OrchestrationV2RuntimeRequestResponseCapabilityWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            OrchestrationV2RuntimeRequestResponseCapabilityWire::Live {
-                provider_session_id,
-                supports_feedback,
-            } => Self::Live {
-                provider_session_id,
-                supports_feedback,
-            },
-            OrchestrationV2RuntimeRequestResponseCapabilityWire::Message {} => Self::Message {},
-            OrchestrationV2RuntimeRequestResponseCapabilityWire::NotResumable { reason } => {
-                Self::NotResumable { reason }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "live" => {
+                let provider_session_id =
+                    generated_object_field!(&mut object, "providerSessionId", required)?;
+                let supports_feedback =
+                    generated_object_field!(&mut object, "supportsFeedback", nullable_optional)?;
+                Ok(Self::Live {
+                    provider_session_id,
+                    supports_feedback,
+                })
+            }
+            "message" => Ok(Self::Message {}),
+            "not_resumable" => {
+                let reason = generated_object_field!(&mut object, "reason", required)?;
+                Ok(Self::NotResumable { reason })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -6812,17 +6780,16 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ShellThreadStatus {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestration_v2::OrchestrationV2ShellThreadStatusIdle,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::Idle(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestration_v2::OrchestrationV2RunStatus,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::OrchestrationV2ShellThreadStatusMember2(value));
         }
@@ -7415,41 +7382,40 @@ pub enum OrchestrationV2ThreadForkSourcePoint {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum OrchestrationV2ThreadForkSourcePointWire {
-    #[serde(rename = "latest_stable")]
-    LatestStable {},
-    #[serde(rename = "run")]
-    Run {
-        #[serde(rename = "runId")]
-        run_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "checkpoint")]
-    Checkpoint {
-        #[serde(rename = "checkpointId")]
-        checkpoint_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadForkSourcePoint {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: OrchestrationV2ThreadForkSourcePointWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            OrchestrationV2ThreadForkSourcePointWire::LatestStable {} => Self::LatestStable {},
-            OrchestrationV2ThreadForkSourcePointWire::Run { run_id } => Self::Run { run_id },
-            OrchestrationV2ThreadForkSourcePointWire::Checkpoint { checkpoint_id } => {
-                Self::Checkpoint { checkpoint_id }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "latest_stable" => Ok(Self::LatestStable {}),
+            "run" => {
+                let run_id = generated_object_field!(&mut object, "runId", required)?;
+                Ok(Self::Run { run_id })
+            }
+            "checkpoint" => {
+                let checkpoint_id = generated_object_field!(&mut object, "checkpointId", required)?;
+                Ok(Self::Checkpoint { checkpoint_id })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -7821,18 +7787,17 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadHandoff {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2ThreadHandoffOrchestrationV2ThreadHandoffMember1>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ThreadHandoffOrchestrationV2ThreadHandoffMember1>(raw.clone()) {
 return Ok(Self::OrchestrationV2ThreadHandoffMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2ThreadHandoffOrchestrationV2ThreadHandoffMember2>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ThreadHandoffOrchestrationV2ThreadHandoffMember2>(raw.clone()) {
 return Ok(Self::OrchestrationV2ThreadHandoffMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2ThreadHandoffOrchestrationV2ThreadHandoffMember3>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ThreadHandoffOrchestrationV2ThreadHandoffMember3>(raw.clone()) {
 return Ok(Self::OrchestrationV2ThreadHandoffMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestration_v2::OrchestrationV2ThreadHandoffOrchestrationV2ThreadHandoffMember4>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestration_v2::OrchestrationV2ThreadHandoffOrchestrationV2ThreadHandoffMember4>(raw.clone()) {
 return Ok(Self::OrchestrationV2ThreadHandoffMember4(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -8014,73 +7979,57 @@ repositories: t3_contracts::forward_compat::NullableOptional<crate::generated::o
 },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum OrchestrationV2ThreadLaunchWorkspaceStrategyWire {
-    #[serde(rename = "root")]
-Root {
-#[serde(default)]
-#[serde(rename = "branch")]
-branch: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::GitRefName>,
-},
-#[serde(rename = "existing_worktree")]
-ExistingWorktree {
-#[serde(rename = "worktreePath")]
-worktree_path: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(default)]
-#[serde(rename = "branch")]
-branch: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::GitRefName>,
-},
-#[serde(rename = "worktree")]
-Worktree {
-#[serde(rename = "baseRef")]
-base_ref: t3_contracts::base::GitRefName,
-#[serde(default)]
-#[serde(rename = "branch")]
-branch: t3_contracts::forward_compat::NullableOptional<t3_contracts::base::GitRefName>,
-#[serde(default)]
-#[serde(rename = "startFromOrigin")]
-start_from_origin: t3_contracts::forward_compat::NullableOptional<bool>,
-#[serde(default)]
-#[serde(rename = "repositories")]
-repositories: t3_contracts::forward_compat::NullableOptional<crate::generated::orchestration_v2::OrchestrationV2ThreadLaunchWorkspaceStrategyWorktreeRepositories>,
-},
-}
-
 impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadLaunchWorkspaceStrategy {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: OrchestrationV2ThreadLaunchWorkspaceStrategyWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            OrchestrationV2ThreadLaunchWorkspaceStrategyWire::Root { branch } => {
-                Self::Root { branch }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            OrchestrationV2ThreadLaunchWorkspaceStrategyWire::ExistingWorktree {
-                worktree_path,
-                branch,
-            } => Self::ExistingWorktree {
-                worktree_path,
-                branch,
-            },
-            OrchestrationV2ThreadLaunchWorkspaceStrategyWire::Worktree {
-                base_ref,
-                branch,
-                start_from_origin,
-                repositories,
-            } => Self::Worktree {
-                base_ref,
-                branch,
-                start_from_origin,
-                repositories,
-            },
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "root" => {
+                let branch = generated_object_field!(&mut object, "branch", nullable_optional)?;
+                Ok(Self::Root { branch })
+            }
+            "existing_worktree" => {
+                let worktree_path = generated_object_field!(&mut object, "worktreePath", required)?;
+                let branch = generated_object_field!(&mut object, "branch", nullable_optional)?;
+                Ok(Self::ExistingWorktree {
+                    worktree_path,
+                    branch,
+                })
+            }
+            "worktree" => {
+                let base_ref = generated_object_field!(&mut object, "baseRef", required)?;
+                let branch = generated_object_field!(&mut object, "branch", nullable_optional)?;
+                let start_from_origin =
+                    generated_object_field!(&mut object, "startFromOrigin", nullable_optional)?;
+                let repositories =
+                    generated_object_field!(&mut object, "repositories", nullable_optional)?;
+                Ok(Self::Worktree {
+                    base_ref,
+                    branch,
+                    start_from_origin,
+                    repositories,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -9046,71 +8995,51 @@ pub enum ProviderReplayEntry {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum ProviderReplayEntryWire {
-    #[serde(rename = "expect_outbound")]
-    ExpectOutbound {
-        #[serde(default)]
-        #[serde(rename = "label")]
-        label: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(rename = "frame")]
-        frame: serde_json::Value,
-    },
-    #[serde(rename = "emit_inbound")]
-    EmitInbound {
-        #[serde(default)]
-        #[serde(rename = "label")]
-        label: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(rename = "frame")]
-        frame: serde_json::Value,
-        #[serde(default)]
-        #[serde(rename = "afterMs")]
-        after_ms:
-            t3_contracts::forward_compat::NullableOptional<t3_contracts::base::NonNegativeInt>,
-    },
-    #[serde(rename = "runtime_exit")]
-    RuntimeExit {
-        #[serde(rename = "status")]
-        status: crate::generated::orchestration_v2::ProviderReplayEntryRuntimeExitStatus,
-        #[serde(default)]
-        #[serde(rename = "error")]
-        error: t3_contracts::forward_compat::NullableOptional<serde_json::Value>,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for ProviderReplayEntry {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ProviderReplayEntryWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ProviderReplayEntryWire::ExpectOutbound { label, frame } => {
-                Self::ExpectOutbound { label, frame }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            ProviderReplayEntryWire::EmitInbound {
-                label,
-                frame,
-                after_ms,
-            } => Self::EmitInbound {
-                label,
-                frame,
-                after_ms,
-            },
-            ProviderReplayEntryWire::RuntimeExit { status, error } => {
-                Self::RuntimeExit { status, error }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
             }
-        })
+        };
+        match tag.as_str() {
+            "expect_outbound" => {
+                let label = generated_object_field!(&mut object, "label", nullable_optional)?;
+                let frame = generated_object_field!(&mut object, "frame", required)?;
+                Ok(Self::ExpectOutbound { label, frame })
+            }
+            "emit_inbound" => {
+                let label = generated_object_field!(&mut object, "label", nullable_optional)?;
+                let frame = generated_object_field!(&mut object, "frame", required)?;
+                let after_ms = generated_object_field!(&mut object, "afterMs", nullable_optional)?;
+                Ok(Self::EmitInbound {
+                    label,
+                    frame,
+                    after_ms,
+                })
+            }
+            "runtime_exit" => {
+                let status = generated_object_field!(&mut object, "status", required)?;
+                let error = generated_object_field!(&mut object, "error", nullable_optional)?;
+                Ok(Self::RuntimeExit { status, error })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -9169,17 +9098,16 @@ impl<'de> serde::Deserialize<'de> for ProviderReplayNdjsonRecord {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestration_v2::ProviderReplayTranscriptHeader,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProviderReplayNdjsonRecordMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestration_v2::ProviderReplayEntry,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProviderReplayNdjsonRecordMember2(value));
         }

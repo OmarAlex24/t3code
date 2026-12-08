@@ -223,18 +223,17 @@ impl<'de> serde::Deserialize<'de> for SecretRequestAnswerInputAnswer {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::secret_request::SecretRequestAnswerInputAnswerSecretRequestAnswerInputAnswerMember1>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::secret_request::SecretRequestAnswerInputAnswerSecretRequestAnswerInputAnswerMember1>(raw.clone()) {
 return Ok(Self::SecretRequestAnswerInputAnswerMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::secret_request::SecretRequestAnswerInputAnswerSecretRequestAnswerInputAnswerMember2>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::secret_request::SecretRequestAnswerInputAnswerSecretRequestAnswerInputAnswerMember2>(raw.clone()) {
 return Ok(Self::SecretRequestAnswerInputAnswerMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::secret_request::SecretRequestAnswerInputAnswerSecretRequestAnswerInputAnswerMember3>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::secret_request::SecretRequestAnswerInputAnswerSecretRequestAnswerInputAnswerMember3>(raw.clone()) {
 return Ok(Self::SecretRequestAnswerInputAnswerMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::secret_request::SecretRequestAnswerInputAnswerSecretRequestAnswerInputAnswerMember4>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::secret_request::SecretRequestAnswerInputAnswerSecretRequestAnswerInputAnswerMember4>(raw.clone()) {
 return Ok(Self::SecretRequestAnswerInputAnswerMember4(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

@@ -6,33 +6,36 @@ pub enum SecretSourceCheckResult {
     Failed { detail: String },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "_tag")]
-enum SecretSourceCheckResultWire {
-    #[serde(rename = "Resolved")]
-    Resolved {},
-    #[serde(rename = "Failed")]
-    Failed {
-        #[serde(rename = "detail")]
-        detail: String,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for SecretSourceCheckResult {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: SecretSourceCheckResultWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            SecretSourceCheckResultWire::Resolved {} => Self::Resolved {},
-            SecretSourceCheckResultWire::Failed { detail } => Self::Failed { detail },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("_tag") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `_tag`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `_tag`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "Resolved" => Ok(Self::Resolved {}),
+            "Failed" => {
+                let detail = generated_object_field!(&mut object, "detail", required)?;
+                Ok(Self::Failed { detail })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `_tag` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -117,13 +120,14 @@ impl<'de> serde::Deserialize<'de> for SettingsSecretValue {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<t3_contracts::base::TrimmedString>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<t3_contracts::base::TrimmedString>(raw.clone())
+        {
             return Ok(Self::SettingsSecretValueMember1(value));
         }
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::secret_reference::SecretReference>(raw.get())
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::secret_reference::SecretReference,
+        >(raw.clone())
         {
             return Ok(Self::SettingsSecretValueMember2(value));
         }

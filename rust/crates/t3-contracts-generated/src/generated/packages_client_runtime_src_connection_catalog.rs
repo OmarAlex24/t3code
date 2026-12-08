@@ -291,12 +291,11 @@ impl<'de> serde::Deserialize<'de> for ConnectionCredential {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_connection_catalog::BearerConnectionCredential>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_connection_catalog::BearerConnectionCredential>(raw.clone()) {
 return Ok(Self::ConnectionCredentialMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_connection_catalog::DpopConnectionCredential>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_connection_catalog::DpopConnectionCredential>(raw.clone()) {
 return Ok(Self::ConnectionCredentialMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -321,14 +320,13 @@ impl<'de> serde::Deserialize<'de> for ConnectionProfile {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_connection_catalog::BearerConnectionProfile>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_connection_catalog::BearerConnectionProfile>(raw.clone()) {
 return Ok(Self::ConnectionProfileMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_client_runtime_src_connection_catalog::SshConnectionProfile,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ConnectionProfileMember2(value));
         }
@@ -351,15 +349,14 @@ impl<'de> serde::Deserialize<'de> for ConnectionRegistration {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_connection_catalog::RelayConnectionRegistration>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_connection_catalog::RelayConnectionRegistration>(raw.clone()) {
 return Ok(Self::ConnectionRegistrationMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_connection_catalog::BearerConnectionRegistration>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_connection_catalog::BearerConnectionRegistration>(raw.clone()) {
 return Ok(Self::ConnectionRegistrationMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_connection_catalog::SshConnectionRegistration>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_connection_catalog::SshConnectionRegistration>(raw.clone()) {
 return Ok(Self::ConnectionRegistrationMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -437,12 +434,11 @@ impl<'de> serde::Deserialize<'de> for PlatformConnectionRegistration {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_connection_catalog::PrimaryConnectionRegistration>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_connection_catalog::PrimaryConnectionRegistration>(raw.clone()) {
 return Ok(Self::PlatformConnectionRegistrationMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_connection_catalog::BearerConnectionRegistration>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_connection_catalog::BearerConnectionRegistration>(raw.clone()) {
 return Ok(Self::PlatformConnectionRegistrationMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

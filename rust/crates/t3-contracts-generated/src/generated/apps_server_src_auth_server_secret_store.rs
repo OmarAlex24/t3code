@@ -181,56 +181,55 @@ impl<'de> serde::Deserialize<'de> for SecretStoreError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_server_secret_store::SecretStoreSecureError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SecretStoreErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_server_secret_store::SecretStoreNameError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SecretStoreErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_server_secret_store::SecretStoreReadError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SecretStoreErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_server_secret_store::SecretStoreTemporaryPathError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_server_secret_store::SecretStoreTemporaryPathError>(raw.clone()) {
 return Ok(Self::SecretStoreErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_server_secret_store::SecretStorePersistError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SecretStoreErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_server_secret_store::SecretStoreRandomGenerationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_server_secret_store::SecretStoreRandomGenerationError>(raw.clone()) {
 return Ok(Self::SecretStoreErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_server_secret_store::SecretStoreConcurrentReadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_server_secret_store::SecretStoreConcurrentReadError>(raw.clone()) {
 return Ok(Self::SecretStoreErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_server_secret_store::SecretStoreRemoveError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SecretStoreErrorMember8(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_server_secret_store::SecretStoreDecodeError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SecretStoreErrorMember9(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_server_secret_store::SecretStoreEncodeError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SecretStoreErrorMember10(value));
         }

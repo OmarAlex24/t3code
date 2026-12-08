@@ -37,15 +37,14 @@ impl<'de> serde::Deserialize<'de> for OrchestrationCommandReceiptAggregateId {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
         if let Ok(value) =
-            serde_json::from_str::<t3_contracts::base::TrimmedNonEmptyString>(raw.get())
+            serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(raw.clone())
         {
             return Ok(Self::OrchestrationCommandReceiptAggregateIdMember1(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<t3_contracts::base::TrimmedNonEmptyString>(raw.get())
+            serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(raw.clone())
         {
             return Ok(Self::OrchestrationCommandReceiptAggregateIdMember2(value));
         }

@@ -384,129 +384,89 @@ state: crate::generated::ipc::DesktopUpdateStateSchema,
 },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum DesktopHostTelemetryMessageWire {
-    #[serde(rename = "desktopTelemetryHello")]
-DesktopTelemetryHello {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopHostTelemetryHelloVersion,
-#[serde(rename = "electronPid")]
-electron_pid: t3_contracts::base::PositiveInt,
-},
-#[serde(rename = "shellEnvironment")]
-ShellEnvironment {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopHostTelemetryMessageShellEnvironmentVersion,
-#[serde(rename = "discovered")]
-discovered: bool,
-#[serde(rename = "platform")]
-platform: String,
-#[serde(rename = "environment")]
-environment: crate::generated::resource_telemetry::ShellEnvironmentPatch,
-},
-#[serde(rename = "desktopTelemetry")]
-DesktopTelemetry {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopHostTelemetryMessageDesktopTelemetryVersion,
-#[serde(rename = "sequence")]
-sequence: t3_contracts::base::NonNegativeInt,
-#[serde(rename = "sampledAtUnixMs")]
-sampled_at_unix_ms: t3_contracts::base::NonNegativeInt,
-#[serde(rename = "electronPid")]
-electron_pid: t3_contracts::base::PositiveInt,
-#[serde(rename = "power")]
-power: crate::generated::resource_telemetry::DesktopHostTelemetryMessageDesktopTelemetryPower,
-#[serde(with = "t3_contracts::forward_compat::required_nullable")]
-#[serde(rename = "speedLimitPercent")]
-speed_limit_percent: Option<t3_contracts::js::JsNumber>,
-#[serde(rename = "electronProcesses")]
-electron_processes: Vec<crate::generated::resource_telemetry::DesktopElectronProcessMetric>,
-},
-#[serde(rename = "desktopUpdateStatus")]
-DesktopUpdateStatus {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopHostTelemetryMessageDesktopUpdateStatusVersion,
-#[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-#[serde(rename = "requestId")]
-request_id: Option<crate::generated::resource_telemetry::DesktopHostTelemetryMessageDesktopUpdateStatusRequestId>,
-#[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-#[serde(rename = "preparedRequestId")]
-prepared_request_id: Option<crate::generated::resource_telemetry::DesktopHostTelemetryMessageDesktopUpdateStatusRequestId>,
-#[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-#[serde(rename = "outcome")]
-outcome: Option<crate::generated::resource_telemetry::DesktopHostTelemetryMessageDesktopUpdateStatusOutcome>,
-#[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-#[serde(rename = "reason")]
-reason: Option<crate::generated::resource_telemetry::DesktopHostTelemetryMessageDesktopUpdateStatusRequestId>,
-#[serde(rename = "state")]
-state: crate::generated::ipc::DesktopUpdateStateSchema,
-},
-}
-
 impl<'de> serde::Deserialize<'de> for DesktopHostTelemetryMessage {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: DesktopHostTelemetryMessageWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            DesktopHostTelemetryMessageWire::DesktopTelemetryHello {
-                version,
-                electron_pid,
-            } => Self::DesktopTelemetryHello {
-                version,
-                electron_pid,
-            },
-            DesktopHostTelemetryMessageWire::ShellEnvironment {
-                version,
-                discovered,
-                platform,
-                environment,
-            } => Self::ShellEnvironment {
-                version,
-                discovered,
-                platform,
-                environment,
-            },
-            DesktopHostTelemetryMessageWire::DesktopTelemetry {
-                version,
-                sequence,
-                sampled_at_unix_ms,
-                electron_pid,
-                power,
-                speed_limit_percent,
-                electron_processes,
-            } => Self::DesktopTelemetry {
-                version,
-                sequence,
-                sampled_at_unix_ms,
-                electron_pid,
-                power,
-                speed_limit_percent,
-                electron_processes,
-            },
-            DesktopHostTelemetryMessageWire::DesktopUpdateStatus {
-                version,
-                request_id,
-                prepared_request_id,
-                outcome,
-                reason,
-                state,
-            } => Self::DesktopUpdateStatus {
-                version,
-                request_id,
-                prepared_request_id,
-                outcome,
-                reason,
-                state,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "desktopTelemetryHello" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let electron_pid = generated_object_field!(&mut object, "electronPid", required)?;
+                Ok(Self::DesktopTelemetryHello {
+                    version,
+                    electron_pid,
+                })
+            }
+            "shellEnvironment" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let discovered = generated_object_field!(&mut object, "discovered", required)?;
+                let platform = generated_object_field!(&mut object, "platform", required)?;
+                let environment = generated_object_field!(&mut object, "environment", required)?;
+                Ok(Self::ShellEnvironment {
+                    version,
+                    discovered,
+                    platform,
+                    environment,
+                })
+            }
+            "desktopTelemetry" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", required)?;
+                let sampled_at_unix_ms =
+                    generated_object_field!(&mut object, "sampledAtUnixMs", required)?;
+                let electron_pid = generated_object_field!(&mut object, "electronPid", required)?;
+                let power = generated_object_field!(&mut object, "power", required)?;
+                let speed_limit_percent =
+                    generated_object_field!(&mut object, "speedLimitPercent", required)?;
+                let electron_processes =
+                    generated_object_field!(&mut object, "electronProcesses", required)?;
+                Ok(Self::DesktopTelemetry {
+                    version,
+                    sequence,
+                    sampled_at_unix_ms,
+                    electron_pid,
+                    power,
+                    speed_limit_percent,
+                    electron_processes,
+                })
+            }
+            "desktopUpdateStatus" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", optional_key)?;
+                let prepared_request_id =
+                    generated_object_field!(&mut object, "preparedRequestId", optional_key)?;
+                let outcome = generated_object_field!(&mut object, "outcome", optional_key)?;
+                let reason = generated_object_field!(&mut object, "reason", optional_key)?;
+                let state = generated_object_field!(&mut object, "state", required)?;
+                Ok(Self::DesktopUpdateStatus {
+                    version,
+                    request_id,
+                    prepared_request_id,
+                    outcome,
+                    reason,
+                    state,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -1055,112 +1015,81 @@ request_id: t3_contracts::base::TrimmedNonEmptyString,
 },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum DesktopTelemetryControlMessageWire {
-    #[serde(rename = "serverReady")]
-ServerReady {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopTelemetryControlMessageServerReadyVersion,
-},
-#[serde(rename = "setDiagnosticsDemand")]
-SetDiagnosticsDemand {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopTelemetryControlMessageSetDiagnosticsDemandVersion,
-#[serde(rename = "enabled")]
-enabled: bool,
-},
-#[serde(rename = "setHostPowerIntervals")]
-SetHostPowerIntervals {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopTelemetryControlMessageSetHostPowerIntervalsVersion,
-#[serde(rename = "activeIntervalMs")]
-active_interval_ms: t3_contracts::base::PositiveInt,
-#[serde(rename = "idleIntervalMs")]
-idle_interval_ms: t3_contracts::base::PositiveInt,
-},
-#[serde(rename = "requestDesktopUpdate")]
-RequestDesktopUpdate {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopTelemetryControlMessageRequestDesktopUpdateVersion,
-#[serde(rename = "requestId")]
-request_id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-#[serde(rename = "channel")]
-channel: Option<crate::generated::resource_telemetry::DesktopTelemetryControlMessageRequestDesktopUpdateChannel>,
-#[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-#[serde(rename = "targetVersion")]
-target_version: Option<crate::generated::resource_telemetry::DesktopHostTelemetryMessageDesktopUpdateStatusRequestId>,
-},
-#[serde(rename = "commitDesktopUpdate")]
-CommitDesktopUpdate {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopTelemetryCommitDesktopUpdateVersion,
-#[serde(rename = "requestId")]
-request_id: t3_contracts::base::TrimmedNonEmptyString,
-},
-#[serde(rename = "cancelDesktopUpdate")]
-CancelDesktopUpdate {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::DesktopTelemetryCancelDesktopUpdateVersion,
-#[serde(rename = "requestId")]
-request_id: t3_contracts::base::TrimmedNonEmptyString,
-},
-}
-
 impl<'de> serde::Deserialize<'de> for DesktopTelemetryControlMessage {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: DesktopTelemetryControlMessageWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            DesktopTelemetryControlMessageWire::ServerReady { version } => {
-                Self::ServerReady { version }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            DesktopTelemetryControlMessageWire::SetDiagnosticsDemand { version, enabled } => {
-                Self::SetDiagnosticsDemand { version, enabled }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
             }
-            DesktopTelemetryControlMessageWire::SetHostPowerIntervals {
-                version,
-                active_interval_ms,
-                idle_interval_ms,
-            } => Self::SetHostPowerIntervals {
-                version,
-                active_interval_ms,
-                idle_interval_ms,
-            },
-            DesktopTelemetryControlMessageWire::RequestDesktopUpdate {
-                version,
-                request_id,
-                channel,
-                target_version,
-            } => Self::RequestDesktopUpdate {
-                version,
-                request_id,
-                channel,
-                target_version,
-            },
-            DesktopTelemetryControlMessageWire::CommitDesktopUpdate {
-                version,
-                request_id,
-            } => Self::CommitDesktopUpdate {
-                version,
-                request_id,
-            },
-            DesktopTelemetryControlMessageWire::CancelDesktopUpdate {
-                version,
-                request_id,
-            } => Self::CancelDesktopUpdate {
-                version,
-                request_id,
-            },
-        })
+        };
+        match tag.as_str() {
+            "serverReady" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                Ok(Self::ServerReady { version })
+            }
+            "setDiagnosticsDemand" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let enabled = generated_object_field!(&mut object, "enabled", required)?;
+                Ok(Self::SetDiagnosticsDemand { version, enabled })
+            }
+            "setHostPowerIntervals" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let active_interval_ms =
+                    generated_object_field!(&mut object, "activeIntervalMs", required)?;
+                let idle_interval_ms =
+                    generated_object_field!(&mut object, "idleIntervalMs", required)?;
+                Ok(Self::SetHostPowerIntervals {
+                    version,
+                    active_interval_ms,
+                    idle_interval_ms,
+                })
+            }
+            "requestDesktopUpdate" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                let channel = generated_object_field!(&mut object, "channel", optional_key)?;
+                let target_version =
+                    generated_object_field!(&mut object, "targetVersion", optional_key)?;
+                Ok(Self::RequestDesktopUpdate {
+                    version,
+                    request_id,
+                    channel,
+                    target_version,
+                })
+            }
+            "commitDesktopUpdate" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                Ok(Self::CommitDesktopUpdate {
+                    version,
+                    request_id,
+                })
+            }
+            "cancelDesktopUpdate" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                Ok(Self::CancelDesktopUpdate {
+                    version,
+                    request_id,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -2280,154 +2209,104 @@ pub enum ResourceMonitorCommand {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum ResourceMonitorCommandWire {
-    #[serde(rename = "configure")]
-    Configure {
-        #[serde(rename = "version")]
-        version: crate::generated::resource_telemetry::ResourceMonitorCommandConfigureVersion,
-        #[serde(rename = "rootPid")]
-        root_pid: t3_contracts::base::PositiveInt,
-        #[serde(rename = "sampleIntervalMs")]
-        sample_interval_ms: t3_contracts::base::NonNegativeInt,
-        #[serde(rename = "externalProcesses")]
-        external_processes:
-            Vec<crate::generated::resource_telemetry::ResourceMonitorExternalProcess>,
-    },
-    #[serde(rename = "setExternalProcesses")]
-    SetExternalProcesses {
-        #[serde(rename = "version")]
-        version:
-            crate::generated::resource_telemetry::ResourceMonitorCommandSetExternalProcessesVersion,
-        #[serde(rename = "processes")]
-        processes: Vec<crate::generated::resource_telemetry::ResourceMonitorExternalProcess>,
-    },
-    #[serde(rename = "setSampleInterval")]
-    SetSampleInterval {
-        #[serde(rename = "version")]
-        version:
-            crate::generated::resource_telemetry::ResourceMonitorCommandSetSampleIntervalVersion,
-        #[serde(rename = "sampleIntervalMs")]
-        sample_interval_ms: t3_contracts::base::NonNegativeInt,
-    },
-    #[serde(rename = "setStreaming")]
-    SetStreaming {
-        #[serde(rename = "version")]
-        version: crate::generated::resource_telemetry::ResourceMonitorCommandSetStreamingVersion,
-        #[serde(rename = "enabled")]
-        enabled: bool,
-    },
-    #[serde(rename = "sampleNow")]
-    SampleNow {
-        #[serde(rename = "version")]
-        version: crate::generated::resource_telemetry::ResourceMonitorCommandSampleNowVersion,
-        #[serde(rename = "requestId")]
-        request_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "processTable")]
-    ProcessTable {
-        #[serde(rename = "version")]
-        version: crate::generated::resource_telemetry::ResourceMonitorCommandProcessTableVersion,
-        #[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-        #[serde(rename = "identities")]
-        identities: Option<bool>,
-        #[serde(rename = "requestId")]
-        request_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "readHistory")]
-    ReadHistory {
-        #[serde(rename = "version")]
-        version: crate::generated::resource_telemetry::ResourceMonitorCommandReadHistoryVersion,
-        #[serde(rename = "requestId")]
-        request_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "windowMs")]
-        window_ms: t3_contracts::base::NonNegativeInt,
-    },
-    #[serde(rename = "memoryPressure")]
-    MemoryPressure {
-        #[serde(rename = "version")]
-        version: crate::generated::resource_telemetry::ResourceMonitorCommandMemoryPressureVersion,
-        #[serde(rename = "requestId")]
-        request_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "shutdown")]
-    Shutdown {
-        #[serde(rename = "version")]
-        version: crate::generated::resource_telemetry::ResourceMonitorCommandShutdownVersion,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for ResourceMonitorCommand {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ResourceMonitorCommandWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ResourceMonitorCommandWire::Configure {
-                version,
-                root_pid,
-                sample_interval_ms,
-                external_processes,
-            } => Self::Configure {
-                version,
-                root_pid,
-                sample_interval_ms,
-                external_processes,
-            },
-            ResourceMonitorCommandWire::SetExternalProcesses { version, processes } => {
-                Self::SetExternalProcesses { version, processes }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            ResourceMonitorCommandWire::SetSampleInterval {
-                version,
-                sample_interval_ms,
-            } => Self::SetSampleInterval {
-                version,
-                sample_interval_ms,
-            },
-            ResourceMonitorCommandWire::SetStreaming { version, enabled } => {
-                Self::SetStreaming { version, enabled }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
             }
-            ResourceMonitorCommandWire::SampleNow {
-                version,
-                request_id,
-            } => Self::SampleNow {
-                version,
-                request_id,
-            },
-            ResourceMonitorCommandWire::ProcessTable {
-                version,
-                identities,
-                request_id,
-            } => Self::ProcessTable {
-                version,
-                identities,
-                request_id,
-            },
-            ResourceMonitorCommandWire::ReadHistory {
-                version,
-                request_id,
-                window_ms,
-            } => Self::ReadHistory {
-                version,
-                request_id,
-                window_ms,
-            },
-            ResourceMonitorCommandWire::MemoryPressure {
-                version,
-                request_id,
-            } => Self::MemoryPressure {
-                version,
-                request_id,
-            },
-            ResourceMonitorCommandWire::Shutdown { version } => Self::Shutdown { version },
-        })
+        };
+        match tag.as_str() {
+            "configure" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let root_pid = generated_object_field!(&mut object, "rootPid", required)?;
+                let sample_interval_ms =
+                    generated_object_field!(&mut object, "sampleIntervalMs", required)?;
+                let external_processes =
+                    generated_object_field!(&mut object, "externalProcesses", required)?;
+                Ok(Self::Configure {
+                    version,
+                    root_pid,
+                    sample_interval_ms,
+                    external_processes,
+                })
+            }
+            "setExternalProcesses" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let processes = generated_object_field!(&mut object, "processes", required)?;
+                Ok(Self::SetExternalProcesses { version, processes })
+            }
+            "setSampleInterval" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let sample_interval_ms =
+                    generated_object_field!(&mut object, "sampleIntervalMs", required)?;
+                Ok(Self::SetSampleInterval {
+                    version,
+                    sample_interval_ms,
+                })
+            }
+            "setStreaming" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let enabled = generated_object_field!(&mut object, "enabled", required)?;
+                Ok(Self::SetStreaming { version, enabled })
+            }
+            "sampleNow" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                Ok(Self::SampleNow {
+                    version,
+                    request_id,
+                })
+            }
+            "processTable" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let identities = generated_object_field!(&mut object, "identities", optional_key)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                Ok(Self::ProcessTable {
+                    version,
+                    identities,
+                    request_id,
+                })
+            }
+            "readHistory" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                let window_ms = generated_object_field!(&mut object, "windowMs", required)?;
+                Ok(Self::ReadHistory {
+                    version,
+                    request_id,
+                    window_ms,
+                })
+            }
+            "memoryPressure" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                Ok(Self::MemoryPressure {
+                    version,
+                    request_id,
+                })
+            }
+            "shutdown" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                Ok(Self::Shutdown { version })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -2867,183 +2746,122 @@ recoverable: bool,
 },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum ResourceMonitorEventWire {
-    #[serde(rename = "hello")]
-Hello {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::ResourceMonitorEventHelloVersion,
-#[serde(rename = "sidecarVersion")]
-sidecar_version: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "sidecarPid")]
-sidecar_pid: t3_contracts::base::PositiveInt,
-#[serde(rename = "platform")]
-platform: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "arch")]
-arch: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "capabilities")]
-capabilities: crate::generated::resource_telemetry::ResourceMonitorCapabilities,
-},
-#[serde(rename = "snapshot")]
-Snapshot {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::ResourceMonitorEventSnapshotVersion,
-#[serde(rename = "sequence")]
-sequence: t3_contracts::base::NonNegativeInt,
-#[serde(rename = "sampledAtUnixMs")]
-sampled_at_unix_ms: t3_contracts::base::NonNegativeInt,
-#[serde(rename = "collectionDurationMicros")]
-collection_duration_micros: t3_contracts::base::NonNegativeInt,
-#[serde(rename = "scannedProcessCount")]
-scanned_process_count: t3_contracts::base::NonNegativeInt,
-#[serde(rename = "retainedProcessCount")]
-retained_process_count: t3_contracts::base::NonNegativeInt,
-#[serde(rename = "inaccessibleProcessCount")]
-inaccessible_process_count: t3_contracts::base::NonNegativeInt,
-#[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-#[serde(rename = "requestId")]
-request_id: Option<crate::generated::resource_telemetry::DesktopHostTelemetryMessageDesktopUpdateStatusRequestId>,
-#[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-#[serde(rename = "externalProcesses")]
-external_processes: Option<Vec<crate::generated::resource_telemetry::ResourceMonitorExternalProcess>>,
-#[serde(rename = "processes")]
-processes: Vec<crate::generated::resource_telemetry::ResourceMonitorProcessSample>,
-},
-#[serde(rename = "processTable")]
-ProcessTable {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::ResourceMonitorEventProcessTableVersion,
-#[serde(rename = "requestId")]
-request_id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "processes")]
-processes: Vec<crate::generated::resource_telemetry::ResourceMonitorProcessTableEntry>,
-},
-#[serde(rename = "historyChunk")]
-HistoryChunk {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::ResourceMonitorEventHistoryChunkVersion,
-#[serde(rename = "requestId")]
-request_id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "done")]
-done: bool,
-#[serde(rename = "snapshots")]
-snapshots: Vec<crate::generated::resource_telemetry::ResourceMonitorSnapshotEvent>,
-},
-#[serde(rename = "memoryPressure")]
-MemoryPressure {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::ResourceMonitorEventMemoryPressureVersion,
-#[serde(rename = "requestId")]
-request_id: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(with = "t3_contracts::forward_compat::required_nullable")]
-#[serde(rename = "level")]
-level: Option<t3_contracts::base::PositiveInt>,
-},
-#[serde(rename = "error")]
-Error {
-#[serde(rename = "version")]
-version: crate::generated::resource_telemetry::ResourceMonitorErrorEventVersion,
-#[serde(rename = "code")]
-code: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "message")]
-message: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(rename = "recoverable")]
-recoverable: bool,
-},
-}
-
 impl<'de> serde::Deserialize<'de> for ResourceMonitorEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ResourceMonitorEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ResourceMonitorEventWire::Hello {
-                version,
-                sidecar_version,
-                sidecar_pid,
-                platform,
-                arch,
-                capabilities,
-            } => Self::Hello {
-                version,
-                sidecar_version,
-                sidecar_pid,
-                platform,
-                arch,
-                capabilities,
-            },
-            ResourceMonitorEventWire::Snapshot {
-                version,
-                sequence,
-                sampled_at_unix_ms,
-                collection_duration_micros,
-                scanned_process_count,
-                retained_process_count,
-                inaccessible_process_count,
-                request_id,
-                external_processes,
-                processes,
-            } => Self::Snapshot {
-                version,
-                sequence,
-                sampled_at_unix_ms,
-                collection_duration_micros,
-                scanned_process_count,
-                retained_process_count,
-                inaccessible_process_count,
-                request_id,
-                external_processes,
-                processes,
-            },
-            ResourceMonitorEventWire::ProcessTable {
-                version,
-                request_id,
-                processes,
-            } => Self::ProcessTable {
-                version,
-                request_id,
-                processes,
-            },
-            ResourceMonitorEventWire::HistoryChunk {
-                version,
-                request_id,
-                done,
-                snapshots,
-            } => Self::HistoryChunk {
-                version,
-                request_id,
-                done,
-                snapshots,
-            },
-            ResourceMonitorEventWire::MemoryPressure {
-                version,
-                request_id,
-                level,
-            } => Self::MemoryPressure {
-                version,
-                request_id,
-                level,
-            },
-            ResourceMonitorEventWire::Error {
-                version,
-                code,
-                message,
-                recoverable,
-            } => Self::Error {
-                version,
-                code,
-                message,
-                recoverable,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "hello" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let sidecar_version =
+                    generated_object_field!(&mut object, "sidecarVersion", required)?;
+                let sidecar_pid = generated_object_field!(&mut object, "sidecarPid", required)?;
+                let platform = generated_object_field!(&mut object, "platform", required)?;
+                let arch = generated_object_field!(&mut object, "arch", required)?;
+                let capabilities = generated_object_field!(&mut object, "capabilities", required)?;
+                Ok(Self::Hello {
+                    version,
+                    sidecar_version,
+                    sidecar_pid,
+                    platform,
+                    arch,
+                    capabilities,
+                })
+            }
+            "snapshot" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", required)?;
+                let sampled_at_unix_ms =
+                    generated_object_field!(&mut object, "sampledAtUnixMs", required)?;
+                let collection_duration_micros =
+                    generated_object_field!(&mut object, "collectionDurationMicros", required)?;
+                let scanned_process_count =
+                    generated_object_field!(&mut object, "scannedProcessCount", required)?;
+                let retained_process_count =
+                    generated_object_field!(&mut object, "retainedProcessCount", required)?;
+                let inaccessible_process_count =
+                    generated_object_field!(&mut object, "inaccessibleProcessCount", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", optional_key)?;
+                let external_processes =
+                    generated_object_field!(&mut object, "externalProcesses", optional_key)?;
+                let processes = generated_object_field!(&mut object, "processes", required)?;
+                Ok(Self::Snapshot {
+                    version,
+                    sequence,
+                    sampled_at_unix_ms,
+                    collection_duration_micros,
+                    scanned_process_count,
+                    retained_process_count,
+                    inaccessible_process_count,
+                    request_id,
+                    external_processes,
+                    processes,
+                })
+            }
+            "processTable" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                let processes = generated_object_field!(&mut object, "processes", required)?;
+                Ok(Self::ProcessTable {
+                    version,
+                    request_id,
+                    processes,
+                })
+            }
+            "historyChunk" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                let done = generated_object_field!(&mut object, "done", required)?;
+                let snapshots = generated_object_field!(&mut object, "snapshots", required)?;
+                Ok(Self::HistoryChunk {
+                    version,
+                    request_id,
+                    done,
+                    snapshots,
+                })
+            }
+            "memoryPressure" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                let level = generated_object_field!(&mut object, "level", required)?;
+                Ok(Self::MemoryPressure {
+                    version,
+                    request_id,
+                    level,
+                })
+            }
+            "error" => {
+                let version = generated_object_field!(&mut object, "version", required)?;
+                let code = generated_object_field!(&mut object, "code", required)?;
+                let message = generated_object_field!(&mut object, "message", required)?;
+                let recoverable = generated_object_field!(&mut object, "recoverable", required)?;
+                Ok(Self::Error {
+                    version,
+                    code,
+                    message,
+                    recoverable,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

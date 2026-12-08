@@ -14,47 +14,44 @@ pub enum ThreadWorkspaceDestination {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum ThreadWorkspaceDestinationWire {
-    #[serde(rename = "project")]
-    Project {
-        #[serde(rename = "projectId")]
-        project_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "scratch")]
-    Scratch {},
-    #[serde(rename = "directory")]
-    Directory {
-        #[serde(rename = "path")]
-        path: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "project-directory")]
-    ProjectDirectory {
-        #[serde(rename = "path")]
-        path: t3_contracts::base::TrimmedNonEmptyString,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for ThreadWorkspaceDestination {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ThreadWorkspaceDestinationWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ThreadWorkspaceDestinationWire::Project { project_id } => Self::Project { project_id },
-            ThreadWorkspaceDestinationWire::Scratch {} => Self::Scratch {},
-            ThreadWorkspaceDestinationWire::Directory { path } => Self::Directory { path },
-            ThreadWorkspaceDestinationWire::ProjectDirectory { path } => {
-                Self::ProjectDirectory { path }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "project" => {
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                Ok(Self::Project { project_id })
+            }
+            "scratch" => Ok(Self::Scratch {}),
+            "directory" => {
+                let path = generated_object_field!(&mut object, "path", required)?;
+                Ok(Self::Directory { path })
+            }
+            "project-directory" => {
+                let path = generated_object_field!(&mut object, "path", required)?;
+                Ok(Self::ProjectDirectory { path })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

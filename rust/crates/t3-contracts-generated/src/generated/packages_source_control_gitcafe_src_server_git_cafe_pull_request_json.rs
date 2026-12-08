@@ -49,88 +49,65 @@ actor_id: String,
 },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum ActorWire {
-    #[serde(rename = "local")]
-Local {
-#[serde(rename = "actorId")]
-actor_id: String,
-#[serde(rename = "handle")]
-handle: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(with = "t3_contracts::forward_compat::required_nullable")]
-#[serde(rename = "displayName")]
-display_name: Option<String>,
-#[serde(with = "t3_contracts::forward_compat::required_nullable")]
-#[serde(rename = "avatarUrl")]
-avatar_url: Option<String>,
-#[serde(default)]
-#[serde(rename = "bot")]
-bot: t3_contracts::forward_compat::NullableOptional<bool>,
-},
-#[serde(rename = "github")]
-Github {
-#[serde(rename = "actorId")]
-actor_id: String,
-#[serde(rename = "login")]
-login: t3_contracts::base::TrimmedNonEmptyString,
-#[serde(with = "t3_contracts::forward_compat::required_nullable")]
-#[serde(rename = "avatarUrl")]
-avatar_url: Option<String>,
-#[serde(default)]
-#[serde(rename = "accountType")]
-account_type: t3_contracts::forward_compat::NullableOptional<crate::generated::packages_source_control_gitcafe_src_server_git_cafe_pull_request_json::ActorGithubAccountType>,
-#[serde(default)]
-#[serde(rename = "linkedProfile")]
-linked_profile: t3_contracts::forward_compat::NullableOptional<crate::generated::packages_source_control_gitcafe_src_server_git_cafe_pull_request_json::ActorGithubLinkedProfile>,
-},
-#[serde(rename = "unavailable")]
-Unavailable {
-#[serde(rename = "actorId")]
-actor_id: String,
-},
-}
-
 impl<'de> serde::Deserialize<'de> for Actor {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ActorWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ActorWire::Local {
-                actor_id,
-                handle,
-                display_name,
-                avatar_url,
-                bot,
-            } => Self::Local {
-                actor_id,
-                handle,
-                display_name,
-                avatar_url,
-                bot,
-            },
-            ActorWire::Github {
-                actor_id,
-                login,
-                avatar_url,
-                account_type,
-                linked_profile,
-            } => Self::Github {
-                actor_id,
-                login,
-                avatar_url,
-                account_type,
-                linked_profile,
-            },
-            ActorWire::Unavailable { actor_id } => Self::Unavailable { actor_id },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "local" => {
+                let actor_id = generated_object_field!(&mut object, "actorId", required)?;
+                let handle = generated_object_field!(&mut object, "handle", required)?;
+                let display_name = generated_object_field!(&mut object, "displayName", required)?;
+                let avatar_url = generated_object_field!(&mut object, "avatarUrl", required)?;
+                let bot = generated_object_field!(&mut object, "bot", nullable_optional)?;
+                Ok(Self::Local {
+                    actor_id,
+                    handle,
+                    display_name,
+                    avatar_url,
+                    bot,
+                })
+            }
+            "github" => {
+                let actor_id = generated_object_field!(&mut object, "actorId", required)?;
+                let login = generated_object_field!(&mut object, "login", required)?;
+                let avatar_url = generated_object_field!(&mut object, "avatarUrl", required)?;
+                let account_type =
+                    generated_object_field!(&mut object, "accountType", nullable_optional)?;
+                let linked_profile =
+                    generated_object_field!(&mut object, "linkedProfile", nullable_optional)?;
+                Ok(Self::Github {
+                    actor_id,
+                    login,
+                    avatar_url,
+                    account_type,
+                    linked_profile,
+                })
+            }
+            "unavailable" => {
+                let actor_id = generated_object_field!(&mut object, "actorId", required)?;
+                Ok(Self::Unavailable { actor_id })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -1251,36 +1228,39 @@ pub enum GitCafeReactionsItemsItemEmoji {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum GitCafeReactionsItemsItemEmojiWire {
-    #[serde(rename = "unicode")]
-    Unicode {
-        #[serde(rename = "value")]
-        value: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "custom")]
-    Custom {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for GitCafeReactionsItemsItemEmoji {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: GitCafeReactionsItemsItemEmojiWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            GitCafeReactionsItemsItemEmojiWire::Unicode { value } => Self::Unicode { value },
-            GitCafeReactionsItemsItemEmojiWire::Custom { id } => Self::Custom { id },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "unicode" => {
+                let value = generated_object_field!(&mut object, "value", required)?;
+                Ok(Self::Unicode { value })
+            }
+            "custom" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                Ok(Self::Custom { id })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

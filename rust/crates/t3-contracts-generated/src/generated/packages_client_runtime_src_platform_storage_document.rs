@@ -44,7 +44,6 @@ pub remote_dpop_tokens: Vec<crate::generated::packages_client_runtime_src_author
 #[serde(default, with = "t3_contracts::forward_compat::optional_key", skip_serializing_if = "Option::is_none")]
 #[serde(rename = "githubRoutingPermissions")]
 pub github_routing_permissions: Option<Vec<crate::generated::packages_client_runtime_src_connection_pull_request_routing_permissions::StoredPullRequestRoutingPermission>>,
-#[serde(default = "generated_default_connection_catalog_document_disabled_environment_ids")]
 #[serde(rename = "disabledEnvironmentIds")]
 pub disabled_environment_ids: Vec<t3_contracts::base::TrimmedNonEmptyString>,
 }

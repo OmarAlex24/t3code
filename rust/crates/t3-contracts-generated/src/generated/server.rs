@@ -118,44 +118,43 @@ pub enum OtlpEndpointCheckResult {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "_tag")]
-enum OtlpEndpointCheckResultWire {
-    #[serde(rename = "Accepted")]
-    Accepted {
-        #[serde(rename = "latencyMs")]
-        latency_ms: t3_contracts::js::JsNumber,
-    },
-    #[serde(rename = "Rejected")]
-    Rejected {
-        #[serde(rename = "status")]
-        status: t3_contracts::js::JsNumber,
-    },
-    #[serde(rename = "Unreachable")]
-    Unreachable {
-        #[serde(rename = "timedOut")]
-        timed_out: bool,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for OtlpEndpointCheckResult {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: OtlpEndpointCheckResultWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            OtlpEndpointCheckResultWire::Accepted { latency_ms } => Self::Accepted { latency_ms },
-            OtlpEndpointCheckResultWire::Rejected { status } => Self::Rejected { status },
-            OtlpEndpointCheckResultWire::Unreachable { timed_out } => {
-                Self::Unreachable { timed_out }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("_tag") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `_tag`",
+                ));
             }
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `_tag`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "Accepted" => {
+                let latency_ms = generated_object_field!(&mut object, "latencyMs", required)?;
+                Ok(Self::Accepted { latency_ms })
+            }
+            "Rejected" => {
+                let status = generated_object_field!(&mut object, "status", required)?;
+                Ok(Self::Rejected { status })
+            }
+            "Unreachable" => {
+                let timed_out = generated_object_field!(&mut object, "timedOut", required)?;
+                Ok(Self::Unreachable { timed_out })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `_tag` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -267,42 +266,40 @@ pub enum ServerConfigIssue {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum ServerConfigIssueWire {
-    #[serde(rename = "keybindings.malformed-config")]
-    KeybindingsMalformedConfig {
-        #[serde(rename = "message")]
-        message: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "keybindings.invalid-entry")]
-    KeybindingsInvalidEntry {
-        #[serde(rename = "message")]
-        message: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "index")]
-        index: t3_contracts::js::JsNumber,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for ServerConfigIssue {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ServerConfigIssueWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ServerConfigIssueWire::KeybindingsMalformedConfig { message } => {
-                Self::KeybindingsMalformedConfig { message }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
             }
-            ServerConfigIssueWire::KeybindingsInvalidEntry { message, index } => {
-                Self::KeybindingsInvalidEntry { message, index }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
             }
-        })
+        };
+        match tag.as_str() {
+            "keybindings.malformed-config" => {
+                let message = generated_object_field!(&mut object, "message", required)?;
+                Ok(Self::KeybindingsMalformedConfig { message })
+            }
+            "keybindings.invalid-entry" => {
+                let message = generated_object_field!(&mut object, "message", required)?;
+                let index = generated_object_field!(&mut object, "index", required)?;
+                Ok(Self::KeybindingsInvalidEntry { message, index })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -850,7 +847,6 @@ pub struct ServerObservability {
     #[serde(rename = "otlpLogsVariable")]
     pub otlp_logs_variable:
         t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
-    #[serde(default = "generated_default_server_observability_otlp_logs_enabled")]
     #[serde(rename = "otlpLogsEnabled")]
     pub otlp_logs_enabled: bool,
     #[serde(
@@ -893,8 +889,12 @@ impl<'de> serde::Deserialize<'de> for ServerObservability {
             generated_object_field!(&mut object, "otlpLogsSource", nullable_optional)?;
         let otlp_logs_variable =
             generated_object_field!(&mut object, "otlpLogsVariable", nullable_optional)?;
-        let otlp_logs_enabled =
-            generated_object_field!(&mut object, "otlpLogsEnabled", decoding_default, "false")?;
+        let otlp_logs_enabled = generated_object_field!(
+            &mut object,
+            "otlpLogsEnabled",
+            decoding_default_or_null,
+            "false"
+        )?;
         let relay_tracing_allowed =
             generated_object_field!(&mut object, "relayTracingAllowed", optional_key)?;
         Ok(Self {
@@ -2202,7 +2202,6 @@ pub struct ServerProviderVersionAdvisory {
     #[serde(with = "t3_contracts::forward_compat::required_nullable")]
     #[serde(rename = "updateCommand")]
     pub update_command: Option<t3_contracts::base::TrimmedNonEmptyString>,
-    #[serde(default = "generated_default_server_provider_version_advisory_can_update")]
     #[serde(rename = "canUpdate")]
     pub can_update: bool,
     #[serde(
@@ -2231,7 +2230,7 @@ impl<'de> serde::Deserialize<'de> for ServerProviderVersionAdvisory {
         let latest_version = generated_object_field!(&mut object, "latestVersion", required)?;
         let update_command = generated_object_field!(&mut object, "updateCommand", required)?;
         let can_update =
-            generated_object_field!(&mut object, "canUpdate", decoding_default, "false")?;
+            generated_object_field!(&mut object, "canUpdate", decoding_default_or_null, "false")?;
         let can_install_version =
             generated_object_field!(&mut object, "canInstallVersion", optional_key)?;
         let checked_at = generated_object_field!(&mut object, "checkedAt", required)?;
@@ -2537,36 +2536,39 @@ pub enum ServerSelfUpdateProgressEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum ServerSelfUpdateProgressEventWire {
-    #[serde(rename = "progress")]
-    Progress {
-        #[serde(rename = "stage")]
-        stage: crate::generated::server::ServerSelfUpdateProgressStage,
-    },
-    #[serde(rename = "complete")]
-    Complete {
-        #[serde(rename = "result")]
-        result: crate::generated::server::ServerSelfUpdateResult,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for ServerSelfUpdateProgressEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ServerSelfUpdateProgressEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ServerSelfUpdateProgressEventWire::Progress { stage } => Self::Progress { stage },
-            ServerSelfUpdateProgressEventWire::Complete { result } => Self::Complete { result },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "progress" => {
+                let stage = generated_object_field!(&mut object, "stage", required)?;
+                Ok(Self::Progress { stage })
+            }
+            "complete" => {
+                let result = generated_object_field!(&mut object, "result", required)?;
+                Ok(Self::Complete { result })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

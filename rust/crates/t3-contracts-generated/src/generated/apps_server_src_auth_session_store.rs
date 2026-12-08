@@ -598,17 +598,16 @@ impl<'de> serde::Deserialize<'de> for SessionCredentialError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::SessionCredentialInvalidError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::SessionCredentialInternalError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialErrorMember2(value));
         }
@@ -655,56 +654,55 @@ impl<'de> serde::Deserialize<'de> for SessionCredentialInternalError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::SessionClaimsEncodingError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInternalErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::SessionCredentialIssueError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInternalErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_session_store::SessionCredentialVerificationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_session_store::SessionCredentialVerificationError>(raw.clone()) {
 return Ok(Self::SessionCredentialInternalErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::WebSocketTokenIssueError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInternalErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::WebSocketTokenVerificationError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInternalErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::ActiveSessionsListError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInternalErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::SessionRevocationError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInternalErrorMember7(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::OtherSessionsRevocationError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInternalErrorMember8(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::ProofKeySessionsError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInternalErrorMember9(value));
         }
@@ -769,89 +767,88 @@ impl<'de> serde::Deserialize<'de> for SessionCredentialInvalidError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::MalformedSessionTokenError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::InvalidSessionTokenSignatureError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::InvalidSessionTokenPayloadError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::SessionTokenExpiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::UnknownSessionTokenError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::SessionTokenRevokedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::SessionTokenNotRenewableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember7(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_session_store::InvalidSessionExpirationClaimError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_session_store::InvalidSessionExpirationClaimError>(raw.clone()) {
 return Ok(Self::SessionCredentialInvalidErrorMember8(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::MalformedWebSocketTokenError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember9(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_session_store::InvalidWebSocketTokenSignatureError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_session_store::InvalidWebSocketTokenSignatureError>(raw.clone()) {
 return Ok(Self::SessionCredentialInvalidErrorMember10(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::InvalidWebSocketTokenPayloadError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember11(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::WebSocketTokenExpiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember12(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::UnknownWebSocketSessionError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember13(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::WebSocketSessionExpiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember14(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_session_store::WebSocketSessionRevokedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SessionCredentialInvalidErrorMember15(value));
         }

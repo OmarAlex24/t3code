@@ -17,27 +17,26 @@ impl<'de> serde::Deserialize<'de> for ClaudeAgentSdkReplayError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayTranscriptDecodeError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayTranscriptDecodeError>(raw.clone()) {
 return Ok(Self::ClaudeAgentSdkReplayErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayExhaustedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayExhaustedError>(raw.clone()) {
 return Ok(Self::ClaudeAgentSdkReplayErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayUnexpectedOutboundError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayUnexpectedOutboundError>(raw.clone()) {
 return Ok(Self::ClaudeAgentSdkReplayErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayFrameMismatchError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayFrameMismatchError>(raw.clone()) {
 return Ok(Self::ClaudeAgentSdkReplayErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayRuntimeExitError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayRuntimeExitError>(raw.clone()) {
 return Ok(Self::ClaudeAgentSdkReplayErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayIncompleteError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayIncompleteError>(raw.clone()) {
 return Ok(Self::ClaudeAgentSdkReplayErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayDriverError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeReplayDriverError>(raw.clone()) {
 return Ok(Self::ClaudeAgentSdkReplayErrorMember7(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -58,12 +57,11 @@ impl<'de> serde::Deserialize<'de> for ClaudeOrchestratorReplayHarnessError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeAgentSdkReplayError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_claude_adapter_v2_testkit::ClaudeAgentSdkReplayError>(raw.clone()) {
 return Ok(Self::ClaudeOrchestratorReplayHarnessErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_adapter_driver::ProviderAdapterDriverCreateError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_adapter_driver::ProviderAdapterDriverCreateError>(raw.clone()) {
 return Ok(Self::ClaudeOrchestratorReplayHarnessErrorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

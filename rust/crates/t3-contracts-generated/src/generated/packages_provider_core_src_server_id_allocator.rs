@@ -73,9 +73,8 @@ impl<'de> serde::Deserialize<'de> for IdAllocatorV2Error {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_id_allocator::IdAllocatorV2AllocationError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_id_allocator::IdAllocatorV2AllocationError>(raw.clone()) {
 return Ok(Self::IdAllocatorV2ErrorMember1(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

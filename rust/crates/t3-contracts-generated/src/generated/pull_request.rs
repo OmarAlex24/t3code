@@ -366,7 +366,6 @@ pub struct PullRequestChangeBreakdownValue {
     pub mocks: crate::generated::pull_request::PullRequestChangeBreakdownValueCode,
     #[serde(rename = "generated")]
     pub generated: crate::generated::pull_request::PullRequestChangeBreakdownValueCode,
-    #[serde(default = "generated_default_pull_request_change_breakdown_value_docs")]
     #[serde(rename = "docs")]
     pub docs: crate::generated::pull_request::PullRequestChangeBreakdownValueDocs,
 }
@@ -384,7 +383,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestChangeBreakdownValue {
         let docs = generated_object_field!(
             &mut object,
             "docs",
-            decoding_default,
+            decoding_default_or_null,
             "{\"additions\":0,\"deletions\":0}"
         )?;
         Ok(Self {
@@ -1270,7 +1269,6 @@ pub struct PullRequestFilterOptions {
     pub labels: Vec<crate::generated::pull_request::PullRequestLabel>,
     #[serde(rename = "authors")]
     pub authors: Vec<crate::generated::pull_request::PullRequestActor>,
-    #[serde(default = "generated_default_pull_request_filter_options_references")]
     #[serde(rename = "references")]
     pub references: Vec<crate::generated::pull_request::PullRequestReferenceCandidate>,
     #[serde(rename = "truncated")]
@@ -1286,7 +1284,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestFilterOptions {
         let labels = generated_object_field!(&mut object, "labels", required)?;
         let authors = generated_object_field!(&mut object, "authors", required)?;
         let references =
-            generated_object_field!(&mut object, "references", decoding_default, "[]")?;
+            generated_object_field!(&mut object, "references", decoding_default_or_null, "[]")?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         Ok(Self {
             labels,
@@ -3029,54 +3027,49 @@ pub enum PullRequestReviewPosition {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum PullRequestReviewPositionWire {
-    #[serde(rename = "added")]
-    Added {
-        #[serde(rename = "newLine")]
-        new_line: t3_contracts::base::PositiveInt,
-    },
-    #[serde(rename = "deleted")]
-    Deleted {
-        #[serde(rename = "oldLine")]
-        old_line: t3_contracts::base::PositiveInt,
-    },
-    #[serde(rename = "context")]
-    Context {
-        #[serde(rename = "oldLine")]
-        old_line: t3_contracts::base::PositiveInt,
-        #[serde(rename = "newLine")]
-        new_line: t3_contracts::base::PositiveInt,
-        #[serde(rename = "side")]
-        side: crate::generated::pull_request::PullRequestDiffSide,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for PullRequestReviewPosition {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: PullRequestReviewPositionWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            PullRequestReviewPositionWire::Added { new_line } => Self::Added { new_line },
-            PullRequestReviewPositionWire::Deleted { old_line } => Self::Deleted { old_line },
-            PullRequestReviewPositionWire::Context {
-                old_line,
-                new_line,
-                side,
-            } => Self::Context {
-                old_line,
-                new_line,
-                side,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "added" => {
+                let new_line = generated_object_field!(&mut object, "newLine", required)?;
+                Ok(Self::Added { new_line })
+            }
+            "deleted" => {
+                let old_line = generated_object_field!(&mut object, "oldLine", required)?;
+                Ok(Self::Deleted { old_line })
+            }
+            "context" => {
+                let old_line = generated_object_field!(&mut object, "oldLine", required)?;
+                let new_line = generated_object_field!(&mut object, "newLine", required)?;
+                let side = generated_object_field!(&mut object, "side", required)?;
+                Ok(Self::Context {
+                    old_line,
+                    new_line,
+                    side,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

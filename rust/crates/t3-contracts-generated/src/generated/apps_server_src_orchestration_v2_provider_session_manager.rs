@@ -190,27 +190,26 @@ impl<'de> serde::Deserialize<'de> for ProviderSessionManagerV2Error {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionOpenError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionOpenError>(raw.clone()) {
 return Ok(Self::ProviderSessionManagerV2ErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_provider_errors::ProviderWorkspaceMissingError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProviderSessionManagerV2ErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionLookupError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionLookupError>(raw.clone()) {
 return Ok(Self::ProviderSessionManagerV2ErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionCloseError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionCloseError>(raw.clone()) {
 return Ok(Self::ProviderSessionManagerV2ErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionReleaseError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionReleaseError>(raw.clone()) {
 return Ok(Self::ProviderSessionManagerV2ErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionActivityError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_provider_session_manager::ProviderSessionActivityError>(raw.clone()) {
 return Ok(Self::ProviderSessionManagerV2ErrorMember6(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

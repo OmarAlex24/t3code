@@ -16,41 +16,40 @@ impl<'de> serde::Deserialize<'de> for AcpError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpRequestError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::AcpErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpSpawnError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::AcpErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpProcessExitedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::AcpErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpProtocolParseError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::AcpErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpTransportError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::AcpErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpInputStreamEndedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::AcpErrorMember6(value));
         }
@@ -257,12 +256,11 @@ impl<'de> serde::Deserialize<'de> for AcpProtocolParseErrorRequestId {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<String>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<String>(raw.clone()) {
             return Ok(Self::AcpProtocolParseErrorRequestIdMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<t3_contracts::js::JsNumber>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<t3_contracts::js::JsNumber>(raw.clone()) {
             return Ok(Self::AcpProtocolParseErrorRequestIdMember2(value));
         }
         Err(<D::Error as serde::de::Error>::custom(
@@ -691,57 +689,56 @@ impl<'de> serde::Deserialize<'de> for AcpRequestErrorCode {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeT32700,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T32700(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeT32600,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T32600(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeT32601,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T32601(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeT32602,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T32602(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeT32603,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T32603(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeT32800,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T32800(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeT32000,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T32000(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeT32002,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T32002(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeAcpRequestErrorCodeMember9>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_acp_src_errors::AcpRequestErrorCodeAcpRequestErrorCodeMember9>(raw.clone()) {
 return Ok(Self::AcpRequestErrorCodeMember9(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -881,12 +878,11 @@ impl<'de> serde::Deserialize<'de> for AcpRequestId {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<String>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<String>(raw.clone()) {
             return Ok(Self::AcpRequestIdMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<t3_contracts::js::JsNumber>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<t3_contracts::js::JsNumber>(raw.clone()) {
             return Ok(Self::AcpRequestIdMember2(value));
         }
         Err(<D::Error as serde::de::Error>::custom(

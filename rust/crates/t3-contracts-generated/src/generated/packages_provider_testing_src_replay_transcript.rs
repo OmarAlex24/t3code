@@ -166,15 +166,14 @@ impl<'de> serde::Deserialize<'de> for ProviderReplayNdjsonParseError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_testing_src_replay_transcript::ProviderReplayNdjsonLineParseError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_testing_src_replay_transcript::ProviderReplayNdjsonLineParseError>(raw.clone()) {
 return Ok(Self::ProviderReplayNdjsonParseErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_testing_src_replay_transcript::ProviderReplayNdjsonMissingHeaderError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_testing_src_replay_transcript::ProviderReplayNdjsonMissingHeaderError>(raw.clone()) {
 return Ok(Self::ProviderReplayNdjsonParseErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_testing_src_replay_transcript::ProviderReplayNdjsonEmptyError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_testing_src_replay_transcript::ProviderReplayNdjsonEmptyError>(raw.clone()) {
 return Ok(Self::ProviderReplayNdjsonParseErrorMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

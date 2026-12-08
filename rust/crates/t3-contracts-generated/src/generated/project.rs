@@ -483,46 +483,45 @@ pub enum ProjectIconOverride {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum ProjectIconOverrideWire {
-    #[serde(rename = "lucide")]
-    Lucide {
-        #[serde(rename = "name")]
-        name: crate::generated::project::ProjectIconOverrideLucideName,
-        #[serde(rename = "color")]
-        color: crate::generated::project::ProjectIconColor,
-    },
-    #[serde(rename = "emoji")]
-    Emoji {
-        #[serde(rename = "emoji")]
-        emoji: crate::generated::project::ProjectIconOverrideEmojiEmoji,
-    },
-    #[serde(rename = "monogram")]
-    Monogram {
-        #[serde(rename = "text")]
-        text: crate::generated::project::ProjectMonogramText,
-        #[serde(rename = "color")]
-        color: crate::generated::project::ProjectIconColor,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for ProjectIconOverride {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ProjectIconOverrideWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ProjectIconOverrideWire::Lucide { name, color } => Self::Lucide { name, color },
-            ProjectIconOverrideWire::Emoji { emoji } => Self::Emoji { emoji },
-            ProjectIconOverrideWire::Monogram { text, color } => Self::Monogram { text, color },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "lucide" => {
+                let name = generated_object_field!(&mut object, "name", required)?;
+                let color = generated_object_field!(&mut object, "color", required)?;
+                Ok(Self::Lucide { name, color })
+            }
+            "emoji" => {
+                let emoji = generated_object_field!(&mut object, "emoji", required)?;
+                Ok(Self::Emoji { emoji })
+            }
+            "monogram" => {
+                let text = generated_object_field!(&mut object, "text", required)?;
+                let color = generated_object_field!(&mut object, "color", required)?;
+                Ok(Self::Monogram { text, color })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

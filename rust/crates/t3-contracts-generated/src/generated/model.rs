@@ -162,13 +162,12 @@ impl<'de> serde::Deserialize<'de> for CustomModelSetting {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<String>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<String>(raw.clone()) {
             return Ok(Self::CustomModelSettingMember1(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::model::CustomModelEntry>(raw.get())
+            serde_json::from_value::<crate::generated::model::CustomModelEntry>(raw.clone())
         {
             return Ok(Self::CustomModelSettingMember2(value));
         }
@@ -314,103 +313,71 @@ pub enum ProviderOptionDescriptor {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum ProviderOptionDescriptorWire {
-    #[serde(rename = "select")]
-    Select {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "label")]
-        label: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(default)]
-        #[serde(rename = "description")]
-        description: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(rename = "options")]
-        options: Vec<crate::generated::model::ProviderOptionChoice>,
-        #[serde(default)]
-        #[serde(rename = "currentValue")]
-        current_value: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(default)]
-        #[serde(rename = "promptInjectedValues")]
-        prompt_injected_values: t3_contracts::forward_compat::NullableOptional<
-            Vec<t3_contracts::base::TrimmedNonEmptyString>,
-        >,
-        #[serde(default)]
-        #[serde(rename = "role")]
-        role: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::model::ProviderOptionDescriptorSelectRole,
-        >,
-    },
-    #[serde(rename = "boolean")]
-    Boolean {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "label")]
-        label: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(default)]
-        #[serde(rename = "description")]
-        description: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(default)]
-        #[serde(rename = "currentValue")]
-        current_value: t3_contracts::forward_compat::NullableOptional<bool>,
-        #[serde(default)]
-        #[serde(rename = "role")]
-        role: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::model::BooleanProviderOptionDescriptorRole,
-        >,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for ProviderOptionDescriptor {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ProviderOptionDescriptorWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ProviderOptionDescriptorWire::Select {
-                id,
-                label,
-                description,
-                options,
-                current_value,
-                prompt_injected_values,
-                role,
-            } => Self::Select {
-                id,
-                label,
-                description,
-                options,
-                current_value,
-                prompt_injected_values,
-                role,
-            },
-            ProviderOptionDescriptorWire::Boolean {
-                id,
-                label,
-                description,
-                current_value,
-                role,
-            } => Self::Boolean {
-                id,
-                label,
-                description,
-                current_value,
-                role,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "select" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let label = generated_object_field!(&mut object, "label", required)?;
+                let description =
+                    generated_object_field!(&mut object, "description", nullable_optional)?;
+                let options = generated_object_field!(&mut object, "options", required)?;
+                let current_value =
+                    generated_object_field!(&mut object, "currentValue", nullable_optional)?;
+                let prompt_injected_values = generated_object_field!(
+                    &mut object,
+                    "promptInjectedValues",
+                    nullable_optional
+                )?;
+                let role = generated_object_field!(&mut object, "role", nullable_optional)?;
+                Ok(Self::Select {
+                    id,
+                    label,
+                    description,
+                    options,
+                    current_value,
+                    prompt_injected_values,
+                    role,
+                })
+            }
+            "boolean" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let label = generated_object_field!(&mut object, "label", required)?;
+                let description =
+                    generated_object_field!(&mut object, "description", nullable_optional)?;
+                let current_value =
+                    generated_object_field!(&mut object, "currentValue", nullable_optional)?;
+                let role = generated_object_field!(&mut object, "role", nullable_optional)?;
+                Ok(Self::Boolean {
+                    id,
+                    label,
+                    description,
+                    current_value,
+                    role,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -513,14 +480,13 @@ impl<'de> serde::Deserialize<'de> for ProviderOptionSelectionValue {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
         if let Ok(value) =
-            serde_json::from_str::<t3_contracts::base::TrimmedNonEmptyString>(raw.get())
+            serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(raw.clone())
         {
             return Ok(Self::ProviderOptionSelectionValueMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<bool>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<bool>(raw.clone()) {
             return Ok(Self::ProviderOptionSelectionValueMember2(value));
         }
         Err(<D::Error as serde::de::Error>::custom(

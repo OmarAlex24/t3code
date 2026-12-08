@@ -498,12 +498,11 @@ impl<'de> serde::Deserialize<'de> for ServerAuthCredentialError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthMissingCredentialError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthMissingCredentialError>(raw.clone()) {
 return Ok(Self::ServerAuthCredentialErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthInvalidCredentialError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthInvalidCredentialError>(raw.clone()) {
 return Ok(Self::ServerAuthCredentialErrorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -689,80 +688,79 @@ impl<'de> serde::Deserialize<'de> for ServerAuthInternalError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthBootstrapCredentialValidationError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthBootstrapCredentialValidationError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthSessionCredentialValidationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthSessionCredentialValidationError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthAuthenticatedSessionIssueError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthAuthenticatedSessionIssueError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthAuthenticatedAccessTokenIssueError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthAuthenticatedAccessTokenIssueError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthPairingLinkCreationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthPairingLinkCreationError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthPairingLinksListError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthPairingLinksListError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthPairingLinkRevocationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthPairingLinkRevocationError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthSessionTokenIssueError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthSessionTokenIssueError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember8(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_environment_auth::ServerAuthSessionsListError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ServerAuthInternalErrorMember9(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthSessionRevocationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthSessionRevocationError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember10(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthOtherSessionsRevocationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthOtherSessionsRevocationError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember11(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthWebSocketTokenIssueError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthWebSocketTokenIssueError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember12(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthDpopReplayStateRecordError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthDpopReplayStateRecordError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember13(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthDpopReplayKeyCalculationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthDpopReplayKeyCalculationError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember14(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthLinkedCloudAccountVerificationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthLinkedCloudAccountVerificationError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember15(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthLinkedCloudAccountReadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthLinkedCloudAccountReadError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember16(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthLinkedCloudAccountMissingError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthLinkedCloudAccountMissingError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember17(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudLinkJwtSigningError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudLinkJwtSigningError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember18(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudMintPublicKeyMissingError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudMintPublicKeyMissingError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember19(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudRelayIssuerMissingError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudRelayIssuerMissingError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember20(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudHealthJwtSigningError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudHealthJwtSigningError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember21(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudMintJwtSigningError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_environment_auth::ServerAuthCloudMintJwtSigningError>(raw.clone()) {
 return Ok(Self::ServerAuthInternalErrorMember22(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_environment_auth::ServerAuthConnectDevicesError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ServerAuthInternalErrorMember23(value));
         }
@@ -868,17 +866,16 @@ impl<'de> serde::Deserialize<'de> for ServerAuthInvalidRequestError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_environment_auth::ServerAuthInvalidScopeError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ServerAuthInvalidRequestErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_environment_auth::ServerAuthScopeNotGrantedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ServerAuthInvalidRequestErrorMember2(value));
         }

@@ -73,27 +73,26 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayClientError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayUrlInvalidError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayUrlInvalidError>(raw.clone()) {
 return Ok(Self::ManagedRelayClientErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayRequestFailedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayRequestFailedError>(raw.clone()) {
 return Ok(Self::ManagedRelayClientErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayRequestTimeoutError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayRequestTimeoutError>(raw.clone()) {
 return Ok(Self::ManagedRelayClientErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayAccessTokenScopesUnexpectedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayAccessTokenScopesUnexpectedError>(raw.clone()) {
 return Ok(Self::ManagedRelayClientErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayDpopKeyLoadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayDpopKeyLoadError>(raw.clone()) {
 return Ok(Self::ManagedRelayClientErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayTokenProofCreationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayTokenProofCreationError>(raw.clone()) {
 return Ok(Self::ManagedRelayClientErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayRequestProofCreationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayRequestProofCreationError>(raw.clone()) {
 return Ok(Self::ManagedRelayClientErrorMember7(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -238,12 +237,11 @@ impl<'de> serde::Deserialize<'de> for ManagedRelayDpopSignerError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayDpopKeyLoadError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayDpopKeyLoadError>(raw.clone()) {
 return Ok(Self::ManagedRelayDpopSignerErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayDpopProofCreationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_client_runtime_src_relay_managed_relay::ManagedRelayDpopProofCreationError>(raw.clone()) {
 return Ok(Self::ManagedRelayDpopSignerErrorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

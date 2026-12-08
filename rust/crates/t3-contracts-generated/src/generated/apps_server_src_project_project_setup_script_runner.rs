@@ -165,15 +165,14 @@ impl<'de> serde::Deserialize<'de> for ProjectSetupScriptRunnerError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_project_project_setup_script_runner::ProjectSetupScriptOperationError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_project_project_setup_script_runner::ProjectSetupScriptOperationError>(raw.clone()) {
 return Ok(Self::ProjectSetupScriptRunnerErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_project_project_setup_script_runner::ProjectSetupScriptProjectNotFoundError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_project_project_setup_script_runner::ProjectSetupScriptProjectNotFoundError>(raw.clone()) {
 return Ok(Self::ProjectSetupScriptRunnerErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_project_project_setup_script_runner::ProjectSetupScriptUnsupportedShellError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_project_project_setup_script_runner::ProjectSetupScriptUnsupportedShellError>(raw.clone()) {
 return Ok(Self::ProjectSetupScriptRunnerErrorMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

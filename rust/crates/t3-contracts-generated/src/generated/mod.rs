@@ -21,6 +21,11 @@ macro_rules! generated_object_field {
             $object, $key, $default,
         )
     };
+    ($object:expr, $key:expr, decoding_default_or_null, $default:expr) => {
+        t3_contracts::forward_compat::object_guard::decoding_default_or_null::<_, D::Error>(
+            $object, $key, $default,
+        )
+    };
 }
 
 pub mod acp_registry;
@@ -464,7 +469,7 @@ pub(crate) fn generated_pattern_10(value: &str) -> bool {
 
 pub(crate) fn generated_pattern_11(value: &str) -> bool {
     static REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new("^https:\\/\\/accounts\\.google\\.com\\/(?:v3\\/)?signin\\/continue\\?[^\\s\\p{Cc}\\\\#]+$").expect("generated regex must compile")
+        regex::Regex::new("^https:\\/\\/accounts\\.google\\.com\\/(?:v3\\/)?signin\\/continue\\?[^\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\u{A0}\\u{1680}\\u{2000}-\\u{200A}\\u{2028}\\u{2029}\\u{202F}\\u{205F}\\u{3000}\\u{FEFF}\\p{Cc}\\\\#]+$").expect("generated regex must compile")
     });
     REGEX.is_match(value)
 }

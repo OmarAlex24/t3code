@@ -150,39 +150,38 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementThreadNotFoundError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementThreadNotFoundError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementRunNotFoundError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementRunNotFoundError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementThreadArchivedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementThreadArchivedError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementNoSteerableRunError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementNoSteerableRunError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementRunOutputRejectedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementRunOutputRejectedError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementThreadNotInterruptibleError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementThreadNotInterruptibleError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementProjectionLoadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementProjectionLoadError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementProjectThreadsListError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementProjectThreadsListError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember8(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementDurableRunProjectionError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementDurableRunProjectionError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember9(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementProviderInstanceDisabledError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementProviderInstanceDisabledError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember10(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementWorktreeRestoreError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_thread_management_service::ThreadManagementWorktreeRestoreError>(raw.clone()) {
 return Ok(Self::ThreadManagementErrorMember11(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

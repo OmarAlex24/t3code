@@ -461,7 +461,6 @@ pub struct ThreadPullRequestWatch {
     pub failed_checks: Vec<t3_contracts::base::TrimmedNonEmptyString>,
     #[serde(rename = "passed")]
     pub passed: bool,
-    #[serde(default = "generated_default_thread_pull_request_watch_passed_checks")]
     #[serde(rename = "passedChecks")]
     pub passed_checks: Vec<t3_contracts::base::TrimmedNonEmptyString>,
     #[serde(
@@ -551,7 +550,7 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestWatch {
         let failed_checks = generated_object_field!(&mut object, "failedChecks", required)?;
         let passed = generated_object_field!(&mut object, "passed", required)?;
         let passed_checks =
-            generated_object_field!(&mut object, "passedChecks", decoding_default, "[]")?;
+            generated_object_field!(&mut object, "passedChecks", decoding_default_or_null, "[]")?;
         let owed_checks = generated_object_field!(&mut object, "owedChecks", nullable_optional)?;
         let awaiting_approval =
             generated_object_field!(&mut object, "awaitingApproval", nullable_optional)?;

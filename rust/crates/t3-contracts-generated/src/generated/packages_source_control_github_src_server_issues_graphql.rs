@@ -168,18 +168,17 @@ impl<'de> serde::Deserialize<'de> for AssignedEventAssignee {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssigneeUser>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssigneeUser>(raw.clone()) {
 return Ok(Self::AssignedEventAssigneeMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::Bot,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::AssignedEventAssigneeMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssigneeOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssigneeOther>(raw.clone()) {
 return Ok(Self::AssignedEventAssigneeMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -643,18 +642,17 @@ impl<'de> serde::Deserialize<'de> for CrossReferencedEventSource {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::SourcePullRequest>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::SourcePullRequest>(raw.clone()) {
 return Ok(Self::CrossReferencedEventSourceMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::SourceIssue,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::CrossReferencedEventSourceMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::ReferencedSubjectOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::ReferencedSubjectOther>(raw.clone()) {
 return Ok(Self::CrossReferencedEventSourceMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -943,17 +941,16 @@ impl<'de> serde::Deserialize<'de> for IssueDetailFieldsAuthor {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::AuthorUser,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueDetailFieldsAuthorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::ActorOther,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueDetailFieldsAuthorMember2(value));
         }
@@ -1617,12 +1614,11 @@ impl<'de> serde::Deserialize<'de> for IssueSearchSearchSearchResultItemConnectio
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::IssueSearchSearchNodesIssue>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::IssueSearchSearchNodesIssue>(raw.clone()) {
 return Ok(Self::IssueSearchSearchSearchResultItemConnectionNodesItemValueMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::SearchResultItemOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::SearchResultItemOther>(raw.clone()) {
 return Ok(Self::IssueSearchSearchSearchResultItemConnectionNodesItemValueMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -1773,12 +1769,11 @@ impl<'de> serde::Deserialize<'de>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::IssueSearchWithStatusSearchNodesIssue>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::IssueSearchWithStatusSearchNodesIssue>(raw.clone()) {
 return Ok(Self::IssueSearchWithStatusSearchSearchResultItemConnectionNodesItemValueMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::SearchResultItemOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::SearchResultItemOther>(raw.clone()) {
 return Ok(Self::IssueSearchWithStatusSearchSearchResultItemConnectionNodesItemValueMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -1961,15 +1956,14 @@ impl<'de> serde::Deserialize<'de> for IssueTemplatesRepositoryRepositoryTemplate
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::Tree,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueTemplatesRepositoryRepositoryTemplateDirectoryMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::TemplateDirectoryGitObjectOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::TemplateDirectoryGitObjectOther>(raw.clone()) {
 return Ok(Self::IssueTemplatesRepositoryRepositoryTemplateDirectoryMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -2023,38 +2017,37 @@ impl<'de> serde::Deserialize<'de> for IssueTimelineItemsConnectionNodesItemValue
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::ClosedEvent,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueTimelineItemsConnectionNodesItemValueMember1(
                 value,
             ));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::ReopenedEvent>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::ReopenedEvent>(raw.clone()) {
 return Ok(Self::IssueTimelineItemsConnectionNodesItemValueMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::LabeledEvent>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::LabeledEvent>(raw.clone()) {
 return Ok(Self::IssueTimelineItemsConnectionNodesItemValueMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::UnlabeledEvent>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::UnlabeledEvent>(raw.clone()) {
 return Ok(Self::IssueTimelineItemsConnectionNodesItemValueMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssignedEvent>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssignedEvent>(raw.clone()) {
 return Ok(Self::IssueTimelineItemsConnectionNodesItemValueMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::UnassignedEvent>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::UnassignedEvent>(raw.clone()) {
 return Ok(Self::IssueTimelineItemsConnectionNodesItemValueMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::RenamedTitleEvent>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::RenamedTitleEvent>(raw.clone()) {
 return Ok(Self::IssueTimelineItemsConnectionNodesItemValueMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::CrossReferencedEvent>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::CrossReferencedEvent>(raw.clone()) {
 return Ok(Self::IssueTimelineItemsConnectionNodesItemValueMember8(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::IssueTimelineItemsOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::IssueTimelineItemsOther>(raw.clone()) {
 return Ok(Self::IssueTimelineItemsConnectionNodesItemValueMember9(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -2829,27 +2822,26 @@ impl<'de> serde::Deserialize<'de> for ReactorConnectionNodesItemValue {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::ReactorsNodesUser>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::ReactorsNodesUser>(raw.clone()) {
 return Ok(Self::ReactorConnectionNodesItemValueMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::Bot,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ReactorConnectionNodesItemValueMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::Organization>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::Organization>(raw.clone()) {
 return Ok(Self::ReactorConnectionNodesItemValueMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::Mannequin,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ReactorConnectionNodesItemValueMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::ReactorOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::ReactorOther>(raw.clone()) {
 return Ok(Self::ReactorConnectionNodesItemValueMember5(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -3514,15 +3506,14 @@ impl<'de> serde::Deserialize<'de> for TreeEntryObject {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::Blob,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TreeEntryObjectMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::ObjectGitObjectOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::ObjectGitObjectOther>(raw.clone()) {
 return Ok(Self::TreeEntryObjectMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -3602,18 +3593,17 @@ impl<'de> serde::Deserialize<'de> for UnassignedEventAssignee {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssigneeUser>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssigneeUser>(raw.clone()) {
 return Ok(Self::UnassignedEventAssigneeMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_source_control_github_src_server_issues_graphql::Bot,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::UnassignedEventAssigneeMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssigneeOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_issues_graphql::AssigneeOther>(raw.clone()) {
 return Ok(Self::UnassignedEventAssigneeMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

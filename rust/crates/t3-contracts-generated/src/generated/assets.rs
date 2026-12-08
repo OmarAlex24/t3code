@@ -323,75 +323,53 @@ pub enum AttachmentCreateUploadUrlInput {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum AttachmentCreateUploadUrlInputWire {
-    #[serde(rename = "image")]
-    Image {
-        #[serde(rename = "name")]
-        name: crate::generated::assets::AttachmentCreateUploadUrlInputImageName,
-        #[serde(rename = "mimeType")]
-        mime_type: crate::generated::assets::AttachmentCreateUploadUrlInputImageMimeType,
-        #[serde(rename = "sizeBytes")]
-        size_bytes: crate::generated::assets::AttachmentCreateUploadUrlInputImageSizeBytes,
-    },
-    #[serde(rename = "file")]
-    File {
-        #[serde(rename = "name")]
-        name: crate::generated::assets::AttachmentCreateUploadUrlInputFileName,
-        #[serde(rename = "mimeType")]
-        mime_type: crate::generated::assets::AttachmentCreateUploadUrlInputFileMimeType,
-        #[serde(rename = "sizeBytes")]
-        size_bytes: crate::generated::assets::AttachmentCreateUploadUrlInputFileSizeBytes,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for AttachmentCreateUploadUrlInput {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let mut raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let mut default_tag_was_injected = false;
-        if let serde_json::Value::Object(object) = &mut raw {
-            if !object.contains_key("type") {
-                object.insert(
-                    "type".to_string(),
-                    serde_json::Value::String("image".to_string()),
-                );
-                default_tag_was_injected = true;
+        let mut object = generated_object_guard!(deserializer)?;
+        let default_tag_was_injected = !object.contains_key("type");
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
+            None => "image".to_string(),
+        };
+        match tag.as_str() {
+            "image" => {
+                let name = generated_object_field!(&mut object, "name", required)?;
+                let mime_type = generated_object_field!(&mut object, "mimeType", required)?;
+                let size_bytes = generated_object_field!(&mut object, "sizeBytes", required)?;
+                Ok(Self::Image {
+                    r#type: if default_tag_was_injected {
+                        None
+                    } else {
+                        Some(Default::default())
+                    },
+                    name,
+                    mime_type,
+                    size_bytes,
+                })
+            }
+            "file" => {
+                let name = generated_object_field!(&mut object, "name", required)?;
+                let mime_type = generated_object_field!(&mut object, "mimeType", required)?;
+                let size_bytes = generated_object_field!(&mut object, "sizeBytes", required)?;
+                Ok(Self::File {
+                    name,
+                    mime_type,
+                    size_bytes,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
         }
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: AttachmentCreateUploadUrlInputWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            AttachmentCreateUploadUrlInputWire::Image {
-                name,
-                mime_type,
-                size_bytes,
-            } => Self::Image {
-                r#type: if default_tag_was_injected {
-                    None
-                } else {
-                    Some(Default::default())
-                },
-                name,
-                mime_type,
-                size_bytes,
-            },
-            AttachmentCreateUploadUrlInputWire::File {
-                name,
-                mime_type,
-                size_bytes,
-            } => Self::File {
-                name,
-                mime_type,
-                size_bytes,
-            },
-        })
     }
 }
 
@@ -612,17 +590,16 @@ impl<'de> serde::Deserialize<'de> for NativeAppIconReference {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::provider_runtime::ToolActivityNativeAppReference,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::NativeAppIconReferenceMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::assets::NativeAppIconReferenceNativeAppIconReferenceMember2,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::NativeAppIconReferenceMember2(value));
         }

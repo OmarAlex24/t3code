@@ -13,15 +13,14 @@ impl<'de> serde::Deserialize<'de> for CodexOrchestratorReplayHarnessError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_codex_adapter_v2_testkit::CodexReplayTranscriptDecodeError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_codex_adapter_v2_testkit::CodexReplayTranscriptDecodeError>(raw.clone()) {
 return Ok(Self::CodexOrchestratorReplayHarnessErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayError>(raw.clone()) {
 return Ok(Self::CodexOrchestratorReplayHarnessErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_adapter_driver::ProviderAdapterDriverCreateError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_adapter_driver::ProviderAdapterDriverCreateError>(raw.clone()) {
 return Ok(Self::CodexOrchestratorReplayHarnessErrorMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

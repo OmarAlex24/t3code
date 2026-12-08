@@ -165,18 +165,17 @@ impl<'de> serde::Deserialize<'de> for PersistenceErrorCorrelation {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_persistence_errors::PersistenceErrorCorrelationPersistenceErrorCorrelationMember1>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_persistence_errors::PersistenceErrorCorrelationPersistenceErrorCorrelationMember1>(raw.clone()) {
 return Ok(Self::PersistenceErrorCorrelationMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_persistence_errors::PersistenceErrorCorrelationPersistenceErrorCorrelationMember2>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_persistence_errors::PersistenceErrorCorrelationPersistenceErrorCorrelationMember2>(raw.clone()) {
 return Ok(Self::PersistenceErrorCorrelationMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_persistence_errors::PersistenceErrorCorrelationPersistenceErrorCorrelationMember3>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_persistence_errors::PersistenceErrorCorrelationPersistenceErrorCorrelationMember3>(raw.clone()) {
 return Ok(Self::PersistenceErrorCorrelationMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_persistence_errors::PersistenceErrorCorrelationPersistenceErrorCorrelationMember4>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_persistence_errors::PersistenceErrorCorrelationPersistenceErrorCorrelationMember4>(raw.clone()) {
 return Ok(Self::PersistenceErrorCorrelationMember4(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

@@ -293,706 +293,397 @@ pub enum MilestoneEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum MilestoneEventWire {
-    #[serde(rename = "thread.run_settled")]
-    ThreadRunSettled {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(default)]
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(rename = "runId")]
-        run_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "outcome")]
-        outcome: crate::generated::milestones::MilestoneEventThreadRunSettledOutcome,
-    },
-    #[serde(rename = "thread.needs_input")]
-    ThreadNeedsInput {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(default)]
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(rename = "requestId")]
-        request_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "kind")]
-        kind: crate::generated::milestones::MilestoneInputKind,
-    },
-    #[serde(rename = "thread.input_resolved")]
-    ThreadInputResolved {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(default)]
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(rename = "requestId")]
-        request_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "kind")]
-        kind: crate::generated::milestones::MilestoneInputKind,
-        #[serde(rename = "resolution")]
-        resolution: crate::generated::milestones::MilestoneEventThreadInputResolvedResolution,
-    },
-    #[serde(rename = "thread.guest_request")]
-    ThreadGuestRequest {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(default)]
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(rename = "shareId")]
-        share_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "guestMessageId")]
-        guest_message_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "thread.guest_request_resolved")]
-    ThreadGuestRequestResolved {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(default)]
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(rename = "shareId")]
-        share_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "guestMessageId")]
-        guest_message_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "resolution")]
-        resolution:
-            crate::generated::milestones::MilestoneEventThreadGuestRequestResolvedResolution,
-    },
-    #[serde(rename = "pr.watch_wake")]
-    PrWatchWake {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(default)]
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::forward_compat::NullableOptional<
-            t3_contracts::base::TrimmedNonEmptyString,
-        >,
-        #[serde(rename = "pullRequests")]
-        pull_requests: Vec<crate::generated::thread_pull_request::ThreadPullRequestKey>,
-        #[serde(rename = "outcome")]
-        outcome: crate::generated::milestones::MilestoneEventPrWatchWakeOutcome,
-        #[serde(rename = "summary")]
-        summary: String,
-        #[serde(rename = "watchEnded")]
-        watch_ended: bool,
-    },
-    #[serde(rename = "workflow.run_started")]
-    WorkflowRunStarted {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "workflow")]
-        workflow: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "runTitle")]
-        run_title: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentWorkflowRunId")]
-        parent_workflow_run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-    },
-    #[serde(rename = "workflow.needs_input")]
-    WorkflowNeedsInput {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "workflow")]
-        workflow: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "runTitle")]
-        run_title: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentWorkflowRunId")]
-        parent_workflow_run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "step")]
-        step: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "question")]
-        question: String,
-    },
-    #[serde(rename = "workflow.input_resolved")]
-    WorkflowInputResolved {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "workflow")]
-        workflow: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "runTitle")]
-        run_title: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentWorkflowRunId")]
-        parent_workflow_run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "step")]
-        step: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "resolution")]
-        resolution: crate::generated::milestones::MilestoneEventWorkflowInputResolvedResolution,
-    },
-    #[serde(rename = "workflow.run_paused")]
-    WorkflowRunPaused {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "workflow")]
-        workflow: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "runTitle")]
-        run_title: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentWorkflowRunId")]
-        parent_workflow_run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "reason")]
-        reason: String,
-    },
-    #[serde(rename = "workflow.run_resumed")]
-    WorkflowRunResumed {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "workflow")]
-        workflow: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "runTitle")]
-        run_title: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentWorkflowRunId")]
-        parent_workflow_run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-    },
-    #[serde(rename = "workflow.run_ended")]
-    WorkflowRunEnded {
-        #[serde(rename = "id")]
-        id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "occurredAt")]
-        occurred_at: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "projectId")]
-        project_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "threadId")]
-        thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentThreadId")]
-        parent_thread_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "actor")]
-        actor: crate::generated::milestones::MilestoneActor,
-        #[serde(rename = "isSubagentChild")]
-        is_subagent_child: bool,
-        #[serde(rename = "workflowRunId")]
-        workflow_run_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "workflow")]
-        workflow: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "runTitle")]
-        run_title: String,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "parentWorkflowRunId")]
-        parent_workflow_run_id: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "outcome")]
-        outcome: crate::generated::milestones::MilestoneEventWorkflowRunEndedOutcome,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "detail")]
-        detail: Option<String>,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for MilestoneEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: MilestoneEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            MilestoneEventWire::ThreadRunSettled {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                run_id,
-                outcome,
-            } => Self::ThreadRunSettled {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                run_id,
-                outcome,
-            },
-            MilestoneEventWire::ThreadNeedsInput {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                request_id,
-                kind,
-            } => Self::ThreadNeedsInput {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                request_id,
-                kind,
-            },
-            MilestoneEventWire::ThreadInputResolved {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                request_id,
-                kind,
-                resolution,
-            } => Self::ThreadInputResolved {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                request_id,
-                kind,
-                resolution,
-            },
-            MilestoneEventWire::ThreadGuestRequest {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                share_id,
-                guest_message_id,
-            } => Self::ThreadGuestRequest {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                share_id,
-                guest_message_id,
-            },
-            MilestoneEventWire::ThreadGuestRequestResolved {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                share_id,
-                guest_message_id,
-                resolution,
-            } => Self::ThreadGuestRequestResolved {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                share_id,
-                guest_message_id,
-                resolution,
-            },
-            MilestoneEventWire::PrWatchWake {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                pull_requests,
-                outcome,
-                summary,
-                watch_ended,
-            } => Self::PrWatchWake {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                pull_requests,
-                outcome,
-                summary,
-                watch_ended,
-            },
-            MilestoneEventWire::WorkflowRunStarted {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-            } => Self::WorkflowRunStarted {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-            },
-            MilestoneEventWire::WorkflowNeedsInput {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-                step,
-                question,
-            } => Self::WorkflowNeedsInput {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-                step,
-                question,
-            },
-            MilestoneEventWire::WorkflowInputResolved {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-                step,
-                resolution,
-            } => Self::WorkflowInputResolved {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-                step,
-                resolution,
-            },
-            MilestoneEventWire::WorkflowRunPaused {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-                reason,
-            } => Self::WorkflowRunPaused {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-                reason,
-            },
-            MilestoneEventWire::WorkflowRunResumed {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-            } => Self::WorkflowRunResumed {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-            },
-            MilestoneEventWire::WorkflowRunEnded {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-                outcome,
-                detail,
-            } => Self::WorkflowRunEnded {
-                id,
-                occurred_at,
-                project_id,
-                thread_id,
-                parent_thread_id,
-                actor,
-                is_subagent_child,
-                workflow_run_id,
-                workflow,
-                run_title,
-                parent_workflow_run_id,
-                outcome,
-                detail,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "thread.run_settled" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", nullable_optional)?;
+                let run_id = generated_object_field!(&mut object, "runId", required)?;
+                let outcome = generated_object_field!(&mut object, "outcome", required)?;
+                Ok(Self::ThreadRunSettled {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    run_id,
+                    outcome,
+                })
+            }
+            "thread.needs_input" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", nullable_optional)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                let kind = generated_object_field!(&mut object, "kind", required)?;
+                Ok(Self::ThreadNeedsInput {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    request_id,
+                    kind,
+                })
+            }
+            "thread.input_resolved" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", nullable_optional)?;
+                let request_id = generated_object_field!(&mut object, "requestId", required)?;
+                let kind = generated_object_field!(&mut object, "kind", required)?;
+                let resolution = generated_object_field!(&mut object, "resolution", required)?;
+                Ok(Self::ThreadInputResolved {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    request_id,
+                    kind,
+                    resolution,
+                })
+            }
+            "thread.guest_request" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", nullable_optional)?;
+                let share_id = generated_object_field!(&mut object, "shareId", required)?;
+                let guest_message_id =
+                    generated_object_field!(&mut object, "guestMessageId", required)?;
+                Ok(Self::ThreadGuestRequest {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    share_id,
+                    guest_message_id,
+                })
+            }
+            "thread.guest_request_resolved" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", nullable_optional)?;
+                let share_id = generated_object_field!(&mut object, "shareId", required)?;
+                let guest_message_id =
+                    generated_object_field!(&mut object, "guestMessageId", required)?;
+                let resolution = generated_object_field!(&mut object, "resolution", required)?;
+                Ok(Self::ThreadGuestRequestResolved {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    share_id,
+                    guest_message_id,
+                    resolution,
+                })
+            }
+            "pr.watch_wake" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", nullable_optional)?;
+                let pull_requests = generated_object_field!(&mut object, "pullRequests", required)?;
+                let outcome = generated_object_field!(&mut object, "outcome", required)?;
+                let summary = generated_object_field!(&mut object, "summary", required)?;
+                let watch_ended = generated_object_field!(&mut object, "watchEnded", required)?;
+                Ok(Self::PrWatchWake {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    pull_requests,
+                    outcome,
+                    summary,
+                    watch_ended,
+                })
+            }
+            "workflow.run_started" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", required)?;
+                let workflow = generated_object_field!(&mut object, "workflow", required)?;
+                let run_title = generated_object_field!(&mut object, "runTitle", required)?;
+                let parent_workflow_run_id =
+                    generated_object_field!(&mut object, "parentWorkflowRunId", required)?;
+                Ok(Self::WorkflowRunStarted {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    workflow,
+                    run_title,
+                    parent_workflow_run_id,
+                })
+            }
+            "workflow.needs_input" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", required)?;
+                let workflow = generated_object_field!(&mut object, "workflow", required)?;
+                let run_title = generated_object_field!(&mut object, "runTitle", required)?;
+                let parent_workflow_run_id =
+                    generated_object_field!(&mut object, "parentWorkflowRunId", required)?;
+                let step = generated_object_field!(&mut object, "step", required)?;
+                let question = generated_object_field!(&mut object, "question", required)?;
+                Ok(Self::WorkflowNeedsInput {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    workflow,
+                    run_title,
+                    parent_workflow_run_id,
+                    step,
+                    question,
+                })
+            }
+            "workflow.input_resolved" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", required)?;
+                let workflow = generated_object_field!(&mut object, "workflow", required)?;
+                let run_title = generated_object_field!(&mut object, "runTitle", required)?;
+                let parent_workflow_run_id =
+                    generated_object_field!(&mut object, "parentWorkflowRunId", required)?;
+                let step = generated_object_field!(&mut object, "step", required)?;
+                let resolution = generated_object_field!(&mut object, "resolution", required)?;
+                Ok(Self::WorkflowInputResolved {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    workflow,
+                    run_title,
+                    parent_workflow_run_id,
+                    step,
+                    resolution,
+                })
+            }
+            "workflow.run_paused" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", required)?;
+                let workflow = generated_object_field!(&mut object, "workflow", required)?;
+                let run_title = generated_object_field!(&mut object, "runTitle", required)?;
+                let parent_workflow_run_id =
+                    generated_object_field!(&mut object, "parentWorkflowRunId", required)?;
+                let reason = generated_object_field!(&mut object, "reason", required)?;
+                Ok(Self::WorkflowRunPaused {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    workflow,
+                    run_title,
+                    parent_workflow_run_id,
+                    reason,
+                })
+            }
+            "workflow.run_resumed" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", required)?;
+                let workflow = generated_object_field!(&mut object, "workflow", required)?;
+                let run_title = generated_object_field!(&mut object, "runTitle", required)?;
+                let parent_workflow_run_id =
+                    generated_object_field!(&mut object, "parentWorkflowRunId", required)?;
+                Ok(Self::WorkflowRunResumed {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    workflow,
+                    run_title,
+                    parent_workflow_run_id,
+                })
+            }
+            "workflow.run_ended" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let occurred_at = generated_object_field!(&mut object, "occurredAt", required)?;
+                let project_id = generated_object_field!(&mut object, "projectId", required)?;
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let parent_thread_id =
+                    generated_object_field!(&mut object, "parentThreadId", required)?;
+                let actor = generated_object_field!(&mut object, "actor", required)?;
+                let is_subagent_child =
+                    generated_object_field!(&mut object, "isSubagentChild", required)?;
+                let workflow_run_id =
+                    generated_object_field!(&mut object, "workflowRunId", required)?;
+                let workflow = generated_object_field!(&mut object, "workflow", required)?;
+                let run_title = generated_object_field!(&mut object, "runTitle", required)?;
+                let parent_workflow_run_id =
+                    generated_object_field!(&mut object, "parentWorkflowRunId", required)?;
+                let outcome = generated_object_field!(&mut object, "outcome", required)?;
+                let detail = generated_object_field!(&mut object, "detail", required)?;
+                Ok(Self::WorkflowRunEnded {
+                    id,
+                    occurred_at,
+                    project_id,
+                    thread_id,
+                    parent_thread_id,
+                    actor,
+                    is_subagent_child,
+                    workflow_run_id,
+                    workflow,
+                    run_title,
+                    parent_workflow_run_id,
+                    outcome,
+                    detail,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

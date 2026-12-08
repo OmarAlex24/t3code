@@ -641,12 +641,11 @@ impl<'de> serde::Deserialize<'de> for EnvironmentConnectReachability {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::environment_http::EnvironmentConnectReachabilityEnvironmentConnectReachabilityMember1>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::environment_http::EnvironmentConnectReachabilityEnvironmentConnectReachabilityMember1>(raw.clone()) {
 return Ok(Self::EnvironmentConnectReachabilityMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::environment_http::EnvironmentConnectReachabilityEnvironmentConnectReachabilityMember2>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::environment_http::EnvironmentConnectReachabilityEnvironmentConnectReachabilityMember2>(raw.clone()) {
 return Ok(Self::EnvironmentConnectReachabilityMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -755,47 +754,46 @@ impl<'de> serde::Deserialize<'de> for EnvironmentHttpCommonError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment_http::EnvironmentRequestInvalidError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::EnvironmentHttpCommonErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment_http::EnvironmentAuthInvalidError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::EnvironmentHttpCommonErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment_http::EnvironmentScopeRequiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::EnvironmentHttpCommonErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment_http::EnvironmentOperationForbiddenError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::EnvironmentHttpCommonErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment_http::EnvironmentResourceNotFoundError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::EnvironmentHttpCommonErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment_http::EnvironmentInternalError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::EnvironmentHttpCommonErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment_http::EnvironmentConnectApprovalPendingError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::EnvironmentHttpCommonErrorMember7(value));
         }

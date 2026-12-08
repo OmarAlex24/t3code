@@ -272,12 +272,11 @@ impl<'de> serde::Deserialize<'de> for DesktopAppleSpeechResultSchema {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::ipc::DesktopAppleSpeechResultSchemaDesktopAppleSpeechResultSchemaMember1>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::ipc::DesktopAppleSpeechResultSchemaDesktopAppleSpeechResultSchemaMember1>(raw.clone()) {
 return Ok(Self::DesktopAppleSpeechResultSchemaMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::ipc::DesktopAppleSpeechResultSchemaDesktopAppleSpeechResultSchemaMember2>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::ipc::DesktopAppleSpeechResultSchemaDesktopAppleSpeechResultSchemaMember2>(raw.clone()) {
 return Ok(Self::DesktopAppleSpeechResultSchemaMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -1872,66 +1871,52 @@ pub enum DesktopPreviewRecordingInputSchema {
     Clear {},
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum DesktopPreviewRecordingInputSchemaWire {
-    #[serde(rename = "pointer")]
-    Pointer {
-        #[serde(rename = "phase")]
-        phase: crate::generated::ipc::DesktopPreviewRecordingInputSchemaPointerPhase,
-        #[serde(rename = "x")]
-        x: crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
-        #[serde(rename = "y")]
-        y: crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
-        #[serde(rename = "width")]
-        width: crate::generated::ipc::DesktopPreviewRecordingInputSchemaPointerWidth,
-        #[serde(rename = "height")]
-        height: crate::generated::ipc::DesktopPreviewRecordingInputSchemaPointerHeight,
-    },
-    #[serde(rename = "key")]
-    Key {
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "label")]
-        label: Option<crate::generated::ipc::DesktopPreviewRecordingInputSchemaKeyLabel>,
-        #[serde(rename = "held")]
-        held: bool,
-        #[serde(rename = "width")]
-        width: crate::generated::ipc::DesktopPreviewRecordingInputSchemaKeyWidth,
-    },
-    #[serde(rename = "clear")]
-    Clear {},
-}
-
 impl<'de> serde::Deserialize<'de> for DesktopPreviewRecordingInputSchema {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: DesktopPreviewRecordingInputSchemaWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            DesktopPreviewRecordingInputSchemaWire::Pointer {
-                phase,
-                x,
-                y,
-                width,
-                height,
-            } => Self::Pointer {
-                phase,
-                x,
-                y,
-                width,
-                height,
-            },
-            DesktopPreviewRecordingInputSchemaWire::Key { label, held, width } => {
-                Self::Key { label, held, width }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            DesktopPreviewRecordingInputSchemaWire::Clear {} => Self::Clear {},
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "pointer" => {
+                let phase = generated_object_field!(&mut object, "phase", required)?;
+                let x = generated_object_field!(&mut object, "x", required)?;
+                let y = generated_object_field!(&mut object, "y", required)?;
+                let width = generated_object_field!(&mut object, "width", required)?;
+                let height = generated_object_field!(&mut object, "height", required)?;
+                Ok(Self::Pointer {
+                    phase,
+                    x,
+                    y,
+                    width,
+                    height,
+                })
+            }
+            "key" => {
+                let label = generated_object_field!(&mut object, "label", required)?;
+                let held = generated_object_field!(&mut object, "held", required)?;
+                let width = generated_object_field!(&mut object, "width", required)?;
+                Ok(Self::Key { label, held, width })
+            }
+            "clear" => Ok(Self::Clear {}),
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -2588,54 +2573,48 @@ pub enum DesktopSnapShotEvent {
     ShortcutChanged {},
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum DesktopSnapShotEventWire {
-    #[serde(rename = "requested")]
-    Requested {
-        #[serde(rename = "id")]
-        id: crate::generated::ipc::DesktopSnapShotId,
-    },
-    #[serde(rename = "started")]
-    Started {
-        #[serde(rename = "id")]
-        id: crate::generated::ipc::DesktopSnapShotId,
-    },
-    #[serde(rename = "ready")]
-    Ready {
-        #[serde(rename = "id")]
-        id: crate::generated::ipc::DesktopSnapShotId,
-    },
-    #[serde(rename = "failed")]
-    Failed {
-        #[serde(default)]
-        #[serde(rename = "id")]
-        id: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::ipc::DesktopSnapShotId,
-        >,
-    },
-    #[serde(rename = "shortcut-changed")]
-    ShortcutChanged {},
-}
-
 impl<'de> serde::Deserialize<'de> for DesktopSnapShotEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: DesktopSnapShotEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            DesktopSnapShotEventWire::Requested { id } => Self::Requested { id },
-            DesktopSnapShotEventWire::Started { id } => Self::Started { id },
-            DesktopSnapShotEventWire::Ready { id } => Self::Ready { id },
-            DesktopSnapShotEventWire::Failed { id } => Self::Failed { id },
-            DesktopSnapShotEventWire::ShortcutChanged {} => Self::ShortcutChanged {},
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "requested" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                Ok(Self::Requested { id })
+            }
+            "started" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                Ok(Self::Started { id })
+            }
+            "ready" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                Ok(Self::Ready { id })
+            }
+            "failed" => {
+                let id = generated_object_field!(&mut object, "id", nullable_optional)?;
+                Ok(Self::Failed { id })
+            }
+            "shortcut-changed" => Ok(Self::ShortcutChanged {}),
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -2984,17 +2963,16 @@ impl<'de> serde::Deserialize<'de> for DesktopSshEnvironmentEnsureResultSchema {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::ipc::DesktopSshEnvironmentBootstrapSchema,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DesktopSshEnvironmentEnsureResultSchemaMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::ipc::DesktopSshPasswordPromptCancelledResultSchema,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DesktopSshEnvironmentEnsureResultSchemaMember2(value));
         }
@@ -3527,17 +3505,16 @@ impl<'de> serde::Deserialize<'de> for DesktopWslDistroSchemaVersion {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::ipc::DesktopWslDistroSchemaVersionT1,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::ipc::DesktopWslDistroSchemaVersionT2,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T2(value));
         }

@@ -81,21 +81,20 @@ impl<'de> serde::Deserialize<'de> for WorkspacePathsError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootNotExistsError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootNotExistsError>(raw.clone()) {
 return Ok(Self::WorkspacePathsErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootCreateFailedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootCreateFailedError>(raw.clone()) {
 return Ok(Self::WorkspacePathsErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootStatFailedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootStatFailedError>(raw.clone()) {
 return Ok(Self::WorkspacePathsErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootNotDirectoryError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootNotDirectoryError>(raw.clone()) {
 return Ok(Self::WorkspacePathsErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspacePathOutsideRootError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspacePathOutsideRootError>(raw.clone()) {
 return Ok(Self::WorkspacePathsErrorMember5(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

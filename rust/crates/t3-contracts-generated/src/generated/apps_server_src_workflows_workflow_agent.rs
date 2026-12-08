@@ -50,17 +50,16 @@ impl<'de> serde::Deserialize<'de> for TurnEnd {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_workflows_workflow_agent::TurnEndTurnEndMember1,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TurnEndMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_workflows_workflow_agent::TurnEndTurnEndMember2,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TurnEndMember2(value));
         }

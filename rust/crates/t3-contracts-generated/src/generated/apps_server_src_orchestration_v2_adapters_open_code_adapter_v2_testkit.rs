@@ -12,12 +12,11 @@ impl<'de> serde::Deserialize<'de> for OpenCodeOrchestratorReplayHarnessError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_open_code_adapter_v2_testkit::OpenCodeReplayError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_open_code_adapter_v2_testkit::OpenCodeReplayError>(raw.clone()) {
 return Ok(Self::OpenCodeOrchestratorReplayHarnessErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_adapter_driver::ProviderAdapterDriverCreateError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_adapter_driver::ProviderAdapterDriverCreateError>(raw.clone()) {
 return Ok(Self::OpenCodeOrchestratorReplayHarnessErrorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -39,15 +38,14 @@ impl<'de> serde::Deserialize<'de> for OpenCodeReplayError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_open_code_adapter_v2_testkit::OpenCodeReplayTranscriptDecodeError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_open_code_adapter_v2_testkit::OpenCodeReplayTranscriptDecodeError>(raw.clone()) {
 return Ok(Self::OpenCodeReplayErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_open_code_adapter_v2_testkit::OpenCodeReplayMismatchError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_open_code_adapter_v2_testkit::OpenCodeReplayMismatchError>(raw.clone()) {
 return Ok(Self::OpenCodeReplayErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_open_code_adapter_v2_testkit::OpenCodeReplayIncompleteError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_open_code_adapter_v2_testkit::OpenCodeReplayIncompleteError>(raw.clone()) {
 return Ok(Self::OpenCodeReplayErrorMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

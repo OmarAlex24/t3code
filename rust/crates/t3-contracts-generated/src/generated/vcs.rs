@@ -153,55 +153,57 @@ impl<'de> serde::Deserialize<'de> for VcsError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsCheckpointStorageError>(raw.get())
+            serde_json::from_value::<crate::generated::vcs::VcsCheckpointStorageError>(raw.clone())
         {
             return Ok(Self::VcsErrorMember1(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsProcessSpawnError>(raw.get())
+            serde_json::from_value::<crate::generated::vcs::VcsProcessSpawnError>(raw.clone())
         {
             return Ok(Self::VcsErrorMember2(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsProcessExitError>(raw.get())
+            serde_json::from_value::<crate::generated::vcs::VcsProcessExitError>(raw.clone())
         {
             return Ok(Self::VcsErrorMember3(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsProcessTimeoutError>(raw.get())
+            serde_json::from_value::<crate::generated::vcs::VcsProcessTimeoutError>(raw.clone())
         {
             return Ok(Self::VcsErrorMember4(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsProcessStdinWriteError>(raw.get())
+            serde_json::from_value::<crate::generated::vcs::VcsProcessStdinWriteError>(raw.clone())
         {
             return Ok(Self::VcsErrorMember5(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsProcessOutputReadError>(raw.get())
+            serde_json::from_value::<crate::generated::vcs::VcsProcessOutputReadError>(raw.clone())
         {
             return Ok(Self::VcsErrorMember6(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsProcessOutputLimitError>(raw.get())
+            serde_json::from_value::<crate::generated::vcs::VcsProcessOutputLimitError>(raw.clone())
         {
             return Ok(Self::VcsErrorMember7(value));
         }
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsProcessMissingExitCodeError>(raw.get())
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::vcs::VcsProcessMissingExitCodeError,
+        >(raw.clone())
         {
             return Ok(Self::VcsErrorMember8(value));
         }
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsRepositoryDetectionError>(raw.get())
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::vcs::VcsRepositoryDetectionError,
+        >(raw.clone())
         {
             return Ok(Self::VcsErrorMember9(value));
         }
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::vcs::VcsUnsupportedOperationError>(raw.get())
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::vcs::VcsUnsupportedOperationError,
+        >(raw.clone())
         {
             return Ok(Self::VcsErrorMember10(value));
         }

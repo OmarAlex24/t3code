@@ -39,14 +39,8 @@ impl<'de> serde::Deserialize<'de> for AgentMcpServerTransportHttpOauthClientSecr
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct AgentMcpServerTransportHttpOauthClientSecret {
-    #[serde(
-        default = "generated_default_agent_mcp_server_transport_http_oauth_client_secret_value"
-    )]
     #[serde(rename = "value")]
     pub value: String,
-    #[serde(
-        default = "generated_default_agent_mcp_server_transport_http_oauth_client_secret_sensitive"
-    )]
     #[serde(rename = "sensitive")]
     pub sensitive: bool,
     #[serde(
@@ -72,9 +66,10 @@ impl<'de> serde::Deserialize<'de> for AgentMcpServerTransportHttpOauthClientSecr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
-        let value = generated_object_field!(&mut object, "value", decoding_default, "\"\"")?;
+        let value =
+            generated_object_field!(&mut object, "value", decoding_default_or_null, "\"\"")?;
         let sensitive =
-            generated_object_field!(&mut object, "sensitive", decoding_default, "false")?;
+            generated_object_field!(&mut object, "sensitive", decoding_default_or_null, "false")?;
         let value_redacted = generated_object_field!(&mut object, "valueRedacted", optional_key)?;
         let stored_as = generated_object_field!(&mut object, "storedAs", optional_key)?;
         Ok(Self {
@@ -148,58 +143,54 @@ pub enum AgentMcpServerTransport {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum AgentMcpServerTransportWire {
-    #[serde(rename = "stdio")]
-    Stdio {
-        #[serde(rename = "command")]
-        command: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(default = "generated_default_agent_mcp_server_transport_stdio_args")]
-        #[serde(rename = "args")]
-        args: Vec<String>,
-        #[serde(default = "generated_default_agent_mcp_server_transport_stdio_env")]
-        #[serde(rename = "env")]
-        env: Vec<crate::generated::agent_tools::McpServerVariable>,
-    },
-    #[serde(rename = "http")]
-    Http {
-        #[serde(rename = "url")]
-        url: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(default = "generated_default_agent_mcp_server_transport_http_headers")]
-        #[serde(rename = "headers")]
-        headers: Vec<crate::generated::agent_tools::McpServerVariable>,
-        #[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-        #[serde(rename = "oauth")]
-        oauth: Option<crate::generated::agent_tools::AgentMcpServerTransportHttpOauth>,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for AgentMcpServerTransport {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: AgentMcpServerTransportWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            AgentMcpServerTransportWire::Stdio { command, args, env } => {
-                Self::Stdio { command, args, env }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            AgentMcpServerTransportWire::Http {
-                url,
-                headers,
-                oauth,
-            } => Self::Http {
-                url,
-                headers,
-                oauth,
-            },
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "stdio" => {
+                let command = generated_object_field!(&mut object, "command", required)?;
+                let args =
+                    generated_object_field!(&mut object, "args", decoding_default_or_null, "[]")?;
+                let env =
+                    generated_object_field!(&mut object, "env", decoding_default_or_null, "[]")?;
+                Ok(Self::Stdio { command, args, env })
+            }
+            "http" => {
+                let url = generated_object_field!(&mut object, "url", required)?;
+                let headers = generated_object_field!(
+                    &mut object,
+                    "headers",
+                    decoding_default_or_null,
+                    "[]"
+                )?;
+                let oauth = generated_object_field!(&mut object, "oauth", optional_key)?;
+                Ok(Self::Http {
+                    url,
+                    headers,
+                    oauth,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -232,20 +223,6 @@ impl serde::Serialize for AgentMcpServerTransport {
         }
         object.end()
     }
-}
-
-fn generated_default_agent_mcp_server_transport_stdio_args() -> Vec<String> {
-    serde_json::from_str("[]").expect("generated decoding default must decode")
-}
-
-fn generated_default_agent_mcp_server_transport_stdio_env()
--> Vec<crate::generated::agent_tools::McpServerVariable> {
-    serde_json::from_str("[]").expect("generated decoding default must decode")
-}
-
-fn generated_default_agent_mcp_server_transport_http_headers()
--> Vec<crate::generated::agent_tools::McpServerVariable> {
-    serde_json::from_str("[]").expect("generated decoding default must decode")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -565,7 +542,6 @@ pub struct McpHttpTransport {
     pub r#type: crate::generated::agent_tools::McpHttpTransportType,
     #[serde(rename = "url")]
     pub url: t3_contracts::base::TrimmedNonEmptyString,
-    #[serde(default = "generated_default_mcp_http_transport_headers")]
     #[serde(rename = "headers")]
     pub headers: Vec<crate::generated::agent_tools::McpServerVariable>,
     #[serde(
@@ -585,7 +561,8 @@ impl<'de> serde::Deserialize<'de> for McpHttpTransport {
         let mut object = generated_object_guard!(deserializer)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
-        let headers = generated_object_field!(&mut object, "headers", decoding_default, "[]")?;
+        let headers =
+            generated_object_field!(&mut object, "headers", decoding_default_or_null, "[]")?;
         let oauth = generated_object_field!(&mut object, "oauth", optional_key)?;
         Ok(Self {
             r#type,
@@ -598,7 +575,6 @@ impl<'de> serde::Deserialize<'de> for McpHttpTransport {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct McpServerConfig {
-    #[serde(default = "generated_default_mcp_server_config_enabled")]
     #[serde(rename = "enabled")]
     pub enabled: bool,
     #[serde(rename = "transport")]
@@ -611,7 +587,8 @@ impl<'de> serde::Deserialize<'de> for McpServerConfig {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
-        let enabled = generated_object_field!(&mut object, "enabled", decoding_default, "true")?;
+        let enabled =
+            generated_object_field!(&mut object, "enabled", decoding_default_or_null, "true")?;
         let transport = generated_object_field!(&mut object, "transport", required)?;
         Ok(Self { enabled, transport })
     }
@@ -667,7 +644,6 @@ impl<'de> serde::Deserialize<'de> for McpServerOAuth {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct McpServerProjectOverride {
-    #[serde(default = "generated_default_mcp_server_project_override_enabled")]
     #[serde(rename = "enabled")]
     pub enabled: bool,
     #[serde(
@@ -685,7 +661,8 @@ impl<'de> serde::Deserialize<'de> for McpServerProjectOverride {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
-        let enabled = generated_object_field!(&mut object, "enabled", decoding_default, "true")?;
+        let enabled =
+            generated_object_field!(&mut object, "enabled", decoding_default_or_null, "true")?;
         let transport = generated_object_field!(&mut object, "transport", optional_key)?;
         Ok(Self { enabled, transport })
     }
@@ -705,58 +682,54 @@ pub enum McpServerTransport {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum McpServerTransportWire {
-    #[serde(rename = "stdio")]
-    Stdio {
-        #[serde(rename = "command")]
-        command: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(default = "generated_default_mcp_server_transport_stdio_args")]
-        #[serde(rename = "args")]
-        args: Vec<String>,
-        #[serde(default = "generated_default_mcp_server_transport_stdio_env")]
-        #[serde(rename = "env")]
-        env: Vec<crate::generated::agent_tools::McpServerVariable>,
-    },
-    #[serde(rename = "http")]
-    Http {
-        #[serde(rename = "url")]
-        url: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(default = "generated_default_mcp_server_transport_http_headers")]
-        #[serde(rename = "headers")]
-        headers: Vec<crate::generated::agent_tools::McpServerVariable>,
-        #[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-        #[serde(rename = "oauth")]
-        oauth: Option<crate::generated::agent_tools::AgentMcpServerTransportHttpOauth>,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for McpServerTransport {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: McpServerTransportWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            McpServerTransportWire::Stdio { command, args, env } => {
-                Self::Stdio { command, args, env }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            McpServerTransportWire::Http {
-                url,
-                headers,
-                oauth,
-            } => Self::Http {
-                url,
-                headers,
-                oauth,
-            },
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "stdio" => {
+                let command = generated_object_field!(&mut object, "command", required)?;
+                let args =
+                    generated_object_field!(&mut object, "args", decoding_default_or_null, "[]")?;
+                let env =
+                    generated_object_field!(&mut object, "env", decoding_default_or_null, "[]")?;
+                Ok(Self::Stdio { command, args, env })
+            }
+            "http" => {
+                let url = generated_object_field!(&mut object, "url", required)?;
+                let headers = generated_object_field!(
+                    &mut object,
+                    "headers",
+                    decoding_default_or_null,
+                    "[]"
+                )?;
+                let oauth = generated_object_field!(&mut object, "oauth", optional_key)?;
+                Ok(Self::Http {
+                    url,
+                    headers,
+                    oauth,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -791,20 +764,6 @@ impl serde::Serialize for McpServerTransport {
     }
 }
 
-fn generated_default_mcp_server_transport_stdio_args() -> Vec<String> {
-    serde_json::from_str("[]").expect("generated decoding default must decode")
-}
-
-fn generated_default_mcp_server_transport_stdio_env()
--> Vec<crate::generated::agent_tools::McpServerVariable> {
-    serde_json::from_str("[]").expect("generated decoding default must decode")
-}
-
-fn generated_default_mcp_server_transport_http_headers()
--> Vec<crate::generated::agent_tools::McpServerVariable> {
-    serde_json::from_str("[]").expect("generated decoding default must decode")
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct McpServerVariableStoredAs {
     #[serde(rename = "server")]
@@ -829,10 +788,8 @@ impl<'de> serde::Deserialize<'de> for McpServerVariableStoredAs {
 pub struct McpServerVariable {
     #[serde(rename = "name")]
     pub name: t3_contracts::base::TrimmedNonEmptyString,
-    #[serde(default = "generated_default_mcp_server_variable_value")]
     #[serde(rename = "value")]
     pub value: String,
-    #[serde(default = "generated_default_mcp_server_variable_sensitive")]
     #[serde(rename = "sensitive")]
     pub sensitive: bool,
     #[serde(
@@ -858,9 +815,10 @@ impl<'de> serde::Deserialize<'de> for McpServerVariable {
     {
         let mut object = generated_object_guard!(deserializer)?;
         let name = generated_object_field!(&mut object, "name", required)?;
-        let value = generated_object_field!(&mut object, "value", decoding_default, "\"\"")?;
+        let value =
+            generated_object_field!(&mut object, "value", decoding_default_or_null, "\"\"")?;
         let sensitive =
-            generated_object_field!(&mut object, "sensitive", decoding_default, "false")?;
+            generated_object_field!(&mut object, "sensitive", decoding_default_or_null, "false")?;
         let value_redacted = generated_object_field!(&mut object, "valueRedacted", optional_key)?;
         let stored_as = generated_object_field!(&mut object, "storedAs", optional_key)?;
         Ok(Self {
@@ -908,10 +866,8 @@ pub struct McpStdioTransport {
     pub r#type: crate::generated::agent_tools::McpStdioTransportType,
     #[serde(rename = "command")]
     pub command: t3_contracts::base::TrimmedNonEmptyString,
-    #[serde(default = "generated_default_mcp_stdio_transport_args")]
     #[serde(rename = "args")]
     pub args: Vec<String>,
-    #[serde(default = "generated_default_mcp_stdio_transport_env")]
     #[serde(rename = "env")]
     pub env: Vec<crate::generated::agent_tools::McpServerVariable>,
 }
@@ -924,8 +880,8 @@ impl<'de> serde::Deserialize<'de> for McpStdioTransport {
         let mut object = generated_object_guard!(deserializer)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
-        let args = generated_object_field!(&mut object, "args", decoding_default, "[]")?;
-        let env = generated_object_field!(&mut object, "env", decoding_default, "[]")?;
+        let args = generated_object_field!(&mut object, "args", decoding_default_or_null, "[]")?;
+        let env = generated_object_field!(&mut object, "env", decoding_default_or_null, "[]")?;
         Ok(Self {
             r#type,
             command,

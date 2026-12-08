@@ -15,21 +15,20 @@ impl<'de> serde::Deserialize<'de> for CursorAgentSdkReplayError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayTranscriptDecodeError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayTranscriptDecodeError>(raw.clone()) {
 return Ok(Self::CursorAgentSdkReplayErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayExhaustedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayExhaustedError>(raw.clone()) {
 return Ok(Self::CursorAgentSdkReplayErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayFrameMismatchError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayFrameMismatchError>(raw.clone()) {
 return Ok(Self::CursorAgentSdkReplayErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayIncompleteError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayIncompleteError>(raw.clone()) {
 return Ok(Self::CursorAgentSdkReplayErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayRuntimeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorReplayRuntimeError>(raw.clone()) {
 return Ok(Self::CursorAgentSdkReplayErrorMember5(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -50,12 +49,11 @@ impl<'de> serde::Deserialize<'de> for CursorOrchestratorReplayHarnessError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorAgentSdkReplayError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_adapters_cursor_adapter_v2_testkit::CursorAgentSdkReplayError>(raw.clone()) {
 return Ok(Self::CursorOrchestratorReplayHarnessErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_adapter_driver::ProviderAdapterDriverCreateError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_adapter_driver::ProviderAdapterDriverCreateError>(raw.clone()) {
 return Ok(Self::CursorOrchestratorReplayHarnessErrorMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

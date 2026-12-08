@@ -1130,15 +1130,14 @@ impl<'de> serde::Deserialize<'de> for WorkflowRunsUpdate {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::workflow::WorkflowRunsSnapshot>(raw.get())
+            serde_json::from_value::<crate::generated::workflow::WorkflowRunsSnapshot>(raw.clone())
         {
             return Ok(Self::WorkflowRunsUpdateMember1(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::workflow::WorkflowRunsChange>(raw.get())
+            serde_json::from_value::<crate::generated::workflow::WorkflowRunsChange>(raw.clone())
         {
             return Ok(Self::WorkflowRunsUpdateMember2(value));
         }

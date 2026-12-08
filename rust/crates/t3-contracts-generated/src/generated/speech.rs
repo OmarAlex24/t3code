@@ -311,21 +311,20 @@ impl<'de> serde::Deserialize<'de> for SpeechAcceleration {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::speech::SpeechAccelerationAuto>(raw.get())
+            serde_json::from_value::<crate::generated::speech::SpeechAccelerationAuto>(raw.clone())
         {
             return Ok(Self::Auto(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::speech::SpeechAccelerationCpu>(raw.get())
+            serde_json::from_value::<crate::generated::speech::SpeechAccelerationCpu>(raw.clone())
         {
             return Ok(Self::Cpu(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::speech::SpeechAccelerationSpeechAccelerationMember3,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::SpeechAccelerationMember3(value));
         }
@@ -530,48 +529,45 @@ pub enum SpeechStreamEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum SpeechStreamEventWire {
-    #[serde(rename = "ready")]
-    Ready {},
-    #[serde(rename = "update")]
-    Update {
-        #[serde(rename = "revision")]
-        revision: crate::generated::speech::SpeechStreamEventUpdateRevision,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "text")]
-        text: Option<crate::generated::speech::SpeechStreamText>,
-    },
-    #[serde(rename = "finished")]
-    Finished {
-        #[serde(rename = "text")]
-        text: String,
-    },
-    #[serde(rename = "error")]
-    Error {
-        #[serde(rename = "message")]
-        message: String,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for SpeechStreamEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: SpeechStreamEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            SpeechStreamEventWire::Ready {} => Self::Ready {},
-            SpeechStreamEventWire::Update { revision, text } => Self::Update { revision, text },
-            SpeechStreamEventWire::Finished { text } => Self::Finished { text },
-            SpeechStreamEventWire::Error { message } => Self::Error { message },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "ready" => Ok(Self::Ready {}),
+            "update" => {
+                let revision = generated_object_field!(&mut object, "revision", required)?;
+                let text = generated_object_field!(&mut object, "text", required)?;
+                Ok(Self::Update { revision, text })
+            }
+            "finished" => {
+                let text = generated_object_field!(&mut object, "text", required)?;
+                Ok(Self::Finished { text })
+            }
+            "error" => {
+                let message = generated_object_field!(&mut object, "message", required)?;
+                Ok(Self::Error { message })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

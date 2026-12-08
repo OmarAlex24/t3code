@@ -212,36 +212,35 @@ impl<'de> serde::Deserialize<'de> for GitLabCliError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabCliUnavailableError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabCliUnavailableError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabCliAuthenticationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabCliAuthenticationError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabCliRateLimitError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabCliRateLimitError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabMergeRequestNotFoundError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabMergeRequestNotFoundError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabCliCommandError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabCliCommandError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabMergeRequestListDecodeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabMergeRequestListDecodeError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabMergeRequestDecodeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabMergeRequestDecodeError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabRepositoryDecodeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabRepositoryDecodeError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember8(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabNamespaceDecodeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabNamespaceDecodeError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember9(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabMergeRequestBodyReadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_gitlab_src_server_git_lab_cli::GitLabMergeRequestBodyReadError>(raw.clone()) {
 return Ok(Self::GitLabCliErrorMember10(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

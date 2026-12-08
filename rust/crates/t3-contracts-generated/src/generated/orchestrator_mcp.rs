@@ -269,29 +269,28 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpCreatedThreadStatus {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestrator_mcp::OrchestratorMcpCreatedThreadStatusIdle,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::Idle(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestrator_mcp::OrchestratorMcpCreatedThreadStatusPreparing,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::Preparing(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestrator_mcp::OrchestratorMcpDelegatedTaskStatus,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::OrchestratorMcpCreatedThreadStatusMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestrator_mcp::OrchestratorMcpCreatedThreadStatusRolledBack,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RolledBack(value));
         }
@@ -896,17 +895,16 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpInteractionMode {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestrator_mcp::OrchestratorMcpInteractionModeInherit,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::Inherit(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::provider_policy::ProviderInteractionMode,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::OrchestratorMcpInteractionModeMember2(value));
         }
@@ -1134,16 +1132,15 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpRuntimeMode {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestrator_mcp::OrchestratorMcpRuntimeModeInherit,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::Inherit(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::provider_policy::RuntimeMode>(raw.get())
+            serde_json::from_value::<crate::generated::provider_policy::RuntimeMode>(raw.clone())
         {
             return Ok(Self::OrchestratorMcpRuntimeModeMember2(value));
         }
@@ -1748,15 +1745,14 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadInterruptResultStatus
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestrator_mcp::OrchestratorMcpThreadInterruptResultStatusInterruptRequested>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestrator_mcp::OrchestratorMcpThreadInterruptResultStatusInterruptRequested>(raw.clone()) {
 return Ok(Self::InterruptRequested(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestrator_mcp::OrchestratorMcpThreadInterruptResultStatusNoActiveRun>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestrator_mcp::OrchestratorMcpThreadInterruptResultStatusNoActiveRun>(raw.clone()) {
 return Ok(Self::NoActiveRun(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::orchestrator_mcp::OrchestratorMcpThreadInterruptResultStatusOrchestratorMcpThreadInterruptResultStatusMember3>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::orchestrator_mcp::OrchestratorMcpThreadInterruptResultStatusOrchestratorMcpThreadInterruptResultStatusMember3>(raw.clone()) {
 return Ok(Self::OrchestratorMcpThreadInterruptResultStatusMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -2302,17 +2298,16 @@ impl<'de> serde::Deserialize<'de> for OrchestratorMcpThreadStatus {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestrator_mcp::OrchestratorMcpThreadStatusIdle,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::Idle(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestration_v2::OrchestrationV2RunStatus,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::OrchestratorMcpThreadStatusMember2(value));
         }

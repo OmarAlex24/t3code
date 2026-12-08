@@ -64,8 +64,7 @@ mod tests {
 /// Error-shaped objects decode to JavaScript `Error` values and encode back with exactly
 /// `name`, `message`, and an optional normalized `cause` (stack and extra input keys are dropped).
 /// Every other JSON value passes through unchanged.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DefectJson(pub serde_json::Value);
 
 fn normalize_defect_json(value: serde_json::Value) -> serde_json::Value {
@@ -86,6 +85,46 @@ fn normalize_defect_json(value: serde_json::Value) -> serde_json::Value {
         normalized.insert("cause".to_string(), normalize_defect_json(cause));
     }
     serde_json::Value::Object(normalized)
+}
+
+struct DefectJsonValue<'a>(&'a serde_json::Value);
+
+impl serde::Serialize for DefectJsonValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeMap as _, SerializeSeq as _};
+
+        match self.0 {
+            serde_json::Value::Null => serializer.serialize_unit(),
+            serde_json::Value::Bool(value) => serializer.serialize_bool(*value),
+            serde_json::Value::Number(number) => {
+                let value = number
+                    .as_f64()
+                    .ok_or_else(|| serde::ser::Error::custom("number outside f64 range"))?;
+                serde::Serialize::serialize(&JsNumber(value), serializer)
+            }
+            serde_json::Value::String(value) => serializer.serialize_str(value),
+            serde_json::Value::Array(values) => {
+                let mut sequence = serializer.serialize_seq(Some(values.len()))?;
+                for value in values {
+                    sequence.serialize_element(&DefectJsonValue(value))?;
+                }
+                sequence.end()
+            }
+            serde_json::Value::Object(entries) => {
+                let mut object = serializer.serialize_map(Some(entries.len()))?;
+                for (key, value) in entries {
+                    object.serialize_entry(key, &DefectJsonValue(value))?;
+                }
+                object.end()
+            }
+        }
+    }
+}
+
+impl serde::Serialize for DefectJson {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serde::Serialize::serialize(&DefectJsonValue(&self.0), serializer)
+    }
 }
 
 impl<'de> serde::Deserialize<'de> for DefectJson {
@@ -239,5 +278,32 @@ mod js_number_tests {
     fn rejects_non_numeric_json() {
         let parsed: Result<JsNumber, _> = serde_json::from_str("\"1\"");
         assert!(parsed.is_err());
+    }
+}
+
+#[cfg(test)]
+mod defect_json_tests {
+    use super::DefectJson;
+
+    #[test]
+    fn defect_errors_normalize_and_print_causes_like_json_stringify() {
+        let defect: DefectJson = serde_json::from_str(
+            r#"{"message":"outer","cause":{"message":"inner","cause":-0,"extra":true},"stack":"dropped","extra":true}"#,
+        )
+        .expect("defect parses");
+        assert_eq!(
+            serde_json::to_string(&defect).expect("defect serializes"),
+            r#"{"name":"Error","message":"outer","cause":{"name":"Error","message":"inner","cause":0}}"#
+        );
+    }
+
+    #[test]
+    fn arbitrary_defect_json_prints_numbers_like_json_stringify() {
+        let defect: DefectJson =
+            serde_json::from_str(r#"{"nested":[1.0,1e20,0.1]}"#).expect("defect parses");
+        assert_eq!(
+            serde_json::to_string(&defect).expect("defect serializes"),
+            r#"{"nested":[1,100000000000000000000,0.1]}"#
+        );
     }
 }

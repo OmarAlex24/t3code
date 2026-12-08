@@ -70,17 +70,16 @@ impl<'de> serde::Deserialize<'de> for BrowserRecordingFrameRate {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview::BrowserRecordingFrameRateT30,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T30(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview::BrowserRecordingFrameRateT60,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::T60(value));
         }
@@ -606,21 +605,21 @@ impl<'de> serde::Deserialize<'de> for PreviewError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewSessionLookupError>(raw.get())
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::preview::PreviewSessionLookupError,
+        >(raw.clone())
         {
             return Ok(Self::PreviewErrorMember1(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewInvalidUrlError>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewInvalidUrlError>(raw.clone())
         {
             return Ok(Self::PreviewErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview::PreviewControlRequiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewErrorMember3(value));
         }
@@ -808,72 +807,56 @@ pub enum PreviewNavStatus {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "_tag")]
-enum PreviewNavStatusWire {
-    #[serde(rename = "Idle")]
-    Idle {},
-    #[serde(rename = "Loading")]
-    Loading {
-        #[serde(rename = "url")]
-        url: crate::generated::preview::ConfiguredLocalServerUrlsItem,
-        #[serde(rename = "title")]
-        title: crate::generated::preview::PreviewNavStatusLoadingTitle,
-    },
-    #[serde(rename = "Success")]
-    Success {
-        #[serde(rename = "url")]
-        url: crate::generated::preview::ConfiguredLocalServerUrlsItem,
-        #[serde(rename = "title")]
-        title: crate::generated::preview::PreviewNavStatusLoadingTitle,
-    },
-    #[serde(rename = "LoadFailed")]
-    LoadFailed {
-        #[serde(rename = "url")]
-        url: crate::generated::preview::ConfiguredLocalServerUrlsItem,
-        #[serde(rename = "title")]
-        title: crate::generated::preview::PreviewNavStatusLoadingTitle,
-        #[serde(rename = "code")]
-        code: crate::generated::preview::PreviewNavStatusLoadFailedCode,
-        #[serde(rename = "description")]
-        description: String,
-        #[serde(default)]
-        #[serde(rename = "download")]
-        download: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::preview::PreviewNavStatusLoadFailedDownload,
-        >,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for PreviewNavStatus {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: PreviewNavStatusWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            PreviewNavStatusWire::Idle {} => Self::Idle {},
-            PreviewNavStatusWire::Loading { url, title } => Self::Loading { url, title },
-            PreviewNavStatusWire::Success { url, title } => Self::Success { url, title },
-            PreviewNavStatusWire::LoadFailed {
-                url,
-                title,
-                code,
-                description,
-                download,
-            } => Self::LoadFailed {
-                url,
-                title,
-                code,
-                description,
-                download,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("_tag") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `_tag`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `_tag`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "Idle" => Ok(Self::Idle {}),
+            "Loading" => {
+                let url = generated_object_field!(&mut object, "url", required)?;
+                let title = generated_object_field!(&mut object, "title", required)?;
+                Ok(Self::Loading { url, title })
+            }
+            "Success" => {
+                let url = generated_object_field!(&mut object, "url", required)?;
+                let title = generated_object_field!(&mut object, "title", required)?;
+                Ok(Self::Success { url, title })
+            }
+            "LoadFailed" => {
+                let url = generated_object_field!(&mut object, "url", required)?;
+                let title = generated_object_field!(&mut object, "title", required)?;
+                let code = generated_object_field!(&mut object, "code", required)?;
+                let description = generated_object_field!(&mut object, "description", required)?;
+                let download = generated_object_field!(&mut object, "download", nullable_optional)?;
+                Ok(Self::LoadFailed {
+                    url,
+                    title,
+                    code,
+                    description,
+                    download,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `_tag` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -1841,90 +1824,89 @@ impl<'de> serde::Deserialize<'de> for PreviewZoomFactor {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT025>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT025>(raw.clone())
         {
             return Ok(Self::T025(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT033>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT033>(raw.clone())
         {
             return Ok(Self::T033(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT05>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT05>(raw.clone())
         {
             return Ok(Self::T05(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT067>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT067>(raw.clone())
         {
             return Ok(Self::T067(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT075>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT075>(raw.clone())
         {
             return Ok(Self::T075(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT08>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT08>(raw.clone())
         {
             return Ok(Self::T08(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT09>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT09>(raw.clone())
         {
             return Ok(Self::T09(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT1>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT1>(raw.clone())
         {
             return Ok(Self::T1(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT11>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT11>(raw.clone())
         {
             return Ok(Self::T11(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT125>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT125>(raw.clone())
         {
             return Ok(Self::T125(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT15>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT15>(raw.clone())
         {
             return Ok(Self::T15(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT175>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT175>(raw.clone())
         {
             return Ok(Self::T175(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT2>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT2>(raw.clone())
         {
             return Ok(Self::T2(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT25>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT25>(raw.clone())
         {
             return Ok(Self::T25(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT3>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT3>(raw.clone())
         {
             return Ok(Self::T3(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT4>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT4>(raw.clone())
         {
             return Ok(Self::T4(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::preview::PreviewZoomFactorT5>(raw.get())
+            serde_json::from_value::<crate::generated::preview::PreviewZoomFactorT5>(raw.clone())
         {
             return Ok(Self::T5(value));
         }

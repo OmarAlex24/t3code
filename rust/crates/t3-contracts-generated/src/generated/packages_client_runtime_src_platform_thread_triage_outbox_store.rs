@@ -6,35 +6,36 @@ pub enum PendingThreadTriageAction {
     Snooze { snoozed_until: String },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum PendingThreadTriageActionWire {
-    #[serde(rename = "settle")]
-    Settle {},
-    #[serde(rename = "snooze")]
-    Snooze {
-        #[serde(rename = "snoozedUntil")]
-        snoozed_until: String,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for PendingThreadTriageAction {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: PendingThreadTriageActionWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            PendingThreadTriageActionWire::Settle {} => Self::Settle {},
-            PendingThreadTriageActionWire::Snooze { snoozed_until } => {
-                Self::Snooze { snoozed_until }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "settle" => Ok(Self::Settle {}),
+            "snooze" => {
+                let snoozed_until = generated_object_field!(&mut object, "snoozedUntil", required)?;
+                Ok(Self::Snooze { snoozed_until })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

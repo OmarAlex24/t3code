@@ -81,52 +81,45 @@ pub enum BrowserNavigationTarget {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum BrowserNavigationTargetWire {
-    #[serde(rename = "url")]
-    Url {
-        #[serde(rename = "url")]
-        url: crate::generated::preview_automation::BrowserNavigationTargetUrlUrl,
-    },
-    #[serde(rename = "environment-port")]
-    EnvironmentPort {
-        #[serde(rename = "port")]
-        port: crate::generated::preview_automation::BrowserNavigationTargetEnvironmentPortPort,
-        #[serde(default)]
-        #[serde(rename = "protocol")]
-        protocol: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::preview_automation::BrowserNavigationTargetEnvironmentPortProtocol,
-        >,
-        #[serde(default)]
-        #[serde(rename = "path")]
-        path: t3_contracts::forward_compat::NullableOptional<String>,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for BrowserNavigationTarget {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: BrowserNavigationTargetWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            BrowserNavigationTargetWire::Url { url } => Self::Url { url },
-            BrowserNavigationTargetWire::EnvironmentPort {
-                port,
-                protocol,
-                path,
-            } => Self::EnvironmentPort {
-                port,
-                protocol,
-                path,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "url" => {
+                let url = generated_object_field!(&mut object, "url", required)?;
+                Ok(Self::Url { url })
+            }
+            "environment-port" => {
+                let port = generated_object_field!(&mut object, "port", required)?;
+                let protocol = generated_object_field!(&mut object, "protocol", nullable_optional)?;
+                let path = generated_object_field!(&mut object, "path", nullable_optional)?;
+                Ok(Self::EnvironmentPort {
+                    port,
+                    protocol,
+                    path,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -1121,110 +1114,109 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationRecordingTransferError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::preview_automation::PreviewAutomationRecordingDesktopUpdateRequiredError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::preview_automation::PreviewAutomationRecordingDesktopUpdateRequiredError>(raw.clone()) {
 return Ok(Self::PreviewAutomationErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationRecordingTooLargeError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationRecordingDeadlineExpiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationUnavailableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationNoAvailableHostError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationUnsupportedClientError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember7(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationTabNotFoundError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember8(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationTimeoutError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember9(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationControlInterruptedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember10(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationExecutionError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember11(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationInvalidSelectorError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember12(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationTargetNotEditableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember13(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationResultTooLargeError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember14(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationClientDisconnectedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember15(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationRequestQueueClosedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember16(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationRemoteUnavailableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember17(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationMalformedResponseError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PreviewAutomationErrorMember18(value));
         }
@@ -2165,15 +2157,14 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationPressInputKey {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::PreviewAutomationPressInputKeyValue36a9e7f1,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::Value36a9e7f1(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::preview_automation::PreviewAutomationPressInputKeyPreviewAutomationPressInputKeyMember2>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::preview_automation::PreviewAutomationPressInputKeyPreviewAutomationPressInputKeyMember2>(raw.clone()) {
 return Ok(Self::PreviewAutomationPressInputKeyMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -3449,46 +3440,43 @@ pub enum PreviewAutomationStreamEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum PreviewAutomationStreamEventWire {
-    #[serde(rename = "connected")]
-    Connected {
-        #[serde(rename = "connectionId")]
-        connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
-    },
-    #[serde(rename = "request")]
-    Request {
-        #[serde(rename = "connectionId")]
-        connection_id: crate::generated::preview_automation::PreviewAutomationConnectionId,
-        #[serde(rename = "request")]
-        request: crate::generated::preview_automation::PreviewAutomationRequest,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for PreviewAutomationStreamEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: PreviewAutomationStreamEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            PreviewAutomationStreamEventWire::Connected { connection_id } => {
-                Self::Connected { connection_id }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            PreviewAutomationStreamEventWire::Request {
-                connection_id,
-                request,
-            } => Self::Request {
-                connection_id,
-                request,
-            },
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "connected" => {
+                let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+                Ok(Self::Connected { connection_id })
+            }
+            "request" => {
+                let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
+                let request = generated_object_field!(&mut object, "request", required)?;
+                Ok(Self::Request {
+                    connection_id,
+                    request,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

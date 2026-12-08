@@ -196,35 +196,34 @@ impl<'de> serde::Deserialize<'de> for RemotePairingTargetError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_shared_src_remote::RemoteBackendUrlMissingError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RemotePairingTargetErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_shared_src_remote::RemotePairingUrlInvalidError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RemotePairingTargetErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_shared_src_remote::RemoteBackendUrlInvalidError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RemotePairingTargetErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_shared_src_remote::RemotePairingTokenMissingError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RemotePairingTargetErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_shared_src_remote::RemotePairingCodeMissingError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RemotePairingTargetErrorMember5(value));
         }

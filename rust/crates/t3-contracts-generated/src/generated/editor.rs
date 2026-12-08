@@ -265,47 +265,46 @@ impl<'de> serde::Deserialize<'de> for ExternalLauncherError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::editor::ExternalLauncherUnknownEditorError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ExternalLauncherErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::editor::ExternalLauncherUnsupportedEditorError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ExternalLauncherErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::editor::ExternalLauncherCommandNotFoundError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ExternalLauncherErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::editor::ExternalLauncherUnsupportedTargetError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ExternalLauncherErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::editor::ExternalLauncherRevealTargetMissingError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ExternalLauncherErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::editor::ExternalLauncherBrowserSpawnError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ExternalLauncherErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::editor::ExternalLauncherEditorSpawnError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ExternalLauncherErrorMember7(value));
         }

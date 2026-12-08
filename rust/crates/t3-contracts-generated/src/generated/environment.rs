@@ -525,23 +525,22 @@ impl<'de> serde::Deserialize<'de> for ServerInstallation {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment::ServerInstallationServerInstallationMember1,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ServerInstallationMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment::ServerInstallationServerInstallationMember2,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ServerInstallationMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::environment::ServerInstallationServerInstallationMember3,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ServerInstallationMember3(value));
         }

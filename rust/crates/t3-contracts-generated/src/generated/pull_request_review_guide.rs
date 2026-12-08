@@ -141,56 +141,49 @@ pub enum PullRequestReviewGuideRun {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "_tag")]
-enum PullRequestReviewGuideRunWire {
-    #[serde(rename = "Running")]
-    Running {
-        #[serde(rename = "headSha")]
-        head_sha: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "startedAt")]
-        started_at: String,
-    },
-    #[serde(rename = "Failed")]
-    Failed {
-        #[serde(rename = "headSha")]
-        head_sha: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "failedAt")]
-        failed_at: String,
-        #[serde(rename = "detail")]
-        detail: t3_contracts::base::TrimmedNonEmptyString,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for PullRequestReviewGuideRun {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: PullRequestReviewGuideRunWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            PullRequestReviewGuideRunWire::Running {
-                head_sha,
-                started_at,
-            } => Self::Running {
-                head_sha,
-                started_at,
-            },
-            PullRequestReviewGuideRunWire::Failed {
-                head_sha,
-                failed_at,
-                detail,
-            } => Self::Failed {
-                head_sha,
-                failed_at,
-                detail,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("_tag") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `_tag`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `_tag`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "Running" => {
+                let head_sha = generated_object_field!(&mut object, "headSha", required)?;
+                let started_at = generated_object_field!(&mut object, "startedAt", required)?;
+                Ok(Self::Running {
+                    head_sha,
+                    started_at,
+                })
+            }
+            "Failed" => {
+                let head_sha = generated_object_field!(&mut object, "headSha", required)?;
+                let failed_at = generated_object_field!(&mut object, "failedAt", required)?;
+                let detail = generated_object_field!(&mut object, "detail", required)?;
+                Ok(Self::Failed {
+                    head_sha,
+                    failed_at,
+                    detail,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `_tag` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

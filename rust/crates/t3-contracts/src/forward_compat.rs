@@ -266,15 +266,32 @@ pub mod object_guard {
         }
     }
 
+    fn decode_default_json<T: DeserializeOwned, E: DeError>(
+        key: &'static str,
+        default_json: &'static str,
+    ) -> Result<T, E> {
+        serde_json::from_str(default_json)
+            .map_err(|error| E::custom(format!("invalid generated default for `{key}`: {error}")))
+    }
+
     pub fn decoding_default<T: DeserializeOwned, E: DeError>(
         object: &mut Object,
         key: &'static str,
         default_json: &'static str,
     ) -> Result<T, E> {
         match object.remove(key) {
-            None => serde_json::from_str(default_json).map_err(|error| {
-                E::custom(format!("invalid generated default for `{key}`: {error}"))
-            }),
+            None => decode_default_json(key, default_json),
+            Some(value) => decode(key, value),
+        }
+    }
+
+    pub fn decoding_default_or_null<T: DeserializeOwned, E: DeError>(
+        object: &mut Object,
+        key: &'static str,
+        default_json: &'static str,
+    ) -> Result<T, E> {
+        match object.remove(key) {
+            None | Some(Value::Null) => decode_default_json(key, default_json),
             Some(value) => decode(key, value),
         }
     }

@@ -654,89 +654,67 @@ pub enum ProviderAuthInteraction {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum ProviderAuthInteractionWire {
-    #[serde(rename = "browser")]
-    Browser {
-        #[serde(rename = "id")]
-        id: crate::generated::provider_setup::ProviderAuthCancelInputFlowId,
-        #[serde(rename = "url")]
-        url: crate::generated::provider_setup::SignInUrl,
-        #[serde(rename = "requiresConsent")]
-        requires_consent: bool,
-        #[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-        #[serde(rename = "acceptsCallback")]
-        accepts_callback: Option<bool>,
-    },
-    #[serde(rename = "deviceCode")]
-    DeviceCode {
-        #[serde(rename = "id")]
-        id: crate::generated::provider_setup::ProviderAuthCancelInputFlowId,
-        #[serde(rename = "url")]
-        url: crate::generated::provider_setup::SignInUrl,
-        #[serde(rename = "userCode")]
-        user_code: crate::generated::provider_setup::ProviderAuthInteractionDeviceCodeUserCode,
-    },
-    #[serde(rename = "terminal")]
-    Terminal {
-        #[serde(rename = "id")]
-        id: crate::generated::provider_setup::ProviderAuthCancelInputFlowId,
-        #[serde(rename = "output")]
-        output: crate::generated::provider_setup::ProviderAuthInteractionTerminalOutput,
-        #[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-        #[serde(rename = "outputOffset")]
-        output_offset:
-            Option<crate::generated::provider_setup::ProviderAuthInteractionTerminalOutputOffset>,
-    },
-    #[serde(rename = "credentials")]
-    Credentials {
-        #[serde(rename = "id")]
-        id: crate::generated::provider_setup::ProviderAuthCancelInputFlowId,
-        #[serde(rename = "fields")]
-        fields: crate::generated::provider_setup::ProviderAuthInteractionCredentialsFields,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for ProviderAuthInteraction {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ProviderAuthInteractionWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ProviderAuthInteractionWire::Browser {
-                id,
-                url,
-                requires_consent,
-                accepts_callback,
-            } => Self::Browser {
-                id,
-                url,
-                requires_consent,
-                accepts_callback,
-            },
-            ProviderAuthInteractionWire::DeviceCode { id, url, user_code } => {
-                Self::DeviceCode { id, url, user_code }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            ProviderAuthInteractionWire::Terminal {
-                id,
-                output,
-                output_offset,
-            } => Self::Terminal {
-                id,
-                output,
-                output_offset,
-            },
-            ProviderAuthInteractionWire::Credentials { id, fields } => {
-                Self::Credentials { id, fields }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
             }
-        })
+        };
+        match tag.as_str() {
+            "browser" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let url = generated_object_field!(&mut object, "url", required)?;
+                let requires_consent =
+                    generated_object_field!(&mut object, "requiresConsent", required)?;
+                let accepts_callback =
+                    generated_object_field!(&mut object, "acceptsCallback", optional_key)?;
+                Ok(Self::Browser {
+                    id,
+                    url,
+                    requires_consent,
+                    accepts_callback,
+                })
+            }
+            "deviceCode" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let url = generated_object_field!(&mut object, "url", required)?;
+                let user_code = generated_object_field!(&mut object, "userCode", required)?;
+                Ok(Self::DeviceCode { id, url, user_code })
+            }
+            "terminal" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let output = generated_object_field!(&mut object, "output", required)?;
+                let output_offset =
+                    generated_object_field!(&mut object, "outputOffset", optional_key)?;
+                Ok(Self::Terminal {
+                    id,
+                    output,
+                    output_offset,
+                })
+            }
+            "credentials" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let fields = generated_object_field!(&mut object, "fields", required)?;
+                Ok(Self::Credentials { id, fields })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

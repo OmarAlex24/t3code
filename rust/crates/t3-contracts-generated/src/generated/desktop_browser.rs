@@ -76,107 +76,75 @@ pub enum DesktopBrowserCommand {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum DesktopBrowserCommandWire {
-    #[serde(rename = "cdp")]
-    Cdp {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "tabId")]
-        tab_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "message")]
-        message: String,
-    },
-    #[serde(rename = "release")]
-    Release {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "tabId")]
-        tab_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "pointer")]
-    Pointer {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "tabId")]
-        tab_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "phase")]
-        phase: crate::generated::desktop_browser::DesktopBrowserCommandPointerPhase,
-        #[serde(rename = "x")]
-        x: crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
-        #[serde(rename = "y")]
-        y: crate::generated::packages_issue_tracker_linear_schema_linear_graphql::Float,
-    },
-    #[serde(rename = "viewerSize")]
-    ViewerSize {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "tabId")]
-        tab_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "size")]
-        size: Option<crate::generated::desktop_browser::DesktopBrowserCommandViewerSizeSize>,
-    },
-    #[serde(rename = "turn")]
-    Turn {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "active")]
-        active: bool,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for DesktopBrowserCommand {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: DesktopBrowserCommandWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            DesktopBrowserCommandWire::Cdp {
-                thread_id,
-                tab_id,
-                message,
-            } => Self::Cdp {
-                thread_id,
-                tab_id,
-                message,
-            },
-            DesktopBrowserCommandWire::Release { thread_id, tab_id } => {
-                Self::Release { thread_id, tab_id }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            DesktopBrowserCommandWire::Pointer {
-                thread_id,
-                tab_id,
-                phase,
-                x,
-                y,
-            } => Self::Pointer {
-                thread_id,
-                tab_id,
-                phase,
-                x,
-                y,
-            },
-            DesktopBrowserCommandWire::ViewerSize {
-                thread_id,
-                tab_id,
-                size,
-            } => Self::ViewerSize {
-                thread_id,
-                tab_id,
-                size,
-            },
-            DesktopBrowserCommandWire::Turn { thread_id, active } => {
-                Self::Turn { thread_id, active }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
             }
-        })
+        };
+        match tag.as_str() {
+            "cdp" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let message = generated_object_field!(&mut object, "message", required)?;
+                Ok(Self::Cdp {
+                    thread_id,
+                    tab_id,
+                    message,
+                })
+            }
+            "release" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                Ok(Self::Release { thread_id, tab_id })
+            }
+            "pointer" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let phase = generated_object_field!(&mut object, "phase", required)?;
+                let x = generated_object_field!(&mut object, "x", required)?;
+                let y = generated_object_field!(&mut object, "y", required)?;
+                Ok(Self::Pointer {
+                    thread_id,
+                    tab_id,
+                    phase,
+                    x,
+                    y,
+                })
+            }
+            "viewerSize" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let size = generated_object_field!(&mut object, "size", required)?;
+                Ok(Self::ViewerSize {
+                    thread_id,
+                    tab_id,
+                    size,
+                })
+            }
+            "turn" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let active = generated_object_field!(&mut object, "active", required)?;
+                Ok(Self::Turn { thread_id, active })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -266,106 +234,75 @@ pub enum DesktopBrowserEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum DesktopBrowserEventWire {
-    #[serde(rename = "attached")]
-    Attached {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "tabId")]
-        tab_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "detached")]
-    Detached {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "tabId")]
-        tab_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "cdp")]
-    Cdp {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "tabId")]
-        tab_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "message")]
-        message: String,
-    },
-    #[serde(rename = "loadFailed")]
-    LoadFailed {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "tabId")]
-        tab_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "url")]
-        url: String,
-        #[serde(rename = "code")]
-        code: crate::generated::desktop_browser::DesktopBrowserCommandViewerSizeSizeWidth,
-        #[serde(rename = "description")]
-        description: String,
-    },
-    #[serde(rename = "shown")]
-    Shown {
-        #[serde(rename = "threadId")]
-        thread_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "tabId")]
-        tab_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "shown")]
-        shown: bool,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for DesktopBrowserEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: DesktopBrowserEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            DesktopBrowserEventWire::Attached { thread_id, tab_id } => {
-                Self::Attached { thread_id, tab_id }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            DesktopBrowserEventWire::Detached { thread_id, tab_id } => {
-                Self::Detached { thread_id, tab_id }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
             }
-            DesktopBrowserEventWire::Cdp {
-                thread_id,
-                tab_id,
-                message,
-            } => Self::Cdp {
-                thread_id,
-                tab_id,
-                message,
-            },
-            DesktopBrowserEventWire::LoadFailed {
-                thread_id,
-                tab_id,
-                url,
-                code,
-                description,
-            } => Self::LoadFailed {
-                thread_id,
-                tab_id,
-                url,
-                code,
-                description,
-            },
-            DesktopBrowserEventWire::Shown {
-                thread_id,
-                tab_id,
-                shown,
-            } => Self::Shown {
-                thread_id,
-                tab_id,
-                shown,
-            },
-        })
+        };
+        match tag.as_str() {
+            "attached" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                Ok(Self::Attached { thread_id, tab_id })
+            }
+            "detached" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                Ok(Self::Detached { thread_id, tab_id })
+            }
+            "cdp" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let message = generated_object_field!(&mut object, "message", required)?;
+                Ok(Self::Cdp {
+                    thread_id,
+                    tab_id,
+                    message,
+                })
+            }
+            "loadFailed" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let url = generated_object_field!(&mut object, "url", required)?;
+                let code = generated_object_field!(&mut object, "code", required)?;
+                let description = generated_object_field!(&mut object, "description", required)?;
+                Ok(Self::LoadFailed {
+                    thread_id,
+                    tab_id,
+                    url,
+                    code,
+                    description,
+                })
+            }
+            "shown" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+                let shown = generated_object_field!(&mut object, "shown", required)?;
+                Ok(Self::Shown {
+                    thread_id,
+                    tab_id,
+                    shown,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

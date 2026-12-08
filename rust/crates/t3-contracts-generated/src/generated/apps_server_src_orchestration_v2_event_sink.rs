@@ -90,17 +90,16 @@ impl<'de> serde::Deserialize<'de> for EventSinkV2Error {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_orchestration_v2_event_sink::EventSinkWriteError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::EventSinkV2ErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_orchestration_v2_event_sink::EventSinkStreamError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::EventSinkV2ErrorMember2(value));
         }

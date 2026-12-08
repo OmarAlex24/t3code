@@ -139,29 +139,28 @@ impl<'de> serde::Deserialize<'de> for ConnectionTarget {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_client_runtime_src_connection_model::PrimaryConnectionTarget,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ConnectionTargetMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_client_runtime_src_connection_model::BearerConnectionTarget,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ConnectionTargetMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_client_runtime_src_connection_model::RelayConnectionTarget,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ConnectionTargetMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_client_runtime_src_connection_model::SshConnectionTarget,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ConnectionTargetMember4(value));
         }
@@ -210,23 +209,22 @@ impl<'de> serde::Deserialize<'de> for PersistedConnectionTarget {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_client_runtime_src_connection_model::BearerConnectionTarget,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PersistedConnectionTargetMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_client_runtime_src_connection_model::RelayConnectionTarget,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PersistedConnectionTargetMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_client_runtime_src_connection_model::SshConnectionTarget,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::PersistedConnectionTargetMember3(value));
         }

@@ -185,73 +185,57 @@ source: t3_contracts::forward_compat::NullableOptional<crate::generated::chat_at
 },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum McpAttachmentInputWire {
-    #[serde(rename = "image")]
-Image {
-#[serde(rename = "id")]
-id: crate::generated::chat_attachment::ChatAttachmentId,
-#[serde(rename = "name")]
-name: crate::generated::apps_server_src_mcp_toolkits_attachment_input::McpAttachmentInputImageName,
-#[serde(rename = "mimeType")]
-mime_type: crate::generated::apps_server_src_mcp_toolkits_attachment_input::McpAttachmentInputImageMimeType,
-#[serde(rename = "sizeBytes")]
-size_bytes: crate::generated::apps_server_src_mcp_toolkits_attachment_input::McpAttachmentInputImageSizeBytes,
-},
-#[serde(rename = "file")]
-File {
-#[serde(rename = "id")]
-id: crate::generated::chat_attachment::ChatAttachmentId,
-#[serde(rename = "name")]
-name: crate::generated::apps_server_src_mcp_toolkits_attachment_input::McpAttachmentInputFileName,
-#[serde(rename = "mimeType")]
-mime_type: crate::generated::apps_server_src_mcp_toolkits_attachment_input::McpAttachmentInputFileMimeType,
-#[serde(rename = "sizeBytes")]
-size_bytes: crate::generated::apps_server_src_mcp_toolkits_attachment_input::McpAttachmentInputFileSizeBytes,
-#[serde(default)]
-#[serde(rename = "source")]
-source: t3_contracts::forward_compat::NullableOptional<crate::generated::chat_attachment::PastedTextAttachmentSource>,
-},
-}
-
 impl<'de> serde::Deserialize<'de> for McpAttachmentInput {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: McpAttachmentInputWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            McpAttachmentInputWire::Image {
-                id,
-                name,
-                mime_type,
-                size_bytes,
-            } => Self::Image {
-                id,
-                name,
-                mime_type,
-                size_bytes,
-            },
-            McpAttachmentInputWire::File {
-                id,
-                name,
-                mime_type,
-                size_bytes,
-                source,
-            } => Self::File {
-                id,
-                name,
-                mime_type,
-                size_bytes,
-                source,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "image" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let name = generated_object_field!(&mut object, "name", required)?;
+                let mime_type = generated_object_field!(&mut object, "mimeType", required)?;
+                let size_bytes = generated_object_field!(&mut object, "sizeBytes", required)?;
+                Ok(Self::Image {
+                    id,
+                    name,
+                    mime_type,
+                    size_bytes,
+                })
+            }
+            "file" => {
+                let id = generated_object_field!(&mut object, "id", required)?;
+                let name = generated_object_field!(&mut object, "name", required)?;
+                let mime_type = generated_object_field!(&mut object, "mimeType", required)?;
+                let size_bytes = generated_object_field!(&mut object, "sizeBytes", required)?;
+                let source = generated_object_field!(&mut object, "source", nullable_optional)?;
+                Ok(Self::File {
+                    id,
+                    name,
+                    mime_type,
+                    size_bytes,
+                    source,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

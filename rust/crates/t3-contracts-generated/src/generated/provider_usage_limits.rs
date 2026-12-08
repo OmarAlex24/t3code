@@ -200,14 +200,13 @@ impl<'de> serde::Deserialize<'de> for ProviderConsumeResetCreditInput {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::provider_usage_limits::ProviderConsumeResetCreditInputProviderConsumeResetCreditInputMember1>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::provider_usage_limits::ProviderConsumeResetCreditInputProviderConsumeResetCreditInputMember1>(raw.clone()) {
 return Ok(Self::ProviderConsumeResetCreditInputMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::provider_usage_limits::UsageLimitSourceConsumeResetCreditInput,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::ProviderConsumeResetCreditInputMember2(value));
         }

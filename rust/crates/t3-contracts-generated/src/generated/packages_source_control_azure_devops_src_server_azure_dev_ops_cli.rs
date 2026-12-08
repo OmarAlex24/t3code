@@ -144,30 +144,29 @@ impl<'de> serde::Deserialize<'de> for AzureDevOpsCliError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsCliUnavailableError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsCliUnavailableError>(raw.clone()) {
 return Ok(Self::AzureDevOpsCliErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsCliAuthenticationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsCliAuthenticationError>(raw.clone()) {
 return Ok(Self::AzureDevOpsCliErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsCliRateLimitError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsCliRateLimitError>(raw.clone()) {
 return Ok(Self::AzureDevOpsCliErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsPullRequestNotFoundError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsPullRequestNotFoundError>(raw.clone()) {
 return Ok(Self::AzureDevOpsCliErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsCommandFailedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsCommandFailedError>(raw.clone()) {
 return Ok(Self::AzureDevOpsCliErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsPullRequestListDecodeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsPullRequestListDecodeError>(raw.clone()) {
 return Ok(Self::AzureDevOpsCliErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsPullRequestDecodeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsPullRequestDecodeError>(raw.clone()) {
 return Ok(Self::AzureDevOpsCliErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsRepositoryDecodeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_azure_devops_src_server_azure_dev_ops_cli::AzureDevOpsRepositoryDecodeError>(raw.clone()) {
 return Ok(Self::AzureDevOpsCliErrorMember8(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

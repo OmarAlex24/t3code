@@ -83,18 +83,17 @@ impl<'de> serde::Deserialize<'de> for CodexShadowHomeError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_provider_drivers_codex_home_layout::CodexShadowHomeFileSystemError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_provider_drivers_codex_home_layout::CodexShadowHomeFileSystemError>(raw.clone()) {
 return Ok(Self::CodexShadowHomeErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_provider_drivers_codex_home_layout::CodexShadowHomePathConflictError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_provider_drivers_codex_home_layout::CodexShadowHomePathConflictError>(raw.clone()) {
 return Ok(Self::CodexShadowHomeErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_provider_drivers_codex_home_layout::CodexShadowHomeEntryConflictError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_provider_drivers_codex_home_layout::CodexShadowHomeEntryConflictError>(raw.clone()) {
 return Ok(Self::CodexShadowHomeErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_provider_drivers_codex_home_layout::CodexShadowHomePrivateEntrySymlinkError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_provider_drivers_codex_home_layout::CodexShadowHomePrivateEntrySymlinkError>(raw.clone()) {
 return Ok(Self::CodexShadowHomeErrorMember4(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

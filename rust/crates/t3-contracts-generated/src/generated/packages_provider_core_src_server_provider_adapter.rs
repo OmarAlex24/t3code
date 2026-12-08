@@ -1280,66 +1280,65 @@ impl<'de> serde::Deserialize<'de> for ProviderAdapterV2Error {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterCapabilitiesError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterCapabilitiesError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterOpenSessionError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterOpenSessionError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterCloseSessionError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterCloseSessionError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterResumeThreadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterResumeThreadError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterThreadInUseError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterThreadInUseError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterEnsureThreadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterEnsureThreadError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterReadThreadSnapshotError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterReadThreadSnapshotError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterRollbackThreadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterRollbackThreadError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember8(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterForkThreadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterForkThreadError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember9(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterTurnStartError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterTurnStartError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember10(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderResumeUnsupportedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderResumeUnsupportedError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember11(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterSteerRunUnsupportedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterSteerRunUnsupportedError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember12(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterSteerRunError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterSteerRunError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember13(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterSteerDeclinedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterSteerDeclinedError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember14(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterInterruptError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterInterruptError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember15(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterInterruptTimeoutError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterInterruptTimeoutError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember16(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterRuntimeRequestResponseError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterRuntimeRequestResponseError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember17(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterEventStreamError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterEventStreamError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember18(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterProtocolError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterProtocolError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember19(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterSessionStoppedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_provider_core_src_server_provider_adapter::ProviderAdapterSessionStoppedError>(raw.clone()) {
 return Ok(Self::ProviderAdapterV2ErrorMember20(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

@@ -3325,12 +3325,11 @@ impl<'de> serde::Deserialize<'de> for RelayManagedEndpointRecoveryProofPayload {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::relay::RelayManagedEndpointRecoveryProofPayloadRelayManagedEndpointRecoveryProofPayloadMember1>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::relay::RelayManagedEndpointRecoveryProofPayloadRelayManagedEndpointRecoveryProofPayloadMember1>(raw.clone()) {
 return Ok(Self::RelayManagedEndpointRecoveryProofPayloadMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::relay::RelayManagedEndpointRecoveryProofPayloadRelayManagedEndpointRecoveryProofPayloadMember2>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::relay::RelayManagedEndpointRecoveryProofPayloadRelayManagedEndpointRecoveryProofPayloadMember2>(raw.clone()) {
 return Ok(Self::RelayManagedEndpointRecoveryProofPayloadMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -3539,75 +3538,74 @@ impl<'de> serde::Deserialize<'de> for RelayProtectedError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::relay::RelayAuthInvalidError>(raw.get())
+            serde_json::from_value::<crate::generated::relay::RelayAuthInvalidError>(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayEnvironmentLinkProofExpiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayEnvironmentLinkProofInvalidError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayEnvironmentConnectNotAuthorizedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayEnvironmentEndpointUnavailableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayEnvironmentEndpointTimedOutError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayEnvironmentLinkFailedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember7(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayEnvironmentLinkUnavailableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember8(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayEnvironmentLinkLimitExceededError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember9(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayAgentActivityPublishProofExpiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember10(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay::RelayAgentActivityPublishProofInvalidError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember11(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::relay::RelayInternalError>(raw.get())
+            serde_json::from_value::<crate::generated::relay::RelayInternalError>(raw.clone())
         {
             return Ok(Self::RelayProtectedErrorMember12(value));
         }

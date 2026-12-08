@@ -139,18 +139,17 @@ impl<'de> serde::Deserialize<'de> for WorkspaceFileSystemError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_file_system::WorkspaceFileSystemOperationError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_file_system::WorkspaceFileSystemOperationError>(raw.clone()) {
 return Ok(Self::WorkspaceFileSystemErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_file_system::WorkspaceFilePathEscapeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_file_system::WorkspaceFilePathEscapeError>(raw.clone()) {
 return Ok(Self::WorkspaceFileSystemErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_file_system::WorkspacePathNotFileError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_file_system::WorkspacePathNotFileError>(raw.clone()) {
 return Ok(Self::WorkspaceFileSystemErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_file_system::WorkspaceBinaryFileError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_file_system::WorkspaceBinaryFileError>(raw.clone()) {
 return Ok(Self::WorkspaceFileSystemErrorMember4(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

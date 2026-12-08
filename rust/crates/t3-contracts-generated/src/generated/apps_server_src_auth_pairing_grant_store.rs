@@ -213,15 +213,14 @@ impl<'de> serde::Deserialize<'de> for BootstrapCredentialError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialInvalidError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialInvalidError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialInternalError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialInternalError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialScopeNotGrantedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialScopeNotGrantedError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialErrorMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -248,41 +247,40 @@ impl<'de> serde::Deserialize<'de> for BootstrapCredentialInternalError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_pairing_grant_store::ActivePairingLinksLoadError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::BootstrapCredentialInternalErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_pairing_grant_store::PairingLinkRevokeError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::BootstrapCredentialInternalErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_pairing_grant_store::PairingCredentialIssueError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::BootstrapCredentialInternalErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::PairingCredentialRandomGenerationError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::PairingCredentialRandomGenerationError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialInternalErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialConsumeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialConsumeError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialInternalErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialConsumeAvailableError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialConsumeAvailableError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialInternalErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialLookupError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialLookupError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialInternalErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_auth_pairing_grant_store::ConnectDevicesError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::BootstrapCredentialInternalErrorMember8(value));
         }
@@ -307,21 +305,20 @@ impl<'de> serde::Deserialize<'de> for BootstrapCredentialInvalidError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::UnknownBootstrapCredentialError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::UnknownBootstrapCredentialError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialInvalidErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::ExpiredBootstrapCredentialError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::ExpiredBootstrapCredentialError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialInvalidErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialProofKeyMismatchError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialProofKeyMismatchError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialInvalidErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::UnavailableBootstrapCredentialError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::UnavailableBootstrapCredentialError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialInvalidErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialConnectApprovalPendingError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_auth_pairing_grant_store::BootstrapCredentialConnectApprovalPendingError>(raw.clone()) {
 return Ok(Self::BootstrapCredentialInvalidErrorMember5(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

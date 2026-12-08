@@ -82,9 +82,8 @@ impl<'de> serde::Deserialize<'de> for ContextHandoffServiceV2Error {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_context_handoff_service::ContextHandoffPrepareError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_context_handoff_service::ContextHandoffPrepareError>(raw.clone()) {
 return Ok(Self::ContextHandoffServiceV2ErrorMember1(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

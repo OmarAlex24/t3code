@@ -251,226 +251,127 @@ pub enum TerminalAttachStreamEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum TerminalAttachStreamEventWire {
-    #[serde(rename = "snapshot")]
-    Snapshot {
-        #[serde(rename = "snapshot")]
-        snapshot: crate::generated::terminal::TerminalSessionSnapshot,
-    },
-    #[serde(rename = "output")]
-    Output {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(rename = "data")]
-        data: String,
-    },
-    #[serde(rename = "exited")]
-    Exited {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "exitCode")]
-        exit_code: Option<crate::generated::terminal::TerminalAttachStreamEventExitedExitCode>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "exitSignal")]
-        exit_signal: Option<crate::generated::terminal::TerminalAttachStreamEventExitedExitCode>,
-    },
-    #[serde(rename = "closed")]
-    Closed {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-    },
-    #[serde(rename = "error")]
-    Error {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(rename = "message")]
-        message: crate::generated::terminal::TerminalAttachStreamEventErrorMessage,
-    },
-    #[serde(rename = "cleared")]
-    Cleared {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-        #[serde(rename = "pendingControlSequence")]
-        pending_control_sequence: Option<String>,
-    },
-    #[serde(rename = "restarted")]
-    Restarted {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(rename = "snapshot")]
-        snapshot: crate::generated::terminal::TerminalSessionSnapshot,
-    },
-    #[serde(rename = "activity")]
-    Activity {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(rename = "hasRunningSubprocess")]
-        has_running_subprocess: bool,
-        #[serde(rename = "label")]
-        label: crate::generated::terminal::TerminalAttachStreamEventActivityLabel,
-        #[serde(default)]
-        #[serde(rename = "cols")]
-        cols: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventActivityCols,
-        >,
-        #[serde(default)]
-        #[serde(rename = "rows")]
-        rows: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventActivityRows,
-        >,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for TerminalAttachStreamEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: TerminalAttachStreamEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            TerminalAttachStreamEventWire::Snapshot { snapshot } => Self::Snapshot { snapshot },
-            TerminalAttachStreamEventWire::Output {
-                thread_id,
-                terminal_id,
-                sequence,
-                data,
-            } => Self::Output {
-                thread_id,
-                terminal_id,
-                sequence,
-                data,
-            },
-            TerminalAttachStreamEventWire::Exited {
-                thread_id,
-                terminal_id,
-                sequence,
-                exit_code,
-                exit_signal,
-            } => Self::Exited {
-                thread_id,
-                terminal_id,
-                sequence,
-                exit_code,
-                exit_signal,
-            },
-            TerminalAttachStreamEventWire::Closed {
-                thread_id,
-                terminal_id,
-                sequence,
-            } => Self::Closed {
-                thread_id,
-                terminal_id,
-                sequence,
-            },
-            TerminalAttachStreamEventWire::Error {
-                thread_id,
-                terminal_id,
-                sequence,
-                message,
-            } => Self::Error {
-                thread_id,
-                terminal_id,
-                sequence,
-                message,
-            },
-            TerminalAttachStreamEventWire::Cleared {
-                thread_id,
-                terminal_id,
-                sequence,
-                pending_control_sequence,
-            } => Self::Cleared {
-                thread_id,
-                terminal_id,
-                sequence,
-                pending_control_sequence,
-            },
-            TerminalAttachStreamEventWire::Restarted {
-                thread_id,
-                terminal_id,
-                sequence,
-                snapshot,
-            } => Self::Restarted {
-                thread_id,
-                terminal_id,
-                sequence,
-                snapshot,
-            },
-            TerminalAttachStreamEventWire::Activity {
-                thread_id,
-                terminal_id,
-                sequence,
-                has_running_subprocess,
-                label,
-                cols,
-                rows,
-            } => Self::Activity {
-                thread_id,
-                terminal_id,
-                sequence,
-                has_running_subprocess,
-                label,
-                cols,
-                rows,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "snapshot" => {
+                let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
+                Ok(Self::Snapshot { snapshot })
+            }
+            "output" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let data = generated_object_field!(&mut object, "data", required)?;
+                Ok(Self::Output {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    data,
+                })
+            }
+            "exited" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let exit_code = generated_object_field!(&mut object, "exitCode", required)?;
+                let exit_signal = generated_object_field!(&mut object, "exitSignal", required)?;
+                Ok(Self::Exited {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    exit_code,
+                    exit_signal,
+                })
+            }
+            "closed" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                Ok(Self::Closed {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                })
+            }
+            "error" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let message = generated_object_field!(&mut object, "message", required)?;
+                Ok(Self::Error {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    message,
+                })
+            }
+            "cleared" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let pending_control_sequence =
+                    generated_object_field!(&mut object, "pendingControlSequence", optional_key)?;
+                Ok(Self::Cleared {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    pending_control_sequence,
+                })
+            }
+            "restarted" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
+                Ok(Self::Restarted {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    snapshot,
+                })
+            }
+            "activity" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let has_running_subprocess =
+                    generated_object_field!(&mut object, "hasRunningSubprocess", required)?;
+                let label = generated_object_field!(&mut object, "label", required)?;
+                let cols = generated_object_field!(&mut object, "cols", nullable_optional)?;
+                let rows = generated_object_field!(&mut object, "rows", nullable_optional)?;
+                Ok(Self::Activity {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    has_running_subprocess,
+                    label,
+                    cols,
+                    rows,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -677,21 +578,21 @@ impl<'de> serde::Deserialize<'de> for TerminalCwdError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::terminal::TerminalCwdNotFoundError>(raw.get())
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::terminal::TerminalCwdNotFoundError,
+        >(raw.clone())
         {
             return Ok(Self::TerminalCwdErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::terminal::TerminalCwdNotDirectoryError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TerminalCwdErrorMember2(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::terminal::TerminalCwdStatError>(raw.get())
+            serde_json::from_value::<crate::generated::terminal::TerminalCwdStatError>(raw.clone())
         {
             return Ok(Self::TerminalCwdErrorMember3(value));
         }
@@ -870,54 +771,54 @@ impl<'de> serde::Deserialize<'de> for TerminalError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::terminal::TerminalCwdError>(raw.get())
+            serde_json::from_value::<crate::generated::terminal::TerminalCwdError>(raw.clone())
         {
             return Ok(Self::TerminalErrorMember1(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::terminal::TerminalHistoryError>(raw.get())
+            serde_json::from_value::<crate::generated::terminal::TerminalHistoryError>(raw.clone())
         {
             return Ok(Self::TerminalErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::terminal::TerminalSessionLookupError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TerminalErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::terminal::TerminalProviderInstanceNotFoundError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TerminalErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::terminal::TerminalProviderEnvironmentError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TerminalErrorMember5(value));
         }
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::terminal::TerminalNotRunningError>(raw.get())
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::terminal::TerminalNotRunningError,
+        >(raw.clone())
         {
             return Ok(Self::TerminalErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::terminal::TerminalProcessChangedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TerminalErrorMember7(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::terminal::TerminalWriteError>(raw.get())
+            serde_json::from_value::<crate::generated::terminal::TerminalWriteError>(raw.clone())
         {
             return Ok(Self::TerminalErrorMember8(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::terminal::TerminalResizeError>(raw.get())
+            serde_json::from_value::<crate::generated::terminal::TerminalResizeError>(raw.clone())
         {
             return Ok(Self::TerminalErrorMember9(value));
         }
@@ -1002,245 +903,135 @@ pub enum TerminalEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum TerminalEventWire {
-    #[serde(rename = "started")]
-    Started {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(rename = "snapshot")]
-        snapshot: crate::generated::terminal::TerminalSessionSnapshot,
-    },
-    #[serde(rename = "output")]
-    Output {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(rename = "data")]
-        data: String,
-    },
-    #[serde(rename = "exited")]
-    Exited {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "exitCode")]
-        exit_code: Option<crate::generated::terminal::TerminalAttachStreamEventExitedExitCode>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "exitSignal")]
-        exit_signal: Option<crate::generated::terminal::TerminalAttachStreamEventExitedExitCode>,
-    },
-    #[serde(rename = "closed")]
-    Closed {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-    },
-    #[serde(rename = "error")]
-    Error {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(rename = "message")]
-        message: crate::generated::terminal::TerminalAttachStreamEventErrorMessage,
-    },
-    #[serde(rename = "cleared")]
-    Cleared {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(default, with = "t3_contracts::forward_compat::optional_key")]
-        #[serde(rename = "pendingControlSequence")]
-        pending_control_sequence: Option<String>,
-    },
-    #[serde(rename = "restarted")]
-    Restarted {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(rename = "snapshot")]
-        snapshot: crate::generated::terminal::TerminalSessionSnapshot,
-    },
-    #[serde(rename = "activity")]
-    Activity {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalAttachStreamEventOutputThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalAttachStreamEventOutputTerminalId,
-        #[serde(default)]
-        #[serde(rename = "sequence")]
-        sequence: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventOutputSequence,
-        >,
-        #[serde(rename = "hasRunningSubprocess")]
-        has_running_subprocess: bool,
-        #[serde(rename = "label")]
-        label: crate::generated::terminal::TerminalAttachStreamEventActivityLabel,
-        #[serde(default)]
-        #[serde(rename = "cols")]
-        cols: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventActivityCols,
-        >,
-        #[serde(default)]
-        #[serde(rename = "rows")]
-        rows: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventActivityRows,
-        >,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for TerminalEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: TerminalEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            TerminalEventWire::Started {
-                thread_id,
-                terminal_id,
-                sequence,
-                snapshot,
-            } => Self::Started {
-                thread_id,
-                terminal_id,
-                sequence,
-                snapshot,
-            },
-            TerminalEventWire::Output {
-                thread_id,
-                terminal_id,
-                sequence,
-                data,
-            } => Self::Output {
-                thread_id,
-                terminal_id,
-                sequence,
-                data,
-            },
-            TerminalEventWire::Exited {
-                thread_id,
-                terminal_id,
-                sequence,
-                exit_code,
-                exit_signal,
-            } => Self::Exited {
-                thread_id,
-                terminal_id,
-                sequence,
-                exit_code,
-                exit_signal,
-            },
-            TerminalEventWire::Closed {
-                thread_id,
-                terminal_id,
-                sequence,
-            } => Self::Closed {
-                thread_id,
-                terminal_id,
-                sequence,
-            },
-            TerminalEventWire::Error {
-                thread_id,
-                terminal_id,
-                sequence,
-                message,
-            } => Self::Error {
-                thread_id,
-                terminal_id,
-                sequence,
-                message,
-            },
-            TerminalEventWire::Cleared {
-                thread_id,
-                terminal_id,
-                sequence,
-                pending_control_sequence,
-            } => Self::Cleared {
-                thread_id,
-                terminal_id,
-                sequence,
-                pending_control_sequence,
-            },
-            TerminalEventWire::Restarted {
-                thread_id,
-                terminal_id,
-                sequence,
-                snapshot,
-            } => Self::Restarted {
-                thread_id,
-                terminal_id,
-                sequence,
-                snapshot,
-            },
-            TerminalEventWire::Activity {
-                thread_id,
-                terminal_id,
-                sequence,
-                has_running_subprocess,
-                label,
-                cols,
-                rows,
-            } => Self::Activity {
-                thread_id,
-                terminal_id,
-                sequence,
-                has_running_subprocess,
-                label,
-                cols,
-                rows,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "started" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
+                Ok(Self::Started {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    snapshot,
+                })
+            }
+            "output" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let data = generated_object_field!(&mut object, "data", required)?;
+                Ok(Self::Output {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    data,
+                })
+            }
+            "exited" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let exit_code = generated_object_field!(&mut object, "exitCode", required)?;
+                let exit_signal = generated_object_field!(&mut object, "exitSignal", required)?;
+                Ok(Self::Exited {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    exit_code,
+                    exit_signal,
+                })
+            }
+            "closed" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                Ok(Self::Closed {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                })
+            }
+            "error" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let message = generated_object_field!(&mut object, "message", required)?;
+                Ok(Self::Error {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    message,
+                })
+            }
+            "cleared" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let pending_control_sequence =
+                    generated_object_field!(&mut object, "pendingControlSequence", optional_key)?;
+                Ok(Self::Cleared {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    pending_control_sequence,
+                })
+            }
+            "restarted" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
+                Ok(Self::Restarted {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    snapshot,
+                })
+            }
+            "activity" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                let sequence = generated_object_field!(&mut object, "sequence", nullable_optional)?;
+                let has_running_subprocess =
+                    generated_object_field!(&mut object, "hasRunningSubprocess", required)?;
+                let label = generated_object_field!(&mut object, "label", required)?;
+                let cols = generated_object_field!(&mut object, "cols", nullable_optional)?;
+                let rows = generated_object_field!(&mut object, "rows", nullable_optional)?;
+                Ok(Self::Activity {
+                    thread_id,
+                    terminal_id,
+                    sequence,
+                    has_running_subprocess,
+                    label,
+                    cols,
+                    rows,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -1514,59 +1305,52 @@ pub enum TerminalMetadataStreamEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum TerminalMetadataStreamEventWire {
-    #[serde(rename = "snapshot")]
-    Snapshot {
-        #[serde(rename = "terminals")]
-        terminals: Vec<crate::generated::terminal::TerminalSummary>,
-        #[serde(default)]
-        #[serde(rename = "managerId")]
-        manager_id: t3_contracts::forward_compat::NullableOptional<String>,
-    },
-    #[serde(rename = "upsert")]
-    Upsert {
-        #[serde(rename = "terminal")]
-        terminal: crate::generated::terminal::TerminalSummary,
-    },
-    #[serde(rename = "remove")]
-    Remove {
-        #[serde(rename = "threadId")]
-        thread_id: crate::generated::terminal::TerminalMetadataStreamEventRemoveThreadId,
-        #[serde(rename = "terminalId")]
-        terminal_id: crate::generated::terminal::TerminalMetadataStreamEventRemoveTerminalId,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for TerminalMetadataStreamEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: TerminalMetadataStreamEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            TerminalMetadataStreamEventWire::Snapshot {
-                terminals,
-                manager_id,
-            } => Self::Snapshot {
-                terminals,
-                manager_id,
-            },
-            TerminalMetadataStreamEventWire::Upsert { terminal } => Self::Upsert { terminal },
-            TerminalMetadataStreamEventWire::Remove {
-                thread_id,
-                terminal_id,
-            } => Self::Remove {
-                thread_id,
-                terminal_id,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "snapshot" => {
+                let terminals = generated_object_field!(&mut object, "terminals", required)?;
+                let manager_id =
+                    generated_object_field!(&mut object, "managerId", nullable_optional)?;
+                Ok(Self::Snapshot {
+                    terminals,
+                    manager_id,
+                })
+            }
+            "upsert" => {
+                let terminal = generated_object_field!(&mut object, "terminal", required)?;
+                Ok(Self::Upsert { terminal })
+            }
+            "remove" => {
+                let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+                let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+                Ok(Self::Remove {
+                    thread_id,
+                    terminal_id,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

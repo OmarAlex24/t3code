@@ -384,71 +384,56 @@ pub enum ToolActivityIcon {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "_tag")]
-enum ToolActivityIconWire {
-    #[serde(rename = "website")]
-    Website {
-        #[serde(rename = "pageUrl")]
-        page_url: crate::generated::provider_runtime::ToolActivityIconWebsitePageUrl,
-        #[serde(default)]
-        #[serde(rename = "faviconUrl")]
-        favicon_url: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::provider_runtime::ToolActivityIconWebsiteFaviconUrl,
-        >,
-        #[serde(default)]
-        #[serde(rename = "faviconUrlDark")]
-        favicon_url_dark: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::provider_runtime::ToolActivityIconWebsiteFaviconUrlDark,
-        >,
-    },
-    #[serde(rename = "native-app")]
-    NativeApp {
-        #[serde(rename = "app")]
-        app: crate::generated::provider_runtime::ToolActivityNativeAppReference,
-    },
-    #[serde(rename = "themed-logo")]
-    ThemedLogo {
-        #[serde(rename = "logoUrl")]
-        logo_url: crate::generated::provider_runtime::ToolActivityIconThemedLogoLogoUrl,
-        #[serde(default)]
-        #[serde(rename = "logoUrlDark")]
-        logo_url_dark: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::provider_runtime::ToolActivityIconThemedLogoLogoUrlDark,
-        >,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for ToolActivityIcon {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ToolActivityIconWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ToolActivityIconWire::Website {
-                page_url,
-                favicon_url,
-                favicon_url_dark,
-            } => Self::Website {
-                page_url,
-                favicon_url,
-                favicon_url_dark,
-            },
-            ToolActivityIconWire::NativeApp { app } => Self::NativeApp { app },
-            ToolActivityIconWire::ThemedLogo {
-                logo_url,
-                logo_url_dark,
-            } => Self::ThemedLogo {
-                logo_url,
-                logo_url_dark,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("_tag") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `_tag`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `_tag`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "website" => {
+                let page_url = generated_object_field!(&mut object, "pageUrl", required)?;
+                let favicon_url =
+                    generated_object_field!(&mut object, "faviconUrl", nullable_optional)?;
+                let favicon_url_dark =
+                    generated_object_field!(&mut object, "faviconUrlDark", nullable_optional)?;
+                Ok(Self::Website {
+                    page_url,
+                    favicon_url,
+                    favicon_url_dark,
+                })
+            }
+            "native-app" => {
+                let app = generated_object_field!(&mut object, "app", required)?;
+                Ok(Self::NativeApp { app })
+            }
+            "themed-logo" => {
+                let logo_url = generated_object_field!(&mut object, "logoUrl", required)?;
+                let logo_url_dark =
+                    generated_object_field!(&mut object, "logoUrlDark", nullable_optional)?;
+                Ok(Self::ThemedLogo {
+                    logo_url,
+                    logo_url_dark,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `_tag` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -558,38 +543,39 @@ display_name: crate::generated::provider_runtime::ToolActivityNativeAppReference
 },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "_tag")]
-enum ToolActivityNativeAppReferenceWire {
-    #[serde(rename = "app-id")]
-AppId {
-#[serde(rename = "appId")]
-app_id: crate::generated::provider_runtime::ToolActivityNativeAppReferenceAppIdAppId,
-},
-#[serde(rename = "display-name")]
-DisplayName {
-#[serde(rename = "displayName")]
-display_name: crate::generated::provider_runtime::ToolActivityNativeAppReferenceDisplayNameDisplayName,
-},
-}
-
 impl<'de> serde::Deserialize<'de> for ToolActivityNativeAppReference {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: ToolActivityNativeAppReferenceWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            ToolActivityNativeAppReferenceWire::AppId { app_id } => Self::AppId { app_id },
-            ToolActivityNativeAppReferenceWire::DisplayName { display_name } => {
-                Self::DisplayName { display_name }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("_tag") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `_tag`",
+                ));
             }
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `_tag`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "app-id" => {
+                let app_id = generated_object_field!(&mut object, "appId", required)?;
+                Ok(Self::AppId { app_id })
+            }
+            "display-name" => {
+                let display_name = generated_object_field!(&mut object, "displayName", required)?;
+                Ok(Self::DisplayName { display_name })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `_tag` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -1041,17 +1027,16 @@ impl<'de> serde::Deserialize<'de> for TurnTokenUsage {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::provider_runtime::TurnTokenUsageTurnTokenUsageMember1,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TurnTokenUsageMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::provider_runtime::TurnTokenUsageTurnTokenUsageMember2,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::TurnTokenUsageMember2(value));
         }

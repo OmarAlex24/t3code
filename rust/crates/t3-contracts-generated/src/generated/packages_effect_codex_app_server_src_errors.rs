@@ -16,27 +16,26 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerRequestError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerRequestError>(raw.clone()) {
 return Ok(Self::CodexAppServerErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerSpawnError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::CodexAppServerErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerProcessExitedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerProcessExitedError>(raw.clone()) {
 return Ok(Self::CodexAppServerErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerProtocolParseError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerProtocolParseError>(raw.clone()) {
 return Ok(Self::CodexAppServerErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerTransportError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerTransportError>(raw.clone()) {
 return Ok(Self::CodexAppServerErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerInputStreamEndedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_errors::CodexAppServerInputStreamEndedError>(raw.clone()) {
 return Ok(Self::CodexAppServerErrorMember6(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

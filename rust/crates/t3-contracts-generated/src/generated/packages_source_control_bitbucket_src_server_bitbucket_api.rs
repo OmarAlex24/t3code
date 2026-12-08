@@ -23,47 +23,46 @@ impl<'de> serde::Deserialize<'de> for BitbucketApiError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketUntrustedUrlError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketUntrustedUrlError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRepositoryLocatorError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRepositoryLocatorError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRequestError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRequestError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketResponseError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketResponseError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketResponseBodyReadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketResponseBodyReadError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketResponseDecodeError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketResponseDecodeError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRepositoryVcsResolveError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRepositoryVcsResolveError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRepositoryRemotesListError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRepositoryRemotesListError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember8(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRepositoryRemoteNotFoundError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketRepositoryRemoteNotFoundError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember9(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketPullRequestBodyReadError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketPullRequestBodyReadError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember10(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketCheckoutError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_bitbucket_src_server_bitbucket_api::BitbucketCheckoutError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember11(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_core_src_server_source_control_rate_limit::SourceControlRateLimitPausedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_core_src_server_source_control_rate_limit::SourceControlRateLimitPausedError>(raw.clone()) {
 return Ok(Self::BitbucketApiErrorMember12(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::settings_secret_value::SettingsSecretUnresolvedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::BitbucketApiErrorMember13(value));
         }

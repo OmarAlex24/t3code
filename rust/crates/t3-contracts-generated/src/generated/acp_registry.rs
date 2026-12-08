@@ -1560,7 +1560,6 @@ pub struct AcpRegistryProbeResult {
     #[serde(rename = "modelOptionIds")]
     pub model_option_ids:
         Option<crate::generated::acp_registry::AcpRegistryProbeResultModelOptionIds>,
-    #[serde(default = "generated_default_acp_registry_probe_result_session_management")]
     #[serde(rename = "sessionManagement")]
     pub session_management: crate::generated::acp_registry::AcpRegistryProbeResultSessionManagement,
 }
@@ -1584,7 +1583,7 @@ impl<'de> serde::Deserialize<'de> for AcpRegistryProbeResult {
         let session_management = generated_object_field!(
             &mut object,
             "sessionManagement",
-            decoding_default,
+            decoding_default_or_null,
             "{\"canList\":false,\"canLoad\":false,\"canResume\":false,\"canLogout\":false,\"canDelete\":false,\"canConfigureProviders\":false}"
         )?;
         Ok(Self {

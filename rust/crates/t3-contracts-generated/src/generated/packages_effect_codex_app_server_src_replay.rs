@@ -27,66 +27,51 @@ error: t3_contracts::forward_compat::NullableOptional<serde_json::Value>,
 },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum CodexAppServerReplayEntryWire {
-    #[serde(rename = "expect_outbound")]
-ExpectOutbound {
-#[serde(default)]
-#[serde(rename = "label")]
-label: t3_contracts::forward_compat::NullableOptional<String>,
-#[serde(rename = "frame")]
-frame: serde_json::Value,
-},
-#[serde(rename = "emit_inbound")]
-EmitInbound {
-#[serde(default)]
-#[serde(rename = "label")]
-label: t3_contracts::forward_compat::NullableOptional<String>,
-#[serde(rename = "frame")]
-frame: serde_json::Value,
-#[serde(default)]
-#[serde(rename = "afterMs")]
-after_ms: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::JsNumber>,
-},
-#[serde(rename = "runtime_exit")]
-RuntimeExit {
-#[serde(rename = "status")]
-status: crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayEntryRuntimeExitStatus,
-#[serde(default)]
-#[serde(rename = "error")]
-error: t3_contracts::forward_compat::NullableOptional<serde_json::Value>,
-},
-}
-
 impl<'de> serde::Deserialize<'de> for CodexAppServerReplayEntry {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: CodexAppServerReplayEntryWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            CodexAppServerReplayEntryWire::ExpectOutbound { label, frame } => {
-                Self::ExpectOutbound { label, frame }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            CodexAppServerReplayEntryWire::EmitInbound {
-                label,
-                frame,
-                after_ms,
-            } => Self::EmitInbound {
-                label,
-                frame,
-                after_ms,
-            },
-            CodexAppServerReplayEntryWire::RuntimeExit { status, error } => {
-                Self::RuntimeExit { status, error }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
             }
-        })
+        };
+        match tag.as_str() {
+            "expect_outbound" => {
+                let label = generated_object_field!(&mut object, "label", nullable_optional)?;
+                let frame = generated_object_field!(&mut object, "frame", required)?;
+                Ok(Self::ExpectOutbound { label, frame })
+            }
+            "emit_inbound" => {
+                let label = generated_object_field!(&mut object, "label", nullable_optional)?;
+                let frame = generated_object_field!(&mut object, "frame", required)?;
+                let after_ms = generated_object_field!(&mut object, "afterMs", nullable_optional)?;
+                Ok(Self::EmitInbound {
+                    label,
+                    frame,
+                    after_ms,
+                })
+            }
+            "runtime_exit" => {
+                let status = generated_object_field!(&mut object, "status", required)?;
+                let error = generated_object_field!(&mut object, "error", nullable_optional)?;
+                Ok(Self::RuntimeExit { status, error })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -146,21 +131,20 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerReplayError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayJsonParseError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayJsonParseError>(raw.clone()) {
 return Ok(Self::CodexAppServerReplayErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayExhaustedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayExhaustedError>(raw.clone()) {
 return Ok(Self::CodexAppServerReplayErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayUnexpectedOutboundError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayUnexpectedOutboundError>(raw.clone()) {
 return Ok(Self::CodexAppServerReplayErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayFrameMismatchError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayFrameMismatchError>(raw.clone()) {
 return Ok(Self::CodexAppServerReplayErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayRuntimeExitError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_effect_codex_app_server_src_replay::CodexAppServerReplayRuntimeExitError>(raw.clone()) {
 return Ok(Self::CodexAppServerReplayErrorMember5(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

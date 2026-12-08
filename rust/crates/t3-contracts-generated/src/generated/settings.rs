@@ -146,13 +146,14 @@ impl<'de> serde::Deserialize<'de> for CloudSpeechCredentialsOpenai {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<t3_contracts::base::TrimmedString>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<t3_contracts::base::TrimmedString>(raw.clone())
+        {
             return Ok(Self::CloudSpeechCredentialsOpenaiMember1(value));
         }
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::secret_reference::SecretReference>(raw.get())
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::secret_reference::SecretReference,
+        >(raw.clone())
         {
             return Ok(Self::CloudSpeechCredentialsOpenaiMember2(value));
         }
@@ -164,13 +165,10 @@ impl<'de> serde::Deserialize<'de> for CloudSpeechCredentialsOpenai {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct CloudSpeechCredentials {
-    #[serde(default = "generated_default_cloud_speech_credentials_openai")]
     #[serde(rename = "openai")]
     pub openai: crate::generated::settings::CloudSpeechCredentialsOpenai,
-    #[serde(default = "generated_default_cloud_speech_credentials_xai")]
     #[serde(rename = "xai")]
     pub xai: crate::generated::settings::CloudSpeechCredentialsOpenai,
-    #[serde(default = "generated_default_cloud_speech_credentials_openrouter")]
     #[serde(rename = "openrouter")]
     pub openrouter: crate::generated::settings::CloudSpeechCredentialsOpenai,
 }
@@ -181,10 +179,11 @@ impl<'de> serde::Deserialize<'de> for CloudSpeechCredentials {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
-        let openai = generated_object_field!(&mut object, "openai", decoding_default, "\"\"")?;
-        let xai = generated_object_field!(&mut object, "xai", decoding_default, "\"\"")?;
+        let openai =
+            generated_object_field!(&mut object, "openai", decoding_default_or_null, "\"\"")?;
+        let xai = generated_object_field!(&mut object, "xai", decoding_default_or_null, "\"\"")?;
         let openrouter =
-            generated_object_field!(&mut object, "openrouter", decoding_default, "\"\"")?;
+            generated_object_field!(&mut object, "openrouter", decoding_default_or_null, "\"\"")?;
         Ok(Self {
             openai,
             xai,
@@ -985,38 +984,40 @@ pub enum SnoozePresetSetting {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum SnoozePresetSettingWire {
-    #[serde(rename = "after")]
-    After {
-        #[serde(rename = "minutes")]
-        minutes: crate::generated::settings::SnoozePresetSettingAfterMinutes,
-    },
-    #[serde(rename = "at")]
-    At {
-        #[serde(rename = "day")]
-        day: crate::generated::settings::SnoozePresetDay,
-        #[serde(rename = "time")]
-        time: crate::generated::settings::SnoozePresetSettingAtTime,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for SnoozePresetSetting {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: SnoozePresetSettingWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            SnoozePresetSettingWire::After { minutes } => Self::After { minutes },
-            SnoozePresetSettingWire::At { day, time } => Self::At { day, time },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "after" => {
+                let minutes = generated_object_field!(&mut object, "minutes", required)?;
+                Ok(Self::After { minutes })
+            }
+            "at" => {
+                let day = generated_object_field!(&mut object, "day", required)?;
+                let time = generated_object_field!(&mut object, "time", required)?;
+                Ok(Self::At { day, time })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -1122,7 +1123,6 @@ pub struct StorageCleanupReport {
     pub counts: crate::generated::settings::StorageCleanupReportCounts,
     #[serde(rename = "omittedCount")]
     pub omitted_count: t3_contracts::js::JsNumber,
-    #[serde(default = "generated_default_storage_cleanup_report_bytes_freed")]
     #[serde(rename = "bytesFreed")]
     pub bytes_freed: t3_contracts::js::JsNumber,
 }
@@ -1140,7 +1140,7 @@ impl<'de> serde::Deserialize<'de> for StorageCleanupReport {
         let counts = generated_object_field!(&mut object, "counts", required)?;
         let omitted_count = generated_object_field!(&mut object, "omittedCount", required)?;
         let bytes_freed =
-            generated_object_field!(&mut object, "bytesFreed", decoding_default, "0")?;
+            generated_object_field!(&mut object, "bytesFreed", decoding_default_or_null, "0")?;
         Ok(Self {
             trigger,
             started_at,
@@ -1190,7 +1190,6 @@ pub struct StorageCleanupReportEntry {
     #[serde(with = "t3_contracts::forward_compat::required_nullable")]
     #[serde(rename = "path")]
     pub path: Option<String>,
-    #[serde(default = "generated_default_storage_cleanup_report_entry_project_path")]
     #[serde(rename = "projectPath")]
     pub project_path: crate::generated::settings::StorageCleanupReportEntryProjectPath,
     #[serde(with = "t3_contracts::forward_compat::required_nullable")]
@@ -1199,10 +1198,8 @@ pub struct StorageCleanupReportEntry {
     #[serde(with = "t3_contracts::forward_compat::required_nullable")]
     #[serde(rename = "threadTitle")]
     pub thread_title: Option<String>,
-    #[serde(default = "generated_default_storage_cleanup_report_entry_bytes")]
     #[serde(rename = "bytes")]
     pub bytes: crate::generated::settings::StorageCleanupReportEntryBytes,
-    #[serde(default = "generated_default_storage_cleanup_report_entry_files")]
     #[serde(rename = "files")]
     pub files: crate::generated::settings::StorageCleanupReportEntryFiles,
 }
@@ -1309,30 +1306,22 @@ pub type StorageCleanupSettingsLogsAfterDays =
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct StorageCleanupSettings {
-    #[serde(default = "generated_default_storage_cleanup_settings_worktree_keep_when")]
     #[serde(rename = "worktreeKeepWhen")]
     pub worktree_keep_when: crate::generated::settings::StorageCleanupSettingsWorktreeKeepWhen,
-    #[serde(default = "generated_default_storage_cleanup_settings_worktree_after_days")]
     #[serde(rename = "worktreeAfterDays")]
     pub worktree_after_days: crate::generated::settings::StorageCleanupSettingsWorktreeAfterDays,
-    #[serde(default = "generated_default_storage_cleanup_settings_worktree_settled_after_days")]
     #[serde(rename = "worktreeSettledAfterDays")]
     pub worktree_settled_after_days:
         crate::generated::settings::StorageCleanupSettingsWorktreeSettledAfterDays,
-    #[serde(default = "generated_default_storage_cleanup_settings_worktree_on_merge")]
     #[serde(rename = "worktreeOnMerge")]
     pub worktree_on_merge: bool,
-    #[serde(default = "generated_default_storage_cleanup_settings_worktree_on_delete")]
     #[serde(rename = "worktreeOnDelete")]
     pub worktree_on_delete: bool,
-    #[serde(default = "generated_default_storage_cleanup_settings_worktree_unchanged")]
     #[serde(rename = "worktreeUnchanged")]
     pub worktree_unchanged: bool,
-    #[serde(default = "generated_default_storage_cleanup_settings_browser_artifacts_after_days")]
     #[serde(rename = "browserArtifactsAfterDays")]
     pub browser_artifacts_after_days:
         crate::generated::settings::StorageCleanupSettingsBrowserArtifactsAfterDays,
-    #[serde(default = "generated_default_storage_cleanup_settings_logs_after_days")]
     #[serde(rename = "logsAfterDays")]
     pub logs_after_days: crate::generated::settings::StorageCleanupSettingsLogsAfterDays,
 }
@@ -1346,7 +1335,7 @@ impl<'de> serde::Deserialize<'de> for StorageCleanupSettings {
         let worktree_keep_when = generated_object_field!(
             &mut object,
             "worktreeKeepWhen",
-            decoding_default,
+            decoding_default_or_null,
             "\"uncommitted-changes\""
         )?;
         let worktree_after_days =
@@ -1357,12 +1346,24 @@ impl<'de> serde::Deserialize<'de> for StorageCleanupSettings {
             decoding_default,
             "null"
         )?;
-        let worktree_on_merge =
-            generated_object_field!(&mut object, "worktreeOnMerge", decoding_default, "false")?;
-        let worktree_on_delete =
-            generated_object_field!(&mut object, "worktreeOnDelete", decoding_default, "false")?;
-        let worktree_unchanged =
-            generated_object_field!(&mut object, "worktreeUnchanged", decoding_default, "false")?;
+        let worktree_on_merge = generated_object_field!(
+            &mut object,
+            "worktreeOnMerge",
+            decoding_default_or_null,
+            "false"
+        )?;
+        let worktree_on_delete = generated_object_field!(
+            &mut object,
+            "worktreeOnDelete",
+            decoding_default_or_null,
+            "false"
+        )?;
+        let worktree_unchanged = generated_object_field!(
+            &mut object,
+            "worktreeUnchanged",
+            decoding_default_or_null,
+            "false"
+        )?;
         let browser_artifacts_after_days = generated_object_field!(
             &mut object,
             "browserArtifactsAfterDays",
@@ -1527,13 +1528,14 @@ impl<'de> serde::Deserialize<'de> for UsageLimitSourceConfigManagementKey {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<t3_contracts::base::TrimmedString>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<t3_contracts::base::TrimmedString>(raw.clone())
+        {
             return Ok(Self::UsageLimitSourceConfigManagementKeyMember1(value));
         }
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::secret_reference::SecretReference>(raw.get())
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::secret_reference::SecretReference,
+        >(raw.clone())
         {
             return Ok(Self::UsageLimitSourceConfigManagementKeyMember2(value));
         }
@@ -1556,10 +1558,8 @@ pub struct UsageLimitSourceConfig {
         t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
     #[serde(rename = "url")]
     pub url: t3_contracts::base::TrimmedNonEmptyString,
-    #[serde(default = "generated_default_usage_limit_source_config_management_key")]
     #[serde(rename = "managementKey")]
     pub management_key: crate::generated::settings::UsageLimitSourceConfigManagementKey,
-    #[serde(default = "generated_default_usage_limit_source_config_enabled")]
     #[serde(rename = "enabled")]
     pub enabled: bool,
 }
@@ -1573,9 +1573,14 @@ impl<'de> serde::Deserialize<'de> for UsageLimitSourceConfig {
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let label = generated_object_field!(&mut object, "label", nullable_optional)?;
         let url = generated_object_field!(&mut object, "url", required)?;
-        let management_key =
-            generated_object_field!(&mut object, "managementKey", decoding_default, "\"\"")?;
-        let enabled = generated_object_field!(&mut object, "enabled", decoding_default, "true")?;
+        let management_key = generated_object_field!(
+            &mut object,
+            "managementKey",
+            decoding_default_or_null,
+            "\"\""
+        )?;
+        let enabled =
+            generated_object_field!(&mut object, "enabled", decoding_default_or_null, "true")?;
         Ok(Self {
             kind,
             label,
@@ -1689,37 +1694,37 @@ pub enum VoiceMicrophoneEntry {
     Device { device_id: String, label: String },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum VoiceMicrophoneEntryWire {
-    #[serde(rename = "default")]
-    Default {},
-    #[serde(rename = "device")]
-    Device {
-        #[serde(rename = "deviceId")]
-        device_id: String,
-        #[serde(rename = "label")]
-        label: String,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for VoiceMicrophoneEntry {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: VoiceMicrophoneEntryWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            VoiceMicrophoneEntryWire::Default {} => Self::Default {},
-            VoiceMicrophoneEntryWire::Device { device_id, label } => {
-                Self::Device { device_id, label }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
             }
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "default" => Ok(Self::Default {}),
+            "device" => {
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let label = generated_object_field!(&mut object, "label", required)?;
+                Ok(Self::Device { device_id, label })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -1865,17 +1870,16 @@ impl<'de> serde::Deserialize<'de> for WorktreeCleanupValue {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::settings::WorktreeCleanupValueWorktreeCleanupValueMember1,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::WorktreeCleanupValueMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::settings::WorktreeCleanupValueWorktreeCleanupValueMember2,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::WorktreeCleanupValueMember2(value));
         }
@@ -1902,14 +1906,12 @@ pub type WorktreeCleanupRulesWorktreeSettledAfterDays =
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct WorktreeCleanupRules {
-    #[serde(default = "generated_default_worktree_cleanup_rules_worktree_keep_when")]
     #[serde(rename = "worktreeKeepWhen")]
     pub worktree_keep_when: crate::generated::settings::WorktreeCleanupRulesWorktreeKeepWhen,
     #[serde(with = "t3_contracts::forward_compat::required_nullable")]
     #[serde(rename = "worktreeAfterDays")]
     pub worktree_after_days:
         Option<crate::generated::settings::StorageCleanupSettingsWorktreeAfterDaysValue>,
-    #[serde(default = "generated_default_worktree_cleanup_rules_worktree_settled_after_days")]
     #[serde(rename = "worktreeSettledAfterDays")]
     pub worktree_settled_after_days:
         crate::generated::settings::WorktreeCleanupRulesWorktreeSettledAfterDays,
@@ -1930,7 +1932,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeCleanupRules {
         let worktree_keep_when = generated_object_field!(
             &mut object,
             "worktreeKeepWhen",
-            decoding_default,
+            decoding_default_or_null,
             "\"uncommitted-changes\""
         )?;
         let worktree_after_days =

@@ -457,63 +457,62 @@ impl<'de> serde::Deserialize<'de> for IssueToolError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::orchestrator_mcp::OrchestratorMcpFailure,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::preview_automation::McpCapabilityUnavailableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember2(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::issue::IssueUnavailableError>(raw.get())
+            serde_json::from_value::<crate::generated::issue::IssueUnavailableError>(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember3(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::issue::IssueOperationError>(raw.get())
+            serde_json::from_value::<crate::generated::issue::IssueOperationError>(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_mcp_toolkits_issues_tools::IssueTargetIncompleteError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_mcp_toolkits_issues_tools::IssueProjectRequiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_mcp_toolkits_issues_tools::IssueThreadRequiredError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember7(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_mcp_toolkits_issues_tools::IssueThreadNotFoundError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember8(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_mcp_toolkits_issues_tools::IssueProjectNotFoundError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember9(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_mcp_toolkits_issues_tools::IssueLinkFailedError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::IssueToolErrorMember10(value));
         }

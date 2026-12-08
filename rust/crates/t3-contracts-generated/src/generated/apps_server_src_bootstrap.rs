@@ -122,29 +122,28 @@ impl<'de> serde::Deserialize<'de> for BootstrapError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_bootstrap::BootstrapFdStatError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::BootstrapErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_bootstrap::BootstrapInputStreamOpenError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::BootstrapErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_bootstrap::BootstrapEnvelopeReadError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::BootstrapErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_bootstrap::BootstrapEnvelopeDecodeError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::BootstrapErrorMember4(value));
         }

@@ -13,15 +13,14 @@ impl<'de> serde::Deserialize<'de> for WorkspaceEntriesBrowseError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_entries::WorkspaceEntriesWindowsPathUnsupportedError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_entries::WorkspaceEntriesWindowsPathUnsupportedError>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesBrowseErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_entries::WorkspaceEntriesCurrentProjectRequiredError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_entries::WorkspaceEntriesCurrentProjectRequiredError>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesBrowseErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_entries::WorkspaceEntriesReadDirectoryError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_entries::WorkspaceEntriesReadDirectoryError>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesBrowseErrorMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -97,30 +96,29 @@ impl<'de> serde::Deserialize<'de> for WorkspaceEntriesError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_entries::WorkspaceEntriesReadDirectoryError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_entries::WorkspaceEntriesReadDirectoryError>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootNotExistsError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootNotExistsError>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootCreateFailedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootCreateFailedError>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootStatFailedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootStatFailedError>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootNotDirectoryError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_paths::WorkspaceRootNotDirectoryError>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_search_index::WorkspaceSearchIndexCreateFailed>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_search_index::WorkspaceSearchIndexCreateFailed>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_search_index::WorkspaceSearchIndexScanTimedOut>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_search_index::WorkspaceSearchIndexScanTimedOut>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_workspace_workspace_search_index::WorkspaceSearchIndexSearchFailed>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_workspace_workspace_search_index::WorkspaceSearchIndexSearchFailed>(raw.clone()) {
 return Ok(Self::WorkspaceEntriesErrorMember8(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

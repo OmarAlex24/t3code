@@ -25,7 +25,6 @@ pub struct HostAccountChoice {
 #[serde(default, with = "t3_contracts::forward_compat::optional_key", skip_serializing_if = "Option::is_none")]
 #[serde(rename = "account")]
 pub account: Option<crate::generated::packages_source_control_core_src_shared_definition::HostAccountChoiceAccount>,
-#[serde(default = "generated_default_host_account_choice_enabled")]
 #[serde(rename = "enabled")]
 pub enabled: bool,
 }
@@ -37,7 +36,8 @@ impl<'de> serde::Deserialize<'de> for HostAccountChoice {
     {
         let mut object = generated_object_guard!(deserializer)?;
         let account = generated_object_field!(&mut object, "account", optional_key)?;
-        let enabled = generated_object_field!(&mut object, "enabled", decoding_default, "true")?;
+        let enabled =
+            generated_object_field!(&mut object, "enabled", decoding_default_or_null, "true")?;
         Ok(Self { account, enabled })
     }
 }

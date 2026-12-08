@@ -341,30 +341,29 @@ impl<'de> serde::Deserialize<'de> for CloudCliTokenManagerError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliCredentialRemovalError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliCredentialRemovalError>(raw.clone()) {
 return Ok(Self::CloudCliTokenManagerErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliCredentialRefreshError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliCredentialRefreshError>(raw.clone()) {
 return Ok(Self::CloudCliTokenManagerErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliCredentialReadError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::CloudCliTokenManagerErrorMember3(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliAuthorizationError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::CloudCliTokenManagerErrorMember4(value));
         }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliAuthorizationTimeoutError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliAuthorizationTimeoutError>(raw.clone()) {
 return Ok(Self::CloudCliTokenManagerErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliAuthorizationDeniedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_cloud_cli_token_manager::CloudCliAuthorizationDeniedError>(raw.clone()) {
 return Ok(Self::CloudCliTokenManagerErrorMember6(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

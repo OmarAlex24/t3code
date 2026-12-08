@@ -216,52 +216,49 @@ pub enum KeybindingWhenNode {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum KeybindingWhenNodeWire {
-    #[serde(rename = "identifier")]
-    Identifier {
-        #[serde(rename = "name")]
-        name: crate::generated::keybindings::KeybindingWhenNodeIdentifierName,
-    },
-    #[serde(rename = "not")]
-    Not {
-        #[serde(rename = "node")]
-        node: Box<crate::generated::keybindings::KeybindingWhenNode>,
-    },
-    #[serde(rename = "and")]
-    And {
-        #[serde(rename = "left")]
-        left: Box<crate::generated::keybindings::KeybindingWhenNode>,
-        #[serde(rename = "right")]
-        right: Box<crate::generated::keybindings::KeybindingWhenNode>,
-    },
-    #[serde(rename = "or")]
-    Or {
-        #[serde(rename = "left")]
-        left: Box<crate::generated::keybindings::KeybindingWhenNode>,
-        #[serde(rename = "right")]
-        right: Box<crate::generated::keybindings::KeybindingWhenNode>,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for KeybindingWhenNode {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: KeybindingWhenNodeWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            KeybindingWhenNodeWire::Identifier { name } => Self::Identifier { name },
-            KeybindingWhenNodeWire::Not { node } => Self::Not { node },
-            KeybindingWhenNodeWire::And { left, right } => Self::And { left, right },
-            KeybindingWhenNodeWire::Or { left, right } => Self::Or { left, right },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "identifier" => {
+                let name = generated_object_field!(&mut object, "name", required)?;
+                Ok(Self::Identifier { name })
+            }
+            "not" => {
+                let node = generated_object_field!(&mut object, "node", required)?;
+                Ok(Self::Not { node })
+            }
+            "and" => {
+                let left = generated_object_field!(&mut object, "left", required)?;
+                let right = generated_object_field!(&mut object, "right", required)?;
+                Ok(Self::And { left, right })
+            }
+            "or" => {
+                let left = generated_object_field!(&mut object, "left", required)?;
+                let right = generated_object_field!(&mut object, "right", required)?;
+                Ok(Self::Or { left, right })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

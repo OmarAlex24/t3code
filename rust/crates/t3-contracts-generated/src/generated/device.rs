@@ -86,14 +86,13 @@ impl<'de> serde::Deserialize<'de> for DeviceActionInputSendPushPayload {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<String>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<String>(raw.clone()) {
             return Ok(Self::DeviceActionInputSendPushPayloadMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             t3_contracts::forward_compat::JsRecord<serde_json::Value>,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DeviceActionInputSendPushPayloadMember2(value));
         }
@@ -194,308 +193,171 @@ pub enum DeviceActionInput {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum DeviceActionInputWire {
-    #[serde(rename = "setAppearance")]
-    SetAppearance {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "value")]
-        value: crate::generated::device::DeviceAppearance,
-    },
-    #[serde(rename = "setTextSize")]
-    SetTextSize {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "value")]
-        value: crate::generated::device::DeviceTextSize,
-    },
-    #[serde(rename = "setToggle")]
-    SetToggle {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "setting")]
-        setting: crate::generated::device::DeviceActionInputSetToggleSetting,
-        #[serde(rename = "value")]
-        value: bool,
-    },
-    #[serde(rename = "setLiquidGlass")]
-    SetLiquidGlass {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "value")]
-        value: crate::generated::device::DeviceActionInputSetLiquidGlassValue,
-    },
-    #[serde(rename = "setColorFilter")]
-    SetColorFilter {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "value")]
-        value: crate::generated::device::DeviceColorFilter,
-    },
-    #[serde(rename = "setOrientation")]
-    SetOrientation {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "value")]
-        value: crate::generated::device::DeviceOrientation,
-    },
-    #[serde(rename = "setLocation")]
-    SetLocation {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "latitude")]
-        latitude: crate::generated::device::DeviceActionInputSetLocationLatitude,
-        #[serde(rename = "longitude")]
-        longitude: crate::generated::device::DeviceActionInputSetLocationLongitude,
-    },
-    #[serde(rename = "clearLocation")]
-    ClearLocation {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-    },
-    #[serde(rename = "setPermission")]
-    SetPermission {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "appId")]
-        app_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "permission")]
-        permission: crate::generated::device::DevicePermission,
-        #[serde(rename = "decision")]
-        decision: crate::generated::device::DeviceActionInputSetPermissionDecision,
-    },
-    #[serde(rename = "openUrl")]
-    OpenUrl {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "url")]
-        url: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "launchApp")]
-    LaunchApp {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "appId")]
-        app_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "terminateApp")]
-    TerminateApp {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "appId")]
-        app_id: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "shake")]
-    Shake {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-    },
-    #[serde(rename = "sendPush")]
-    SendPush {
-        #[serde(default)]
-        #[serde(rename = "hostId")]
-        host_id:
-            t3_contracts::forward_compat::NullableOptional<crate::generated::device::DeviceHostId>,
-        #[serde(rename = "deviceId")]
-        device_id: crate::generated::device::DeviceId,
-        #[serde(rename = "appId")]
-        app_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "payload")]
-        payload: crate::generated::device::DeviceActionInputSendPushPayload,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for DeviceActionInput {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: DeviceActionInputWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            DeviceActionInputWire::SetAppearance {
-                host_id,
-                device_id,
-                value,
-            } => Self::SetAppearance {
-                host_id,
-                device_id,
-                value,
-            },
-            DeviceActionInputWire::SetTextSize {
-                host_id,
-                device_id,
-                value,
-            } => Self::SetTextSize {
-                host_id,
-                device_id,
-                value,
-            },
-            DeviceActionInputWire::SetToggle {
-                host_id,
-                device_id,
-                setting,
-                value,
-            } => Self::SetToggle {
-                host_id,
-                device_id,
-                setting,
-                value,
-            },
-            DeviceActionInputWire::SetLiquidGlass {
-                host_id,
-                device_id,
-                value,
-            } => Self::SetLiquidGlass {
-                host_id,
-                device_id,
-                value,
-            },
-            DeviceActionInputWire::SetColorFilter {
-                host_id,
-                device_id,
-                value,
-            } => Self::SetColorFilter {
-                host_id,
-                device_id,
-                value,
-            },
-            DeviceActionInputWire::SetOrientation {
-                host_id,
-                device_id,
-                value,
-            } => Self::SetOrientation {
-                host_id,
-                device_id,
-                value,
-            },
-            DeviceActionInputWire::SetLocation {
-                host_id,
-                device_id,
-                latitude,
-                longitude,
-            } => Self::SetLocation {
-                host_id,
-                device_id,
-                latitude,
-                longitude,
-            },
-            DeviceActionInputWire::ClearLocation { host_id, device_id } => {
-                Self::ClearLocation { host_id, device_id }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            DeviceActionInputWire::SetPermission {
-                host_id,
-                device_id,
-                app_id,
-                permission,
-                decision,
-            } => Self::SetPermission {
-                host_id,
-                device_id,
-                app_id,
-                permission,
-                decision,
-            },
-            DeviceActionInputWire::OpenUrl {
-                host_id,
-                device_id,
-                url,
-            } => Self::OpenUrl {
-                host_id,
-                device_id,
-                url,
-            },
-            DeviceActionInputWire::LaunchApp {
-                host_id,
-                device_id,
-                app_id,
-            } => Self::LaunchApp {
-                host_id,
-                device_id,
-                app_id,
-            },
-            DeviceActionInputWire::TerminateApp {
-                host_id,
-                device_id,
-                app_id,
-            } => Self::TerminateApp {
-                host_id,
-                device_id,
-                app_id,
-            },
-            DeviceActionInputWire::Shake { host_id, device_id } => {
-                Self::Shake { host_id, device_id }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
             }
-            DeviceActionInputWire::SendPush {
-                host_id,
-                device_id,
-                app_id,
-                payload,
-            } => Self::SendPush {
-                host_id,
-                device_id,
-                app_id,
-                payload,
-            },
-        })
+        };
+        match tag.as_str() {
+            "setAppearance" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let value = generated_object_field!(&mut object, "value", required)?;
+                Ok(Self::SetAppearance {
+                    host_id,
+                    device_id,
+                    value,
+                })
+            }
+            "setTextSize" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let value = generated_object_field!(&mut object, "value", required)?;
+                Ok(Self::SetTextSize {
+                    host_id,
+                    device_id,
+                    value,
+                })
+            }
+            "setToggle" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let setting = generated_object_field!(&mut object, "setting", required)?;
+                let value = generated_object_field!(&mut object, "value", required)?;
+                Ok(Self::SetToggle {
+                    host_id,
+                    device_id,
+                    setting,
+                    value,
+                })
+            }
+            "setLiquidGlass" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let value = generated_object_field!(&mut object, "value", required)?;
+                Ok(Self::SetLiquidGlass {
+                    host_id,
+                    device_id,
+                    value,
+                })
+            }
+            "setColorFilter" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let value = generated_object_field!(&mut object, "value", required)?;
+                Ok(Self::SetColorFilter {
+                    host_id,
+                    device_id,
+                    value,
+                })
+            }
+            "setOrientation" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let value = generated_object_field!(&mut object, "value", required)?;
+                Ok(Self::SetOrientation {
+                    host_id,
+                    device_id,
+                    value,
+                })
+            }
+            "setLocation" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let latitude = generated_object_field!(&mut object, "latitude", required)?;
+                let longitude = generated_object_field!(&mut object, "longitude", required)?;
+                Ok(Self::SetLocation {
+                    host_id,
+                    device_id,
+                    latitude,
+                    longitude,
+                })
+            }
+            "clearLocation" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                Ok(Self::ClearLocation { host_id, device_id })
+            }
+            "setPermission" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let app_id = generated_object_field!(&mut object, "appId", required)?;
+                let permission = generated_object_field!(&mut object, "permission", required)?;
+                let decision = generated_object_field!(&mut object, "decision", required)?;
+                Ok(Self::SetPermission {
+                    host_id,
+                    device_id,
+                    app_id,
+                    permission,
+                    decision,
+                })
+            }
+            "openUrl" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let url = generated_object_field!(&mut object, "url", required)?;
+                Ok(Self::OpenUrl {
+                    host_id,
+                    device_id,
+                    url,
+                })
+            }
+            "launchApp" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let app_id = generated_object_field!(&mut object, "appId", required)?;
+                Ok(Self::LaunchApp {
+                    host_id,
+                    device_id,
+                    app_id,
+                })
+            }
+            "terminateApp" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let app_id = generated_object_field!(&mut object, "appId", required)?;
+                Ok(Self::TerminateApp {
+                    host_id,
+                    device_id,
+                    app_id,
+                })
+            }
+            "shake" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                Ok(Self::Shake { host_id, device_id })
+            }
+            "sendPush" => {
+                let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
+                let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+                let app_id = generated_object_field!(&mut object, "appId", required)?;
+                let payload = generated_object_field!(&mut object, "payload", required)?;
+                Ok(Self::SendPush {
+                    host_id,
+                    device_id,
+                    app_id,
+                    payload,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -1177,37 +1039,37 @@ impl<'de> serde::Deserialize<'de> for DeviceError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::device::DeviceHostUnavailableError>(raw.get())
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::device::DeviceHostUnavailableError,
+        >(raw.clone())
         {
             return Ok(Self::DeviceErrorMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::device::DevicePlatformUnavailableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DeviceErrorMember2(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::device::DeviceNotFoundError>(raw.get())
+            serde_json::from_value::<crate::generated::device::DeviceNotFoundError>(raw.clone())
         {
             return Ok(Self::DeviceErrorMember3(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::device::DeviceBootError>(raw.get())
+            serde_json::from_value::<crate::generated::device::DeviceBootError>(raw.clone())
         {
             return Ok(Self::DeviceErrorMember4(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::device::DeviceOperationError>(raw.get())
+            serde_json::from_value::<crate::generated::device::DeviceOperationError>(raw.clone())
         {
             return Ok(Self::DeviceErrorMember5(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::device::DeviceActionUnavailableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DeviceErrorMember6(value));
         }
@@ -1545,23 +1407,22 @@ impl<'de> serde::Deserialize<'de> for DeviceHostSummary {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::device::DeviceHostSummaryDeviceHostSummaryMember1,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DeviceHostSummaryMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::device::DeviceHostSummaryDeviceHostSummaryMember2,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DeviceHostSummaryMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::device::DeviceHostSummaryDeviceHostSummaryMember3,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DeviceHostSummaryMember3(value));
         }
@@ -2521,42 +2382,43 @@ impl<'de> serde::Deserialize<'de> for DeviceToolError {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::device::DeviceToolUnavailableError>(raw.get())
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::device::DeviceToolUnavailableError,
+        >(raw.clone())
         {
             return Ok(Self::DeviceToolErrorMember1(value));
         }
-        if let Ok(value) =
-            serde_json::from_str::<crate::generated::device::DeviceHostUnavailableError>(raw.get())
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::device::DeviceHostUnavailableError,
+        >(raw.clone())
         {
             return Ok(Self::DeviceToolErrorMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::device::DevicePlatformUnavailableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DeviceToolErrorMember3(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::device::DeviceNotFoundError>(raw.get())
+            serde_json::from_value::<crate::generated::device::DeviceNotFoundError>(raw.clone())
         {
             return Ok(Self::DeviceToolErrorMember4(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::device::DeviceBootError>(raw.get())
+            serde_json::from_value::<crate::generated::device::DeviceBootError>(raw.clone())
         {
             return Ok(Self::DeviceToolErrorMember5(value));
         }
         if let Ok(value) =
-            serde_json::from_str::<crate::generated::device::DeviceOperationError>(raw.get())
+            serde_json::from_value::<crate::generated::device::DeviceOperationError>(raw.clone())
         {
             return Ok(Self::DeviceToolErrorMember6(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::device::DeviceActionUnavailableError,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::DeviceToolErrorMember7(value));
         }

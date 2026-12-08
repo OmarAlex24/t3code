@@ -73,212 +73,130 @@ pub enum GitActionProgressEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum GitActionProgressEventWire {
-    #[serde(rename = "action_started")]
-    ActionStarted {
-        #[serde(rename = "actionId")]
-        action_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "cwd")]
-        cwd: t3_contracts::base::NonBlankString,
-        #[serde(rename = "action")]
-        action: crate::generated::git::GitStackedAction,
-        #[serde(rename = "phases")]
-        phases: Vec<crate::generated::git::GitActionProgressPhase>,
-    },
-    #[serde(rename = "phase_started")]
-    PhaseStarted {
-        #[serde(rename = "actionId")]
-        action_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "cwd")]
-        cwd: t3_contracts::base::NonBlankString,
-        #[serde(rename = "action")]
-        action: crate::generated::git::GitStackedAction,
-        #[serde(rename = "phase")]
-        phase: crate::generated::git::GitActionProgressPhase,
-        #[serde(rename = "label")]
-        label: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "hook_started")]
-    HookStarted {
-        #[serde(rename = "actionId")]
-        action_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "cwd")]
-        cwd: t3_contracts::base::NonBlankString,
-        #[serde(rename = "action")]
-        action: crate::generated::git::GitStackedAction,
-        #[serde(rename = "hookName")]
-        hook_name: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "hook_output")]
-    HookOutput {
-        #[serde(rename = "actionId")]
-        action_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "cwd")]
-        cwd: t3_contracts::base::NonBlankString,
-        #[serde(rename = "action")]
-        action: crate::generated::git::GitStackedAction,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "hookName")]
-        hook_name: Option<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "stream")]
-        stream: crate::generated::git::GitActionProgressStream,
-        #[serde(rename = "text")]
-        text: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "hook_finished")]
-    HookFinished {
-        #[serde(rename = "actionId")]
-        action_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "cwd")]
-        cwd: t3_contracts::base::NonBlankString,
-        #[serde(rename = "action")]
-        action: crate::generated::git::GitStackedAction,
-        #[serde(rename = "hookName")]
-        hook_name: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "exitCode")]
-        exit_code: Option<crate::generated::git::GitActionProgressEventHookFinishedExitCode>,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "durationMs")]
-        duration_ms: Option<t3_contracts::base::NonNegativeInt>,
-    },
-    #[serde(rename = "action_finished")]
-    ActionFinished {
-        #[serde(rename = "actionId")]
-        action_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "cwd")]
-        cwd: t3_contracts::base::NonBlankString,
-        #[serde(rename = "action")]
-        action: crate::generated::git::GitStackedAction,
-        #[serde(rename = "result")]
-        result: crate::generated::git::GitRunStackedActionResult,
-    },
-    #[serde(rename = "action_failed")]
-    ActionFailed {
-        #[serde(rename = "actionId")]
-        action_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "cwd")]
-        cwd: t3_contracts::base::NonBlankString,
-        #[serde(rename = "action")]
-        action: crate::generated::git::GitStackedAction,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "phase")]
-        phase: Option<crate::generated::git::GitActionProgressPhase>,
-        #[serde(rename = "message")]
-        message: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(default)]
-        #[serde(rename = "createdBranch")]
-        created_branch:
-            t3_contracts::forward_compat::NullableOptional<t3_contracts::base::GitRefName>,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for GitActionProgressEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: GitActionProgressEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            GitActionProgressEventWire::ActionStarted {
-                action_id,
-                cwd,
-                action,
-                phases,
-            } => Self::ActionStarted {
-                action_id,
-                cwd,
-                action,
-                phases,
-            },
-            GitActionProgressEventWire::PhaseStarted {
-                action_id,
-                cwd,
-                action,
-                phase,
-                label,
-            } => Self::PhaseStarted {
-                action_id,
-                cwd,
-                action,
-                phase,
-                label,
-            },
-            GitActionProgressEventWire::HookStarted {
-                action_id,
-                cwd,
-                action,
-                hook_name,
-            } => Self::HookStarted {
-                action_id,
-                cwd,
-                action,
-                hook_name,
-            },
-            GitActionProgressEventWire::HookOutput {
-                action_id,
-                cwd,
-                action,
-                hook_name,
-                stream,
-                text,
-            } => Self::HookOutput {
-                action_id,
-                cwd,
-                action,
-                hook_name,
-                stream,
-                text,
-            },
-            GitActionProgressEventWire::HookFinished {
-                action_id,
-                cwd,
-                action,
-                hook_name,
-                exit_code,
-                duration_ms,
-            } => Self::HookFinished {
-                action_id,
-                cwd,
-                action,
-                hook_name,
-                exit_code,
-                duration_ms,
-            },
-            GitActionProgressEventWire::ActionFinished {
-                action_id,
-                cwd,
-                action,
-                result,
-            } => Self::ActionFinished {
-                action_id,
-                cwd,
-                action,
-                result,
-            },
-            GitActionProgressEventWire::ActionFailed {
-                action_id,
-                cwd,
-                action,
-                phase,
-                message,
-                created_branch,
-            } => Self::ActionFailed {
-                action_id,
-                cwd,
-                action,
-                phase,
-                message,
-                created_branch,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "action_started" => {
+                let action_id = generated_object_field!(&mut object, "actionId", required)?;
+                let cwd = generated_object_field!(&mut object, "cwd", required)?;
+                let action = generated_object_field!(&mut object, "action", required)?;
+                let phases = generated_object_field!(&mut object, "phases", required)?;
+                Ok(Self::ActionStarted {
+                    action_id,
+                    cwd,
+                    action,
+                    phases,
+                })
+            }
+            "phase_started" => {
+                let action_id = generated_object_field!(&mut object, "actionId", required)?;
+                let cwd = generated_object_field!(&mut object, "cwd", required)?;
+                let action = generated_object_field!(&mut object, "action", required)?;
+                let phase = generated_object_field!(&mut object, "phase", required)?;
+                let label = generated_object_field!(&mut object, "label", required)?;
+                Ok(Self::PhaseStarted {
+                    action_id,
+                    cwd,
+                    action,
+                    phase,
+                    label,
+                })
+            }
+            "hook_started" => {
+                let action_id = generated_object_field!(&mut object, "actionId", required)?;
+                let cwd = generated_object_field!(&mut object, "cwd", required)?;
+                let action = generated_object_field!(&mut object, "action", required)?;
+                let hook_name = generated_object_field!(&mut object, "hookName", required)?;
+                Ok(Self::HookStarted {
+                    action_id,
+                    cwd,
+                    action,
+                    hook_name,
+                })
+            }
+            "hook_output" => {
+                let action_id = generated_object_field!(&mut object, "actionId", required)?;
+                let cwd = generated_object_field!(&mut object, "cwd", required)?;
+                let action = generated_object_field!(&mut object, "action", required)?;
+                let hook_name = generated_object_field!(&mut object, "hookName", required)?;
+                let stream = generated_object_field!(&mut object, "stream", required)?;
+                let text = generated_object_field!(&mut object, "text", required)?;
+                Ok(Self::HookOutput {
+                    action_id,
+                    cwd,
+                    action,
+                    hook_name,
+                    stream,
+                    text,
+                })
+            }
+            "hook_finished" => {
+                let action_id = generated_object_field!(&mut object, "actionId", required)?;
+                let cwd = generated_object_field!(&mut object, "cwd", required)?;
+                let action = generated_object_field!(&mut object, "action", required)?;
+                let hook_name = generated_object_field!(&mut object, "hookName", required)?;
+                let exit_code = generated_object_field!(&mut object, "exitCode", required)?;
+                let duration_ms = generated_object_field!(&mut object, "durationMs", required)?;
+                Ok(Self::HookFinished {
+                    action_id,
+                    cwd,
+                    action,
+                    hook_name,
+                    exit_code,
+                    duration_ms,
+                })
+            }
+            "action_finished" => {
+                let action_id = generated_object_field!(&mut object, "actionId", required)?;
+                let cwd = generated_object_field!(&mut object, "cwd", required)?;
+                let action = generated_object_field!(&mut object, "action", required)?;
+                let result = generated_object_field!(&mut object, "result", required)?;
+                Ok(Self::ActionFinished {
+                    action_id,
+                    cwd,
+                    action,
+                    result,
+                })
+            }
+            "action_failed" => {
+                let action_id = generated_object_field!(&mut object, "actionId", required)?;
+                let cwd = generated_object_field!(&mut object, "cwd", required)?;
+                let action = generated_object_field!(&mut object, "action", required)?;
+                let phase = generated_object_field!(&mut object, "phase", required)?;
+                let message = generated_object_field!(&mut object, "message", required)?;
+                let created_branch =
+                    generated_object_field!(&mut object, "createdBranch", nullable_optional)?;
+                Ok(Self::ActionFailed {
+                    action_id,
+                    cwd,
+                    action,
+                    phase,
+                    message,
+                    created_branch,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -633,9 +551,6 @@ pub struct GitPreparePullRequestThreadResult {
     #[serde(with = "t3_contracts::forward_compat::required_nullable")]
     #[serde(rename = "worktreePath")]
     pub worktree_path: Option<t3_contracts::base::NonBlankString>,
-    #[serde(
-        default = "generated_default_git_prepare_pull_request_thread_result_is_on_pull_request_head"
-    )]
     #[serde(rename = "isOnPullRequestHead")]
     pub is_on_pull_request_head: bool,
 }
@@ -1139,47 +1054,42 @@ pub enum GitRunStackedActionResultToastCta {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind")]
-enum GitRunStackedActionResultToastCtaWire {
-    #[serde(rename = "none")]
-    None {},
-    #[serde(rename = "open_pr")]
-    OpenPr {
-        #[serde(rename = "label")]
-        label: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "url")]
-        url: String,
-    },
-    #[serde(rename = "run_action")]
-    RunAction {
-        #[serde(rename = "label")]
-        label: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "action")]
-        action: crate::generated::git::GitRunStackedActionToastRunAction,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for GitRunStackedActionResultToastCta {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: GitRunStackedActionResultToastCtaWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            GitRunStackedActionResultToastCtaWire::None {} => Self::None {},
-            GitRunStackedActionResultToastCtaWire::OpenPr { label, url } => {
-                Self::OpenPr { label, url }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("kind") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `kind`",
+                ));
             }
-            GitRunStackedActionResultToastCtaWire::RunAction { label, action } => {
-                Self::RunAction { label, action }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `kind`",
+                ));
             }
-        })
+        };
+        match tag.as_str() {
+            "none" => Ok(Self::None {}),
+            "open_pr" => {
+                let label = generated_object_field!(&mut object, "label", required)?;
+                let url = generated_object_field!(&mut object, "url", required)?;
+                Ok(Self::OpenPr { label, url })
+            }
+            "run_action" => {
+                let label = generated_object_field!(&mut object, "label", required)?;
+                let action = generated_object_field!(&mut object, "action", required)?;
+                Ok(Self::RunAction { label, action })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `kind` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -2395,48 +2305,44 @@ pub enum VcsStatusStreamEvent {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "_tag")]
-enum VcsStatusStreamEventWire {
-    #[serde(rename = "snapshot")]
-    Snapshot {
-        #[serde(rename = "local")]
-        local: crate::generated::git::VcsStatusLocalResult,
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "remote")]
-        remote: Option<crate::generated::git::VcsStatusRemoteResult>,
-    },
-    #[serde(rename = "localUpdated")]
-    LocalUpdated {
-        #[serde(rename = "local")]
-        local: crate::generated::git::VcsStatusLocalResult,
-    },
-    #[serde(rename = "remoteUpdated")]
-    RemoteUpdated {
-        #[serde(with = "t3_contracts::forward_compat::required_nullable")]
-        #[serde(rename = "remote")]
-        remote: Option<crate::generated::git::VcsStatusRemoteResult>,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for VcsStatusStreamEvent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: VcsStatusStreamEventWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            VcsStatusStreamEventWire::Snapshot { local, remote } => {
-                Self::Snapshot { local, remote }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("_tag") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `_tag`",
+                ));
             }
-            VcsStatusStreamEventWire::LocalUpdated { local } => Self::LocalUpdated { local },
-            VcsStatusStreamEventWire::RemoteUpdated { remote } => Self::RemoteUpdated { remote },
-        })
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `_tag`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "snapshot" => {
+                let local = generated_object_field!(&mut object, "local", required)?;
+                let remote = generated_object_field!(&mut object, "remote", required)?;
+                Ok(Self::Snapshot { local, remote })
+            }
+            "localUpdated" => {
+                let local = generated_object_field!(&mut object, "local", required)?;
+                Ok(Self::LocalUpdated { local })
+            }
+            "remoteUpdated" => {
+                let remote = generated_object_field!(&mut object, "remote", required)?;
+                Ok(Self::RemoteUpdated { remote })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `_tag` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

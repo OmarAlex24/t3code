@@ -86,40 +86,39 @@ pub enum RelayClientInstallProgressEventSchema {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum RelayClientInstallProgressEventSchemaWire {
-    #[serde(rename = "progress")]
-    Progress {
-        #[serde(rename = "stage")]
-        stage: crate::generated::relay_client::RelayClientInstallProgressStageSchema,
-    },
-    #[serde(rename = "complete")]
-    Complete {
-        #[serde(rename = "status")]
-        status: crate::generated::relay_client::RelayClientStatusSchema,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for RelayClientInstallProgressEventSchema {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: RelayClientInstallProgressEventSchemaWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            RelayClientInstallProgressEventSchemaWire::Progress { stage } => {
-                Self::Progress { stage }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
             }
-            RelayClientInstallProgressEventSchemaWire::Complete { status } => {
-                Self::Complete { status }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
             }
-        })
+        };
+        match tag.as_str() {
+            "progress" => {
+                let stage = generated_object_field!(&mut object, "stage", required)?;
+                Ok(Self::Progress { stage })
+            }
+            "complete" => {
+                let status = generated_object_field!(&mut object, "status", required)?;
+                Ok(Self::Complete { status })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 
@@ -364,23 +363,22 @@ impl<'de> serde::Deserialize<'de> for RelayClientStatusSchema {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay_client::RelayClientStatusSchemaRelayClientStatusSchemaMember1,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayClientStatusSchemaMember1(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay_client::RelayClientStatusSchemaRelayClientStatusSchemaMember2,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayClientStatusSchemaMember2(value));
         }
-        if let Ok(value) = serde_json::from_str::<
+        if let Ok(value) = serde_json::from_value::<
             crate::generated::relay_client::RelayClientStatusSchemaRelayClientStatusSchemaMember3,
-        >(raw.get())
+        >(raw.clone())
         {
             return Ok(Self::RelayClientStatusSchemaMember3(value));
         }

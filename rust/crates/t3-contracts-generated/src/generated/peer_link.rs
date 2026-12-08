@@ -167,72 +167,59 @@ pub enum PeerLinkClientPairingResult {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "type")]
-enum PeerLinkClientPairingResultWire {
-    #[serde(rename = "credential")]
-    Credential {
-        #[serde(rename = "environmentId")]
-        environment_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "label")]
-        label: String,
-        #[serde(rename = "urls")]
-        urls: Vec<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "credential")]
-        credential: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "expiresAt")]
-        expires_at: t3_contracts::datetime::DateTimeUtc,
-    },
-    #[serde(rename = "unsupported")]
-    Unsupported {
-        #[serde(rename = "environmentId")]
-        environment_id: t3_contracts::base::TrimmedNonEmptyString,
-        #[serde(rename = "label")]
-        label: String,
-        #[serde(rename = "urls")]
-        urls: Vec<t3_contracts::base::TrimmedNonEmptyString>,
-        #[serde(rename = "reason")]
-        reason: crate::generated::peer_link::PeerLinkClientPairingResultUnsupportedReason,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for PeerLinkClientPairingResult {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: PeerLinkClientPairingResultWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            PeerLinkClientPairingResultWire::Credential {
-                environment_id,
-                label,
-                urls,
-                credential,
-                expires_at,
-            } => Self::Credential {
-                environment_id,
-                label,
-                urls,
-                credential,
-                expires_at,
-            },
-            PeerLinkClientPairingResultWire::Unsupported {
-                environment_id,
-                label,
-                urls,
-                reason,
-            } => Self::Unsupported {
-                environment_id,
-                label,
-                urls,
-                reason,
-            },
-        })
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "credential" => {
+                let environment_id =
+                    generated_object_field!(&mut object, "environmentId", required)?;
+                let label = generated_object_field!(&mut object, "label", required)?;
+                let urls = generated_object_field!(&mut object, "urls", required)?;
+                let credential = generated_object_field!(&mut object, "credential", required)?;
+                let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
+                Ok(Self::Credential {
+                    environment_id,
+                    label,
+                    urls,
+                    credential,
+                    expires_at,
+                })
+            }
+            "unsupported" => {
+                let environment_id =
+                    generated_object_field!(&mut object, "environmentId", required)?;
+                let label = generated_object_field!(&mut object, "label", required)?;
+                let urls = generated_object_field!(&mut object, "urls", required)?;
+                let reason = generated_object_field!(&mut object, "reason", required)?;
+                Ok(Self::Unsupported {
+                    environment_id,
+                    label,
+                    urls,
+                    reason,
+                })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

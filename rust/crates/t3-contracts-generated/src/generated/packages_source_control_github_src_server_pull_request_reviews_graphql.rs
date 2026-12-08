@@ -737,12 +737,11 @@ impl<'de> serde::Deserialize<'de> for PullRequestTimelineItemsConnectionNodesIte
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::ReviewDismissedEvent>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::ReviewDismissedEvent>(raw.clone()) {
 return Ok(Self::PullRequestTimelineItemsConnectionNodesItemValueMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::PullRequestTimelineItemsOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::PullRequestTimelineItemsOther>(raw.clone()) {
 return Ok(Self::PullRequestTimelineItemsConnectionNodesItemValueMember2(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -914,21 +913,20 @@ impl<'de> serde::Deserialize<'de> for ReactorConnectionNodesItemValue {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::NodesUser>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::NodesUser>(raw.clone()) {
 return Ok(Self::ReactorConnectionNodesItemValueMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::NodesBot>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::NodesBot>(raw.clone()) {
 return Ok(Self::ReactorConnectionNodesItemValueMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::Organization>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::Organization>(raw.clone()) {
 return Ok(Self::ReactorConnectionNodesItemValueMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::Mannequin>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::Mannequin>(raw.clone()) {
 return Ok(Self::ReactorConnectionNodesItemValueMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::ReactorOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::ReactorOther>(raw.clone()) {
 return Ok(Self::ReactorConnectionNodesItemValueMember5(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
@@ -1278,18 +1276,17 @@ impl<'de> serde::Deserialize<'de> for ReviewRequestRequestedReviewer {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::RequestedReviewerUser>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::RequestedReviewerUser>(raw.clone()) {
 return Ok(Self::ReviewRequestRequestedReviewerMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::RequestedReviewerBot>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::RequestedReviewerBot>(raw.clone()) {
 return Ok(Self::ReviewRequestRequestedReviewerMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::Team>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::Team>(raw.clone()) {
 return Ok(Self::ReviewRequestRequestedReviewerMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::RequestedReviewerOther>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::packages_source_control_github_src_server_pull_request_reviews_graphql::RequestedReviewerOther>(raw.clone()) {
 return Ok(Self::ReviewRequestRequestedReviewerMember4(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

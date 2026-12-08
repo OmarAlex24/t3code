@@ -858,47 +858,42 @@ pub enum AuthMcpApprovalDecision {
     },
 }
 
-#[derive(serde::Deserialize)]
-#[serde(tag = "_tag")]
-enum AuthMcpApprovalDecisionWire {
-    #[serde(rename = "deny")]
-    Deny {},
-    #[serde(rename = "pairing-code")]
-    PairingCode {
-        #[serde(rename = "access")]
-        access: crate::generated::auth::AuthMcpClientAccess,
-        #[serde(rename = "code")]
-        code: t3_contracts::base::TrimmedNonEmptyString,
-    },
-    #[serde(rename = "browser-session")]
-    BrowserSession {
-        #[serde(rename = "access")]
-        access: crate::generated::auth::AuthMcpClientAccess,
-        #[serde(rename = "csrfToken")]
-        csrf_token: String,
-    },
-}
-
 impl<'de> serde::Deserialize<'de> for AuthMcpApprovalDecision {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        let wire_input =
-            serde_json::to_string(&raw).map_err(<D::Error as serde::de::Error>::custom)?;
-        let wire_input = wire_input.as_str();
-        let wire: AuthMcpApprovalDecisionWire =
-            serde_json::from_str(wire_input).map_err(<D::Error as serde::de::Error>::custom)?;
-        Ok(match wire {
-            AuthMcpApprovalDecisionWire::Deny {} => Self::Deny {},
-            AuthMcpApprovalDecisionWire::PairingCode { access, code } => {
-                Self::PairingCode { access, code }
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("_tag") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `_tag`",
+                ));
             }
-            AuthMcpApprovalDecisionWire::BrowserSession { access, csrf_token } => {
-                Self::BrowserSession { access, csrf_token }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `_tag`",
+                ));
             }
-        })
+        };
+        match tag.as_str() {
+            "deny" => Ok(Self::Deny {}),
+            "pairing-code" => {
+                let access = generated_object_field!(&mut object, "access", required)?;
+                let code = generated_object_field!(&mut object, "code", required)?;
+                Ok(Self::PairingCode { access, code })
+            }
+            "browser-session" => {
+                let access = generated_object_field!(&mut object, "access", required)?;
+                let csrf_token = generated_object_field!(&mut object, "csrfToken", required)?;
+                Ok(Self::BrowserSession { access, csrf_token })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `_tag` variant: {}",
+                tag
+            ))),
+        }
     }
 }
 

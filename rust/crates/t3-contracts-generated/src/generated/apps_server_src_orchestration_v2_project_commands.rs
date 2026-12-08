@@ -125,15 +125,14 @@ impl<'de> serde::Deserialize<'de> for ProjectCommandRejection {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_project_commands::ProjectCommandInvariantError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_project_commands::ProjectCommandInvariantError>(raw.clone()) {
 return Ok(Self::ProjectCommandRejectionMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_project_commands::ProjectCommandMissingProjectError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_project_commands::ProjectCommandMissingProjectError>(raw.clone()) {
 return Ok(Self::ProjectCommandRejectionMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_project_commands::ProjectWorkspaceConflictError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_project_commands::ProjectWorkspaceConflictError>(raw.clone()) {
 return Ok(Self::ProjectCommandRejectionMember3(value));
 }
         Err(<D::Error as serde::de::Error>::custom(

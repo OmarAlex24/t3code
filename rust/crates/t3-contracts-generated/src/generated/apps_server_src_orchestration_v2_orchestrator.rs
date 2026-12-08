@@ -834,45 +834,44 @@ impl<'de> serde::Deserialize<'de> for OrchestratorV2Error {
     where
         D: serde::Deserializer<'de>,
     {
-        let raw =
-            <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(deserializer)?;
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorDispatchError>(raw.get()) {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorDispatchError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember1(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorThreadAlreadyExistsError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorThreadAlreadyExistsError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember2(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorCommandRejectedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorCommandRejectedError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember3(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorProjectionError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorProjectionError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember4(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorDomainEventStreamError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorDomainEventStreamError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember5(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorProviderAdapterError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorProviderAdapterError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember6(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorCommandPreviouslyRejectedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorCommandPreviouslyRejectedError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember7(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorCommandIdConflictError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorCommandIdConflictError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember8(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorSubagentThreadReadOnlyError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorSubagentThreadReadOnlyError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember9(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorThreadMovedError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorThreadMovedError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember10(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorThreadAboveModeLimitError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorThreadAboveModeLimitError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember11(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorProviderSelectionBusyError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorProviderSelectionBusyError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember12(value));
 }
-        if let Ok(value) = serde_json::from_str::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorRuntimeModeAboveCeilingError>(raw.get()) {
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_orchestration_v2_orchestrator::OrchestratorRuntimeModeAboveCeilingError>(raw.clone()) {
 return Ok(Self::OrchestratorV2ErrorMember13(value));
 }
         Err(<D::Error as serde::de::Error>::custom(
