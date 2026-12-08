@@ -446,7 +446,9 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let router = crate::handlers_checkpoints::register(router, ctx);
     let router = crate::handlers_mcp_config::register(router, ctx);
     let router = crate::handlers_attachments::register(router, ctx);
-    crate::handlers_projects_fs::register(router, ctx)
+    let router = crate::handlers_projects_fs::register(router, ctx);
+    let router = crate::handlers_scheduled_tasks::register(router, ctx);
+    crate::handlers_workflows::register(router, ctx)
 }
 
 /// `orchestration.getArchivedShellSnapshot`.
@@ -2047,6 +2049,14 @@ mod tests {
                 "projects.searchContents",
                 "projects.searchEntries",
                 "projects.writeFile",
+                "scheduledTasks.delete",
+                "scheduledTasks.getWebhookDelivery",
+                "scheduledTasks.listWebhookDeliveries",
+                "scheduledTasks.rotateWebhookToken",
+                "scheduledTasks.runNow",
+                "scheduledTasks.setEnabled",
+                "scheduledTasks.subscribe",
+                "scheduledTasks.upsert",
                 "server.getConfig",
                 "server.getHostResources",
                 "server.getSettings",
@@ -2077,6 +2087,16 @@ mod tests {
                 "vcs.refreshStatus",
                 "vcs.removeWorktree",
                 "vcs.switchRef",
+                "workflows.about",
+                "workflows.answer",
+                "workflows.cancel",
+                "workflows.counts",
+                "workflows.deleteDefinition",
+                "workflows.get",
+                "workflows.getDefinition",
+                "workflows.resume",
+                "workflows.saveDefinition",
+                "workflows.subscribe",
             ],
             "case the registered tags"
         );

@@ -192,7 +192,7 @@ fn utf16_slice_from(text: &str, start: u64) -> &str {
     ""
 }
 
-/// The `tools/list` descriptors of the four tools, in toolkit order.
+/// The `tools/list` descriptors of the core tools, in toolkit order.
 #[must_use]
 pub fn tool_descriptors() -> Vec<Value> {
     vec![
@@ -270,7 +270,7 @@ pub fn tool_descriptors() -> Vec<Value> {
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
         }),
-    ]
+    ].into_iter().chain(crate::tools_extended::tool_descriptors()).collect()
 }
 
 /// Runs one `tools/call` with the caller's granted scopes and returns its `structuredContent`,
@@ -301,9 +301,12 @@ pub async fn call_tool(
         "t3_project_list" => project_list(pool, arguments).await,
         "t3_thread_list" => thread_list(pool, arguments).await,
         "t3_thread_read" => thread_read(pool, arguments).await,
-        other => Err(ToolError::UnknownTool {
-            name: other.to_owned(),
-        }),
+        other => match crate::tools_extended::call_tool(pool, other, arguments, scopes).await? {
+            Some(result) => Ok(result),
+            None => Err(ToolError::UnknownTool {
+                name: other.to_owned(),
+            }),
+        },
     }
 }
 
@@ -1314,9 +1317,9 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn descriptors_cover_the_four_tools() {
+    fn descriptors_cover_the_core_tools() {
         let descriptors = tool_descriptors();
-        assert_eq!(descriptors.len(), 4, "four tools are described");
+        assert_eq!(descriptors.len(), 20, "twenty core tools are described");
         let names: Vec<&str> = descriptors
             .iter()
             .filter_map(|tool| tool.get("name").and_then(serde_json::Value::as_str))
@@ -1327,7 +1330,23 @@ mod tests {
                 "orchestrator_capabilities",
                 "t3_project_list",
                 "t3_thread_list",
-                "t3_thread_read"
+                "t3_thread_read",
+                "t3_thread_launch",
+                "t3_thread_send",
+                "t3_thread_interrupt",
+                "t3_thread_organize",
+                "create_threads",
+                "delegate_task",
+                "task_status",
+                "task_cancel",
+                "list_scheduled_tasks",
+                "schedule_task",
+                "delete_scheduled_task",
+                "link_pull_request",
+                "link_pull_requests",
+                "list_thread_pull_requests",
+                "link_issue",
+                "list_thread_issues"
             ],
             "tool order matches the toolkits"
         );

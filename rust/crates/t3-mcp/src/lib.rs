@@ -7,6 +7,7 @@
 pub mod http;
 pub mod session;
 pub mod tools;
+pub mod tools_extended;
 
 use std::sync::Arc;
 

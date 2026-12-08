@@ -528,7 +528,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "tools/list succeeds");
         let tools = body["result"]["tools"].as_array().expect("tools array");
-        assert_eq!(tools.len(), 4, "four tools are listed");
+        assert_eq!(tools.len(), 20, "twenty core tools are listed");
 
         let (status, body, _) = post(
             state.clone(),
