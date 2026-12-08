@@ -14,10 +14,77 @@ use tokio::sync::broadcast;
 
 use crate::handlers::ServerContext;
 use crate::handlers_source_control::{
-    ForgeError, ProjectContext, actor, encode_segment, forge_graphql, forge_request, iso_now,
-    labels, mergeability, pr_state, pull_operation_error, require_project, validate_host,
-    validate_repository,
+    ForgeError, ProjectContext, actor, encode_segment, forge_graphql, forge_request, forge_state,
+    in_forge_scope, iso_now, labels, mergeability, pr_state, pull_operation_error, require_project,
+    validate_host, validate_repository,
 };
+
+const CHANGE_TYPES: [&str; 5] = ["change", "rename-pure", "rename-changed", "new", "deleted"];
+
+fn owner_name(repository: &str) -> (String, String) {
+    let mut parts = repository.split('/');
+    (
+        parts.next().unwrap_or_default().to_owned(),
+        parts.next().unwrap_or_default().to_owned(),
+    )
+}
+
+/// The REST `html_url`, or the canonical web URL when the forge omitted it (the contract requires
+/// a non-empty string).
+fn pr_url(project: &ProjectContext, pr: &Value, number: u64) -> Value {
+    pr.get("html_url")
+        .and_then(Value::as_str)
+        .filter(|url| !url.trim().is_empty())
+        .map_or_else(
+            || {
+                json!(format!(
+                    "https://{}/{}/pull/{number}",
+                    project.host, project.repository
+                ))
+            },
+            |url| json!(url),
+        )
+}
+
+const SUBJECT_QUERY: &str = r"query($owner:String!,$name:String!,$number:Int!,$subjectId:ID!){repository(owner:$owner,name:$name){pullRequest(number:$number){id}} node(id:$subjectId){id ... on IssueComment{pullRequest{id}} ... on PullRequestReviewComment{reviewCommentPullRequest:pullRequest{id}} ... on PullRequestReview{reviewPullRequest:pullRequest{id}} ... on PullRequestReviewThread{threadPullRequest:pullRequest{id}}}}";
+
+/// GraphQL node ids are global: before a subject is read or written, prove it belongs to the
+/// pull request the caller's validated project reference names.
+async fn require_subject(
+    project: &ProjectContext,
+    number: u64,
+    subject: &str,
+    operation: &str,
+) -> Result<(), RpcFailure> {
+    let (owner, name) = owner_name(&project.repository);
+    let data = forge_graphql(
+        &project.host,
+        SUBJECT_QUERY,
+        json!({"owner":owner,"name":name,"number":number,"subjectId":subject}),
+        operation,
+    )
+    .await
+    .map_err(|e| forge(operation, e))?;
+    let expected = data
+        .pointer("/repository/pullRequest/id")
+        .and_then(Value::as_str);
+    let node = data.get("node").unwrap_or(&Value::Null);
+    let actual = [
+        "pullRequest",
+        "reviewCommentPullRequest",
+        "reviewPullRequest",
+        "threadPullRequest",
+    ]
+    .iter()
+    .find_map(|key| node.get(*key)?.get("id")?.as_str());
+    match (expected, actual) {
+        (Some(expected), Some(actual)) if expected == actual => Ok(()),
+        _ => Err(err(
+            operation,
+            "The named subject did not belong to the named pull request.",
+        )),
+    }
+}
 
 fn err(operation: &str, detail: impl Into<String>) -> RpcFailure {
     pull_operation_error(operation, &ForgeError::new(operation, detail))
@@ -120,14 +187,16 @@ fn merge_caps() -> Value {
     json!({"merge":true,"squash":true,"rebase":true,"fast-forward":false})
 }
 fn entry(project: &ProjectContext, pr: &Value) -> Value {
-    json!({"provider":"github","host":project.host,"projectId":project.id,"projectTitle":project.title,"repository":project.repository,"number":pr.get("number").and_then(Value::as_u64).unwrap_or(0),"title":pr.get("title").cloned().unwrap_or_else(||json!("Pull request")),"url":pr.get("html_url").cloned().unwrap_or(Value::Null),"author":actor(pr.get("user")),"headBranch":pr.pointer("/head/ref").cloned().unwrap_or(Value::Null),"baseBranch":pr.pointer("/base/ref").cloned().unwrap_or(Value::Null),"state":pr_state(pr),"isDraft":pr.get("draft").and_then(Value::as_bool).unwrap_or(false),"mergeability":mergeability(pr),"additions":pr.get("additions").and_then(Value::as_u64).unwrap_or(0),"deletions":pr.get("deletions").and_then(Value::as_u64).unwrap_or(0),"createdAt":pr.get("created_at").cloned().unwrap_or_else(||json!(iso_now())),"updatedAt":pr.get("updated_at").cloned().unwrap_or_else(||json!(iso_now())),"viewerReviewRequested":false,"labels":labels(pr.get("labels"))})
+    let number = pr.get("number").and_then(Value::as_u64).unwrap_or(0);
+    json!({"provider":"github","host":project.host,"projectId":project.id,"projectTitle":project.title,"repository":project.repository,"number":number,"title":pr.get("title").cloned().unwrap_or_else(||json!("Pull request")),"url":pr_url(project, pr, number),"author":actor(pr.get("user")),"headBranch":pr.pointer("/head/ref").cloned().unwrap_or(Value::Null),"baseBranch":pr.pointer("/base/ref").cloned().unwrap_or(Value::Null),"state":pr_state(pr),"isDraft":pr.get("draft").and_then(Value::as_bool).unwrap_or(false),"mergeability":mergeability(pr),"additions":pr.get("additions").and_then(Value::as_u64).unwrap_or(0),"deletions":pr.get("deletions").and_then(Value::as_u64).unwrap_or(0),"createdAt":pr.get("created_at").cloned().unwrap_or_else(||json!(iso_now())),"updatedAt":pr.get("updated_at").cloned().unwrap_or_else(||json!(iso_now())),"viewerReviewRequested":false,"labels":labels(pr.get("labels"))})
 }
 fn detail_value(project: &ProjectContext, pr: &Value, viewer: Option<&str>) -> Value {
     let mut reviewers = Vec::new();
     if let Some(xs) = pr.get("requested_reviewers").and_then(Value::as_array) {
         reviewers.extend(xs.iter().map(|x| actor(Some(x))));
     }
-    let mut value = json!({"provider":"github","capabilities":capabilities(),"viewerPermissions":permissions(),"projectId":project.id,"projectTitle":project.title,"workspaceRoot":project.workspace_root,"repository":project.repository,"number":pr.get("number").and_then(Value::as_u64).unwrap_or(0),"title":pr.get("title").cloned().unwrap_or_else(||json!("Pull request")),"body":pr.get("body").and_then(Value::as_str).unwrap_or_default(),"url":pr.get("html_url").cloned().unwrap_or(Value::Null),"author":actor(pr.get("user")),"state":pr_state(pr),"isDraft":pr.get("draft").and_then(Value::as_bool).unwrap_or(false),"mergeability":mergeability(pr),"additions":pr.get("additions").and_then(Value::as_u64).unwrap_or(0),"deletions":pr.get("deletions").and_then(Value::as_u64).unwrap_or(0),"changedFiles":pr.get("changed_files").and_then(Value::as_u64).unwrap_or(0),"headBranch":pr.pointer("/head/ref").cloned().unwrap_or(Value::Null),"headRepositoryNameWithOwner":pr.pointer("/head/repo/full_name").cloned().unwrap_or(Value::Null),"baseBranch":pr.pointer("/base/ref").cloned().unwrap_or(Value::Null),"createdAt":pr.get("created_at").cloned().unwrap_or_else(||json!(iso_now())),"updatedAt":pr.get("updated_at").cloned().unwrap_or_else(||json!(iso_now())),"mergedAt":pr.get("merged_at").cloned().unwrap_or(Value::Null),"closedAt":pr.get("closed_at").cloned().unwrap_or(Value::Null),"reviewers":reviewers,"labels":labels(pr.get("labels")),"checks":[],"mergeCapabilities":merge_caps(),"baseComparison":"unknown","autoMergeEnabled":pr.get("auto_merge").is_some_and(|x|!x.is_null()),"visibility":if pr.pointer("/base/repo/private").and_then(Value::as_bool).unwrap_or(false){"private"}else{"public"}});
+    let number = pr.get("number").and_then(Value::as_u64).unwrap_or(0);
+    let mut value = json!({"provider":"github","capabilities":capabilities(),"viewerPermissions":permissions(),"projectId":project.id,"projectTitle":project.title,"workspaceRoot":project.workspace_root,"repository":project.repository,"number":number,"title":pr.get("title").cloned().unwrap_or_else(||json!("Pull request")),"body":pr.get("body").and_then(Value::as_str).unwrap_or_default(),"url":pr_url(project, pr, number),"author":actor(pr.get("user")),"state":pr_state(pr),"isDraft":pr.get("draft").and_then(Value::as_bool).unwrap_or(false),"mergeability":mergeability(pr),"additions":pr.get("additions").and_then(Value::as_u64).unwrap_or(0),"deletions":pr.get("deletions").and_then(Value::as_u64).unwrap_or(0),"changedFiles":pr.get("changed_files").and_then(Value::as_u64).unwrap_or(0),"headBranch":pr.pointer("/head/ref").cloned().unwrap_or(Value::Null),"headRepositoryNameWithOwner":pr.pointer("/head/repo/full_name").cloned().unwrap_or(Value::Null),"baseBranch":pr.pointer("/base/ref").cloned().unwrap_or(Value::Null),"createdAt":pr.get("created_at").cloned().unwrap_or_else(||json!(iso_now())),"updatedAt":pr.get("updated_at").cloned().unwrap_or_else(||json!(iso_now())),"mergedAt":pr.get("merged_at").cloned().unwrap_or(Value::Null),"closedAt":pr.get("closed_at").cloned().unwrap_or(Value::Null),"reviewers":reviewers,"labels":labels(pr.get("labels")),"checks":[],"mergeCapabilities":merge_caps(),"baseComparison":"unknown","autoMergeEnabled":pr.get("auto_merge").is_some_and(|x|!x.is_null()),"visibility":if pr.pointer("/base/repo/private").and_then(Value::as_bool).unwrap_or(false){"private"}else{"public"}});
     if let Some(object) = value.as_object_mut() {
         if let Some(sha) = pr.pointer("/head/sha").and_then(Value::as_str) {
             object.insert("headSha".to_owned(), json!(sha));
@@ -149,7 +218,8 @@ fn detail_value(project: &ProjectContext, pr: &Value, viewer: Option<&str>) -> V
 }
 
 fn summary_value(project: &ProjectContext, pr: &Value) -> Value {
-    let mut value = json!({"provider":"github","projectId":project.id,"repository":project.repository,"number":pr.get("number").and_then(Value::as_u64).unwrap_or(0),"title":pr.get("title").cloned().unwrap_or_else(||json!("Pull request")),"url":pr.get("html_url").cloned().unwrap_or(Value::Null),"state":pr_state(pr),"isDraft":pr.get("draft").and_then(Value::as_bool).unwrap_or(false),"headBranch":pr.pointer("/head/ref").cloned().unwrap_or(Value::Null),"baseBranch":pr.pointer("/base/ref").cloned().unwrap_or(Value::Null),"closedAt":pr.get("closed_at").cloned().unwrap_or(Value::Null),"mergedAt":pr.get("merged_at").cloned().unwrap_or(Value::Null),"updatedAt":pr.get("updated_at").cloned().unwrap_or_else(||json!(iso_now())),"author":actor(pr.get("user")),"mergeability":mergeability(pr),"autoMergeEnabled":pr.get("auto_merge").is_some_and(|x|!x.is_null())});
+    let number = pr.get("number").and_then(Value::as_u64).unwrap_or(0);
+    let mut value = json!({"provider":"github","projectId":project.id,"repository":project.repository,"number":number,"title":pr.get("title").cloned().unwrap_or_else(||json!("Pull request")),"url":pr_url(project, pr, number),"state":pr_state(pr),"isDraft":pr.get("draft").and_then(Value::as_bool).unwrap_or(false),"headBranch":pr.pointer("/head/ref").cloned().unwrap_or(Value::Null),"baseBranch":pr.pointer("/base/ref").cloned().unwrap_or(Value::Null),"closedAt":pr.get("closed_at").cloned().unwrap_or(Value::Null),"mergedAt":pr.get("merged_at").cloned().unwrap_or(Value::Null),"updatedAt":pr.get("updated_at").cloned().unwrap_or_else(||json!(iso_now())),"author":actor(pr.get("user")),"mergeability":mergeability(pr),"autoMergeEnabled":pr.get("auto_merge").is_some_and(|x|!x.is_null())});
     if let Some(object) = value.as_object_mut() {
         for (wire, api) in [
             ("additions", "additions"),
@@ -195,12 +265,19 @@ fn check(raw: &Value) -> Value {
     })
 }
 
-async fn fetch_checks(project: &ProjectContext, n: u64) -> Result<Vec<Value>, RpcFailure> {
-    let pr = fetch_pr(project, n).await?;
-    let Some(sha) = pr.pointer("/head/sha").and_then(Value::as_str) else {
+fn head_sha(pr: &Value) -> Option<&str> {
+    pr.pointer("/head/sha").and_then(Value::as_str)
+}
+
+/// Check runs plus legacy commit statuses, which integrations that predate check runs still post.
+async fn fetch_checks(
+    project: &ProjectContext,
+    sha: Option<&str>,
+) -> Result<Vec<Value>, RpcFailure> {
+    let Some(sha) = sha.filter(|sha| !sha.is_empty()) else {
         return Ok(vec![]);
     };
-    let r = forge_request(
+    let runs = forge_request(
         "GET",
         &project.host,
         &repo_path(
@@ -213,15 +290,307 @@ async fn fetch_checks(project: &ProjectContext, n: u64) -> Result<Vec<Value>, Rp
     )
     .await
     .map_err(|e| forge("checks", e))?;
-    Ok(r.body
+    let statuses = forge_request(
+        "GET",
+        &project.host,
+        &repo_path(
+            &project.repository,
+            &format!("/commits/{}/status", encode_segment(sha)),
+        ),
+        &[("per_page", "100".into())],
+        None,
+        "checks",
+    )
+    .await
+    .map_err(|e| forge("checks", e))?;
+    Ok(runs
+        .body
         .get("check_runs")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
+        .chain(
+            statuses
+                .body
+                .get("statuses")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
         .map(check)
         .collect())
 }
 
+const LIST_SEARCH_QUERY: &str = r"query($q:String!,$first:Int!,$after:String){search(query:$q,type:ISSUE,first:$first,after:$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number title url state isDraft mergeable additions deletions createdAt updatedAt headRefName baseRefName headRefOid repository{nameWithOwner} author{__typename login avatarUrl ... on User{name}} labels(first:20){nodes{name color description}}}}}}";
+
+/// One search qualifier value, quoted. Quotes and control characters could break out of it.
+fn qualifier(value: &str) -> Result<String, RpcFailure> {
+    let value = value.trim();
+    if value.is_empty()
+        || value.len() > 200
+        || value.contains('"')
+        || value.contains('\\')
+        || value.chars().any(char::is_control)
+    {
+        return Err(err("list", "A list filter value is invalid."));
+    }
+    Ok(format!("\"{value}\""))
+}
+
+fn qualifier_names(value: Option<&Value>) -> Result<Vec<String>, RpcFailure> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|name| {
+            name.as_str()
+                .ok_or_else(|| err("list", "A list filter value is invalid."))
+                .and_then(qualifier)
+        })
+        .collect()
+}
+
+/// The GitHub search qualifiers for involvement, filters, and free text, or `None` when the plain
+/// REST listing already answers the request. Free text is one quoted phrase, so it can never add
+/// a qualifier such as another `repo:`.
+fn search_qualifiers(input: &Value) -> Result<Option<String>, RpcFailure> {
+    let mut q = vec![];
+    match input
+        .get("involvement")
+        .and_then(Value::as_str)
+        .unwrap_or("all")
+    {
+        "all" => {}
+        "authored" => q.push("author:@me".to_owned()),
+        "reviewing" => q.push("review-requested:@me".to_owned()),
+        _ => return Err(err("list", "The pull-request involvement is invalid.")),
+    }
+    if let Some(filters) = input.get("filters").filter(|filters| !filters.is_null()) {
+        if !filters.is_object() {
+            return Err(err("list", "The pull-request filters are invalid."));
+        }
+        let pick = |key: &str, table: &[(&str, &str)]| -> Result<Option<String>, RpcFailure> {
+            match filters.get(key).and_then(Value::as_str) {
+                None => Ok(None),
+                Some(value) => table
+                    .iter()
+                    .find(|(wire, _)| *wire == value)
+                    .map(|(_, qualifier)| Some((*qualifier).to_owned()))
+                    .ok_or_else(|| err("list", format!("The {key} filter is invalid."))),
+            }
+        };
+        q.extend(pick(
+            "draft",
+            &[("only", "draft:true"), ("hide", "draft:false")],
+        )?);
+        q.extend(pick(
+            "review",
+            &[
+                ("approved", "review:approved"),
+                ("changes-requested", "review:changes_requested"),
+                ("review-required", "review:required"),
+                ("none", "review:none"),
+            ],
+        )?);
+        q.extend(pick(
+            "checks",
+            &[("passing", "status:success"), ("failing", "status:failure")],
+        )?);
+        for group in filters
+            .get("labels")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .take(10)
+        {
+            let names = qualifier_names(Some(group))?;
+            if !names.is_empty() {
+                q.push(format!("label:{}", names.join(",")));
+            }
+        }
+        for name in qualifier_names(filters.get("excludedLabels"))? {
+            q.push(format!("-label:{name}"));
+        }
+        if let Some(author) = filters.get("author").and_then(Value::as_str) {
+            let author = author.trim();
+            if author.eq_ignore_ascii_case("@me") || author.eq_ignore_ascii_case("me") {
+                q.push("author:@me".to_owned());
+            } else {
+                q.push(format!("author:{}", qualifier(author)?));
+            }
+        }
+    }
+    if let Some(text) = opt_text(input, "query") {
+        let phrase = text.replace(['"', '\\'], " ");
+        if phrase.len() > 200 || phrase.chars().any(char::is_control) {
+            return Err(err("list", "The search text is invalid."));
+        }
+        if !phrase.trim().is_empty() {
+            q.push(format!("\"{}\"", phrase.trim()));
+        }
+    }
+    Ok((!q.is_empty()).then(|| q.join(" ")))
+}
+
+/// A GraphQL search node in the REST shape `entry` reads.
+fn search_node_to_rest(node: &Value) -> Option<Value> {
+    let number = node.get("number")?.as_u64()?;
+    let state = node.get("state").and_then(Value::as_str).unwrap_or("OPEN");
+    let author = node
+        .get("author")
+        .filter(|author| author.is_object())
+        .map_or(Value::Null, |author| {
+            json!({
+                "login": author.get("login"),
+                "name": author.get("name"),
+                "avatar_url": author.get("avatarUrl"),
+                "type": if author.get("__typename").and_then(Value::as_str) == Some("Bot") { "Bot" } else { "User" },
+            })
+        });
+    Some(json!({
+        "number": number,
+        "title": node.get("title"),
+        "html_url": node.get("url"),
+        "user": author,
+        "state": if state == "OPEN" { "open" } else { "closed" },
+        "merged_at": if state == "MERGED" { node.get("updatedAt").cloned().unwrap_or(Value::Null) } else { Value::Null },
+        "draft": node.get("isDraft"),
+        "mergeable": match node.get("mergeable").and_then(Value::as_str) {
+            Some("MERGEABLE") => json!(true),
+            Some("CONFLICTING") => json!(false),
+            _ => Value::Null,
+        },
+        "additions": node.get("additions"),
+        "deletions": node.get("deletions"),
+        "created_at": node.get("createdAt"),
+        "updated_at": node.get("updatedAt"),
+        "head": {"ref": node.get("headRefName"), "sha": node.get("headRefOid")},
+        "base": {"ref": node.get("baseRefName")},
+        "labels": node.pointer("/labels/nodes").cloned().unwrap_or_else(|| json!([])),
+    }))
+}
+
+/// Cursor keys are lower case so a scope keeps its cursor however a project spells it.
+fn list_key(project: &ProjectContext) -> String {
+    format!("{}\n{}", project.host, project.repository).to_ascii_lowercase()
+}
+
+fn encode_cursor(cursor: &Value) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(cursor.to_string())
+}
+
+fn decode_cursor(raw: &str) -> Option<Value> {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(raw)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+}
+
+type ListPage = (Vec<Value>, Option<Value>);
+
+async fn rest_page(
+    project: &ProjectContext,
+    state: &str,
+    per_page: u64,
+    cursor: Option<&Value>,
+) -> Result<ListPage, ForgeError> {
+    let page = cursor
+        .and_then(|cursor| cursor.get("page"))
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .max(1);
+    let response = forge_request(
+        "GET",
+        &project.host,
+        &repo_path(&project.repository, "/pulls"),
+        &[
+            (
+                "state",
+                if state == "open" {
+                    "open".into()
+                } else {
+                    "all".into()
+                },
+            ),
+            ("per_page", per_page.to_string()),
+            ("page", page.to_string()),
+            ("sort", "updated".into()),
+            ("direction", "desc".into()),
+        ],
+        None,
+        "list",
+    )
+    .await?;
+    let rows = response.body.as_array().cloned().unwrap_or_default();
+    // Whether more pages exist is decided by what the forge returned, before the state filter
+    // narrows the page; otherwise a filtered-down page would end the listing early.
+    let next = (rows.len() as u64 >= per_page).then(|| json!({ "page": page + 1 }));
+    let rows = rows
+        .into_iter()
+        .filter(|pr| state == "all" || pr_state(pr) == state)
+        .collect();
+    Ok((rows, next))
+}
+
+async fn search_page(
+    project: &ProjectContext,
+    state: &str,
+    qualifiers: &str,
+    per_page: u64,
+    cursor: Option<&Value>,
+) -> Result<ListPage, ForgeError> {
+    let state_qualifier = match state {
+        "open" => "is:open",
+        "closed" => "is:closed is:unmerged",
+        "merged" => "is:merged",
+        _ => "",
+    };
+    let q = format!(
+        "repo:{} is:pr {state_qualifier} {qualifiers} sort:updated-desc",
+        project.repository
+    )
+    .split_whitespace()
+    .collect::<Vec<_>>()
+    .join(" ");
+    let after = cursor
+        .and_then(|cursor| cursor.get("after"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let data = forge_graphql(
+        &project.host,
+        LIST_SEARCH_QUERY,
+        json!({"q": q, "first": per_page, "after": after}),
+        "list",
+    )
+    .await?;
+    let search = data.get("search").unwrap_or(&Value::Null);
+    let rows = search
+        .get("nodes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|node| {
+            node.pointer("/repository/nameWithOwner")
+                .and_then(Value::as_str)
+                .is_some_and(|name| name.eq_ignore_ascii_case(&project.repository))
+        })
+        .filter_map(search_node_to_rest)
+        .collect();
+    let next = (search
+        .pointer("/pageInfo/hasNextPage")
+        .and_then(Value::as_bool)
+        == Some(true))
+    .then(|| {
+        search
+            .pointer("/pageInfo/endCursor")
+            .and_then(Value::as_str)
+    })
+    .flatten()
+    .map(|after| json!({ "after": after }));
+    Ok((rows, next))
+}
+
+#[allow(clippy::too_many_lines)]
 async fn list(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let state = input.get("state").and_then(Value::as_str).unwrap_or("open");
     if !matches!(state, "all" | "open" | "closed" | "merged") {
@@ -232,6 +601,8 @@ async fn list(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure
         .and_then(Value::as_u64)
         .unwrap_or(50)
         .clamp(1, 500);
+    let per_page = limit.min(100);
+    let search = search_qualifiers(&input)?;
     let mut projects = crate::handlers_source_control::resolve_projects(&ctx).await?;
     if let Some(id) = opt_text(&input, "projectId") {
         projects.retain(|p| p.id == id);
@@ -247,6 +618,14 @@ async fn list(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure
         let host = validate_host(&host).map_err(|e| forge("list", e))?;
         projects.retain(|p| p.host == host);
     }
+    // A continuation reads only the scopes it names, one slice each.
+    let cursors = input
+        .get("cursors")
+        .and_then(Value::as_object)
+        .filter(|cursors| !cursors.is_empty());
+    if let Some(cursors) = cursors {
+        projects.retain(|p| cursors.contains_key(&list_key(p)));
+    }
     let mut entries = vec![];
     let mut errors = vec![];
     let mut viewers = Map::new();
@@ -258,61 +637,33 @@ async fn list(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure
         {
             viewers.insert(p.host.clone(), json!(v));
         }
-        let key = format!("{}\n{}", p.host, p.repository);
-        let page = input
-            .get("cursors")
-            .and_then(|c| c.get(&key))
+        let key = list_key(p);
+        let cursor = cursors
+            .and_then(|cursors| cursors.get(&key))
             .and_then(Value::as_str)
-            .and_then(|c| {
-                base64::engine::general_purpose::URL_SAFE_NO_PAD
-                    .decode(c)
-                    .ok()
-            })
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .and_then(|v| v.get("page").and_then(Value::as_u64))
-            .unwrap_or(1);
-        match forge_request(
-            "GET",
-            &p.host,
-            &repo_path(&p.repository, "/pulls"),
-            &[
-                ("state", if state == "open" { "open".into() } else { "all".into() }),
-                ("per_page", limit.min(100).to_string()),
-                ("page", page.to_string()),
-                ("sort", "updated".into()),
-                ("direction", "desc".into()),
-            ],
-            None,
-            "list",
-        )
-        .await
-        {
-            Ok(r) => {
-                let query = opt_text(&input, "query").map(|q| q.to_ascii_lowercase());
-                let mut rows = r.body.as_array().cloned().unwrap_or_default();
-                rows.retain(|pr| {
-                    (state == "all" || pr_state(pr) == state)
-                        && query.as_ref().is_none_or(|q| {
-                            pr.get("title").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase().contains(q)
-                                || pr.get("number").and_then(Value::as_u64).is_some_and(|n| n.to_string() == q.trim_start_matches('#'))
-                        })
-                });
-                truncated |= rows.len() as u64 >= limit.min(100);
+            .and_then(decode_cursor);
+        let page = match &search {
+            Some(qualifiers) => search_page(p, state, qualifiers, per_page, cursor.as_ref()).await,
+            None => rest_page(p, state, per_page, cursor.as_ref()).await,
+        };
+        match page {
+            Ok((rows, continuation)) => {
                 entries.extend(rows.iter().map(|pr| entry(p, pr)));
-                if rows.len() as u64 >= limit.min(100) {
-                    let cursor = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json!({"page":page+1}).to_string());
-                    next.insert(key, json!(cursor));
+                if let Some(continuation) = continuation {
+                    truncated = true;
+                    next.insert(key, json!(encode_cursor(&continuation)));
                 }
             }
-            Err(e) => errors.push(json!({"projectId":p.id,"projectTitle":p.title,"message":e.detail,"reason":if e.status==Some(404){"not-found"}else{"failed"}})),
+            Err(e) => errors.push(json!({"projectId":p.id,"projectTitle":p.title,"message":e.message(),"reason":e.failure_reason()})),
         }
     }
+    // Every row read stays: dropping rows from a slice whose cursor already moved on would lose
+    // them for good.
     entries.sort_by(|a, b| {
         b.get("updatedAt")
             .and_then(Value::as_str)
             .cmp(&a.get("updatedAt").and_then(Value::as_str))
     });
-    entries.truncate(usize::try_from(limit).unwrap_or(500));
     let mut hosts: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for p in &projects {
         hosts.entry(p.host.clone()).or_default().push(p.id.clone());
@@ -328,7 +679,7 @@ async fn detail(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailu
     let pr = fetch_pr(&p, number(&input)?).await?;
     let v = viewer(&p.host).await;
     let mut out = detail_value(&p, &pr, v.as_deref());
-    out["checks"] = json!(fetch_checks(&p, number(&input)?).await.unwrap_or_default());
+    out["checks"] = json!(fetch_checks(&p, head_sha(&pr)).await.unwrap_or_default());
     Ok(out)
 }
 async fn preview(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
@@ -336,7 +687,7 @@ async fn preview(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFail
     let n = number(&input)?;
     let pr = fetch_pr(&p, n).await?;
     Ok(
-        json!({"projectId":p.id,"repository":p.repository,"number":n,"title":pr.get("title").cloned().unwrap_or_else(||json!("Pull request")),"url":pr.get("html_url").cloned().unwrap_or(Value::Null),"author":actor(pr.get("user")),"state":pr_state(&pr),"isDraft":pr.get("draft").and_then(Value::as_bool).unwrap_or(false),"createdAt":pr.get("created_at").cloned().unwrap_or_else(||json!(iso_now())),"updatedAt":pr.get("updated_at").cloned().unwrap_or_else(||json!(iso_now()))}),
+        json!({"projectId":p.id,"repository":p.repository,"number":n,"title":pr.get("title").cloned().unwrap_or_else(||json!("Pull request")),"url":pr_url(&p, &pr, n),"author":actor(pr.get("user")),"state":pr_state(&pr),"isDraft":pr.get("draft").and_then(Value::as_bool).unwrap_or(false),"createdAt":pr.get("created_at").cloned().unwrap_or_else(||json!(iso_now())),"updatedAt":pr.get("updated_at").cloned().unwrap_or_else(||json!(iso_now()))}),
     )
 }
 async fn summary(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
@@ -346,41 +697,111 @@ async fn summary(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFail
 }
 async fn checks(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input).await?;
-    let n = number(&input)?;
-    let pr = fetch_pr(&p, n).await?;
+    let pr = fetch_pr(&p, number(&input)?).await?;
     Ok(
-        json!({"state":pr_state(&pr),"checks":fetch_checks(&p,n).await?,"workflowApprovalsRequired":0}),
+        json!({"state":pr_state(&pr),"checks":fetch_checks(&p, head_sha(&pr)).await?,"workflowApprovalsRequired":0}),
     )
 }
 
+/// A GraphQL actor, or `null` for a deleted account (`author: null`) or one without a login.
 fn gql_actor(v: Option<&Value>) -> Value {
-    v.map_or(Value::Null, |a| json!({"login":a.get("login").cloned().unwrap_or(Value::Null),"name":a.get("name").cloned().unwrap_or(Value::Null),"avatarUrl":a.get("avatarUrl").or_else(||a.get("avatar_url")).cloned().unwrap_or(Value::Null),"isBot":false}))
+    let Some(a) = v.filter(|a| a.is_object()) else {
+        return Value::Null;
+    };
+    let Some(login) = a
+        .get("login")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|login| !login.is_empty())
+    else {
+        return Value::Null;
+    };
+    json!({"login":login,"name":a.get("name").cloned().unwrap_or(Value::Null),"avatarUrl":a.get("avatarUrl").or_else(||a.get("avatar_url")).cloned().unwrap_or(Value::Null),"isBot":a.get("__typename").and_then(Value::as_str)==Some("Bot")})
 }
-fn gql_comment(v: &Value) -> Value {
-    json!({"id":v.get("id").cloned().unwrap_or(Value::Null),"author":gql_actor(v.get("author")),"body":v.get("body").and_then(Value::as_str).unwrap_or_default(),"createdAt":v.get("createdAt").cloned().unwrap_or_else(||json!(iso_now())),"editedAt":v.get("updatedAt").cloned().unwrap_or(Value::Null),"url":v.get("url").cloned().unwrap_or(Value::Null)})
+/// A thread comment; one without a node id cannot be addressed and is dropped.
+fn gql_comment(v: &Value) -> Option<Value> {
+    let id = v
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())?;
+    Some(
+        json!({"id":id,"author":gql_actor(v.get("author")),"body":v.get("body").and_then(Value::as_str).unwrap_or_default(),"createdAt":v.get("createdAt").cloned().filter(|at|!at.is_null()).unwrap_or_else(||json!(iso_now())),"editedAt":v.get("lastEditedAt").cloned().unwrap_or(Value::Null),"url":v.get("url").cloned().unwrap_or(Value::Null)}),
+    )
 }
-fn gql_thread(v: &Value) -> Value {
+fn gql_thread(v: &Value) -> Option<Value> {
+    let id = v
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())?;
+    let path = v
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())?;
     let comments = v
         .get("comments")
         .and_then(|c| c.get("nodes"))
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .map(gql_comment)
+        .filter_map(gql_comment)
         .collect::<Vec<_>>();
-    json!({"id":v.get("id").cloned().unwrap_or(Value::Null),"path":v.get("path").cloned().unwrap_or(Value::Null),"line":v.get("line").cloned().unwrap_or(Value::Null),"side":if v.get("side").and_then(Value::as_str)==Some("LEFT"){"left"}else{"right"},"isResolved":v.get("isResolved").and_then(Value::as_bool).unwrap_or(false),"isOutdated":v.get("isOutdated").and_then(Value::as_bool).unwrap_or(false),"comments":comments})
+    let line = v
+        .get("line")
+        .and_then(Value::as_u64)
+        .filter(|line| *line > 0)
+        .map_or(Value::Null, |line| json!(line));
+    Some(
+        json!({"id":id,"path":path,"line":line,"side":if v.get("side").and_then(Value::as_str)==Some("LEFT"){"left"}else{"right"},"isResolved":v.get("isResolved").and_then(Value::as_bool).unwrap_or(false),"isOutdated":v.get("isOutdated").and_then(Value::as_bool).unwrap_or(false),"comments":comments}),
+    )
 }
+const COMMENT_FIELDS: &str =
+    "id body createdAt lastEditedAt url author{__typename login avatarUrl ... on User{name}}";
 async fn threads(p: &ProjectContext, n: u64) -> Result<Vec<Value>, RpcFailure> {
-    let mut x = p.repository.split('/');
-    let q = r"query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){reviewThreads(first:100){nodes{id path line side isResolved isOutdated comments(first:100){nodes{id databaseId body createdAt updatedAt url author{login name avatarUrl}}}}}}}}";
-    let data = forge_graphql(&p.host, q, json!({"owner":x.next().unwrap_or_default(),"repo":x.next().unwrap_or_default(),"number":n}), "activity").await.map_err(|e| forge("activity", e))?;
+    let (owner, repo) = owner_name(&p.repository);
+    let q = format!(
+        "query($owner:String!,$repo:String!,$number:Int!){{repository(owner:$owner,name:$repo){{pullRequest(number:$number){{reviewThreads(first:100){{nodes{{id path line side isResolved isOutdated comments(first:100){{nodes{{{COMMENT_FIELDS}}}}}}}}}}}}}}}"
+    );
+    let data = forge_graphql(
+        &p.host,
+        &q,
+        json!({"owner":owner,"repo":repo,"number":n}),
+        "activity",
+    )
+    .await
+    .map_err(|e| forge("activity", e))?;
     Ok(data
         .pointer("/repository/pullRequest/reviewThreads/nodes")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .map(gql_thread)
+        .filter_map(gql_thread)
         .collect())
+}
+fn commit_authors(commit: &Value) -> Vec<Value> {
+    let author = actor(commit.get("author"));
+    if author.is_null() {
+        vec![]
+    } else {
+        vec![author]
+    }
+}
+
+/// A REST issue comment or review as a `PullRequestComment`. Its id is the GraphQL node id, the
+/// one id every comment write (`updateComment`, `setReaction`) addresses.
+fn rest_comment(c: &Value, kind: &str) -> Option<Value> {
+    let id = c
+        .get("node_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())?;
+    let created_at = c
+        .get("created_at")
+        .or_else(|| c.get("submitted_at"))
+        .filter(|at| at.as_str().is_some_and(|at| !at.is_empty()))
+        .cloned()
+        .unwrap_or_else(|| json!(iso_now()));
+    Some(
+        json!({"id":id,"kind":kind,"author":actor(c.get("user")),"body":c.get("body").and_then(Value::as_str).unwrap_or_default(),"createdAt":created_at,"editedAt":c.get("updated_at").cloned().unwrap_or(Value::Null),"url":c.get("html_url").cloned().unwrap_or(Value::Null),"path":Value::Null,"reviewState":c.get("state").cloned().unwrap_or(Value::Null)}),
+    )
 }
 async fn activity(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input).await?;
@@ -401,7 +822,13 @@ async fn activity(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFai
         )
         .await
         .map_err(|e| forge("activity", e))?;
-        comments.extend(r.body.as_array().into_iter().flatten().map(|c| json!({"id":c.get("id").and_then(Value::as_u64).map(|x|x.to_string()).unwrap_or_default(),"kind":kind,"author":actor(c.get("user")),"body":c.get("body").and_then(Value::as_str).unwrap_or_default(),"createdAt":c.get("created_at").or_else(||c.get("submitted_at")).cloned().unwrap_or(Value::Null),"editedAt":c.get("updated_at").cloned().unwrap_or(Value::Null),"url":c.get("html_url").cloned().unwrap_or(Value::Null),"path":Value::Null,"reviewState":c.get("state").cloned().unwrap_or(Value::Null)})));
+        comments.extend(
+            r.body
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| rest_comment(c, kind)),
+        );
     }
     let commits_r = forge_request(
         "GET",
@@ -413,73 +840,114 @@ async fn activity(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFai
     )
     .await
     .map_err(|e| forge("activity", e))?;
-    let commits = commits_r.body.as_array().into_iter().flatten().map(|c| json!({"oid":c.get("sha").cloned().unwrap_or(Value::Null),"messageHeadline":c.pointer("/commit/message").and_then(Value::as_str).unwrap_or_default().lines().next().unwrap_or_default(),"committedDate":c.pointer("/commit/committer/date").cloned().unwrap_or_else(||json!(iso_now())),"authors":[actor(c.get("author"))]})).collect::<Vec<_>>();
+    let commits = commits_r.body.as_array().into_iter().flatten().map(|c| json!({"oid":c.get("sha").cloned().unwrap_or(Value::Null),"messageHeadline":c.pointer("/commit/message").and_then(Value::as_str).unwrap_or_default().lines().next().unwrap_or_default(),"committedDate":c.pointer("/commit/committer/date").cloned().unwrap_or_else(||json!(iso_now())),"authors":commit_authors(c)})).collect::<Vec<_>>();
     Ok(
         json!({"author":actor(pr.get("user")),"reviewers":detail_value(&p,&pr,None).get("reviewers").cloned().unwrap_or(Value::Null),"comments":comments,"commentCount":pr.get("comments").and_then(Value::as_u64).unwrap_or(0)+pr.get("review_comments").and_then(Value::as_u64).unwrap_or(0),"commentsTruncated":false,"reviewThreads":threads(&p,n).await.unwrap_or_default(),"commits":commits,"reactions":[]}),
     )
 }
 
-#[allow(clippy::items_after_statements)]
+/// One file's text at `rev`. Files over GitHub's 1 MiB contents limit come back without content,
+/// so they are read through the blob API; anything past the response cap is refused cleanly.
+async fn file_content(p: &ProjectContext, path: &str, rev: &str) -> Result<String, RpcFailure> {
+    if path.is_empty() || rev.is_empty() {
+        return Ok(String::new());
+    }
+    let too_large = |e: ForgeError| {
+        if e.detail.contains("size limit") {
+            err("diffFileContents", "The file is too large to show.")
+        } else {
+            forge("diffFileContents", e)
+        }
+    };
+    let encoded_path = path
+        .split('/')
+        .map(encode_segment)
+        .collect::<Vec<_>>()
+        .join("/");
+    let r = forge_request(
+        "GET",
+        &p.host,
+        &repo_path(&p.repository, &format!("/contents/{encoded_path}")),
+        &[("ref", rev.into())],
+        None,
+        "diffFileContents",
+    )
+    .await
+    .map_err(too_large)?;
+    let mut body = r.body;
+    let inline = body.get("encoding").and_then(Value::as_str) == Some("base64")
+        && body
+            .get("content")
+            .and_then(Value::as_str)
+            .is_some_and(|content| !content.is_empty());
+    let size = body.get("size").and_then(Value::as_u64).unwrap_or(0);
+    if !inline && size > 0 {
+        let sha = text(&body, "sha")
+            .filter(|sha| sha.chars().all(|c| c.is_ascii_hexdigit()) && !sha.is_empty())
+            .ok_or_else(|| err("diffFileContents", "The forge did not identify the file."))?;
+        body = forge_request(
+            "GET",
+            &p.host,
+            &repo_path(&p.repository, &format!("/git/blobs/{sha}")),
+            &[],
+            None,
+            "diffFileContents",
+        )
+        .await
+        .map_err(too_large)?
+        .body;
+    }
+    let encoded = body
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .replace('\n', "");
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| {
+            err(
+                "diffFileContents",
+                "The file contents could not be decoded.",
+            )
+        })?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 async fn diff_file_contents(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input).await?;
     let n = number(&input)?;
-    let pr = fetch_pr(&p, n).await?;
     let change = input
         .get("changeType")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    if !CHANGE_TYPES.contains(&change) {
+        return Err(err("diffFileContents", "The change type is invalid."));
+    }
     let oldp = opt_text(&input, "oldPath").unwrap_or_default();
     let newp = opt_text(&input, "newPath").unwrap_or_default();
     if oldp.contains('\0') || newp.contains('\0') || oldp.starts_with('-') || newp.starts_with('-')
     {
         return Err(err("diffFileContents", "The file path is invalid."));
     }
-    async fn content(p: &ProjectContext, path: &str, rev: &str) -> Result<String, RpcFailure> {
-        if path.is_empty() || rev.is_empty() {
-            return Ok(String::new());
-        }
-        let encoded_path = path
-            .split('/')
-            .map(encode_segment)
-            .collect::<Vec<_>>()
-            .join("/");
-        let r = forge_request(
-            "GET",
-            &p.host,
-            &repo_path(&p.repository, &format!("/contents/{encoded_path}")),
-            &[("ref", rev.into())],
-            None,
-            "diffFileContents",
-        )
-        .await
-        .map_err(|e| forge("diffFileContents", e))?;
-        let encoded = r
-            .body
-            .get("content")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .replace('\n', "");
-        Ok(String::from_utf8_lossy(
-            &base64::engine::general_purpose::STANDARD
-                .decode(encoded)
-                .unwrap_or_default(),
-        )
-        .into_owned())
-    }
+    let pr = fetch_pr(&p, n).await?;
     let base = pr
         .pointer("/base/sha")
         .and_then(Value::as_str)
         .unwrap_or_default();
     let head = opt_text(&input, "commit")
-        .or_else(|| {
-            pr.pointer("/head/sha")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
+        .or_else(|| head_sha(&pr).map(str::to_owned))
         .unwrap_or_default();
-    Ok(
-        json!({"oldContents":if change=="new"{String::new()}else{content(&p,&oldp,base).await?},"newContents":if change=="deleted"{String::new()}else{content(&p,&newp,&head).await?}}),
-    )
+    let old_contents = if change == "new" {
+        String::new()
+    } else {
+        file_content(&p, &oldp, base).await?
+    };
+    let new_contents = if change == "deleted" {
+        String::new()
+    } else {
+        file_content(&p, &newp, &head).await?
+    };
+    Ok(json!({"oldContents":old_contents,"newContents":new_contents}))
 }
 
 async fn files_viewed(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
@@ -631,9 +1099,15 @@ async fn routing(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFail
         json!({"accountId":v,"host":p.host,"provider":"github","viewer":v,"projectTitle":p.title,"workspaceRoot":p.workspace_root}),
     )
 }
-async fn routing_identity(input: Value) -> Result<Value, RpcFailure> {
+async fn routing_identity(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let host = validate_host(&opt_text(&input, "host").unwrap_or_default())
         .map_err(|e| forge("routingIdentity", e))?;
+    if !crate::handlers_source_control::host_allowed(&ctx, &host).await {
+        return Err(err(
+            "routingIdentity",
+            "The host is not a GitHub host this server reads.",
+        ));
+    }
     let v = viewer(&host).await.ok_or_else(|| {
         crate::handlers_source_control::tagged_failure(
             "PullRequestUnavailableError",
@@ -716,6 +1190,198 @@ async fn filter_options(ctx: Arc<ServerContext>, input: Value) -> Result<Value, 
     Ok(out)
 }
 
+const BRANCH_TO_DELETE: &str = r"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state headRefName headRefOid baseRefName headRepository{id nameWithOwner}}}}";
+const SOURCE_BRANCH: &str = r"query($id:ID!,$ref:String!){node(id:$id){__typename ... on Repository{defaultBranchRef{name} ref(qualifiedName:$ref){target{oid}}}}}";
+const DELETE_REF: &str =
+    r"mutation($input:UpdateRefsInput!){updateRefs(input:$input){clientMutationId}}";
+
+/// Mirrors `GitHubPullRequestApi` branch deletion: never for an open pull request, never the base
+/// or default branch, always in the head repository (a fork's branch lives there, not in the base),
+/// and only while the branch still points at the pull request's head (`beforeOid` makes the
+/// delete itself compare-and-swap).
+async fn delete_branch(p: &ProjectContext, n: u64) -> Result<(), RpcFailure> {
+    let (owner, name) = owner_name(&p.repository);
+    let data = forge_graphql(
+        &p.host,
+        BRANCH_TO_DELETE,
+        json!({"owner":owner,"name":name,"number":n}),
+        "runAction",
+    )
+    .await
+    .map_err(|e| forge("runAction", e))?;
+    let branch = data
+        .pointer("/repository/pullRequest")
+        .filter(|branch| branch.is_object())
+        .ok_or_else(|| err("runAction", "The pull request was not found."))?;
+    if branch.get("state").and_then(Value::as_str) == Some("OPEN") {
+        return Err(err(
+            "runAction",
+            "An open pull request's branch cannot be deleted.",
+        ));
+    }
+    let (Some(repository_id), Some(head_ref), Some(head_oid)) = (
+        branch.pointer("/headRepository/id").and_then(Value::as_str),
+        branch.get("headRefName").and_then(Value::as_str),
+        branch.get("headRefOid").and_then(Value::as_str),
+    ) else {
+        return Err(err(
+            "runAction",
+            "The pull request's source branch is unavailable.",
+        ));
+    };
+    if head_ref.is_empty() || Some(head_ref) == branch.get("baseRefName").and_then(Value::as_str) {
+        return Err(err(
+            "runAction",
+            "The pull request's branch is not safe to delete.",
+        ));
+    }
+    let qualified = format!("refs/heads/{head_ref}");
+    let source = forge_graphql(
+        &p.host,
+        SOURCE_BRANCH,
+        json!({"id":repository_id,"ref":qualified}),
+        "runAction",
+    )
+    .await
+    .map_err(|e| forge("runAction", e))?;
+    let Some(repository) = source
+        .get("node")
+        .filter(|node| node.get("__typename").and_then(Value::as_str) == Some("Repository"))
+    else {
+        return Err(err(
+            "runAction",
+            "The pull request's source branch is unavailable.",
+        ));
+    };
+    let Some(reference) = repository.get("ref").filter(|r| r.is_object()) else {
+        return Ok(());
+    };
+    if repository
+        .pointer("/defaultBranchRef/name")
+        .and_then(Value::as_str)
+        .is_none_or(|default| default == head_ref)
+    {
+        return Err(err(
+            "runAction",
+            "The pull request's branch is not safe to delete.",
+        ));
+    }
+    if reference.pointer("/target/oid").and_then(Value::as_str) != Some(head_oid) {
+        return Err(err(
+            "runAction",
+            "The branch moved past the pull request's head, so it was not deleted.",
+        ));
+    }
+    forge_graphql(
+        &p.host,
+        DELETE_REF,
+        json!({"input":{"repositoryId":repository_id,"refUpdates":[{"name":qualified,"beforeOid":head_oid,"afterOid":"0000000000000000000000000000000000000000"}]}}),
+        "runAction",
+    )
+    .await
+    .map_err(|e| forge("runAction", e))?;
+    Ok(())
+}
+
+/// The head a workflow approval is pinned to: commit, branch, and the repository it lives in.
+fn pr_head(pr: &Value) -> Option<(String, String, String)> {
+    let sha = head_sha(pr).filter(|sha| !sha.is_empty())?;
+    let branch = pr
+        .pointer("/head/ref")
+        .and_then(Value::as_str)
+        .filter(|branch| !branch.is_empty())?;
+    let repository = pr
+        .pointer("/head/repo/full_name")
+        .and_then(Value::as_str)
+        .filter(|repository| !repository.is_empty())?;
+    Some((
+        sha.to_owned(),
+        branch.to_owned(),
+        repository.to_ascii_lowercase(),
+    ))
+}
+
+/// Approves only runs of this pull request's exact head (commit, branch, head repository), and
+/// re-reads the head before every approval so a push in between cannot get other code approved.
+async fn approve_workflows(p: &ProjectContext, n: u64, pr: &Value) -> Result<(), RpcFailure> {
+    let head =
+        pr_head(pr).ok_or_else(|| err("runAction", "The pull request head is unavailable."))?;
+    let (sha, branch, head_repository) = &head;
+    let mut approvals = vec![];
+    for page in 1..=5_u32 {
+        let r = forge_request(
+            "GET",
+            &p.host,
+            &repo_path(&p.repository, "/actions/runs"),
+            &[
+                ("head_sha", sha.clone()),
+                ("branch", branch.clone()),
+                ("event", "pull_request".into()),
+                ("status", "action_required".into()),
+                ("per_page", "100".into()),
+                ("page", page.to_string()),
+            ],
+            None,
+            "runAction",
+        )
+        .await
+        .map_err(|e| forge("runAction", e))?;
+        let runs = r
+            .body
+            .get("workflow_runs")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for run in &runs {
+            let same_head = run.get("head_sha").and_then(Value::as_str) == Some(sha.as_str())
+                && run.get("head_branch").and_then(Value::as_str) == Some(branch.as_str())
+                && run
+                    .pointer("/head_repository/full_name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(head_repository));
+            // Fork runs carry no pull requests; a run that names some must name this one.
+            let same_pull_request = run
+                .get("pull_requests")
+                .and_then(Value::as_array)
+                .is_none_or(|prs| {
+                    prs.is_empty()
+                        || prs
+                            .iter()
+                            .any(|x| x.get("number").and_then(Value::as_u64) == Some(n))
+                });
+            if same_head
+                && same_pull_request
+                && let Some(id) = run.get("id").and_then(Value::as_u64)
+            {
+                approvals.push(id);
+            }
+        }
+        if runs.len() < 100 {
+            break;
+        }
+    }
+    for id in approvals {
+        let current = fetch_pr(p, n).await?;
+        if pr_head(&current).as_ref() != Some(&head) {
+            return Err(err(
+                "runAction",
+                "The pull request head changed before its workflows were approved.",
+            ));
+        }
+        forge_request(
+            "POST",
+            &p.host,
+            &repo_path(&p.repository, &format!("/actions/runs/{id}/approve")),
+            &[],
+            None,
+            "runAction",
+        )
+        .await
+        .map_err(|e| forge("runAction", e))?;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_lines)]
 async fn run_action(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input).await?;
@@ -775,89 +1441,41 @@ async fn run_action(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcF
             .await
             .map_err(|e| forge("runAction", e))?;
         }
-        "delete-branch" => {
-            let branch = pr
-                .pointer("/head/ref")
+        "delete-branch" => delete_branch(&p, n).await?,
+        "update-branch" => {
+            forge_request("PUT",&p.host,&repo_path(&p.repository,&format!("/pulls/{n}/update-branch")),&[],Some(json!({"expected_head_sha":pr.pointer("/head/sha").cloned().unwrap_or(Value::Null)})),"runAction").await.map_err(|e|forge("runAction",e))?;
+        }
+        "enable-auto-merge" => {
+            let method = match input
+                .get("mergeMethod")
                 .and_then(Value::as_str)
-                .unwrap_or_default();
-            if branch.is_empty() || branch.starts_with('-') {
-                return Err(err("runAction", "The head branch is invalid."));
-            }
-            let encoded = branch
-                .split('/')
-                .map(encode_segment)
-                .collect::<Vec<_>>()
-                .join("/");
-            forge_request(
-                "DELETE",
+                .unwrap_or("merge")
+            {
+                "merge" => "MERGE",
+                "squash" => "SQUASH",
+                "rebase" => "REBASE",
+                _ => return Err(err("runAction", "The merge method is invalid.")),
+            };
+            forge_graphql(
                 &p.host,
-                &repo_path(&p.repository, &format!("/git/refs/heads/{encoded}")),
-                &[],
-                None,
+                "mutation($id:ID!,$method:PullRequestMergeMethod!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$method}){clientMutationId}}",
+                json!({"id":pr.get("node_id").cloned().unwrap_or(Value::Null),"method":method}),
                 "runAction",
             )
             .await
             .map_err(|e| forge("runAction", e))?;
         }
-        "update-branch" => {
-            forge_request("PUT",&p.host,&repo_path(&p.repository,&format!("/pulls/{n}/update-branch")),&[],Some(json!({"expected_head_sha":pr.pointer("/head/sha").cloned().unwrap_or(Value::Null)})),"runAction").await.map_err(|e|forge("runAction",e))?;
-        }
-        "enable-auto-merge" | "disable-auto-merge" => {
-            let mutation = if action == "enable-auto-merge" {
-                "enablePullRequestAutoMerge"
-            } else {
-                "disablePullRequestAutoMerge"
-            };
-            let extra = if action == "enable-auto-merge" {
-                ",mergeMethod:MERGE"
-            } else {
-                ""
-            };
-            let q = format!(
-                "mutation($id:ID!){{{mutation}(input:{{pullRequestId:$id{extra}}}){{clientMutationId}}}}"
-            );
+        "disable-auto-merge" => {
             forge_graphql(
                 &p.host,
-                &q,
+                "mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}",
                 json!({"id":pr.get("node_id").cloned().unwrap_or(Value::Null)}),
                 "runAction",
             )
             .await
             .map_err(|e| forge("runAction", e))?;
         }
-        "approve-workflows" => {
-            let r = forge_request(
-                "GET",
-                &p.host,
-                &repo_path(&p.repository, "/actions/runs"),
-                &[("event", "pull_request".into()), ("per_page", "30".into())],
-                None,
-                "runAction",
-            )
-            .await
-            .map_err(|e| forge("runAction", e))?;
-            for run in r
-                .body
-                .get("workflow_runs")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                if run.get("status").and_then(Value::as_str) == Some("waiting")
-                    && let Some(id) = run.get("id").and_then(Value::as_u64)
-                {
-                    let _ = forge_request(
-                        "POST",
-                        &p.host,
-                        &repo_path(&p.repository, &format!("/actions/runs/{id}/approve")),
-                        &[],
-                        Some(json!({})),
-                        "runAction",
-                    )
-                    .await;
-                }
-            }
-        }
+        "approve-workflows" => approve_workflows(&p, n, &pr).await?,
         "revert" => {
             return Err(err(
                 "runAction",
@@ -932,28 +1550,39 @@ async fn update(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailu
     }
     Ok(Value::Null)
 }
+/// Comment edits go through GraphQL with the comment's node id, the id `activity` hands out, after
+/// proving the comment belongs to this pull request.
 async fn update_comment(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input).await?;
+    let n = number(&input)?;
     let id = opt_text(&input, "commentId")
+        .filter(|id| !id.starts_with('-') && id.len() <= 256)
         .ok_or_else(|| err("updateComment", "The comment id is invalid."))?;
-    if id.starts_with('-') {
-        return Err(err("updateComment", "The comment id is invalid."));
-    }
-    let kind = input
-        .get("kind")
+    let body = input
+        .get("body")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let suffix = match kind {
-        "issue-comment" => format!("/issues/comments/{}", encode_segment(&id)),
-        "review-comment" => format!("/pulls/comments/{}", encode_segment(&id)),
+    if body.trim().is_empty() || body.len() > 65_536 {
+        return Err(err("updateComment", "The comment body is invalid."));
+    }
+    let mutation = match input
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+    {
+        "issue-comment" => {
+            "mutation($commentId:ID!,$body:String!){updateIssueComment(input:{id:$commentId,body:$body}){issueComment{id}}}"
+        }
+        "review-comment" => {
+            "mutation($commentId:ID!,$body:String!){updatePullRequestReviewComment(input:{pullRequestReviewCommentId:$commentId,body:$body}){pullRequestReviewComment{id}}}"
+        }
         _ => return Err(err("updateComment", "The comment kind is invalid.")),
     };
-    forge_request(
-        "PATCH",
+    require_subject(&p, n, &id, "updateComment").await?;
+    forge_graphql(
         &p.host,
-        &repo_path(&p.repository, &suffix),
-        &[],
-        Some(json!({"body":input.get("body").and_then(Value::as_str).unwrap_or_default()})),
+        mutation,
+        json!({"commentId":id,"body":body}),
         "updateComment",
     )
     .await
@@ -961,68 +1590,123 @@ async fn update_comment(ctx: Arc<ServerContext>, input: Value) -> Result<Value, 
     publish_refresh(ctx.paths.db_path.clone());
     Ok(Value::Null)
 }
+
+/// A review position as GitHub's `(line, side)`, or `None` when the draft names no usable line.
+fn review_line(position: &Value) -> Option<(u64, &'static str)> {
+    let line = |key: &str| position.get(key).and_then(Value::as_u64).filter(|l| *l > 0);
+    match position.get("kind").and_then(Value::as_str)? {
+        "deleted" => Some((line("oldLine")?, "LEFT")),
+        "context" if position.get("side").and_then(Value::as_str) == Some("left") => {
+            Some((line("oldLine")?, "LEFT"))
+        }
+        "added" | "context" => Some((line("newLine")?, "RIGHT")),
+        _ => None,
+    }
+}
+
+/// Every draft becomes a review comment or the whole review is refused: dropping one silently
+/// would post a review missing what its author wrote.
+fn review_comments(input: &Value) -> Result<Vec<Value>, RpcFailure> {
+    let invalid = |index: usize, why: &str| {
+        err(
+            "submitReview",
+            format!("Review comment {} is invalid: {why}", index + 1),
+        )
+    };
+    input
+        .get("comments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, draft)| {
+            let path = draft
+                .get("path")
+                .and_then(Value::as_str)
+                .filter(|path| {
+                    !path.trim().is_empty() && !path.starts_with('-') && !path.contains('\0')
+                })
+                .ok_or_else(|| invalid(index, "the file path is missing."))?;
+            let body = draft
+                .get("body")
+                .and_then(Value::as_str)
+                .filter(|body| !body.trim().is_empty() && body.len() <= 65_536)
+                .ok_or_else(|| invalid(index, "the comment is empty."))?;
+            let (line, side) = draft
+                .get("position")
+                .and_then(review_line)
+                .ok_or_else(|| invalid(index, "the line is not in the diff."))?;
+            let mut comment = json!({"path": path, "line": line, "side": side, "body": body});
+            if let Some(start) = draft.get("startPosition").filter(|s| !s.is_null()) {
+                let (start_line, start_side) = review_line(start)
+                    .ok_or_else(|| invalid(index, "the range start is not in the diff."))?;
+                if start_side == side && start_line > line {
+                    return Err(invalid(index, "the range starts after it ends."));
+                }
+                if (start_line, start_side) != (line, side) {
+                    comment["start_line"] = json!(start_line);
+                    comment["start_side"] = json!(start_side);
+                }
+            }
+            Ok(comment)
+        })
+        .collect()
+}
+
 async fn submit_review(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input).await?;
-    if let Some(expected) = opt_text(&input, "expectedHeadSha") {
-        let pr = fetch_pr(&p, number(&input)?).await?;
-        if pr.pointer("/head/sha").and_then(Value::as_str) != Some(expected.as_str()) {
+    let n = number(&input)?;
+    let event = match input
+        .get("verdict")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+    {
+        "comment" => "COMMENT",
+        "approve" => "APPROVE",
+        "request-changes" => "REQUEST_CHANGES",
+        _ => return Err(err("submitReview", "The review verdict is invalid.")),
+    };
+    let comments = review_comments(&input)?;
+    let expected = opt_text(&input, "expectedHeadSha");
+    if let Some(expected) = &expected {
+        let pr = fetch_pr(&p, n).await?;
+        if head_sha(&pr) != Some(expected.as_str()) {
             return Err(err(
                 "submitReview",
                 "The pull request head changed before the review ran.",
             ));
         }
     }
-    let verdict = input
-        .get("verdict")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let event = match verdict {
-        "comment" => "COMMENT",
-        "approve" => "APPROVE",
-        "request-changes" => "REQUEST_CHANGES",
-        _ => return Err(err("submitReview", "The review verdict is invalid.")),
-    };
-    let comments = input
-        .get("comments")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|draft| {
-            let path = draft.get("path").and_then(Value::as_str)?;
-            if path.starts_with('-') {
-                return None;
-            }
-            let position = draft.get("position")?;
-            let (line, side) = match position.get("kind").and_then(Value::as_str) {
-                Some("deleted") => (position.get("oldLine").and_then(Value::as_u64)?, "LEFT"),
-                Some("context") if position.get("side").and_then(Value::as_str) == Some("left") => {
-                    (position.get("oldLine").and_then(Value::as_u64)?, "LEFT")
-                }
-                Some("added" | "context") => {
-                    (position.get("newLine").and_then(Value::as_u64)?, "RIGHT")
-                }
-                _ => return None,
-            };
-            Some(json!({
-                "path": path,
-                "line": line,
-                "side": side,
-                "body": draft.get("body").and_then(Value::as_str).unwrap_or_default(),
-            }))
-        })
-        .collect::<Vec<_>>();
-    forge_request("POST",&p.host,&repo_path(&p.repository,&format!("/pulls/{}/reviews",number(&input)?)),&[],Some(json!({"event":event,"body":input.get("body").and_then(Value::as_str).unwrap_or_default(),"comments":comments})),"submitReview").await.map_err(|e|forge("submitReview",e))?;
+    let mut payload = json!({"event":event,"body":input.get("body").and_then(Value::as_str).unwrap_or_default(),"comments":comments});
+    // Pins the review to the commit the reviewer read; GitHub refuses it once the head moves.
+    if let Some(expected) = expected {
+        payload["commit_id"] = json!(expected);
+    }
+    forge_request(
+        "POST",
+        &p.host,
+        &repo_path(&p.repository, &format!("/pulls/{n}/reviews")),
+        &[],
+        Some(payload),
+        "submitReview",
+    )
+    .await
+    .map_err(|e| forge("submitReview", e))?;
     publish_refresh(ctx.paths.db_path.clone());
     Ok(Value::Null)
 }
 async fn thread_comments(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input).await?;
+    let n = number(&input)?;
     let id = opt_text(&input, "threadId")
         .ok_or_else(|| err("threadComments", "The thread id is invalid."))?;
-    let q = r"query($id:ID!,$cursor:String){node(id:$id){... on PullRequestReviewThread{comments(first:100,after:$cursor){nodes{id body createdAt updatedAt url author{login name avatarUrl}} pageInfo{hasNextPage endCursor}}}}}";
+    require_subject(&p, n, &id, "threadComments").await?;
+    let q = format!(
+        "query($id:ID!,$cursor:String){{node(id:$id){{... on PullRequestReviewThread{{comments(first:100,after:$cursor){{nodes{{{COMMENT_FIELDS}}} pageInfo{{hasNextPage endCursor}}}}}}}}}}"
+    );
     let data = forge_graphql(
         &p.host,
-        q,
+        &q,
         json!({"id":id,"cursor":input.get("cursor").cloned().unwrap_or(Value::Null)}),
         "threadComments",
     )
@@ -1037,7 +1721,7 @@ async fn thread_comments(ctx: Arc<ServerContext>, input: Value) -> Result<Value,
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .map(gql_comment)
+        .filter_map(gql_comment)
         .collect::<Vec<_>>();
     let next = if c.pointer("/pageInfo/hasNextPage").and_then(Value::as_bool) == Some(true) {
         c.pointer("/pageInfo/endCursor")
@@ -1056,9 +1740,10 @@ async fn reply_thread(ctx: Arc<ServerContext>, input: Value) -> Result<Value, Rp
         .get("body")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if body.trim().is_empty() {
-        return Err(err("replyToThread", "The reply body is empty."));
+    if body.trim().is_empty() || body.len() > 65_536 {
+        return Err(err("replyToThread", "The reply body is invalid."));
     }
+    require_subject(&p, number(&input)?, &id, "replyToThread").await?;
     forge_graphql(&p.host,"mutation($threadId:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$threadId,body:$body}){comment{id}}}",json!({"threadId":id,"body":body}),"replyToThread").await.map_err(|e|forge("replyToThread",e))?;
     publish_refresh(ctx.paths.db_path.clone());
     Ok(Value::Null)
@@ -1076,6 +1761,7 @@ async fn resolve_thread(ctx: Arc<ServerContext>, input: Value) -> Result<Value, 
     } else {
         "unresolveReviewThread"
     };
+    require_subject(&p, number(&input)?, &id, "setThreadResolution").await?;
     let q = format!(
         "mutation($threadId:ID!){{{mutation}(input:{{threadId:$threadId}}){{thread{{id}}}}}}"
     );
@@ -1102,14 +1788,17 @@ async fn reaction(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFai
         "eyes" => "EYES",
         _ => return Err(err("setReaction", "The reaction is invalid.")),
     };
-    let subject = match opt_text(&input, "subjectId") {
-        Some(s) => s,
-        None => fetch_pr(&p, number(&input)?)
+    let n = number(&input)?;
+    let subject = if let Some(subject) = opt_text(&input, "subjectId") {
+        require_subject(&p, n, &subject, "setReaction").await?;
+        subject
+    } else {
+        fetch_pr(&p, n)
             .await?
             .get("node_id")
             .and_then(Value::as_str)
             .unwrap_or_default()
-            .to_owned(),
+            .to_owned()
     };
     if subject.is_empty() {
         return Err(err(
@@ -1293,6 +1982,8 @@ async fn report_state(ctx: Arc<ServerContext>, input: Value) -> Result<Value, Rp
         .ok_or_else(|| err("reportState", "The pull-request reference is invalid."))?;
     let _ = project(&ctx, reference).await?;
     let _ = number(reference)?;
+    // A reported state changes what linked threads show; their subscribers re-read them.
+    publish_linked_refresh(ctx.paths.db_path.clone());
     Ok(Value::Null)
 }
 
@@ -1411,7 +2102,8 @@ macro_rules! unary {
         let ctx = Arc::clone(&$ctx);
         $router = $router.typed_unary($method, move |_c, payload: Value| {
             let ctx = Arc::clone(&ctx);
-            async move { $fun(ctx, payload).await }
+            let state = forge_state(&ctx);
+            in_forge_scope(state, $fun(ctx, payload))
         });
     }};
 }
@@ -1485,9 +2177,11 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
         label_candidates
     );
     unary!(router, ctx, "pullRequests.setLabels", set_labels);
-    router = router.typed_unary(
+    unary!(
+        router,
+        ctx,
         "pullRequests.routingIdentity",
-        |_c, payload: Value| async move { routing_identity(payload).await },
+        routing_identity
     );
     {
         let db = ctx.paths.db_path.clone();

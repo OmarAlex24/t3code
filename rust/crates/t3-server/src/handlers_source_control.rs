@@ -4,13 +4,16 @@
 //! The forge adapter never shells through a string: process arguments are arrays, user-controlled
 //! repository names are validated before use, clone arguments are placed after `--`, HTTP responses
 //! are size-capped, and credentials are never included in error text. `T3_GITHUB_API_BASE_URL`
-//! injects a deterministic API endpoint in tests; production defaults to GitHub REST (`api.github.com`)
-//! or the enterprise `/api/v3` endpoint for the validated host.
+//! injects a deterministic API endpoint in tests; production defaults to GitHub REST (`api.github.com`),
+//! `api.<host>` for GHE.com, or the enterprise `/api/v3` endpoint for the validated host.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::io::ErrorKind;
+use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -40,10 +43,11 @@ pub(crate) struct ForgeResponse {
 
 /// Sanitized forge adapter failures. Secrets are deliberately never part of the detail.
 #[derive(Debug, Clone)]
-pub(crate) struct ForgeError {
+pub struct ForgeError {
     pub(crate) operation: String,
     pub(crate) detail: String,
     pub(crate) status: Option<u16>,
+    unreachable: bool,
 }
 
 impl ForgeError {
@@ -52,15 +56,52 @@ impl ForgeError {
             operation: operation.to_owned(),
             detail: detail.into(),
             status: None,
+            unreachable: false,
         }
     }
 
     fn status(operation: &str, status: u16, detail: impl Into<String>) -> Self {
         Self {
-            operation: operation.to_owned(),
-            detail: detail.into(),
             status: Some(status),
+            ..Self::new(operation, detail)
         }
+    }
+
+    fn unreachable(operation: &str, detail: impl Into<String>) -> Self {
+        Self {
+            unreachable: true,
+            ..Self::new(operation, detail)
+        }
+    }
+
+    /// The contract's `SourceControlFailureReason` for this failure.
+    pub(crate) fn failure_reason(&self) -> &'static str {
+        match self.status {
+            _ if self.unreachable => "unreachable",
+            Some(401) => "unauthenticated",
+            Some(403) if self.detail.to_ascii_lowercase().contains("rate limit") => "rate-limited",
+            Some(403) => "forbidden",
+            Some(429) => "rate-limited",
+            Some(404) => "not-found",
+            Some(status) if status >= 500 => "unreachable",
+            _ => "invalid",
+        }
+    }
+
+    /// The user-facing detail, never empty (the contracts require a trimmed non-empty string).
+    pub(crate) fn message(&self) -> String {
+        let detail = self.detail.trim();
+        if detail.is_empty() {
+            "The forge operation could not be completed.".to_owned()
+        } else {
+            detail.to_owned()
+        }
+    }
+
+    /// The sanitized detail, for tests and diagnostics.
+    #[must_use]
+    pub fn detail(&self) -> &str {
+        &self.detail
     }
 }
 
@@ -150,20 +191,35 @@ fn sign_in_error(
     )
 }
 
-/// Validates a forge host name (port included for enterprise hosts). No URL syntax, credentials,
-/// whitespace, or path separators can influence endpoint construction.
-pub(crate) fn validate_host(raw: &str) -> Result<String, ForgeError> {
+/// Validates a forge host as a bare DNS name. Ports, IP literals, and loopback or local-only names
+/// are refused: API URLs and credentials are chosen from this text, so it must never name an
+/// internal service.
+pub fn validate_host(raw: &str) -> Result<String, ForgeError> {
     let host = raw.trim().trim_end_matches('.').to_ascii_lowercase();
-    let valid = !host.is_empty()
-        && host.len() <= 253
-        && !host.starts_with('-')
-        && host
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '[' | ']'))
-        && !host.contains("..")
-        && !host.contains('/')
-        && !host.contains('\\');
-    if valid {
+    let label = |part: &str| {
+        !part.is_empty()
+            && part.len() <= 63
+            && !part.starts_with('-')
+            && !part.ends_with('-')
+            && part
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    let top = host.rsplit('.').next().unwrap_or_default();
+    let syntactic = !host.is_empty() && host.len() <= 253 && host.split('.').all(label);
+    let internal = host.parse::<IpAddr>().is_ok()
+        || top.chars().all(|c| c.is_ascii_digit())
+        || host == "localhost"
+        || [
+            ".localhost",
+            ".local",
+            ".internal",
+            ".localdomain",
+            ".home.arpa",
+        ]
+        .iter()
+        .any(|suffix| host.ends_with(suffix));
+    if syntactic && !internal {
         Ok(host)
     } else {
         Err(ForgeError::new(
@@ -171,6 +227,54 @@ pub(crate) fn validate_host(raw: &str) -> Result<String, ForgeError> {
             "The forge host is invalid.",
         ))
     }
+}
+
+/// `github.com` and GHE.com data-residency hosts share GitHub's public token semantics.
+fn is_github_dot_com(host: &str) -> bool {
+    host == "github.com" || host.ends_with(".ghe.com")
+}
+
+/// The host-scoped environment token, mirroring `GitHubCredentials.environmentToken`: public
+/// GitHub tokens only reach github.com/GHE.com, and enterprise tokens only reach `GH_HOST`.
+pub fn environment_token_from(host: &str, env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let host = validate_host(host).ok()?;
+    let names: &[&str] = if is_github_dot_com(&host) {
+        &["T3_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
+    } else if env("GH_HOST").is_some_and(|configured| configured.trim().eq_ignore_ascii_case(&host))
+    {
+        &["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"]
+    } else {
+        &[]
+    };
+    names
+        .iter()
+        .filter_map(|name| env(name))
+        .map(|token| token.trim().to_owned())
+        .find(|token| !token.is_empty())
+}
+
+fn environment_token(host: &str) -> Option<String> {
+    environment_token_from(host, |name| std::env::var(name).ok())
+}
+
+/// Whether a caller-named host may be contacted: GitHub, GHE.com, the configured `GH_HOST`, or a
+/// host a registered project's remote already points at. The test endpoint override does not widen
+/// this: it only changes where requests for an allowed host are sent.
+pub(crate) async fn host_allowed(ctx: &Arc<ServerContext>, host: &str) -> bool {
+    let Ok(host) = validate_host(host) else {
+        return false;
+    };
+    if is_github_dot_com(&host) {
+        return true;
+    }
+    if std::env::var("GH_HOST")
+        .is_ok_and(|configured| configured.trim().eq_ignore_ascii_case(&host))
+    {
+        return true;
+    }
+    resolve_projects(ctx)
+        .await
+        .is_ok_and(|projects| projects.iter().any(|project| project.host == host))
 }
 
 /// Validates `owner/name` without allowing a leading dash, path traversal, URL syntax, or empty
@@ -208,8 +312,19 @@ fn validate_label(raw: &str) -> bool {
     !raw.is_empty() && raw.len() <= 200 && !raw.starts_with('-') && !raw.contains('\0')
 }
 
-pub(crate) fn encode_segment(raw: &str) -> String {
-    url::form_urlencoded::byte_serialize(raw.as_bytes()).collect()
+/// RFC 3986 path-segment encoding: everything but unreserved characters is percent-encoded, so a
+/// space is `%20` (never the form encoding's `+`) and `/`, `?`, `#` cannot change the path.
+pub fn encode_segment(raw: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
 }
 
 static API_BASE_OVERRIDE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
@@ -233,10 +348,13 @@ fn configured_api_base() -> Option<String> {
 }
 
 fn api_base(host: &str) -> Result<Url, ForgeError> {
-    let raw = if let Some(injected) = configured_api_base() {
+    let injected = configured_api_base();
+    let raw = if let Some(injected) = injected.clone() {
         injected
     } else if host == "github.com" {
         "https://api.github.com".to_owned()
+    } else if host.ends_with(".ghe.com") {
+        format!("https://api.{host}")
     } else {
         format!("https://{host}/api/v3")
     };
@@ -246,12 +364,9 @@ fn api_base(host: &str) -> Result<Url, ForgeError> {
             "The configured forge API endpoint is invalid.",
         )
     })?;
-    let valid_scheme = matches!(url.scheme(), "https" | "http");
-    let secure_enough = url.scheme() == "https"
-        || matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "::1"))
-        || configured_api_base().is_some();
-    if !valid_scheme
-        || !secure_enough
+    // Plain HTTP is only for the explicit test endpoint; derived production endpoints are HTTPS.
+    let scheme_ok = url.scheme() == "https" || (injected.is_some() && url.scheme() == "http");
+    if !scheme_ok
         || url.host_str().is_none()
         || url.username() != ""
         || url.password().is_some()
@@ -273,13 +388,53 @@ fn graphql_base(host: &str) -> Result<Url, ForgeError> {
         url.set_query(None);
         return Ok(url);
     }
-    if host == "github.com" {
-        Url::parse("https://api.github.com/graphql")
-            .map_err(|_| ForgeError::new("forgeEndpoint", "The GraphQL endpoint is invalid."))
+    let raw = if host == "github.com" {
+        "https://api.github.com/graphql".to_owned()
+    } else if host.ends_with(".ghe.com") {
+        format!("https://api.{host}/graphql")
     } else {
-        Url::parse(&format!("https://{host}/api/graphql"))
-            .map_err(|_| ForgeError::new("forgeEndpoint", "The GraphQL endpoint is invalid."))
-    }
+        format!("https://{host}/api/graphql")
+    };
+    Url::parse(&raw)
+        .map_err(|_| ForgeError::new("forgeEndpoint", "The GraphQL endpoint is invalid."))
+}
+
+/// Credentials and device-flow sign-ins belong to one server instance (one state database), never
+/// to the process: two embedded servers must not see each other's tokens.
+#[derive(Default)]
+pub(crate) struct ForgeState {
+    sign_ins: Mutex<HashMap<String, PendingSignIn>>,
+    sign_in_tokens: Mutex<HashMap<String, String>>,
+    cli_tokens: Mutex<HashMap<String, String>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+tokio::task_local! {
+    static FORGE_STATE: Arc<ForgeState>;
+}
+
+/// The credential state of the server instance `ctx` belongs to, keyed by its state database.
+pub(crate) fn forge_state(ctx: &ServerContext) -> Arc<ForgeState> {
+    static STATES: OnceLock<Mutex<HashMap<PathBuf, Arc<ForgeState>>>> = OnceLock::new();
+    Arc::clone(
+        lock(STATES.get_or_init(|| Mutex::new(HashMap::new())))
+            .entry(ctx.paths.db_path.clone())
+            .or_default(),
+    )
+}
+
+/// Runs a handler with its instance's credential state visible to the forge client.
+pub(crate) async fn in_forge_scope<F: Future>(state: Arc<ForgeState>, future: F) -> F::Output {
+    FORGE_STATE.scope(state, future).await
+}
+
+fn with_forge_state<R>(read: impl FnOnce(&ForgeState) -> R) -> Option<R> {
+    FORGE_STATE.try_with(|state| read(state)).ok()
 }
 
 type HttpsClient = Client<hyper_rustls::HttpsConnector<HttpConnector>, Full<Bytes>>;
@@ -300,15 +455,6 @@ fn forge_binary() -> String {
     std::env::var("T3_GH_BINARY")
         .or_else(|_| std::env::var("T3_FORGE_CLI"))
         .unwrap_or_else(|_| "gh".to_owned())
-}
-
-fn token_override() -> Option<String> {
-    std::env::var("T3_GITHUB_TOKEN")
-        .ok()
-        .or_else(|| std::env::var("GH_TOKEN").ok())
-        .or_else(|| std::env::var("GITHUB_TOKEN").ok())
-        .map(|token| token.trim().to_owned())
-        .filter(|token| !token.is_empty())
 }
 
 /// A finite child process result. Both output streams are capped while being read.
@@ -351,6 +497,18 @@ pub(crate) async fn run_process(
     envs: &[(String, String)],
     timeout: Duration,
 ) -> Result<ProcessOutput, ForgeError> {
+    run_process_env(program, args, cwd, envs, &[], timeout).await
+}
+
+/// [`run_process`] that also clears `remove` from the inherited environment.
+async fn run_process_env(
+    program: &str,
+    args: &[String],
+    cwd: Option<&Path>,
+    envs: &[(String, String)],
+    remove: &[&str],
+    timeout: Duration,
+) -> Result<ProcessOutput, ForgeError> {
     let mut command = tokio::process::Command::new(program);
     command.args(args);
     if let Some(cwd) = cwd {
@@ -359,11 +517,19 @@ pub(crate) async fn run_process(
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    for key in remove {
+        command.env_remove(key);
+    }
     for (key, value) in envs {
         command.env(key, value);
     }
-    command.env("GIT_TERMINAL_PROMPT", "0");
+    // No credential prompt may ever wait on a user who cannot see it.
+    command
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("SSH_ASKPASS", "")
+        .env("SSH_ASKPASS_REQUIRE", "never");
     let mut child = command.spawn().map_err(|error| {
         ForgeError::new(
             "spawnProcess",
@@ -374,10 +540,17 @@ pub(crate) async fn run_process(
     let stderr = child.stderr.take();
     let stdout_task = stdout.map(|reader| tokio::spawn(read_capped(reader, MAX_PROCESS_OUTPUT)));
     let stderr_task = stderr.map(|reader| tokio::spawn(read_capped(reader, MAX_PROCESS_OUTPUT)));
+    let abort_readers = || {
+        for task in [&stdout_task, &stderr_task].into_iter().flatten() {
+            task.abort();
+        }
+    };
     let waited = tokio::time::timeout(timeout, child.wait()).await;
     let status = match waited {
         Ok(Ok(status)) => status,
         Ok(Err(error)) => {
+            let _ = child.kill().await;
+            abort_readers();
             return Err(ForgeError::new(
                 "waitProcess",
                 format!("Could not wait for {program}: {error}"),
@@ -386,6 +559,7 @@ pub(crate) async fn run_process(
         Err(_) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
+            abort_readers();
             return Err(ForgeError::new(
                 "processTimeout",
                 format!("The {program} operation timed out."),
@@ -411,10 +585,17 @@ pub(crate) async fn run_process(
     })
 }
 
+/// The variables `gh auth token` must never see: an inherited token would be printed for whatever
+/// host was asked, and debug output could echo it.
+const GH_TOKEN_ENV_DENYLIST: [&str; 5] = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_DEBUG",
+];
+
 async fn gh_token(host: &str) -> Option<String> {
-    if let Some(token) = token_override() {
-        return Some(token);
-    }
     if configured_api_base().is_some() {
         return None;
     }
@@ -424,44 +605,40 @@ async fn gh_token(host: &str) -> Option<String> {
         "--hostname".to_owned(),
         host.to_owned(),
     ];
-    let output = run_process(&forge_binary(), &args, None, &[], Duration::from_secs(4))
-        .await
-        .ok()?;
+    let output = run_process_env(
+        &forge_binary(),
+        &args,
+        None,
+        &[("GH_PROMPT_DISABLED".to_owned(), "1".to_owned())],
+        &GH_TOKEN_ENV_DENYLIST,
+        Duration::from_secs(4),
+    )
+    .await
+    .ok()?;
     (output.code == 0)
         .then(|| output.stdout.trim().to_owned())
         .filter(|token| !token.is_empty() && token.len() <= 4096)
 }
 
 async fn authorization(host: &str) -> Option<String> {
-    static TOKENS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    if let Some(token) = token_override() {
-        return Some(token);
-    }
-    // Device-flow sign-in is the newest explicit credential and must win over an earlier
-    // unauthenticated `gh` probe. Successful CLI tokens are cached; failures are not, so a later
-    // sign-in or CLI login is picked up without restarting the server.
-    if let Some(token) = sign_in_tokens()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(host)
-        .cloned()
+    // A device-flow sign-in is the explicit, newest credential and outranks every other source.
+    if let Some(token) =
+        with_forge_state(|state| lock(&state.sign_in_tokens).get(host).cloned()).flatten()
     {
         return Some(token);
     }
-    let cache = TOKENS.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(token) = cache
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(host)
-        .cloned()
+    if let Some(token) = environment_token(host) {
+        return Some(token);
+    }
+    // Successful CLI tokens are cached per instance; failures are not, so a later `gh auth login`
+    // is picked up without restarting the server.
+    if let Some(token) =
+        with_forge_state(|state| lock(&state.cli_tokens).get(host).cloned()).flatten()
     {
         return Some(token);
     }
     let token = gh_token(host).await?;
-    cache
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(host.to_owned(), token.clone());
+    with_forge_state(|state| lock(&state.cli_tokens).insert(host.to_owned(), token.clone()));
     Some(token)
 }
 
@@ -484,47 +661,67 @@ fn response_body_error(body: &Value, status: u16) -> String {
         )
 }
 
+/// Who a request is sent as. OAuth device-flow endpoints are anonymous by protocol: a stored token
+/// must never travel to them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Credential {
+    Forge,
+    Anonymous,
+}
+
 async fn send_request(
     method: &str,
     url: Url,
     host: &str,
-    body: Option<(String, Bytes, &str)>,
+    body: Option<(Bytes, &str)>,
     operation: &str,
+    credential: Credential,
 ) -> Result<ForgeResponse, ForgeError> {
+    let accept = if credential == Credential::Anonymous {
+        "application/json"
+    } else {
+        "application/vnd.github+json"
+    };
     let mut builder = hyper::Request::builder()
         .method(method)
         .uri(url.as_str())
-        .header(ACCEPT, "application/vnd.github+json")
+        .header(ACCEPT, accept)
         .header(USER_AGENT, concat!("t3-server/", env!("T3_SERVER_VERSION")))
         .header("X-GitHub-Api-Version", "2022-11-28");
-    if let Some(token) = authorization(host).await {
+    if credential == Credential::Forge
+        && let Some(token) = authorization(host).await
+    {
         builder = builder.header(AUTHORIZATION, format!("Bearer {token}"));
     }
-    if let Some((_, _, content_type)) = &body {
+    if let Some((_, content_type)) = &body {
         builder = builder.header(CONTENT_TYPE, *content_type);
     }
-    let bytes = body.map_or_else(Bytes::new, |(_, bytes, _)| bytes);
+    let bytes = body.map_or_else(Bytes::new, |(bytes, _)| bytes);
     let request = builder
         .body(Full::new(bytes))
         .map_err(|_| ForgeError::new(operation, "The forge request could not be constructed."))?;
-    let response = tokio::time::timeout(HTTP_TIMEOUT, client().request(request))
+    // One deadline covers headers and body, so a server dripping bytes cannot hold a handler.
+    let exchange = async {
+        // Transport errors stay generic: socket detail would let callers probe the network.
+        let response = client()
+            .request(request)
+            .await
+            .map_err(|_| ForgeError::unreachable(operation, "The forge could not be reached."))?;
+        let status = response.status().as_u16();
+        let collected = Limited::new(response.into_body(), MAX_HTTP_BODY)
+            .collect()
+            .await
+            .map_err(|_| {
+                ForgeError::new(
+                    operation,
+                    "The forge response exceeded the response size limit.",
+                )
+            })?;
+        Ok::<_, ForgeError>((status, collected.to_bytes()))
+    };
+    let (status, raw) = tokio::time::timeout(HTTP_TIMEOUT, exchange)
         .await
-        .map_err(|_| ForgeError::new(operation, "The forge request timed out."))?
-        .map_err(|error| {
-            ForgeError::new(
-                operation,
-                format!("The forge could not be reached: {error}"),
-            )
-        })?;
-    let status = response.status().as_u16();
-    let limited = Limited::new(response.into_body(), MAX_HTTP_BODY);
-    let collected = limited.collect().await.map_err(|_| {
-        ForgeError::new(
-            operation,
-            "The forge response exceeded the response size limit.",
-        )
-    })?;
-    let raw = collected.to_bytes();
+        .map_err(|_| ForgeError::unreachable(operation, "The forge request timed out."))??;
     let body = if raw.is_empty() {
         Value::Null
     } else {
@@ -565,8 +762,8 @@ pub(crate) async fn forge_request(
         .map(|value| serde_json::to_vec(&value))
         .transpose()
         .map_err(|_| ForgeError::new(operation, "The forge request body is invalid."))?
-        .map(|bytes| ("unused".to_owned(), Bytes::from(bytes), "application/json"));
-    send_request(method, url, &host, body, operation).await
+        .map(|bytes| (Bytes::from(bytes), "application/json"));
+    send_request(method, url, &host, body, operation, Credential::Forge).await
 }
 
 /// Calls GitHub GraphQL with the same timeout, credential handling, and response cap as REST.
@@ -585,8 +782,9 @@ pub(crate) async fn forge_graphql(
         "POST",
         url,
         &host,
-        Some(("unused".to_owned(), Bytes::from(bytes), "application/json")),
+        Some((Bytes::from(bytes), "application/json")),
         operation,
+        Credential::Forge,
     )
     .await?;
     if let Some(errors) = response.body.get("errors").and_then(Value::as_array)
@@ -750,29 +948,38 @@ pub(crate) async fn require_project(
                 .is_none_or(|wanted| project.host.eq_ignore_ascii_case(wanted))
     });
     found.ok_or_else(|| {
-        tagged_failure(
-            if error_tag == "IssueOperationError" {
-                "IssueUnavailableError"
-            } else {
-                "PullRequestUnavailableError"
-            },
-            json!({
+        if error_tag == "IssueOperationError" {
+            // `IssueUnavailableError` has no repository reason: the project cannot read this scope.
+            tagged_failure(
+                "IssueUnavailableError",
+                json!({ "reason": "tracker-unsupported", "tracker": "github" }),
+            )
+        } else {
+            let mut fields = json!({
                 "reason": "repository-without-project",
                 "repository": repository,
-                "host": wanted_host,
-            }),
-        )
+            });
+            if let Some(host) = wanted_host {
+                fields["host"] = Value::String(host);
+            }
+            tagged_failure("PullRequestUnavailableError", fields)
+        }
     })
 }
 
+/// A REST user as a `PullRequestActor`, or `null` for a deleted user or one with no login.
 pub(crate) fn actor(value: Option<&Value>) -> Value {
-    let Some(user) = value else {
+    let Some(user) = value.filter(|user| user.is_object()) else {
         return Value::Null;
     };
-    let login = user.get("login").and_then(Value::as_str).unwrap_or("ghost");
-    if login.trim().is_empty() {
+    let Some(login) = user
+        .get("login")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|login| !login.is_empty())
+    else {
         return Value::Null;
-    }
+    };
     json!({
         "login": login,
         "name": user.get("name").cloned().unwrap_or(Value::Null),
@@ -934,8 +1141,10 @@ async fn host_from_cwd(cwd: Option<&str>) -> Option<String> {
 
 /// Resolves the selector forms the TypeScript GitHub provider accepts: owner/name, a git/web URL,
 /// or a bare repository name owned by the viewer. The host comes from the selector first, then the
-/// checkout's remote, then GH_HOST, then github.com.
+/// checkout's remote, then GH_HOST, then github.com. A host this server may not contact is refused
+/// before any request is sent.
 async fn resolve_repository_selector(
+    ctx: &Arc<ServerContext>,
     raw: &str,
     cwd: Option<&str>,
     operation: &str,
@@ -947,6 +1156,24 @@ async fn resolve_repository_selector(
             "The repository name is invalid.",
         ));
     }
+    let refuse_host = || {
+        ForgeError::new(
+            operation,
+            "The repository host is not a GitHub host this server reads.",
+        )
+    };
+    if let Some((host, repository)) = parse_git_remote(selector) {
+        if !host_allowed(ctx, &host).await {
+            return Err(refuse_host());
+        }
+        let mut parts = repository.split('/');
+        return Ok((
+            host,
+            parts.next().unwrap_or_default().to_owned(),
+            parts.next().unwrap_or_default().to_owned(),
+            repository,
+        ));
+    }
     let fallback_host = host_from_cwd(cwd)
         .await
         .or_else(|| {
@@ -955,14 +1182,8 @@ async fn resolve_repository_selector(
                 .and_then(|host| validate_host(&host).ok())
         })
         .unwrap_or_else(|| "github.com".to_owned());
-    if let Some((host, repository)) = parse_git_remote(selector) {
-        let mut parts = repository.split('/');
-        return Ok((
-            host,
-            parts.next().unwrap_or_default().to_owned(),
-            parts.next().unwrap_or_default().to_owned(),
-            repository,
-        ));
+    if !host_allowed(ctx, &fallback_host).await {
+        return Err(refuse_host());
     }
     if let Ok(repository) = validate_repository(selector) {
         let mut parts = repository.split('/');
@@ -1003,27 +1224,68 @@ async fn resolve_repository_selector(
     ))
 }
 
-async fn lookup_repository(input: LookupInput) -> Result<Value, RpcFailure> {
-    if !source_control_provider_valid(&input.provider) {
+/// A `cwd` a caller may have the server inspect: inside a registered project, or anywhere for a
+/// session that may already read the filesystem.
+async fn authorized_cwd(
+    ctx: &Arc<ServerContext>,
+    raw: &str,
+    may_read_any_folder: bool,
+) -> Result<String, String> {
+    let canonical =
+        std::fs::canonicalize(raw).map_err(|_| "The folder does not exist.".to_owned())?;
+    if may_read_any_folder {
+        return Ok(canonical.display().to_string());
+    }
+    let projects = resolve_projects(ctx)
+        .await
+        .map_err(|_| "The project list could not be read.".to_owned())?;
+    let inside = projects.iter().any(|project| {
+        std::fs::canonicalize(&project.workspace_root).is_ok_and(|root| canonical.starts_with(root))
+    });
+    if inside {
+        Ok(canonical.display().to_string())
+    } else {
+        Err("The folder is not part of a project in T3 Code.".to_owned())
+    }
+}
+
+async fn lookup_repository(
+    ctx: &Arc<ServerContext>,
+    input: LookupInput,
+    may_read_any_folder: bool,
+) -> Result<Value, RpcFailure> {
+    let provider = input.provider.as_str();
+    if !source_control_provider_valid(provider) {
         return Err(source_repository_error(
-            &input.provider,
+            provider,
             "lookupRepository",
             "Choose a source control provider before continuing.",
         ));
     }
-    if input.provider != "github" {
+    if provider != "github" {
         return Err(source_repository_error(
-            &input.provider,
+            provider,
             "lookupRepository",
             "This provider is not supported by this server yet.",
         ));
     }
+    let cwd = match input
+        .cwd
+        .as_deref()
+        .map(str::trim)
+        .filter(|cwd| !cwd.is_empty())
+    {
+        Some(cwd) => Some(
+            authorized_cwd(ctx, cwd, may_read_any_folder)
+                .await
+                .map_err(|detail| source_repository_error(provider, "lookupRepository", detail))?,
+        ),
+        None => None,
+    };
     let (host, owner, name, repository) =
-        resolve_repository_selector(&input.repository, input.cwd.as_deref(), "lookupRepository")
+        resolve_repository_selector(ctx, &input.repository, cwd.as_deref(), "lookupRepository")
             .await
-            .map_err(|error| {
-                source_repository_error(&input.provider, "lookupRepository", error.detail)
-            })?;
+            .map_err(|error| source_repository_error(provider, "lookupRepository", error.detail))?;
     let path = format!(
         "/repos/{}/{}",
         encode_segment(&owner),
@@ -1031,51 +1293,102 @@ async fn lookup_repository(input: LookupInput) -> Result<Value, RpcFailure> {
     );
     let response = forge_request("GET", &host, &path, &[], None, "lookupRepository")
         .await
-        .map_err(|error| {
-            source_repository_error(&input.provider, "lookupRepository", error.detail)
-        })?;
-    repository_info(&input.provider, &response.body, &repository)
+        .map_err(|error| source_repository_error(provider, "lookupRepository", error.detail))?;
+    repository_info(provider, &response.body, &repository)
 }
 
-fn validate_clone_url(raw: &str) -> Result<String, ForgeError> {
+/// Accepts `https://`, `ssh://`, `git://`, and scp-like `[user@]host:path` clone URLs. Local paths,
+/// `file://`, `ext::` remote helpers, passwords, queries, fragments, control characters, and
+/// option-looking hosts, users, or paths are refused before git ever sees the text.
+pub fn validate_clone_url(raw: &str) -> Result<String, ForgeError> {
+    let invalid = |detail: &str| Err(ForgeError::new("validateCloneUrl", detail));
     let value = raw.trim();
-    if value.is_empty() || value.starts_with('-') || value.len() > 4096 || value.contains('\0') {
-        return Err(ForgeError::new(
-            "validateCloneUrl",
-            "The clone URL is invalid.",
-        ));
+    if value.is_empty()
+        || value.starts_with('-')
+        || value.len() > 4096
+        || value.chars().any(|c| c.is_control() || c.is_whitespace())
+        || value.contains("::")
+    {
+        return invalid("The clone URL is invalid.");
     }
-    if let Ok(url) = Url::parse(value) {
-        let allowed = matches!(url.scheme(), "https" | "ssh" | "git" | "file");
-        let clean = url.username().is_empty()
-            && url.password().is_none()
-            && url.query().is_none()
-            && url.fragment().is_none();
-        if !allowed || !clean || (url.scheme() != "file" && url.host_str().is_none()) {
-            return Err(ForgeError::new(
-                "validateCloneUrl",
-                "The clone URL must not carry credentials, a query, or a fragment.",
-            ));
+    if value.contains("://") {
+        let Ok(url) = Url::parse(value) else {
+            return invalid("The clone URL is invalid.");
+        };
+        if !matches!(url.scheme(), "https" | "ssh" | "git") {
+            return invalid("Clone URLs must use https://, ssh://, or git://.");
+        }
+        if url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
+            return invalid("The clone URL must not carry a password, a query, or a fragment.");
+        }
+        let user = url.username();
+        if !user.is_empty() && (url.scheme() != "ssh" || user.starts_with('-')) {
+            return invalid("Only ssh:// clone URLs may name a user.");
+        }
+        let host_ok = url
+            .host_str()
+            .is_some_and(|host| !host.is_empty() && !host.starts_with('-'));
+        let path = url.path().trim_start_matches('/');
+        if !host_ok || path.is_empty() || path.starts_with('-') {
+            return invalid("The clone URL is invalid.");
         }
         return Ok(value.to_owned());
     }
-    // scp-like SSH syntax: [user@]host:owner/repo.git, with no whitespace or option-looking host.
-    if let Some((left, right)) = value.split_once(':') {
-        let valid = !right.trim().is_empty()
-            && !left.trim().is_empty()
-            && !left.starts_with('-')
-            && !value.chars().any(char::is_whitespace)
-            && left.chars().all(|c| {
-                c.is_ascii_alphanumeric() || matches!(c, '@' | '.' | '_' | '-' | '[' | ']' | ':')
-            });
-        if valid {
-            return Ok(value.to_owned());
-        }
+    let Some((left, path)) = value.split_once(':') else {
+        return invalid("The clone URL is invalid.");
+    };
+    let (user, host) = match left.split_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, left),
+    };
+    let segment = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    };
+    if user.is_some_and(|user| !segment(user))
+        || !segment(host)
+        || path.is_empty()
+        || path.starts_with('-')
+    {
+        return invalid("The clone URL is invalid.");
     }
-    Err(ForgeError::new(
-        "validateCloneUrl",
-        "The clone URL is invalid.",
-    ))
+    Ok(value.to_owned())
+}
+
+/// Removes credentials, query strings, and GitHub tokens git may echo back in its error output.
+pub fn redact_git_output(text: &str) -> String {
+    static PATTERNS: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
+    let patterns = PATTERNS.get_or_init(|| {
+        [
+            (r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@", "${1}***@"),
+            (r"(?i)\b([a-z][a-z0-9+.-]*://[^\s?#]*)[?#]\S*", "${1}"),
+            (
+                r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})",
+                "***",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(pattern, replacement)| {
+            regex::Regex::new(pattern)
+                .ok()
+                .map(|regex| (regex, replacement))
+        })
+        .collect()
+    });
+    patterns
+        .iter()
+        .fold(text.to_owned(), |text, (regex, replacement)| {
+            regex.replace_all(&text, *replacement).into_owned()
+        })
+}
+
+/// Owned by root: an OS-provided link such as macOS `/tmp -> private/tmp`, not one a user planted.
+fn os_owned(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    metadata.uid() == 0
 }
 
 fn normalized_clone_destination(raw: &str) -> Result<PathBuf, ForgeError> {
@@ -1125,20 +1438,30 @@ fn normalized_clone_destination(raw: &str) -> Result<PathBuf, ForgeError> {
             "The destination path must name a new repository directory.",
         ));
     }
-    // Reject symlinked existing components: canonical confinement must mean the path the caller named,
-    // not a different directory reached through a link.
+    // The caller's path must mean the directory it names: a link a user planted could redirect the
+    // clone elsewhere, so only root-owned OS ancestors (macOS `/tmp`) may be links, never the
+    // destination itself. Missing components end the walk; any other error refuses the path.
+    let components = normalized.components().skip(1).collect::<Vec<_>>();
     let mut probe = PathBuf::from("/");
-    for component in normalized.components().skip(1) {
+    for (index, component) in components.iter().enumerate() {
         probe.push(component.as_os_str());
         match std::fs::symlink_metadata(&probe) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err(ForgeError::new(
-                    "cloneRepository",
-                    "The destination path must not traverse a symlink.",
-                ));
+                if index + 1 == components.len() || !os_owned(&metadata) {
+                    return Err(ForgeError::new(
+                        "cloneRepository",
+                        "The destination path must not traverse a symlink.",
+                    ));
+                }
             }
             Ok(_) => {}
-            Err(_) => break,
+            Err(error) if error.kind() == ErrorKind::NotFound => break,
+            Err(_) => {
+                return Err(ForgeError::new(
+                    "cloneRepository",
+                    "The destination path could not be inspected.",
+                ));
+            }
         }
     }
     Ok(normalized)
@@ -1163,14 +1486,82 @@ fn validate_remote_name(raw: &str) -> Result<String, ForgeError> {
     }
 }
 
+fn select_remote_url<'a>(info: &'a Value, protocol: Option<&str>) -> Option<&'a str> {
+    match protocol.unwrap_or("auto") {
+        "https" => info.get("url").and_then(Value::as_str),
+        "ssh" | "auto" => info.get("sshUrl").and_then(Value::as_str),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_lines)]
-async fn clone_repository(input: CloneInput) -> Result<Value, RpcFailure> {
+async fn clone_repository(
+    ctx: &Arc<ServerContext>,
+    input: CloneInput,
+) -> Result<Value, RpcFailure> {
     let provider = input
         .provider
         .clone()
         .unwrap_or_else(|| "unknown".to_owned());
     let destination = normalized_clone_destination(&input.destination_path)
         .map_err(|error| source_repository_error(&provider, "cloneRepository", error.detail))?;
+
+    // Every check that can refuse the request runs before the filesystem is touched.
+    let mut repository_info_value = Value::Null;
+    let remote_url = if let (Some(provider), Some(repository)) =
+        (input.provider.as_deref(), input.repository.as_deref())
+    {
+        if provider != "github" {
+            return Err(source_repository_error(
+                provider,
+                "cloneRepository",
+                "This provider is not supported by this server yet.",
+            ));
+        }
+        let info = lookup_repository(
+            ctx,
+            LookupInput {
+                provider: provider.to_owned(),
+                repository: repository.to_owned(),
+                cwd: None,
+            },
+            false,
+        )
+        .await?;
+        let url = select_remote_url(&info, input.protocol.as_deref()).ok_or_else(|| {
+            source_repository_error(
+                provider,
+                "cloneRepository",
+                "The clone protocol is invalid.",
+            )
+        })?;
+        let url = validate_clone_url(url)
+            .map_err(|error| source_repository_error(provider, "cloneRepository", error.detail))?;
+        repository_info_value = info;
+        url
+    } else if let Some(remote_url) = input.remote_url.as_deref() {
+        validate_clone_url(remote_url)
+            .map_err(|error| source_repository_error(&provider, "cloneRepository", error.detail))?
+    } else {
+        return Err(source_repository_error(
+            &provider,
+            "cloneRepository",
+            "Enter a repository path or clone URL before cloning.",
+        ));
+    };
+    let name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.starts_with('-'))
+        .ok_or_else(|| {
+            source_repository_error(
+                &provider,
+                "cloneRepository",
+                "The destination name is invalid.",
+            )
+        })?
+        .to_owned();
+
     if destination.exists() {
         let metadata = std::fs::metadata(&destination).map_err(|_| {
             source_repository_error(
@@ -1198,79 +1589,28 @@ async fn clone_repository(input: CloneInput) -> Result<Value, RpcFailure> {
             ));
         }
     } else if let Some(parent) = destination.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| {
+        std::fs::create_dir_all(parent).map_err(|_| {
             source_repository_error(
                 &provider,
                 "cloneRepository",
-                format!("The destination parent could not be created: {error}"),
+                "The destination parent could not be created.",
             )
         })?;
     }
 
-    let mut repository_info_value = Value::Null;
-    let remote_url = if let (Some(provider), Some(repository)) =
-        (input.provider.as_deref(), input.repository.as_deref())
-    {
-        if provider != "github" {
-            return Err(source_repository_error(
-                provider,
-                "cloneRepository",
-                "This provider is not supported by this server yet.",
-            ));
-        }
-        let info = lookup_repository(LookupInput {
-            provider: provider.to_owned(),
-            repository: repository.to_owned(),
-            cwd: None,
-        })
-        .await?;
-        repository_info_value = info.clone();
-        let protocol = input.protocol.as_deref().unwrap_or("auto");
-        let url = if protocol == "https" {
-            info.get("url").and_then(Value::as_str)
-        } else if matches!(protocol, "ssh" | "auto") {
-            info.get("sshUrl").and_then(Value::as_str)
-        } else {
-            None
-        };
-        url.ok_or_else(|| {
-            source_repository_error(
-                provider,
-                "cloneRepository",
-                "The clone protocol is invalid.",
-            )
-        })?
-        .to_owned()
-    } else if let Some(remote_url) = input.remote_url.as_deref() {
-        validate_clone_url(remote_url)
-            .map_err(|error| source_repository_error(&provider, "cloneRepository", error.detail))?
-    } else {
-        return Err(source_repository_error(
-            &provider,
-            "cloneRepository",
-            "Enter a repository path or clone URL before cloning.",
-        ));
-    };
-
     let parent = destination.parent().unwrap_or_else(|| Path::new("/"));
-    let name = destination
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            source_repository_error(
-                &provider,
-                "cloneRepository",
-                "The destination name is invalid.",
-            )
-        })?
-        .to_owned();
-    let args = vec![
-        "clone".to_owned(),
-        "--progress".to_owned(),
-        "--".to_owned(),
-        remote_url.clone(),
-        name,
-    ];
+    let args = [
+        "-c",
+        "protocol.ext.allow=never",
+        "-c",
+        "protocol.file.allow=never",
+        "clone",
+        "--progress",
+        "--",
+        remote_url.as_str(),
+        name.as_str(),
+    ]
+    .map(str::to_owned);
     let output = run_process(
         "git",
         &args,
@@ -1293,10 +1633,11 @@ async fn clone_repository(input: CloneInput) -> Result<Value, RpcFailure> {
             .take(4)
             .collect::<Vec<_>>()
             .join(" ");
+        let detail = redact_git_output(&detail);
         return Err(source_repository_error(
             &provider,
             "cloneRepository",
-            if detail.is_empty() {
+            if detail.trim().is_empty() {
                 "The repository could not be cloned."
             } else {
                 detail.as_str()
@@ -1305,13 +1646,61 @@ async fn clone_repository(input: CloneInput) -> Result<Value, RpcFailure> {
     }
     Ok(json!({
         "cwd": destination.display().to_string(),
-        "remoteUrl": remote_url,
+        "remoteUrl": redact_git_output(&remote_url),
         "repository": repository_info_value,
     }))
 }
 
+/// Points a remote at `url`: the preferred name when it is free or already there, otherwise the
+/// first free `<name>-<n>`, so an existing remote pointing elsewhere is never repurposed.
+async fn ensure_remote(cwd: &Path, preferred: &str, url: &str) -> Result<String, ForgeError> {
+    for attempt in 0..20 {
+        let candidate = if attempt == 0 {
+            preferred.to_owned()
+        } else {
+            format!("{preferred}-{attempt}")
+        };
+        let existing = run_process(
+            "git",
+            &["remote", "get-url", candidate.as_str()].map(str::to_owned),
+            Some(cwd),
+            &[],
+            Duration::from_secs(10),
+        )
+        .await?;
+        if existing.code == 0 {
+            if existing.stdout.trim() == url {
+                return Ok(candidate);
+            }
+            continue;
+        }
+        let added = run_process(
+            "git",
+            &["remote", "add", "--", candidate.as_str(), url].map(str::to_owned),
+            Some(cwd),
+            &[],
+            Duration::from_secs(10),
+        )
+        .await?;
+        if added.code == 0 {
+            return Ok(candidate);
+        }
+        return Err(ForgeError::new(
+            "publishRepository",
+            "The remote could not be added.",
+        ));
+    }
+    Err(ForgeError::new(
+        "publishRepository",
+        "No free remote name was found.",
+    ))
+}
+
 #[allow(clippy::too_many_lines)]
-async fn publish_repository(input: PublishInput) -> Result<Value, RpcFailure> {
+async fn publish_repository(
+    ctx: &Arc<ServerContext>,
+    input: PublishInput,
+) -> Result<Value, RpcFailure> {
     let provider = input.provider.as_str();
     if provider != "github" {
         return Err(source_repository_error(
@@ -1320,13 +1709,6 @@ async fn publish_repository(input: PublishInput) -> Result<Value, RpcFailure> {
             "This provider is not supported by this server yet.",
         ));
     }
-    let (host, owner, name, repository) = resolve_repository_selector(
-        &input.repository,
-        Some(input.cwd.as_str()),
-        "publishRepository",
-    )
-    .await
-    .map_err(|error| source_repository_error(provider, "publishRepository", error.detail))?;
     if !matches!(input.visibility.as_str(), "private" | "public") {
         return Err(source_repository_error(
             provider,
@@ -1356,6 +1738,17 @@ async fn publish_repository(input: PublishInput) -> Result<Value, RpcFailure> {
             "The project folder is not a directory.",
         ));
     }
+    let preferred_remote = validate_remote_name(input.remote_name.as_deref().unwrap_or("origin"))
+        .map_err(|error| {
+        source_repository_error(provider, "publishRepository", error.detail)
+    })?;
+    let cwd_text = cwd.display().to_string();
+    let (host, owner, name, repository) =
+        resolve_repository_selector(ctx, &input.repository, Some(&cwd_text), "publishRepository")
+            .await
+            .map_err(|error| {
+                source_repository_error(provider, "publishRepository", error.detail)
+            })?;
     let viewer = forge_request("GET", &host, "/user", &[], None, "publishRepository")
         .await
         .map_err(|error| source_repository_error(provider, "publishRepository", error.detail))?;
@@ -1380,31 +1773,22 @@ async fn publish_repository(input: PublishInput) -> Result<Value, RpcFailure> {
     .await
     .map_err(|error| source_repository_error(provider, "publishRepository", error.detail))?;
     let info = repository_info(provider, &created.body, &repository)?;
-    let remote_name = validate_remote_name(input.remote_name.as_deref().unwrap_or("origin"))
-        .map_err(|error| source_repository_error(provider, "publishRepository", error.detail))?;
-    let protocol = input.protocol.as_deref().unwrap_or("auto");
-    let remote_url = if protocol == "https" {
-        info.get("url").and_then(Value::as_str)
-    } else if matches!(protocol, "ssh" | "auto") {
-        info.get("sshUrl").and_then(Value::as_str)
-    } else {
-        None
-    }
-    .ok_or_else(|| {
-        source_repository_error(
-            provider,
-            "publishRepository",
-            "The clone protocol is invalid.",
-        )
-    })?
-    .to_owned();
+    let remote_url = select_remote_url(&info, input.protocol.as_deref())
+        .ok_or_else(|| {
+            source_repository_error(
+                provider,
+                "publishRepository",
+                "The clone protocol is invalid.",
+            )
+        })
+        .and_then(|url| {
+            validate_clone_url(url).map_err(|error| {
+                source_repository_error(provider, "publishRepository", error.detail)
+            })
+        })?;
     let has_commits = run_process(
         "git",
-        &[
-            "rev-parse".to_owned(),
-            "--verify".to_owned(),
-            "HEAD".to_owned(),
-        ],
+        &["rev-parse", "--verify", "HEAD"].map(str::to_owned),
         Some(&cwd),
         &[],
         Duration::from_secs(10),
@@ -1414,6 +1798,17 @@ async fn publish_repository(input: PublishInput) -> Result<Value, RpcFailure> {
     let branch = git_stdout(&cwd, &["symbolic-ref", "--short", "HEAD"])
         .await
         .unwrap_or_else(|_| "main".to_owned());
+    if has_commits && (branch.is_empty() || branch == "HEAD" || branch.starts_with('-')) {
+        return Err(source_repository_error(
+            provider,
+            "publishRepository",
+            "The repository has no branch to push.",
+        ));
+    }
+    let remote_name = ensure_remote(&cwd, &preferred_remote, &remote_url)
+        .await
+        .map_err(|error| source_repository_error(provider, "publishRepository", error.detail))?;
+    // Empty repositories cannot push HEAD; the remote now exists, so this is partial success.
     if !has_commits {
         return Ok(json!({
             "repository": info,
@@ -1423,58 +1818,16 @@ async fn publish_repository(input: PublishInput) -> Result<Value, RpcFailure> {
             "status": "remote_added",
         }));
     }
-    if branch.is_empty() || branch == "HEAD" || branch.starts_with('-') {
-        return Err(source_repository_error(
-            provider,
-            "publishRepository",
-            "The repository has no branch to push.",
-        ));
-    }
-    let existing = run_process(
-        "git",
-        &[
-            "remote".to_owned(),
-            "get-url".to_owned(),
-            remote_name.clone(),
-        ],
-        Some(&cwd),
-        &[],
-        Duration::from_secs(10),
-    )
-    .await;
-    if existing.map_or(true, |output| output.code != 0) {
-        let add = run_process(
-            "git",
-            &[
-                "remote".to_owned(),
-                "add".to_owned(),
-                "--".to_owned(),
-                remote_name.clone(),
-                remote_url.clone(),
-            ],
-            Some(&cwd),
-            &[],
-            Duration::from_secs(10),
-        )
-        .await
-        .map_err(|error| source_repository_error(provider, "publishRepository", error.detail))?;
-        if add.code != 0 {
-            return Err(source_repository_error(
-                provider,
-                "publishRepository",
-                "The remote could not be added.",
-            ));
-        }
-    }
     let push = run_process(
         "git",
         &[
-            "push".to_owned(),
-            "--set-upstream".to_owned(),
-            "--".to_owned(),
-            remote_name.clone(),
-            branch.clone(),
-        ],
+            "push",
+            "--set-upstream",
+            "--",
+            remote_name.as_str(),
+            branch.as_str(),
+        ]
+        .map(str::to_owned),
         Some(&cwd),
         &[],
         PROCESS_TIMEOUT,
@@ -1508,16 +1861,8 @@ struct PendingSignIn {
     token: Option<String>,
 }
 
-fn sign_ins() -> &'static Mutex<HashMap<String, PendingSignIn>> {
-    static SIGN_INS: OnceLock<Mutex<HashMap<String, PendingSignIn>>> = OnceLock::new();
-    SIGN_INS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn sign_in_tokens() -> &'static Mutex<HashMap<String, String>> {
-    static TOKENS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
+/// Posts an OAuth device-flow form. These endpoints are anonymous: no stored token is attached, and
+/// `Accept: application/json` makes GitHub answer in JSON rather than a form body.
 async fn form_post(
     host: &str,
     path: &str,
@@ -1543,13 +1888,22 @@ async fn form_post(
         url,
         &host,
         Some((
-            "unused".to_owned(),
             Bytes::from(encoded.into_bytes()),
             "application/x-www-form-urlencoded",
         )),
         operation,
+        Credential::Anonymous,
     )
     .await
+}
+
+fn no_sign_in_state(provider: &str, host: &str) -> RpcFailure {
+    sign_in_error(
+        provider,
+        host,
+        "failed",
+        "Sign-in state is unavailable on this server.",
+    )
 }
 
 async fn sign_in_start(input: SignInInput) -> Result<Value, RpcFailure> {
@@ -1563,6 +1917,14 @@ async fn sign_in_start(input: SignInInput) -> Result<Value, RpcFailure> {
     }
     let host = validate_host(&input.host)
         .map_err(|error| sign_in_error(&input.provider, &input.host, "failed", error.detail))?;
+    if host != "github.com" {
+        return Err(sign_in_error(
+            &input.provider,
+            &host,
+            "unsupported",
+            "App sign-in is only available for github.com.",
+        ));
+    }
     let client_id = std::env::var("T3_GITHUB_APP_CLIENT_ID")
         .ok()
         .map(|value| value.trim().to_owned())
@@ -1607,19 +1969,15 @@ async fn sign_in_start(input: SignInInput) -> Result<Value, RpcFailure> {
         .unwrap_or(5)
         .max(1)
         * 1000;
-    sign_ins()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(
-            host.clone(),
-            PendingSignIn {
-                device_code: device_code.to_owned(),
-                interval_ms: interval,
-                expires_at_ms: expires_at,
-                cancelled: false,
-                token: None,
-            },
-        );
+    let pending = PendingSignIn {
+        device_code: device_code.to_owned(),
+        interval_ms: interval,
+        expires_at_ms: expires_at,
+        cancelled: false,
+        token: None,
+    };
+    with_forge_state(|state| lock(&state.sign_ins).insert(host.clone(), pending))
+        .ok_or_else(|| no_sign_in_state(&input.provider, &host))?;
     Ok(json!({
         "userCode": user_code,
         "verificationUri": verification,
@@ -1631,11 +1989,8 @@ async fn sign_in_wait(input: SignInInput) -> Result<Value, RpcFailure> {
     let host = validate_host(&input.host)
         .map_err(|error| sign_in_error(&input.provider, &input.host, "failed", error.detail))?;
     loop {
-        let pending = sign_ins()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&host)
-            .cloned()
+        let pending = with_forge_state(|state| lock(&state.sign_ins).get(&host).cloned())
+            .ok_or_else(|| no_sign_in_state(&input.provider, &host))?
             .ok_or_else(|| {
                 sign_in_error(
                     &input.provider,
@@ -1653,10 +2008,7 @@ async fn sign_in_wait(input: SignInInput) -> Result<Value, RpcFailure> {
             ));
         }
         if let Some(token) = pending.token {
-            sign_in_tokens()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(host.clone(), token);
+            with_forge_state(|state| lock(&state.sign_in_tokens).insert(host.clone(), token));
             let viewer = forge_request("GET", &host, "/user", &[], None, "signInWait")
                 .await
                 .map_err(|error| sign_in_error(&input.provider, &host, "failed", error.detail))?;
@@ -1693,13 +2045,11 @@ async fn sign_in_wait(input: SignInInput) -> Result<Value, RpcFailure> {
         .await;
         if let Ok(response) = response {
             if let Some(token) = response.body.get("access_token").and_then(Value::as_str) {
-                if let Some(entry) = sign_ins()
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get_mut(&host)
-                {
-                    entry.token = Some(token.to_owned());
-                }
+                with_forge_state(|state| {
+                    if let Some(entry) = lock(&state.sign_ins).get_mut(&host) {
+                        entry.token = Some(token.to_owned());
+                    }
+                });
             } else if matches!(
                 response.body.get("error").and_then(Value::as_str),
                 Some("access_denied" | "expired_token")
@@ -1719,39 +2069,48 @@ async fn sign_in_wait(input: SignInInput) -> Result<Value, RpcFailure> {
 fn sign_in_cancel(input: SignInInput) -> Result<Value, RpcFailure> {
     let host = validate_host(&input.host)
         .map_err(|error| sign_in_error(&input.provider, &input.host, "failed", error.detail))?;
-    let mut pending = sign_ins()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let entry = pending.get_mut(&host).ok_or_else(|| {
-        sign_in_error(
+    let cancelled = with_forge_state(|state| {
+        lock(&state.sign_ins)
+            .get_mut(&host)
+            .map(|entry| entry.cancelled = true)
+            .is_some()
+    })
+    .ok_or_else(|| no_sign_in_state(&input.provider, &host))?;
+    if cancelled {
+        Ok(Value::Null)
+    } else {
+        Err(sign_in_error(
             &input.provider,
             &host,
             "not-started",
             "No sign-in has been started.",
-        )
-    })?;
-    entry.cancelled = true;
-    Ok(Value::Null)
+        ))
+    }
 }
 
-async fn app_access(input: RepositoryHostInput) -> Result<Value, RpcFailure> {
+/// The host and repository of an access/star request, or `None` when this server cannot answer for
+/// them. These RPCs declare no forge error, so every unusable input reads as signed out or unstarred.
+async fn repository_host_target(
+    ctx: &Arc<ServerContext>,
+    input: &RepositoryHostInput,
+) -> Option<(String, String)> {
     if input.provider != "github" {
-        return Err(source_repository_error(
-            &input.provider,
-            "repositoryAccess",
-            "This provider is not supported by this server yet.",
-        ));
+        return None;
     }
-    let host =
-        validate_host(&input.host).map_err(|error| pull_operation_error("appAccess", &error))?;
-    let repository = validate_repository(&input.repository)
-        .map_err(|error| pull_operation_error("appAccess", &error))?;
-    let has_token = sign_in_tokens()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .contains_key(&host);
+    let host = validate_host(&input.host).ok()?;
+    let repository = validate_repository(&input.repository).ok()?;
+    host_allowed(ctx, &host).await.then_some((host, repository))
+}
+
+async fn app_access(ctx: &Arc<ServerContext>, input: RepositoryHostInput) -> Value {
+    let signed_out = json!({ "status": "signed-out" });
+    let Some((host, repository)) = repository_host_target(ctx, &input).await else {
+        return signed_out;
+    };
+    let has_token =
+        with_forge_state(|state| lock(&state.sign_in_tokens).contains_key(&host)).unwrap_or(false);
     if !has_token {
-        return Ok(json!({ "status": "signed-out" }));
+        return signed_out;
     }
     // A failed installation read intentionally answers covered, matching TS: a transient forge hiccup
     // must not nag the user into a second sign-in.
@@ -1767,17 +2126,17 @@ async fn app_access(input: RepositoryHostInput) -> Result<Value, RpcFailure> {
     .await
     {
         covered = false;
+        let owner = repository
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         if let Some(items) = installations
             .body
             .get("installations")
             .and_then(Value::as_array)
         {
             for installation in items {
-                let owner = repository
-                    .split('/')
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
                 let account = installation
                     .get("account")
                     .and_then(|account| account.get("login"))
@@ -1819,94 +2178,169 @@ async fn app_access(input: RepositoryHostInput) -> Result<Value, RpcFailure> {
             }
         }
     }
-    Ok(json!({ "status": if covered { "covered" } else { "not-covered" } }))
+    json!({ "status": if covered { "covered" } else { "not-covered" } })
 }
 
-async fn starred(input: RepositoryHostInput) -> Result<Value, RpcFailure> {
-    if input.provider != "github" {
-        return Err(source_repository_error(
-            &input.provider,
-            "repositoryAccess",
-            "This provider is not supported by this server yet.",
-        ));
-    }
-    let host =
-        validate_host(&input.host).map_err(|error| pull_operation_error("starred", &error))?;
-    let repository = validate_repository(&input.repository)
-        .map_err(|error| pull_operation_error("starred", &error))?;
+/// `GET` reads whether the viewer starred the repository, `PUT` stars it. Any failure is `false`.
+async fn star_request(ctx: &Arc<ServerContext>, input: RepositoryHostInput, method: &str) -> Value {
+    let Some((host, repository)) = repository_host_target(ctx, &input).await else {
+        return Value::Bool(false);
+    };
     let mut parts = repository.split('/');
     let path = format!(
         "/user/starred/{}/{}",
         encode_segment(parts.next().unwrap_or_default()),
         encode_segment(parts.next().unwrap_or_default())
     );
-    let result = forge_request("GET", &host, &path, &[], None, "starred").await;
-    Ok(Value::Bool(
-        matches!(result, Ok(response) if response.status == 204),
-    ))
-}
-
-async fn star(input: RepositoryHostInput) -> Result<Value, RpcFailure> {
-    if input.provider != "github" {
-        return Err(source_repository_error(
-            &input.provider,
-            "repositoryAccess",
-            "This provider is not supported by this server yet.",
-        ));
-    }
-    let host = validate_host(&input.host).map_err(|error| pull_operation_error("star", &error))?;
-    let repository = validate_repository(&input.repository)
-        .map_err(|error| pull_operation_error("star", &error))?;
-    let mut parts = repository.split('/');
-    let path = format!(
-        "/user/starred/{}/{}",
-        encode_segment(parts.next().unwrap_or_default()),
-        encode_segment(parts.next().unwrap_or_default())
-    );
-    let result = forge_request("PUT", &host, &path, &[], Some(json!({})), "star").await;
-    Ok(Value::Bool(
-        matches!(result, Ok(response) if response.status == 204),
-    ))
+    let body = (method == "PUT").then(|| json!({}));
+    let result = forge_request(method, &host, &path, &[], body, "star").await;
+    Value::Bool(matches!(result, Ok(response) if response.status == 204))
 }
 
 /// Adds the nine source-control methods to `router`.
 #[must_use]
-pub fn register(router: RpcRouter, _ctx: &Arc<ServerContext>) -> RpcRouter {
-    router
-        .typed_unary(
-            "sourceControl.lookupRepository",
-            |_context, payload: LookupInput| async move { lookup_repository(payload).await },
+pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
+    macro_rules! method {
+        ($router:ident, $name:literal, |$ctx:ident, $context:ident, $payload:ident: $input:ty| $body:block) => {{
+            let shared = Arc::clone(ctx);
+            $router.typed_unary($name, move |$context, $payload: $input| {
+                let $ctx = Arc::clone(&shared);
+                async move {
+                    let state = forge_state(&$ctx);
+                    in_forge_scope(state, async move $body).await
+                }
+            })
+        }};
+    }
+    let router = method!(
+        router,
+        "sourceControl.lookupRepository",
+        |ctx, context, payload: LookupInput| {
+            let may_read_any_folder = context
+                .session
+                .scopes
+                .contains(&t3_contracts::auth::AuthEnvironmentScope::FilesystemRead);
+            lookup_repository(&ctx, payload, may_read_any_folder).await
+        }
+    );
+    let router = method!(
+        router,
+        "sourceControl.cloneRepository",
+        |ctx, _context, payload: CloneInput| { clone_repository(&ctx, payload).await }
+    );
+    let router = method!(
+        router,
+        "sourceControl.publishRepository",
+        |ctx, _context, payload: PublishInput| { publish_repository(&ctx, payload).await }
+    );
+    let router = method!(
+        router,
+        "sourceControl.signInStart",
+        |ctx, _context, payload: SignInInput| {
+            let _ = &ctx;
+            sign_in_start(payload).await
+        }
+    );
+    let router = method!(
+        router,
+        "sourceControl.signInWait",
+        |ctx, _context, payload: SignInInput| {
+            let _ = &ctx;
+            sign_in_wait(payload).await
+        }
+    );
+    let router = method!(
+        router,
+        "sourceControl.signInCancel",
+        |ctx, _context, payload: SignInInput| {
+            let _ = &ctx;
+            sign_in_cancel(payload)
+        }
+    );
+    let router = method!(
+        router,
+        "sourceControl.appAccess",
+        |ctx, _context, payload: RepositoryHostInput| {
+            Ok::<_, RpcFailure>(app_access(&ctx, payload).await)
+        }
+    );
+    let router = method!(
+        router,
+        "sourceControl.starred",
+        |ctx, _context, payload: RepositoryHostInput| {
+            Ok::<_, RpcFailure>(star_request(&ctx, payload, "GET").await)
+        }
+    );
+    method!(
+        router,
+        "sourceControl.star",
+        |ctx, _context, payload: RepositoryHostInput| {
+            Ok::<_, RpcFailure>(star_request(&ctx, payload, "PUT").await)
+        }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::AsyncWriteExt as _;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn device_flow_posts_never_carry_a_stored_token_and_ask_for_json() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        set_github_api_base_url_override_for_tests(Some(format!("http://{addr}")));
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept");
+            let mut buffer = vec![0; 16 * 1024];
+            let read = socket.read(&mut buffer).await.expect("read");
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+                .await
+                .expect("write");
+            String::from_utf8_lossy(&buffer[..read]).to_ascii_lowercase()
+        });
+        let state = Arc::new(ForgeState::default());
+        lock(&state.sign_in_tokens).insert("github.com".to_owned(), "gho_stored".to_owned());
+        in_forge_scope(
+            state,
+            form_post(
+                "github.com",
+                "/login/device/code",
+                &[("client_id", "client".to_owned())],
+                "signInStart",
+            ),
         )
-        .typed_unary(
-            "sourceControl.cloneRepository",
-            |_context, payload: CloneInput| async move { clone_repository(payload).await },
-        )
-        .typed_unary(
-            "sourceControl.publishRepository",
-            |_context, payload: PublishInput| async move { publish_repository(payload).await },
-        )
-        .typed_unary(
-            "sourceControl.signInStart",
-            |_context, payload: SignInInput| async move { sign_in_start(payload).await },
-        )
-        .typed_unary(
-            "sourceControl.signInWait",
-            |_context, payload: SignInInput| async move { sign_in_wait(payload).await },
-        )
-        .typed_unary(
-            "sourceControl.signInCancel",
-            |_context, payload: SignInInput| async move { sign_in_cancel(payload) },
-        )
-        .typed_unary(
-            "sourceControl.appAccess",
-            |_context, payload: RepositoryHostInput| async move { app_access(payload).await },
-        )
-        .typed_unary(
-            "sourceControl.starred",
-            |_context, payload: RepositoryHostInput| async move { starred(payload).await },
-        )
-        .typed_unary(
-            "sourceControl.star",
-            |_context, payload: RepositoryHostInput| async move { star(payload).await },
-        )
+        .await
+        .expect("device code post");
+        let request = server.await.expect("server");
+        set_github_api_base_url_override_for_tests(None);
+        assert!(request.starts_with("post /login/device/code "), "{request}");
+        assert!(!request.contains("authorization:"), "{request}");
+        assert!(!request.contains("gho_stored"), "{request}");
+        assert!(
+            request.contains("accept: application/json\r\n"),
+            "{request}"
+        );
+    }
+
+    #[tokio::test]
+    async fn sign_in_tokens_belong_to_one_server_instance() {
+        let first = Arc::new(ForgeState::default());
+        let second = Arc::new(ForgeState::default());
+        lock(&first.sign_in_tokens).insert("github.com".to_owned(), "token-first".to_owned());
+        let read = || async {
+            with_forge_state(|state| lock(&state.sign_in_tokens).get("github.com").cloned())
+                .flatten()
+        };
+        assert_eq!(
+            in_forge_scope(first, read()).await.as_deref(),
+            Some("token-first")
+        );
+        assert_eq!(in_forge_scope(second, read()).await, None);
+        assert_eq!(read().await, None, "no instance, no stored credentials");
+    }
 }

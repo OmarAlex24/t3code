@@ -1,9 +1,11 @@
 //! `issues.*` RPCs backed by GitHub's issue REST/GraphQL APIs and SQLite thread links. Issue
 //! templates are read from the project's canonical `.github/ISSUE_TEMPLATE` directory with symlink
-//! rejection; no user-controlled path segment is ever joined into that location.
+//! rejection, a per-file size cap, and a file-count cap; no user-controlled path segment is ever
+//! joined into that location.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::io::Read as _;
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
@@ -11,12 +13,25 @@ use t3_rpc::server::{RpcFailure, RpcRouter};
 
 use crate::handlers::ServerContext;
 use crate::handlers_source_control::{
-    ForgeError, ProjectContext, actor, encode_segment, forge_graphql, forge_request, iso_now,
-    issue_operation_error, labels, require_project, validate_host, validate_repository,
+    ForgeError, ProjectContext, actor, encode_segment, forge_graphql, forge_request, forge_state,
+    in_forge_scope, iso_now, issue_operation_error, labels, require_project, validate_host,
+    validate_repository,
 };
+
+const MAX_TEMPLATE_BYTES: u64 = 256 * 1024;
+const MAX_TEMPLATE_ENTRIES: usize = 200;
+const MAX_TEMPLATES: usize = 50;
 
 fn err(op: &str, detail: impl Into<String>) -> RpcFailure {
     issue_operation_error(op, &ForgeError::new(op, detail))
+}
+fn not_found(op: &str) -> RpcFailure {
+    crate::handlers_source_control::operation_failure(
+        "IssueOperationError",
+        op,
+        "The issue was not found.",
+        Some("not-found"),
+    )
 }
 fn ferr(op: &str, e: ForgeError) -> RpcFailure {
     let mut e = e;
@@ -43,15 +58,37 @@ fn repo_path(repo: &str, suffix: &str) -> String {
         suffix
     )
 }
+fn owner_name(repository: &str) -> (String, String) {
+    let mut parts = repository.split('/');
+    (
+        parts.next().unwrap_or_default().to_owned(),
+        parts.next().unwrap_or_default().to_owned(),
+    )
+}
+/// `IssueTrackerKind`: lower-case kebab, at most 64 characters.
+fn tracker_kind(value: Option<&Value>) -> Option<&str> {
+    value.and_then(Value::as_str).filter(|kind| {
+        kind.len() <= 64
+            && kind.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+            && kind
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    })
+}
 async fn project(
     ctx: &Arc<ServerContext>,
     v: &Value,
     op: &str,
 ) -> Result<ProjectContext, RpcFailure> {
     if v.get("tracker").and_then(Value::as_str) != Some("github") {
+        // `tracker` is optional on the wire: absent, never `null`, when it is not a tracker kind.
+        let mut fields = json!({"reason":"tracker-unsupported"});
+        if let Some(kind) = tracker_kind(v.get("tracker")) {
+            fields["tracker"] = json!(kind);
+        }
         return Err(crate::handlers_source_control::tagged_failure(
             "IssueUnavailableError",
-            json!({"reason":"tracker-unsupported","tracker":v.get("tracker").cloned().unwrap_or(Value::Null)}),
+            fields,
         ));
     }
     let scope = req_text(v, "scope", op)?;
@@ -69,7 +106,7 @@ fn key(v: &Value) -> Result<u64, RpcFailure> {
     req_text(v, "key", "reference")?
         .parse::<u64>()
         .ok()
-        .filter(|n| *n > 0)
+        .filter(|n| *n > 0 && *n <= 2_147_483_647)
         .ok_or_else(|| err("reference", "The issue key is invalid."))
 }
 fn caps() -> Value {
@@ -78,17 +115,35 @@ fn caps() -> Value {
 fn perms() -> Value {
     json!({"setState":true,"comment":true,"edit":true,"labels":true,"assignees":true})
 }
+
+/// GitHub's issue states as `GitHubIssueTracker` names them (`ISSUE_STATES`).
+fn issue_states() -> Value {
+    json!([
+        {"category":"open","name":"Open"},
+        {"category":"closed","name":"Completed","closeReason":"completed"},
+        {"category":"closed","name":"Not planned","closeReason":"not-planned"},
+        {"category":"closed","name":"Duplicate","closeReason":"duplicate"},
+    ])
+}
+/// A REST issue's state in the tracker's own words; GitHub's `not_planned` reads `not-planned`.
 fn state(issue: &Value) -> Value {
-    let state = issue.get("state").and_then(Value::as_str).unwrap_or("open");
-    let mut value = json!({"category":state,"name":state});
-    if let Some(reason) = issue
+    if issue.get("state").and_then(Value::as_str) != Some("closed") {
+        return json!({"category":"open","name":"Open"});
+    }
+    match issue
         .get("state_reason")
         .and_then(Value::as_str)
-        .filter(|reason| !reason.trim().is_empty())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
     {
-        value["closeReason"] = json!(reason);
+        Some("not_planned") => {
+            json!({"category":"closed","name":"Not planned","closeReason":"not-planned"})
+        }
+        Some("duplicate") => {
+            json!({"category":"closed","name":"Duplicate","closeReason":"duplicate"})
+        }
+        _ => json!({"category":"closed","name":"Completed","closeReason":"completed"}),
     }
-    value
 }
 
 fn actors(v: Option<&Value>) -> Vec<Value> {
@@ -96,24 +151,39 @@ fn actors(v: Option<&Value>) -> Vec<Value> {
         .into_iter()
         .flatten()
         .map(|u| actor(Some(u)))
+        .filter(|a| !a.is_null())
         .collect()
 }
 fn summary(p: &ProjectContext, issue: &Value) -> Value {
     let n = issue.get("number").and_then(Value::as_u64).unwrap_or(0);
-    json!({"tracker":"github","host":p.host,"scope":p.repository,"key":n.to_string(),"displayKey":format!("#{n}"),"title":issue.get("title").cloned().unwrap_or_else(||json!("Issue")),"url":issue.get("html_url").cloned().unwrap_or(Value::Null),"author":actor(issue.get("user")),"state":state(issue),"createdAt":issue.get("created_at").cloned().unwrap_or_else(||json!(iso_now())),"updatedAt":issue.get("updated_at").cloned().unwrap_or_else(||json!(iso_now())),"closedAt":issue.get("closed_at").cloned().unwrap_or(Value::Null),"assignees":actors(issue.get("assignees")),"labels":labels(issue.get("labels")),"commentCount":issue.get("comments").and_then(Value::as_u64).unwrap_or(0)})
+    let url = issue
+        .get("html_url")
+        .and_then(Value::as_str)
+        .filter(|url| !url.trim().is_empty())
+        .map_or_else(
+            || format!("https://{}/{}/issues/{n}", p.host, p.repository),
+            str::to_owned,
+        );
+    json!({"tracker":"github","host":p.host,"scope":p.repository,"key":n.to_string(),"displayKey":format!("#{n}"),"title":issue.get("title").cloned().unwrap_or_else(||json!("Issue")),"url":url,"author":actor(issue.get("user")),"state":state(issue),"createdAt":issue.get("created_at").cloned().unwrap_or_else(||json!(iso_now())),"updatedAt":issue.get("updated_at").cloned().unwrap_or_else(||json!(iso_now())),"closedAt":issue.get("closed_at").cloned().unwrap_or(Value::Null),"assignees":actors(issue.get("assignees")),"labels":labels(issue.get("labels")),"commentCount":issue.get("comments").and_then(Value::as_u64).unwrap_or(0)})
 }
-async fn fetch_issue(p: &ProjectContext, n: u64) -> Result<Value, RpcFailure> {
-    forge_request(
+/// Reads issue `n`. REST issue endpoints also answer for pull requests, so one that carries
+/// `pull_request` is refused: `issues.*` must never read or write a pull request.
+async fn verified_issue(p: &ProjectContext, n: u64, op: &str) -> Result<Value, RpcFailure> {
+    let issue = forge_request(
         "GET",
         &p.host,
         &repo_path(&p.repository, &format!("/issues/{n}")),
         &[],
         None,
-        "detail",
+        op,
     )
     .await
     .map(|r| r.body)
-    .map_err(|e| ferr("detail", e))
+    .map_err(|e| ferr(op, e))?;
+    if issue.get("pull_request").is_some_and(|pr| !pr.is_null()) {
+        return Err(not_found(op));
+    }
+    Ok(issue)
 }
 async fn viewer(host: &str) -> Option<String> {
     forge_request("GET", host, "/user", &[], None, "viewer")
@@ -121,20 +191,57 @@ async fn viewer(host: &str) -> Option<String> {
         .ok()
         .and_then(|r| text(&r.body, "login"))
 }
-fn comment(c: &Value) -> Value {
-    json!({"id":c.get("id").and_then(Value::as_u64).map(|x|x.to_string()).unwrap_or_default(),"author":actor(c.get("user")),"body":c.get("body").and_then(Value::as_str).unwrap_or_default(),"createdAt":c.get("created_at").cloned().unwrap_or_else(||json!(iso_now())),"url":c.get("html_url").cloned().unwrap_or(Value::Null)})
+/// A REST issue comment. Its id is the GraphQL node id, which `issues.react` addresses.
+fn comment(c: &Value) -> Option<Value> {
+    let id = c
+        .get("node_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())?;
+    Some(
+        json!({"id":id,"author":actor(c.get("user")),"body":c.get("body").and_then(Value::as_str).unwrap_or_default(),"createdAt":c.get("created_at").cloned().filter(|at|!at.is_null()).unwrap_or_else(||json!(iso_now())),"url":c.get("html_url").cloned().unwrap_or(Value::Null)}),
+    )
 }
+/// Lower case, so a scope keeps its cursor whichever project's spelling is read.
+fn list_key(p: &ProjectContext) -> String {
+    format!("{} {}", p.host, p.repository.to_ascii_lowercase())
+}
+
 #[allow(clippy::too_many_lines)]
 async fn list(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let state = input.get("state").and_then(Value::as_str).unwrap_or("open");
     if !matches!(state, "all" | "open" | "closed") {
         return Err(err("list", "The issue state is invalid."));
     }
+    let involvement = input
+        .get("involvement")
+        .and_then(Value::as_str)
+        .unwrap_or("all");
+    let involvement_param = match involvement {
+        "all" => None,
+        "assigned" => Some("assignee"),
+        "authored" => Some("creator"),
+        "mentioned" => Some("mentioned"),
+        _ => return Err(err("list", "The issue involvement is invalid.")),
+    };
+    let sort = input
+        .get("sort")
+        .and_then(Value::as_str)
+        .unwrap_or("updated");
+    if !matches!(sort, "updated" | "created") {
+        return Err(err("list", "The issue sort is invalid."));
+    }
+    let sort_key = if sort == "created" {
+        "createdAt"
+    } else {
+        "updatedAt"
+    };
     let limit = input
         .get("limit")
         .and_then(Value::as_u64)
         .unwrap_or(50)
         .clamp(1, 200);
+    let per_page = limit.min(100);
+    let label_names = string_array(&input, "labels", 20)?;
     let mut projects = crate::handlers_source_control::resolve_projects(&ctx).await?;
     if let Some(id) = text(&input, "projectId") {
         projects.retain(|p| p.id == id);
@@ -146,6 +253,14 @@ async fn list(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure
     if let Some(host) = text(&input, "host") {
         let host = validate_host(&host).map_err(|e| ferr("list", e))?;
         projects.retain(|p| p.host == host);
+    }
+    // A continuation reads only the scopes it names, one slice each.
+    let cursors = input
+        .get("cursors")
+        .and_then(Value::as_object)
+        .filter(|cursors| !cursors.is_empty());
+    if let Some(cursors) = cursors {
+        projects.retain(|p| cursors.contains_key(&list_key(p)));
     }
     let mut entries = vec![];
     let mut errors = vec![];
@@ -160,35 +275,33 @@ async fn list(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure
         }
         scopes
             .push(json!({"projectId":p.id,"tracker":"github","host":p.host,"scope":p.repository}));
-        let key = format!("{} {}", p.host, p.repository);
-        let page = input
-            .get("cursors")
+        let key = list_key(p);
+        let page = cursors
             .and_then(|c| c.get(&key))
             .and_then(Value::as_str)
             .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(1);
+            .unwrap_or(1)
+            .max(1);
         let mut query = vec![
             ("state", state.to_owned()),
-            ("per_page", limit.min(100).to_string()),
+            ("per_page", per_page.to_string()),
             ("page", page.to_string()),
-            (
-                "sort",
-                input
-                    .get("sort")
-                    .and_then(Value::as_str)
-                    .unwrap_or("updated")
-                    .to_owned(),
-            ),
+            ("sort", sort.to_owned()),
             ("direction", "desc".into()),
         ];
-        if let Some(labels) = input.get("labels").and_then(Value::as_array) {
-            let names = labels.iter().filter_map(Value::as_str).collect::<Vec<_>>();
-            if !names.is_empty() {
-                query.push(("labels", names.join(",")));
-            }
+        if !label_names.is_empty() {
+            query.push(("labels", label_names.join(",")));
         }
         if let Some(assignee) = text(&input, "assignee") {
             query.push(("assignee", assignee));
+        }
+        if let Some(param) = involvement_param {
+            let Some(login) = viewers.get(&p.host).and_then(Value::as_str) else {
+                errors.push(json!({"projectId":p.id,"projectTitle":p.title,"message":"The signed-in account on this host could not be read."}));
+                continue;
+            };
+            query.retain(|(name, _)| *name != param);
+            query.push((param, login.to_owned()));
         }
         match forge_request(
             "GET",
@@ -203,41 +316,41 @@ async fn list(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure
             Ok(r) => {
                 let q = text(&input, "query").map(|q| q.to_ascii_lowercase());
                 let rows = r.body.as_array().cloned().unwrap_or_default();
-                let count = rows.len();
-                let rows = rows
-                    .into_iter()
-                    .filter(|i| {
-                        i.get("pull_request").is_none()
-                            && q.as_ref().is_none_or(|q| {
-                                i.get("title")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or_default()
-                                    .to_ascii_lowercase()
-                                    .contains(q)
-                            })
-                    })
-                    .collect::<Vec<_>>();
-                entries.extend(rows.iter().map(|i| {
-                    let mut x = summary(p, i);
-                    x["projectId"] = json!(p.id);
-                    x["projectTitle"] = json!(p.title);
-                    x
-                }));
-                if count as u64 >= limit.min(100) {
+                // Whether more pages exist is decided by the raw page, before pull requests and
+                // the text filter narrow it.
+                if rows.len() as u64 >= per_page {
                     next.insert(key, json!((page + 1).to_string()));
                 }
+                entries.extend(
+                    rows.iter()
+                        .filter(|i| {
+                            i.get("pull_request").is_none()
+                                && q.as_ref().is_none_or(|q| {
+                                    i.get("title")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_ascii_lowercase()
+                                        .contains(q)
+                                })
+                        })
+                        .map(|i| {
+                            let mut x = summary(p, i);
+                            x["projectId"] = json!(p.id);
+                            x["projectTitle"] = json!(p.title);
+                            x
+                        }),
+                );
             }
             Err(e) => {
-                errors.push(json!({"projectId":p.id,"projectTitle":p.title,"message":e.detail}));
+                errors.push(json!({"projectId":p.id,"projectTitle":p.title,"message":e.message()}));
             }
         }
     }
     entries.sort_by(|a, b| {
-        b.get("updatedAt")
+        b.get(sort_key)
             .and_then(Value::as_str)
-            .cmp(&a.get("updatedAt").and_then(Value::as_str))
+            .cmp(&a.get(sort_key).and_then(Value::as_str))
     });
-    entries.truncate(usize::try_from(limit).unwrap_or(200));
     let mut hosts: BTreeMap<String, usize> = BTreeMap::new();
     for p in &projects {
         *hosts.entry(p.host.clone()).or_default() += 1;
@@ -251,7 +364,7 @@ async fn list(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure
 async fn detail(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input, "detail").await?;
     let n = key(&input)?;
-    let issue = fetch_issue(&p, n).await?;
+    let issue = verified_issue(&p, n, "detail").await?;
     let comments_r = forge_request(
         "GET",
         &p.host,
@@ -267,7 +380,7 @@ async fn detail(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailu
         .as_array()
         .into_iter()
         .flatten()
-        .map(comment)
+        .filter_map(comment)
         .collect::<Vec<_>>();
     let v = viewer(&p.host).await;
     let mut out = summary(&p, &issue);
@@ -276,8 +389,7 @@ async fn detail(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailu
     out["writable"] = json!(true);
     out["capabilities"] = caps();
     out["viewerPermissions"] = perms();
-    out["states"] =
-        json!([{"category":"open","name":"open"},{"category":"closed","name":"closed"}]);
+    out["states"] = issue_states();
     out["viewer"] = v.map_or(Value::Null, Value::String);
     out["body"] = json!(
         issue
@@ -314,7 +426,7 @@ async fn comments(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFai
     } else {
         Value::Null
     };
-    Ok(json!({"comments":rows.iter().map(comment).collect::<Vec<_>>(),"nextCursor":next}))
+    Ok(json!({"comments":rows.iter().filter_map(comment).collect::<Vec<_>>(),"nextCursor":next}))
 }
 
 fn clean_list(raw: &str) -> Vec<String> {
@@ -324,15 +436,33 @@ fn clean_list(raw: &str) -> Vec<String> {
         .filter(|s| !s.is_empty() && s.len() <= 200 && !s.starts_with('-'))
         .collect()
 }
-fn parse_template(path: &Path) -> Option<Value> {
+
+/// Reads one regular file inside `dir`: never through a link, never outside the canonical
+/// directory, and never more than [`MAX_TEMPLATE_BYTES`] however large the file claims to be.
+fn read_contained_file(dir: &Path, path: &Path) -> Option<String> {
     let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > 256 * 1024 {
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_TEMPLATE_BYTES {
         return None;
     }
-    let text = std::fs::read_to_string(path).ok()?;
-    let name = path.file_name()?.to_str()?.to_owned();
+    let canonical = std::fs::canonicalize(path).ok()?;
+    if !canonical.starts_with(dir) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&canonical)
+        .ok()?
+        .take(MAX_TEMPLATE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_TEMPLATE_BYTES {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+fn parse_template(name: &str, text: &str) -> Option<Value> {
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
-    let mut body = text.as_str();
+    let mut body = text;
     if let Some(rest) = text.strip_prefix("---\n")
         && let Some(end) = rest.find("\n---")
     {
@@ -357,84 +487,132 @@ fn parse_template(path: &Path) -> Option<Value> {
         json!({"key":name,"name":display,"about":fields.get("about").or_else(||fields.get("description")).cloned().unwrap_or_default(),"title":fields.get("title").cloned().unwrap_or_default(),"body":body,"labels":fields.get("labels").map(|s|clean_list(s)).unwrap_or_default(),"assignees":fields.get("assignees").map(|s|clean_list(s)).unwrap_or_default()}),
     )
 }
-fn templates_from_root(root: &str) -> Result<Value, RpcFailure> {
-    let canonical = std::fs::canonicalize(root)
-        .map_err(|_| err("templates", "The project folder does not exist."))?;
+
+/// The local templates, `Ok(None)` when the repository has no template directory at all, or an
+/// error when the directory exists but is a link or escapes the project. Blocking: run it off the
+/// async runtime.
+fn templates_from_root(root: &str) -> Result<Option<Value>, String> {
+    let canonical =
+        std::fs::canonicalize(root).map_err(|_| "The project folder does not exist.".to_owned())?;
     if !canonical.is_dir() {
-        return Err(err("templates", "The project folder is not a directory."));
+        return Err("The project folder is not a directory.".to_owned());
     }
-    let mut dir: PathBuf = canonical.join(".github").join("ISSUE_TEMPLATE");
+    let dir = canonical.join(".github").join("ISSUE_TEMPLATE");
     // Both components must be real directories, never symlinks. Canonicalizing the final directory
     // and requiring it to remain beneath the canonical project root is the confinement invariant.
     for probe in [canonical.join(".github"), dir.clone()] {
-        let meta = std::fs::symlink_metadata(&probe).map_err(|_| {
-            err(
-                "templates",
-                "The repository has no issue template directory.",
-            )
-        })?;
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(err(
-                "templates",
-                "The issue template path must not use symlinks.",
-            ));
+        match std::fs::symlink_metadata(&probe) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+                return Err("The issue template path must not use symlinks.".to_owned());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err("The issue template directory could not be read.".to_owned()),
         }
     }
-    dir = std::fs::canonicalize(&dir)
-        .map_err(|_| err("templates", "The issue template directory is invalid."))?;
+    let dir = std::fs::canonicalize(&dir)
+        .map_err(|_| "The issue template directory is invalid.".to_owned())?;
     if !dir.starts_with(&canonical) {
-        return Err(err(
-            "templates",
-            "The issue template directory escapes the project.",
-        ));
+        return Err("The issue template directory escapes the project.".to_owned());
     }
     let mut out = vec![];
     let mut blank = true;
-    for entry in std::fs::read_dir(&dir).map_err(|e| {
-        err(
-            "templates",
-            format!("The issue template directory could not be read: {e}"),
-        )
-    })? {
-        let entry = entry.map_err(|e| {
-            err(
-                "templates",
-                format!("The issue template directory could not be read: {e}"),
-            )
-        })?;
+    let entries = std::fs::read_dir(&dir)
+        .map_err(|_| "The issue template directory could not be read.".to_owned())?;
+    for entry in entries.take(MAX_TEMPLATE_ENTRIES) {
+        let entry =
+            entry.map_err(|_| "The issue template directory could not be read.".to_owned())?;
         let name = entry.file_name().to_string_lossy().to_string();
         if name.starts_with('.') || name.contains('/') || name.contains('\\') {
             continue;
         }
         if name.eq_ignore_ascii_case("config.yml") || name.eq_ignore_ascii_case("config.yaml") {
-            if let Ok(text) = std::fs::read_to_string(entry.path())
-                && text
-                    .lines()
+            if read_contained_file(&dir, &entry.path()).is_some_and(|text| {
+                text.lines()
                     .any(|line| line.trim() == "blank_issues_enabled: false")
-            {
+            }) {
                 blank = false;
             }
             continue;
         }
-        let extension = std::path::Path::new(&name)
+        let extension = Path::new(&name)
             .extension()
             .and_then(|ext| ext.to_str())
             .map(str::to_ascii_lowercase);
         if !matches!(
             extension.as_deref(),
             Some("md" | "markdown" | "yml" | "yaml")
-        ) {
+        ) || out.len() >= MAX_TEMPLATES
+        {
             continue;
         }
-        if let Some(template) = parse_template(&entry.path()) {
+        if let Some(template) =
+            read_contained_file(&dir, &entry.path()).and_then(|text| parse_template(&name, &text))
+        {
             out.push(template);
         }
     }
-    Ok(json!({"templates":out,"blankIssuesEnabled":blank}))
+    Ok(Some(json!({"templates":out,"blankIssuesEnabled":blank})))
 }
+
+const TEMPLATES_QUERY: &str = r"query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issueTemplates{name about title body labels(first:20){nodes{name}} assignees(first:20){nodes{login}}}}}";
+
+/// Templates GitHub itself reports, for a checkout without a template directory. Any failure reads
+/// as none: a repository without templates is the common case, not an error.
+async fn forge_templates(p: &ProjectContext) -> Value {
+    let (owner, name) = owner_name(&p.repository);
+    let names = |list: Option<&Value>, field: &str| {
+        list.and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|node| node.get(field).and_then(Value::as_str))
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let templates = forge_graphql(
+        &p.host,
+        TEMPLATES_QUERY,
+        json!({"owner":owner,"name":name}),
+        "templates",
+    )
+    .await
+    .ok()
+    .and_then(|data| data.pointer("/repository/issueTemplates").cloned())
+    .and_then(|list| list.as_array().cloned())
+    .unwrap_or_default()
+    .iter()
+    .take(MAX_TEMPLATES)
+    .filter_map(|template| {
+        let display = template
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|n| !n.trim().is_empty())?;
+        Some(json!({
+            "key": display,
+            "name": display,
+            "about": template.get("about").and_then(Value::as_str).unwrap_or_default(),
+            "title": template.get("title").and_then(Value::as_str).unwrap_or_default(),
+            "body": template.get("body").and_then(Value::as_str).unwrap_or_default(),
+            "labels": names(template.pointer("/labels/nodes"), "name"),
+            "assignees": names(template.pointer("/assignees/nodes"), "login"),
+        }))
+    })
+    .collect::<Vec<_>>();
+    json!({"templates":templates,"blankIssuesEnabled":true})
+}
+
 async fn templates(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input, "templates").await?;
-    templates_from_root(&p.workspace_root)
+    let root = p.workspace_root.clone();
+    let local = tokio::task::spawn_blocking(move || templates_from_root(&root))
+        .await
+        .map_err(|_| err("templates", "The issue templates could not be read."))?
+        .map_err(|detail| err("templates", detail))?;
+    match local {
+        Some(local) => Ok(local),
+        None => Ok(forge_templates(&p).await),
+    }
 }
 async fn candidates(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input, "candidates").await?;
@@ -516,9 +694,16 @@ async fn create(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailu
     .await
     .map_err(|e| ferr("create", e))?;
     let n = r.body.get("number").and_then(Value::as_u64).unwrap_or(0);
-    Ok(
-        json!({"key":n.to_string(),"displayKey":format!("#{n}"),"url":r.body.get("html_url").cloned().unwrap_or(Value::Null)}),
-    )
+    let url = r
+        .body
+        .get("html_url")
+        .and_then(Value::as_str)
+        .filter(|url| !url.trim().is_empty())
+        .map_or_else(
+            || format!("https://{}/{}/issues/{n}", p.host, p.repository),
+            str::to_owned,
+        );
+    Ok(json!({"key":n.to_string(),"displayKey":format!("#{n}"),"url":url}))
 }
 async fn issue_comment(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input, "comment").await?;
@@ -532,10 +717,12 @@ async fn issue_comment(ctx: Arc<ServerContext>, input: Value) -> Result<Value, R
     if input.get("audience").and_then(Value::as_str) == Some("internal") {
         return Err(err("comment", "GitHub has no internal issue comments."));
     }
+    let n = key(&input)?;
+    verified_issue(&p, n, "comment").await?;
     forge_request(
         "POST",
         &p.host,
-        &repo_path(&p.repository, &format!("/issues/{}/comments", key(&input)?)),
+        &repo_path(&p.repository, &format!("/issues/{n}/comments")),
         &[],
         Some(json!({"body":body})),
         "comment",
@@ -571,10 +758,12 @@ async fn update(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailu
     if payload.is_empty() {
         return Err(err("update", "Nothing is present to update."));
     }
+    let n = key(&input)?;
+    verified_issue(&p, n, "update").await?;
     forge_request(
         "PATCH",
         &p.host,
-        &repo_path(&p.repository, &format!("/issues/{}", key(&input)?)),
+        &repo_path(&p.repository, &format!("/issues/{n}")),
         &[],
         Some(Value::Object(payload)),
         "update",
@@ -583,26 +772,110 @@ async fn update(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailu
     .map_err(|e| ferr("update", e))?;
     Ok(Value::Null)
 }
+
+/// The REST `(state, state_reason)` for a state named as `IssueDetail.states` names it, plus the
+/// lower-case `open`/`closed` older clients send.
+fn requested_state(name: &str) -> Option<(&'static str, Option<&'static str>)> {
+    match name.trim() {
+        "Open" | "open" => Some(("open", None)),
+        "Completed" => Some(("closed", Some("completed"))),
+        "Not planned" => Some(("closed", Some("not_planned"))),
+        "Duplicate" => Some(("closed", Some("duplicate"))),
+        "closed" => Some(("closed", None)),
+        _ => None,
+    }
+}
 async fn set_state(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input, "setState").await?;
-    let state = req_text(&input, "state", "setState")?;
-    if !matches!(state.as_str(), "open" | "closed") {
+    let wanted = req_text(&input, "state", "setState")?;
+    let (state, reason) = requested_state(&wanted).ok_or_else(|| {
+        err(
+            "setState",
+            format!("A GitHub issue has no \"{}\" state.", wanted.trim()),
+        )
+    })?;
+    let n = key(&input)?;
+    let issue = verified_issue(&p, n, "setState").await?;
+    // GitHub ignores `state_reason` unless the state changes, and would answer with success.
+    let current_reason = issue
+        .get("state_reason")
+        .and_then(Value::as_str)
+        .map(str::to_ascii_lowercase);
+    if let Some(reason) = reason
+        && issue.get("state").and_then(Value::as_str) == Some("closed")
+        && current_reason.as_deref() != Some(reason)
+    {
         return Err(err(
             "setState",
-            "GitHub issues can only be moved to open or closed here.",
+            "GitHub cannot change why a closed issue was closed. Reopen it, then close it again.",
         ));
+    }
+    let mut payload = json!({"state":state});
+    if let Some(reason) = reason {
+        payload["state_reason"] = json!(reason);
     }
     forge_request(
         "PATCH",
         &p.host,
-        &repo_path(&p.repository, &format!("/issues/{}", key(&input)?)),
+        &repo_path(&p.repository, &format!("/issues/{n}")),
         &[],
-        Some(json!({"state":state})),
+        Some(payload),
         "setState",
     )
     .await
     .map_err(|e| ferr("setState", e))?;
     Ok(Value::Null)
+}
+
+const ISSUE_NODE_QUERY: &str = r"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){id}}}";
+const ISSUE_COMMENT_SCOPE_QUERY: &str = r"query($owner:String!,$name:String!,$number:Int!,$commentId:ID!){repository(owner:$owner,name:$name){issue(number:$number){id}} node(id:$commentId){__typename ... on IssueComment{issue{id}}}}";
+
+/// The reaction subject, proven to be this issue or a comment on it: node ids are global, and
+/// GitHub's `issue(number:)` is null for a pull request.
+async fn reaction_subject(
+    p: &ProjectContext,
+    n: u64,
+    given: Option<String>,
+) -> Result<String, RpcFailure> {
+    let (owner, name) = owner_name(&p.repository);
+    let Some(comment_id) = given else {
+        let data = forge_graphql(
+            &p.host,
+            ISSUE_NODE_QUERY,
+            json!({"owner":owner,"name":name,"number":n}),
+            "react",
+        )
+        .await
+        .map_err(|e| ferr("react", e))?;
+        return data
+            .pointer("/repository/issue/id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| not_found("react"));
+    };
+    let data = forge_graphql(
+        &p.host,
+        ISSUE_COMMENT_SCOPE_QUERY,
+        json!({"owner":owner,"name":name,"number":n,"commentId":comment_id}),
+        "react",
+    )
+    .await
+    .map_err(|e| ferr("react", e))?;
+    let expected = data.pointer("/repository/issue/id").and_then(Value::as_str);
+    let node = data.get("node").unwrap_or(&Value::Null);
+    let actual = node.pointer("/issue/id").and_then(Value::as_str);
+    if node.get("__typename").and_then(Value::as_str) == Some("IssueComment")
+        && expected.is_some()
+        && expected == actual
+    {
+        Ok(comment_id)
+    } else {
+        Err(err(
+            "react",
+            "The comment does not belong to the selected issue.",
+        ))
+    }
 }
 async fn react(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
     let p = project(&ctx, &input, "react").await?;
@@ -621,22 +894,7 @@ async fn react(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailur
         "eyes" => "EYES",
         _ => return Err(err("react", "The reaction is invalid.")),
     };
-    let subject = if let Some(id) = text(&input, "subjectId") {
-        id
-    } else {
-        fetch_issue(&p, key(&input)?)
-            .await?
-            .get("node_id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    if subject.is_empty() {
-        return Err(err(
-            "react",
-            "The forge did not identify the reaction subject.",
-        ));
-    }
+    let subject = reaction_subject(&p, key(&input)?, text(&input, "subjectId")).await?;
     let mutation = if input
         .get("reacted")
         .and_then(Value::as_bool)
@@ -684,7 +942,8 @@ macro_rules! unary {
         let ctx = Arc::clone(&$ctx);
         $router = $router.typed_unary($method, move |_c, payload: Value| {
             let ctx = Arc::clone(&ctx);
-            async move { $fun(ctx, payload).await }
+            let state = forge_state(&ctx);
+            in_forge_scope(state, $fun(ctx, payload))
         });
     }};
 }
