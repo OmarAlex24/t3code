@@ -194,6 +194,8 @@ let wsOpened = 0;
 let terminalWrites = 0;
 let terminalOutput = "";
 let terminalPrompted = false;
+// Request id -> method, with the asset resource kind when the payload names one.
+const sentRequests = new Map<string, string>();
 const httpFailures: string[] = [];
 page.on("pageerror", (error: Error) => pageErrors.push(error.message));
 page.on("response", (response: any) => {
@@ -219,6 +221,8 @@ page.on("websocket", (ws: any) => {
       for (const message of Array.isArray(parsed) ? parsed : [parsed]) {
         if (direction === "sent" && message?._tag === "Request") {
           rpcTags.add(message.tag);
+          const resourceKind = message.payload?.resource?._tag;
+          sentRequests.set(String(message.id), resourceKind ? `${message.tag}(${resourceKind})` : message.tag);
           if (message.tag === "terminal.write") terminalWrites += 1;
         }
         if (direction === "received" && line.includes("RUST_TERM_42")) terminalOutput = line;
@@ -324,18 +328,31 @@ try {
   // Hygiene: no page errors, no unparseable frames, and no RPC failure other than methods this
   // port does not serve yet (listed, so the gap stays visible).
   const unserved = new Set<string>();
+  // A method served for some inputs answers the rest with "<method> serves only … on this server
+  // yet" (assets.createUrl serves attachment resources); listed with the input the UI sent.
+  const unservedInputs = new Set<string>();
   const otherFailures = rpcFailures.filter((failure) => {
     const method = /RPC method (\S+) is not served by this server yet/.exec(failure)?.[1];
-    if (method !== undefined) unserved.add(method);
-    return method === undefined;
+    if (method !== undefined) {
+      unserved.add(method);
+      return false;
+    }
+    const partial = /"message":"(\S+) serves only [^"]+ on this server yet\."/.exec(failure)?.[1];
+    if (partial !== undefined) {
+      const requestId = /"requestId":"?(\d+)/.exec(failure)?.[1] ?? "";
+      unservedInputs.add(sentRequests.get(requestId) ?? partial);
+      return false;
+    }
+    return true;
   });
   record("no uncaught page errors", pageErrors.length === 0, pageErrors.join(" | ") || "0 page errors");
   record(
-    "no broken RPC frames (every failure is an unserved method)",
+    "no broken RPC frames (every failure is an unserved method or input)",
     otherFailures.length === 0,
     otherFailures.length === 0 ? `${rpcTags.size} methods called` : otherFailures.join(" | "),
   );
   console.log(`info: unserved methods the UI tolerates: ${[...unserved].sort().join(", ") || "none"}`);
+  console.log(`info: unserved inputs the UI tolerates: ${[...unservedInputs].sort().join(", ") || "none"}`);
   console.log(`info: HTTP failures: ${[...new Set(httpFailures.map((line) => line.replace(/:[0-9]+\//, ":<port>/").replace(/threads\/[^/]+/, "threads/<id>")))].join(", ") || "none"}`);
   console.log(`info: console errors: ${consoleErrors.length}`);
 } catch (cause) {

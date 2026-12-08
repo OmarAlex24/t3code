@@ -243,6 +243,30 @@ async function main() {
 
   // --- rule 2: http --------------------------------------------------------------
   const normalizePath = (p) => p.replace(/:[A-Za-z0-9_]+/g, ":param").replace(/\{[^}]+\}/g, ":param");
+  /**
+   * A TS wildcard route (`GET /api/assets/*`) parses its own tail; the Rust route names that tail
+   * as params, so it matches only when nothing but params follows the shared prefix.
+   */
+  const routeMatches = (rustPath, everdocPath) => {
+    const rust = normalizePath(rustPath);
+    const doc = normalizePath(everdocPath);
+    if (rust === doc) return true;
+    if (!doc.endsWith("/*")) return false;
+    const prefix = doc.slice(0, -1);
+    return rust.startsWith(prefix) && rust.slice(prefix.length).split("/").every((segment) => segment === ":param");
+  };
+  /** A `format!` route path: `{CONST}` reads the const table, `{{param}}` is axum's `{param}`. */
+  const formatRoutePath = (template) => {
+    let resolved = true;
+    const path = template.replace(/\{\{|\}\}|\{([A-Z][A-Z0-9_]*)\}/g, (token, ident) => {
+      if (token === "{{") return "{";
+      if (token === "}}") return "}";
+      const constEntry = constValues.get(ident);
+      if (!constEntry) resolved = false;
+      return constEntry?.value ?? token;
+    });
+    return resolved ? path : undefined;
+  };
   const httpRustRoutes = []; // { method, path, evidence }
   // The app merges the router modules of t3-rpc (`/oauth/token`, websocket tickets, `/ws`) and
   // t3-mcp (`/mcp`) into t3-server's, so their non-test routes count as served too.
@@ -251,15 +275,18 @@ async function main() {
     ...[...files].filter(([p]) => p === NodePath.join("crates", "t3-rpc", "src", "ws.rs") || p.startsWith(NodePath.join("crates", "t3-mcp", "src") + NodePath.sep)),
   ];
   for (const [path, { code }] of routerFiles) {
-    const re = /\.route\(\s*(?:"([^"]+)"|([A-Z][A-Z0-9_]*))\s*,\s*(?:axum::routing::)?(get|post|put|delete|patch|head|options|link)\s*\(/g;
+    const re = /\.route\(\s*(?:"([^"]+)"|([A-Z][A-Z0-9_]*)|&format!\(\s*"([^"]+)"\s*\))\s*,\s*(?:axum::routing::)?(get|post|put|delete|patch|head|options|link)\s*\(/g;
     for (const match of code.matchAll(re)) {
       let routePath = match[1];
-      if (routePath === undefined) {
+      if (match[3] !== undefined) {
+        routePath = formatRoutePath(match[3]);
+        if (routePath === undefined) continue;
+      } else if (routePath === undefined) {
         const constEntry = constValues.get(match[2]);
         if (!constEntry) continue;
         routePath = constEntry.value;
       }
-      httpRustRoutes.push({ method: match[3].toUpperCase(), path: routePath, evidence: `${path}:${lineOf(code, match.index)}` });
+      httpRustRoutes.push({ method: match[4].toUpperCase(), path: routePath, evidence: `${path}:${lineOf(code, match.index)}` });
     }
     const fallback = /\.fallback_service\s*\(/.exec(code);
     if (fallback) httpRustRoutes.push({ method: "GET", path: "*", wildcard: true, evidence: `${path}:${lineOf(code, fallback.index)}` });
@@ -276,7 +303,7 @@ async function main() {
     const rust = httpRustRoutes.find((r) =>
       r.wildcard
         ? method === "GET" && (routePath === "*" || routePath === "/*")
-        : r.method === method && normalizePath(r.path) === normalizePath(routePath),
+        : r.method === method && routeMatches(r.path, routePath),
     );
     if (!rust) {
       httpUnmatched.push({ name: entity.name, id: entity.id });
@@ -291,8 +318,10 @@ async function main() {
       // that only calls `/api/auth/websocket-ticket/rpc`.
       const routePattern = new RegExp(
         routePath
-          .split(/(:[A-Za-z0-9_]+)/)
-          .map((part) => (part.startsWith(":") ? "[A-Za-z0-9_.-]+" : escapeLiteral(part)))
+          .split(/(:[A-Za-z0-9_]+|\*)/)
+          .map((part) =>
+            part === "*" ? "[^\\s\"'`]+" : part.startsWith(":") ? "[A-Za-z0-9_.-]+" : escapeLiteral(part),
+          )
           .join("") + "(?![A-Za-z0-9_/-])",
       );
       e2eEvidenceHit = httpEvidence(routePattern);

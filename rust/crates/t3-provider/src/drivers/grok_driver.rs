@@ -300,17 +300,17 @@ impl ProviderDriver for GrokDriver {
         "grok"
     }
 
-    async fn run_turn(
+    fn run_turn(
         &self,
         _request: ProviderTurnRequest,
         events: mpsc::UnboundedSender<ProviderRuntimeEvent>,
         _interrupt: watch::Receiver<bool>,
-    ) -> Result<(), ProviderError> {
-        emit(
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        std::future::ready(emit(
             &events,
             ProviderRuntimeEvent::TurnFailed {
                 message: GROK_RETIRED_MESSAGE.to_owned(),
             },
-        )
+        ))
     }
 }

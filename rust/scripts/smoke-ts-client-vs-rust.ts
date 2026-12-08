@@ -4183,6 +4183,415 @@ try {
   NodeFS.rmSync(webDist, { recursive: true, force: true });
   NodeFS.rmSync(NodePath.join(NodeOS.tmpdir(), "t3-smoke-secret.txt"), { force: true });
   }
+
+  // ---------------------------------------------------------------------------
+  // Convergence: the satellite RPCs and their HTTP routes, decoded by the real TS client.
+  // Checkpoint diffs read checkpoint rows the TS ProjectionStore projected and TS-named refs in a
+  // real repository; the MCP gateway list is recomputed from the TS helpers McpSignIn uses; an
+  // attachment uploads, serves through a signed asset URL and deletes. `t3 update --check` and
+  // `--verify` read a release manifest from a local server.
+  // ---------------------------------------------------------------------------
+  {
+  const cliBin = NodePath.join(NodePath.dirname(serverBin), "t3-cli");
+  const CheckpointService = await repoModule("apps/server/src/orchestration-v2/CheckpointService.ts");
+  const checkpointErrors = await repoModule("apps/server/src/checkpointing/Errors.ts");
+  const agentToolsContracts = await repoModule("packages/contracts/src/agentTools.ts");
+  const { resolveAgentTools } = await repoModule("apps/server/src/mcp/resolveAgentTools.ts");
+  const { parseCredentialDestination } = await repoModule("apps/server/src/mcp/mcpUpstreamDestination.ts");
+
+  // A real repository: a baseline commit and a turn-1 commit behind the TS checkpoint refs.
+  const diffRepo = NodeFS.mkdtempSync(NodePath.join(t3Home, "convergence-repo-"));
+  const git = (...gitArgs: string[]) =>
+    NodeChildProcess.execFileSync(
+      "git",
+      ["-c", "user.name=T3 Smoke", "-c", "user.email=smoke@t3.invalid", "-c", "commit.gpgsign=false", ...gitArgs],
+      { cwd: diffRepo, encoding: "utf8" },
+    );
+  git("init", "-q");
+  NodeFS.writeFileSync(NodePath.join(diffRepo, "notes.txt"), "alpha\nbeta\n");
+  NodeFS.writeFileSync(NodePath.join(diffRepo, "spacing.txt"), "one two\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "baseline");
+  const baselineSha = git("rev-parse", "HEAD").trim();
+  NodeFS.writeFileSync(NodePath.join(diffRepo, "notes.txt"), "alpha\nbeta, revised\n");
+  NodeFS.writeFileSync(NodePath.join(diffRepo, "spacing.txt"), "one   two\n");
+  NodeFS.writeFileSync(NodePath.join(diffRepo, "added.txt"), "turn one\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "turn 1");
+  const turnSha = git("rev-parse", "HEAD").trim();
+
+  // thread-two's seeded run is completed, so it is turn 1 of the thread.
+  const DIFF_THREAD = THREAD_IDS[1]!;
+  const DIFF_RUN = `run:${DIFF_THREAD}:1`;
+  const DIFF_NODE = `node:${DIFF_THREAD}:1`;
+  const DIFF_SCOPE = `checkpoint-scope:${DIFF_THREAD}:root`;
+  const [baselineRef, turnRef] = await Effect.runPromise(
+    Effect.all(
+      [0, 1].map((ordinalWithinScope) =>
+        CheckpointService.checkpointRefForScopeOrdinal({ scopeId: DIFF_SCOPE, ordinalWithinScope }),
+      ),
+    ).pipe(Effect.provide(Digest.layerWebCrypto)),
+  );
+  git("update-ref", baselineRef, baselineSha);
+  git("update-ref", turnRef, turnSha);
+  const checkpointAt = iso(70);
+  const decodeCheckpointEvent = Schema.decodeUnknownSync(Schema.toCodecJson(v2.OrchestrationV2DomainEvent));
+  const checkpointEvent = (ordinal: number, ref: string) => ({
+    id: `event:${DIFF_THREAD}:checkpoint:${ordinal}`,
+    type: "checkpoint.captured",
+    threadId: DIFF_THREAD,
+    nodeId: DIFF_NODE,
+    occurredAt: checkpointAt,
+    ...(ordinal === 0 ? {} : { runId: DIFF_RUN }),
+    payload: {
+      id: `checkpoint:${DIFF_THREAD}:${ordinal}`,
+      threadId: DIFF_THREAD,
+      scopeId: DIFF_SCOPE,
+      runId: ordinal === 0 ? null : DIFF_RUN,
+      nodeId: DIFF_NODE,
+      parentCheckpointId: ordinal === 0 ? null : `checkpoint:${DIFF_THREAD}:0`,
+      ordinalWithinScope: ordinal,
+      appRunOrdinal: ordinal === 0 ? null : ordinal,
+      ref,
+      status: "ready",
+      files: [],
+      capturedAt: checkpointAt,
+    },
+  });
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      for (const event of [
+        {
+          id: `event:${DIFF_THREAD}:checkpoint-scope`,
+          type: "checkpoint-scope.created",
+          threadId: DIFF_THREAD,
+          runId: DIFF_RUN,
+          nodeId: DIFF_NODE,
+          occurredAt: checkpointAt,
+          payload: {
+            id: DIFF_SCOPE,
+            threadId: DIFF_THREAD,
+            runId: DIFF_RUN,
+            nodeId: DIFF_NODE,
+            parentScopeId: null,
+            providerThreadId: `provider-thread:${DIFF_THREAD}`,
+            kind: "root_run",
+            ordinalWithinParent: 0,
+            advancesAppRunCount: true,
+            cwd: diffRepo,
+            createdAt: checkpointAt,
+          },
+        },
+        checkpointEvent(0, baselineRef),
+        checkpointEvent(1, turnRef),
+      ]) {
+        yield* sql.withTransaction(projections.apply(decodeCheckpointEvent(event)));
+      }
+    }).pipe(
+      Effect.provide(
+        ProjectionStore.layer.pipe(
+          Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
+          Layer.provide(Digest.layerWebCrypto),
+        ),
+      ),
+      Effect.scoped,
+    ),
+  );
+  {
+    const db = new NodeSQLite.DatabaseSync(dbPath);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+  }
+  const diffRunStatus = queryDb(
+    "SELECT status FROM orchestration_v2_projection_runs WHERE run_id = ?",
+    DIFF_RUN,
+  )[0]?.status;
+  // The patch TS CheckpointStore.diffCheckpoints asks git for (GitVcsDriver.ts), between the refs.
+  const tsCheckpointPatch = (from: string, to: string, ignoreWhitespace: boolean) =>
+    git(
+      "-c", "diff.relative=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--patch",
+      "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
+      ...(ignoreWhitespace ? ["--ignore-all-space"] : []),
+      `${from}^{commit}`, `${to}^{commit}`,
+    );
+
+  // The gateway's servers, with a secret in every place one can hide.
+  const convergenceSettingsPath = NodePath.join(userDataDir, "settings.json");
+  const gatewaySettings = {
+    mcpGatewayEnabled: true,
+    mcpServers: {
+      github: {
+        enabled: true,
+        transport: {
+          type: "http",
+          url: "https://api.example.com/mcp",
+          headers: [{ name: "Authorization", value: "Bearer SMOKE-SECRET-HEADER", sensitive: true }],
+        },
+      },
+      local: {
+        transport: {
+          type: "stdio",
+          command: "node",
+          args: ["server.js", "--port", "1"],
+          env: [{ name: "API_KEY", value: "SMOKE-SECRET-ENV", sensitive: true }],
+        },
+      },
+      plain: { transport: { type: "http", url: "http://mcp.example.com/mcp" } },
+      off: { enabled: false, transport: { type: "http", url: "https://off.example.com/mcp" } },
+    },
+  };
+  NodeFS.writeFileSync(convergenceSettingsPath, `${JSON.stringify(gatewaySettings)}\n`);
+  // McpSignIn.gatewayServers on a server without OAuth or icon services, from the TS helpers.
+  const tsGatewaySettings = Schema.decodeUnknownSync(settingsCodec)(gatewaySettings);
+  const tsSwitchedOn = new Set(resolveAgentTools(tsGatewaySettings, null).servers.map((server: any) => server.name));
+  const tsGatewayServers = {
+    enabled: tsGatewaySettings.mcpGatewayEnabled,
+    servers: Object.entries(tsGatewaySettings.mcpServers as Record<string, any>)
+      .map(([name, config]) => ({ name, transport: config.transport }))
+      .toSorted((left, right) => left.name.localeCompare(right.name))
+      .map((server) => {
+        const unavailable =
+          server.transport.type !== "http"
+            ? "runs-locally"
+            : !tsSwitchedOn.has(server.name)
+              ? "turned-off"
+              : parseCredentialDestination(server.transport.url) === undefined
+                ? "insecure-address"
+                : tsGatewaySettings.mcpGatewayEnabled
+                  ? undefined
+                  : "labs-off";
+        return {
+          name: server.name,
+          summary: agentToolsContracts.mcpServerTransportSummary(server.transport),
+          ...(unavailable === undefined ? {} : { unavailable }),
+          signIn: "no-sign-in",
+        };
+      }),
+  };
+
+  const convergencePort = await freePort();
+  const convergenceServer = await spawnServer(convergencePort);
+  await waitListening(convergenceServer, convergencePort);
+  const convergenceBase = baseUrl(convergencePort);
+  const fullConvergence = await exchangeToken(convergencePort);
+  const fullConvergenceTicket = await mintTicket(convergencePort, fullConvergence.access_token);
+  const uploadText = "converged attachment body\n";
+  await withClient(convergencePort, Redacted.value(fullConvergenceTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      // --- orchestration.getTurnDiff / getFullThreadDiff.
+      const turnDiff = yield* client["orchestration.getTurnDiff"]({
+        threadId: DIFF_THREAD,
+        fromTurnCount: 0,
+        toTurnCount: 1,
+        ignoreWhitespace: false,
+      });
+      const expectedTurnPatch = tsCheckpointPatch(baselineRef, turnRef, false);
+      record(
+        "orchestration.getTurnDiff answers the real patch between TS checkpoint refs",
+        "checkpoint-scope.created + checkpoint.captured applied by the TS ProjectionStore, refs named by TS checkpointRefForScopeOrdinal in a real repository; the Rust patch equals the git diff TS CheckpointStore runs, and the TS client decodes ThreadTurnDiff",
+        diffRunStatus === "completed" &&
+          turnDiff.threadId === DIFF_THREAD &&
+          turnDiff.fromTurnCount === 0 &&
+          turnDiff.toTurnCount === 1 &&
+          turnDiff.repositories === undefined &&
+          turnDiff.diff === expectedTurnPatch &&
+          turnDiff.diff.includes("+beta, revised") &&
+          turnDiff.diff.includes("b/added.txt") &&
+          turnDiff.diff.includes("spacing.txt"),
+        `run=${diffRunStatus} range=${turnDiff.fromTurnCount}..${turnDiff.toTurnCount} bytes=${turnDiff.diff.length}/${expectedTurnPatch.length} equal=${turnDiff.diff === expectedTurnPatch}`,
+      );
+      const fullDiff = yield* client["orchestration.getFullThreadDiff"]({ threadId: DIFF_THREAD, toTurnCount: 1 });
+      const expectedFullPatch = tsCheckpointPatch(baselineRef, turnRef, true);
+      record(
+        "orchestration.getFullThreadDiff ignores whitespace by default like TS",
+        "the full-thread range 0..1 with ignoreWhitespace omitted equals git diff --ignore-all-space between the same refs, so the whitespace-only spacing.txt edit has no hunk",
+        fullDiff.fromTurnCount === 0 &&
+          fullDiff.toTurnCount === 1 &&
+          fullDiff.diff === expectedFullPatch &&
+          !fullDiff.diff.includes("+one   two"),
+        `bytes=${fullDiff.diff.length}/${expectedFullPatch.length} equal=${fullDiff.diff === expectedFullPatch}`,
+      );
+      const beyond = yield* Effect.exit(
+        client["orchestration.getTurnDiff"]({ threadId: DIFF_THREAD, fromTurnCount: 1, toTurnCount: 2 }),
+      );
+      const beyondError: any = Exit.isFailure(beyond) ? Cause.squash(beyond.cause) : null;
+      const tsBeyond = new checkpointErrors.CheckpointTurnRangeUnavailableError({
+        operation: "CheckpointDiffQuery.getTurnDiff",
+        threadId: DIFF_THREAD,
+        requestedTurnCount: 2,
+        availableTurnCount: 1,
+      }).message;
+      const missing = yield* Effect.exit(
+        client["orchestration.getFullThreadDiff"]({ threadId: "thread-convergence-missing", toTurnCount: 1 }),
+      );
+      const missingError: any = Exit.isFailure(missing) ? Cause.squash(missing.cause) : null;
+      // TS getFullThreadDiff delegates to getTurnDiff, whose errors name that operation.
+      const tsMissing = new checkpointErrors.CheckpointThreadNotFoundError({
+        operation: "CheckpointDiffQuery.getTurnDiff",
+        threadId: "thread-convergence-missing",
+      }).message;
+      record(
+        "checkpoint diff failures carry the TS error and cause",
+        "a range past the last turn is OrchestrationGetTurnDiffError('Failed to load turn diff') caused by TS CheckpointTurnRangeUnavailableError's message; an unknown thread is OrchestrationGetFullThreadDiffError caused by CheckpointThreadNotFoundError's",
+        beyondError?._tag === "OrchestrationGetTurnDiffError" &&
+          beyondError?.message === "Failed to load turn diff" &&
+          beyondError?.cause?.message === tsBeyond &&
+          missingError?._tag === "OrchestrationGetFullThreadDiffError" &&
+          missingError?.message === "Failed to load full thread diff" &&
+          missingError?.cause?.message === tsMissing,
+        `beyond=${beyondError?._tag}/${beyondError?.cause?.message} missing=${missingError?._tag}/${missingError?.cause?.message}`,
+      );
+
+      // --- mcpGateway.servers / mcpGateway.serverIcons.
+      const gateway = yield* client["mcpGateway.servers"]({});
+      const icons = yield* client["mcpGateway.serverIcons"]({});
+      const gatewayText = JSON.stringify([gateway, icons]);
+      record(
+        "mcpGateway.servers and serverIcons match TS McpSignIn without leaking a secret",
+        "settings.json holds four servers with secrets in headers and env; the Rust list equals the one recomputed with TS resolveAgentTools, mcpServerTransportSummary and parseCredentialDestination (local runs-locally, off turned-off, plain insecure-address), icons are empty, and no secret or header/env name is answered",
+        eqJson(wire(gateway), tsGatewayServers) &&
+          eqJson(wire(icons), { icons: {} }) &&
+          !["SMOKE-SECRET-HEADER", "SMOKE-SECRET-ENV", "Authorization", "API_KEY"].some((secret) =>
+            gatewayText.includes(secret),
+          ),
+        `rust=${JSON.stringify(wire(gateway))} ts=${JSON.stringify(tsGatewayServers)}`,
+      );
+
+      // --- attachments.createUploadUrl -> POST upload -> assets.createUrl -> GET asset -> delete.
+      const issued = yield* client["attachments.createUploadUrl"]({
+        type: "file",
+        name: "converged.txt",
+        mimeType: "text/plain",
+        sizeBytes: Buffer.byteLength(uploadText),
+      });
+      const uploadToken = issued.relativeUrl.replace(/^\/api\/attachments\/upload\//, "");
+      const uploaded = yield* Effect.promise(() =>
+        httpRequest("POST", `${convergenceBase}/api/attachments/upload/${uploadToken}`, {
+          headers: { "content-type": "text/plain", "content-length": String(Buffer.byteLength(uploadText)) },
+          body: uploadText,
+        }),
+      );
+      const forgedUpload = yield* Effect.promise(() =>
+        httpRequest("POST", `${convergenceBase}/api/attachments/upload/${uploadToken.slice(0, -2)}xx`, {
+          headers: { "content-type": "text/plain", "content-length": String(Buffer.byteLength(uploadText)) },
+          body: uploadText,
+        }),
+      );
+      const signed = yield* client["assets.createUrl"]({
+        resource: { _tag: "attachment", attachmentId: issued.attachmentId, fileName: "converged.txt", mimeType: "text/plain" },
+      });
+      const assetPath = signed.relativeUrl.replace(/^\/api\/assets\//, "");
+      const served = yield* Effect.promise(() => httpRequest("GET", `${convergenceBase}/api/assets/${assetPath}`));
+      const forgedAsset = yield* Effect.promise(() =>
+        httpRequest("GET", `${convergenceBase}/api/assets/${assetPath.replace(/^[^/]+/, "forged-token")}`),
+      );
+      record(
+        "attachments.createUploadUrl -> POST /api/attachments/upload/* -> assets.createUrl -> GET /api/assets/* round-trips",
+        "the TS client decodes AttachmentCreateUploadUrlResult and AssetCreateUrlResult (their relativeUrl patterns); the signed upload stores the bytes (204), a forged upload token is refused, the signed asset URL serves the same bytes as a nosniff download, and a forged asset token is refused",
+        issued.relativeUrl.startsWith("/api/attachments/upload/") &&
+          uploaded.status === 204 &&
+          forgedUpload.status >= 400 &&
+          signed.relativeUrl.startsWith("/api/assets/") &&
+          served.status === 200 &&
+          served.body === uploadText &&
+          served.headers["x-content-type-options"] === "nosniff" &&
+          String(served.headers["content-disposition"]).startsWith("attachment") &&
+          forgedAsset.status >= 400 &&
+          !forgedAsset.body.includes(uploadText.trim()),
+        `id=${issued.attachmentId} upload=${uploaded.status} forgedUpload=${forgedUpload.status} served=${served.status} type=${served.headers["content-type"]} disposition=${served.headers["content-disposition"]} forgedAsset=${forgedAsset.status}`,
+      );
+      yield* client["attachments.delete"]({ attachmentId: issued.attachmentId });
+      const afterDelete = yield* Effect.promise(() => httpRequest("GET", `${convergenceBase}/api/assets/${assetPath}`));
+      record(
+        "attachments.delete removes the upload",
+        "after attachments.delete the still-signed asset URL no longer serves the bytes",
+        afterDelete.status === 404 && !afterDelete.body.includes(uploadText.trim()),
+        `afterDelete=${afterDelete.status} body=${afterDelete.body.slice(0, 80)}`,
+      );
+    }),
+  );
+
+  // A read-only session may read diffs and the gateway list but never upload.
+  const readOnlyConvergence = await exchangeToken(convergencePort, authContracts.AuthOrchestrationReadScope);
+  const readOnlyConvergenceTicket = await mintTicket(convergencePort, readOnlyConvergence.access_token);
+  await withClient(convergencePort, Redacted.value(readOnlyConvergenceTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const readDiff = yield* Effect.exit(
+        client["orchestration.getTurnDiff"]({ threadId: DIFF_THREAD, fromTurnCount: 0, toTurnCount: 1 }),
+      );
+      const denied = yield* Effect.exit(
+        client["attachments.createUploadUrl"]({ type: "file", name: "x.txt", mimeType: "text/plain", sizeBytes: 1 }),
+      );
+      const deniedError: any = Exit.isFailure(denied) ? Cause.squash(denied.cause) : null;
+      record(
+        "satellite RPC scopes: read-only reads diffs, cannot upload",
+        "an orchestration:read session gets getTurnDiff and is refused attachments.createUploadUrl",
+        Exit.isSuccess(readDiff) && Exit.isFailure(denied),
+        `diff=${Exit.isSuccess(readDiff)} denied=${JSON.stringify(deniedError)?.slice(0, 200)}`,
+      );
+    }),
+  );
+  process.kill(convergenceServer.pid!, "SIGTERM");
+  await waitExit(convergenceServer, 15_000);
+  NodeFS.rmSync(convergenceSettingsPath, { force: true });
+
+  // --- t3 update --check / --verify against a local release manifest.
+  let manifestBody = "";
+  const manifestServer = NodeHTTP.createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(manifestBody);
+  });
+  await new Promise<void>((resolve) => manifestServer.listen(0, "127.0.0.1", resolve));
+  const manifestAddress = manifestServer.address();
+  const manifestUrl = `http://127.0.0.1:${typeof manifestAddress === "object" && manifestAddress !== null ? manifestAddress.port : 0}/release-manifest.json`;
+  // Async: the manifest server answers on this event loop, which spawnSync would block.
+  const updateCheck = (...updateArgs: string[]) =>
+    new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+      NodeChildProcess.execFile(cliBin, ["update", ...updateArgs], { encoding: "utf8", timeout: 30_000 }, (error, stdout, stderr) =>
+        resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : -1, stdout, stderr }),
+      );
+    });
+  const releaseManifest = (commit: string, assets: Json[]) =>
+    JSON.stringify({
+      channel: "nightly-rust",
+      version: "0.0.0-nightly.20261208.smoke00",
+      commit,
+      builtAt: "2026-12-08T00:00:00Z",
+      assets,
+    });
+  manifestBody = releaseManifest("0000000000000000000000000000000000000000", []);
+  const firstCheck = await updateCheck("--check", "--json", "--manifest-url", manifestUrl);
+  const current = firstCheck.code === 0 ? JSON.parse(firstCheck.stdout).current : null;
+  const tarball = NodePath.join(t3Home, "t3-smoke.tar.gz");
+  NodeFS.writeFileSync(tarball, "smoke release bytes");
+  const tarballSha = NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(tarball)).digest("hex");
+  manifestBody = releaseManifest(String(current?.commit ?? ""), [
+    { target: String(current?.target ?? ""), name: "t3-smoke.tar.gz", url: "https://example.invalid/t3-smoke.tar.gz", sha256: tarballSha, size: 19 },
+  ]);
+  const secondCheck = await updateCheck("--check", "--json", "--manifest-url", manifestUrl);
+  const second = secondCheck.code === 0 ? JSON.parse(secondCheck.stdout) : null;
+  const verified = await updateCheck("--manifest-url", manifestUrl, "--verify", tarball, "--json");
+  NodeFS.writeFileSync(tarball, "tampered release bytes");
+  const tampered = await updateCheck("--manifest-url", manifestUrl, "--verify", tarball, "--json");
+  await new Promise<void>((resolve) => manifestServer.close(() => resolve()));
+  record(
+    "t3 update --check / --verify read a live release manifest",
+    "against a local manifest: an older commit is update-available, this build's own commit with an asset for its target is up-to-date and names the asset, --verify accepts the file whose SHA-256 Node computed and rejects it once tampered",
+    firstCheck.code === 0 &&
+      JSON.parse(firstCheck.stdout).status === "update-available" &&
+      typeof current?.commit === "string" &&
+      current.commit.length > 0 &&
+      second?.status === "up-to-date" &&
+      second?.asset?.name === "t3-smoke.tar.gz" &&
+      verified.code === 0 &&
+      JSON.parse(verified.stdout).verified === true &&
+      JSON.parse(verified.stdout).sha256 === tarballSha &&
+      tampered.code !== 0,
+    `first=${firstCheck.code}:${firstCheck.stdout.slice(0, 120)}${firstCheck.stderr.slice(0, 120)} second=${JSON.stringify(second)?.slice(0, 160)} verify=${verified.code}:${verified.stdout.slice(0, 120)}${verified.stderr.slice(0, 120)} tampered=${tampered.code}`,
+  );
+  }
 } catch (cause) {
   fail("e2e", cause instanceof Error ? (cause.stack ?? cause.message) : String(cause));
 } finally {
