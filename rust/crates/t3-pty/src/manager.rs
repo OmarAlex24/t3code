@@ -855,6 +855,37 @@ impl TerminalManager {
             .cloned()
     }
 
+    /// Every open session's snapshot with `history` left empty, for `subscribeTerminalMetadata`.
+    #[must_use]
+    pub fn metadata_snapshots(&self) -> Vec<TerminalSessionSnapshot> {
+        let sessions: Vec<Arc<Session>> = self.sessions().values().cloned().collect();
+        sessions
+            .iter()
+            .map(|session| {
+                let state = session.state();
+                TerminalSessionSnapshot {
+                    thread_id: state.thread_id.clone(),
+                    terminal_id: state.terminal_id.clone(),
+                    cwd: state.cwd.clone(),
+                    worktree_path: state.worktree_path.clone(),
+                    status: state.status,
+                    pid: state.pid,
+                    supports_conditional_writes: Some(true),
+                    history: String::new(),
+                    history_sequence_state: None,
+                    exit_code: state.exit_code,
+                    exit_signal: state.exit_signal,
+                    label: terminal_label(&state.terminal_id),
+                    updated_at: state.updated_at.clone(),
+                    sequence: Some(state.event_sequence),
+                    cols: Some(state.cols),
+                    rows: Some(state.rows),
+                    error: state.startup_error.clone(),
+                }
+            })
+            .collect()
+    }
+
     /// `terminal.open`: the snapshot of the terminal, starting the shell when needed.
     ///
     /// A running session whose `cwd`, `env` or `worktreePath` changed is stopped and started
