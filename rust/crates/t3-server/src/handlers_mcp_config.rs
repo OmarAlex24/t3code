@@ -86,7 +86,9 @@ fn read_gateway_settings(ctx: &ServerContext) -> Result<Map<String, Value>, Sett
     }
 }
 
-async fn read_settings(ctx: Arc<ServerContext>) -> Result<Map<String, Value>, SettingsError> {
+pub(crate) async fn read_settings(
+    ctx: Arc<ServerContext>,
+) -> Result<Map<String, Value>, SettingsError> {
     tokio::task::spawn_blocking(move || read_gateway_settings(&ctx))
         .await
         .map_err(|error| SettingsError::SettingsIo {

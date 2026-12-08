@@ -693,7 +693,7 @@ async fn assert_known_workspace(
 }
 
 /// `KnownWorkspaces.contains`: registered projects, managed worktrees, and thread worktrees.
-async fn is_known_workspace(ctx: &Arc<ServerContext>, real_cwd: &Path) -> bool {
+pub(crate) async fn is_known_workspace(ctx: &Arc<ServerContext>, real_cwd: &Path) -> bool {
     let state_dir = ctx.paths.state_dir.clone();
     let projects = ctx
         .pool
