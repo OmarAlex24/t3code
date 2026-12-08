@@ -1150,13 +1150,15 @@ struct DecisionReply {
 /// waiter before forgetting its broker key, including when `run_turn` itself is dropped mid-turn.
 struct ApprovalWaiters {
     broker: ApprovalBroker,
+    thread_id: String,
     waiters: Vec<(String, tokio::task::JoinHandle<()>)>,
 }
 
 impl ApprovalWaiters {
-    fn new(broker: ApprovalBroker) -> Self {
+    fn new(broker: ApprovalBroker, thread_id: &str) -> Self {
         Self {
             broker,
+            thread_id: thread_id.to_owned(),
             waiters: Vec::new(),
         }
     }
@@ -1179,7 +1181,7 @@ impl Drop for ApprovalWaiters {
     fn drop(&mut self) {
         for (broker_key, handle) in self.waiters.drain(..) {
             handle.abort();
-            self.broker.forget(&broker_key);
+            self.broker.forget(&self.thread_id, &broker_key);
         }
     }
 }
@@ -1493,7 +1495,7 @@ impl MuseDriver {
                                 if prompted && !waiters.contains(&key) {
                                     // Register before the request reaches the client: an immediate answer can
                                     // never race the broker entry into existence.
-                                    let receiver = self.approvals.register(&key);
+                                    let receiver = self.approvals.register(&request.thread_id, &key);
                                     let reply_tx = reply_tx.clone();
                                     let task_id = approval_id.clone();
                                     let task_key = key.clone();
@@ -1542,7 +1544,7 @@ impl MuseDriver {
                                 if let Some(handle) = waiters.remove(&key) {
                                     handle.abort();
                                 }
-                                self.approvals.forget(&key);
+                                self.approvals.forget(&request.thread_id, &key);
                                 if !answered_by_client {
                                     let event = ProviderRuntimeEvent::ApprovalResolved {
                                         request_id: key,
@@ -1702,7 +1704,7 @@ impl ProviderDriver for MuseDriver {
             env_remove: &["META_API_KEY"],
             max_frame_bytes: self.config.max_frame_bytes,
         })?;
-        let mut waiters = ApprovalWaiters::new(self.approvals.clone());
+        let mut waiters = ApprovalWaiters::new(self.approvals.clone(), &request.thread_id);
         let outcome = self
             .drive(
                 &mut process,

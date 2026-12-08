@@ -1480,7 +1480,7 @@ async fn muse_approvals_go_through_the_broker_and_approval_decide() {
         request("write the fixture file", "approval-required", None),
         move |event, _| {
             if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } = event {
-                assert!(answering.resolve(request_id, ApprovalDecision::Accept));
+                assert!(answering.resolve("thread-1", request_id, ApprovalDecision::Accept));
             }
         },
     )
@@ -1852,7 +1852,7 @@ async fn muse_immediate_approval_resolution_wins_the_registration_race_100_times
             request("approve", "approval-required", None),
             move |event, _| {
                 if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } = event
-                    && answering.resolve(request_id, ApprovalDecision::Accept)
+                    && answering.resolve("thread-1", request_id, ApprovalDecision::Accept)
                 {
                     *resolutions.lock().unwrap() += 1;
                 }
@@ -1890,13 +1890,16 @@ async fn muse_concurrent_turns_namespace_identical_native_approval_ids() {
         let mut case = request("approve", "approval-required", None);
         case.thread_id = format!("thread-{suffix}");
         case.run_id = format!("run-{suffix}");
+        let thread_id = case.thread_id.clone();
+        let other_thread = format!("thread-{}", if suffix == "a" { "b" } else { "a" });
         run_case(
             mock.driver(&script, broker.clone()),
             case,
             move |event, _| {
                 if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } = event {
                     ids.lock().unwrap().push(request_id.clone());
-                    assert!(broker.resolve(request_id, ApprovalDecision::Accept));
+                    assert!(!broker.resolve(&other_thread, request_id, ApprovalDecision::Accept));
+                    assert!(broker.resolve(&thread_id, request_id, ApprovalDecision::Accept));
                 }
             },
         )
@@ -1961,7 +1964,7 @@ async fn muse_approval_updates_change_the_decided_requirement_and_choice() {
         request("approve", "approval-required", None),
         move |event, _| {
             if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } = event {
-                assert!(answering.resolve(request_id, ApprovalDecision::Accept));
+                assert!(answering.resolve("thread-1", request_id, ApprovalDecision::Accept));
             }
         },
     )

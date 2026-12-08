@@ -9,6 +9,9 @@ use crate::drivers::ApprovalBroker;
 use crate::drivers::acp_driver::{AcpAgentKind, AcpDriver, AcpDriverConfig};
 use crate::drivers::claude_driver::{ClaudeDriver, ClaudeDriverConfig};
 use crate::drivers::codex_driver::{CodexDriver, CodexDriverConfig};
+use crate::drivers::cursor_driver::CursorDriver;
+use crate::drivers::grok_driver::GrokDriver;
+use crate::drivers::muse_driver::{MuseDriver, MuseDriverConfig};
 use crate::drivers::opencode_driver::{OpenCodeDriver, OpenCodeDriverConfig};
 use crate::drivers::pi_driver::{PiDriver, PiDriverConfig};
 use crate::replay::ReplayDriver;
@@ -21,15 +24,18 @@ pub const DEV_REPLAY_INSTANCE_ID: &str = "devReplay";
 pub const DEV_REPLAY_DRIVER: &str = "acpRegistry";
 
 /// Built-in drivers with a default instance, whose id is the driver kind
-/// (`defaultInstanceIdForDriver`). `acpRegistry` has no default instance in TS.
-pub const DEFAULT_INSTANCE_DRIVERS: [&str; 7] = [
+/// (`defaultInstanceIdForDriver`, `BUILT_IN_DRIVERS`). `acpRegistry` has no default instance in
+/// TS, and the retired `grok` kind only serves instances an older `settings.json` still names.
+pub const DEFAULT_INSTANCE_DRIVERS: [&str; 9] = [
     "codex",
     "claudeAgent",
-    "opencode",
-    "pi",
-    "antigravity",
+    "cursor",
     "fx",
+    "opencode",
+    "antigravity",
     "kiro",
+    "pi",
+    "muse",
 ];
 
 /// The instance-id to driver-kind map the reducer's `ReducerContext::provider_drivers` reads:
@@ -61,6 +67,12 @@ pub enum DriverHandle {
     Codex(CodexDriver),
     /// The OpenCode HTTP server.
     OpenCode(OpenCodeDriver),
+    /// The Grok Build SDK worker (`t3 __cursor-sdk-worker`).
+    Cursor(CursorDriver),
+    /// `muse serve` (MSP).
+    Muse(MuseDriver),
+    /// The retired `grok` kind, whose turns fail with the TS retirement message.
+    Grok(GrokDriver),
 }
 
 impl DriverHandle {
@@ -96,6 +108,9 @@ impl DriverHandle {
                 approvals,
             )),
             "pi" => Self::Pi(PiDriver::new(PiDriverConfig::default(), approvals)),
+            "cursor" => Self::Cursor(CursorDriver::default()),
+            "muse" => Self::Muse(MuseDriver::new(MuseDriverConfig::default(), approvals)),
+            "grok" => Self::Grok(GrokDriver::new()),
             "antigravity" => acp(AcpAgentKind::Antigravity),
             "fx" => acp(AcpAgentKind::Fx),
             "kiro" => acp(AcpAgentKind::Kiro),
@@ -113,6 +128,9 @@ impl ProviderDriver for DriverHandle {
             Self::Claude(driver) => driver.kind(),
             Self::Codex(driver) => driver.kind(),
             Self::OpenCode(driver) => driver.kind(),
+            Self::Cursor(driver) => driver.kind(),
+            Self::Muse(driver) => driver.kind(),
+            Self::Grok(driver) => driver.kind(),
         }
     }
 
@@ -129,6 +147,9 @@ impl ProviderDriver for DriverHandle {
             Self::Claude(driver) => driver.run_turn(request, events, interrupt).await,
             Self::Codex(driver) => driver.run_turn(request, events, interrupt).await,
             Self::OpenCode(driver) => driver.run_turn(request, events, interrupt).await,
+            Self::Cursor(driver) => driver.run_turn(request, events, interrupt).await,
+            Self::Muse(driver) => driver.run_turn(request, events, interrupt).await,
+            Self::Grok(driver) => driver.run_turn(request, events, interrupt).await,
         }
     }
 }
@@ -145,6 +166,10 @@ mod tests {
                 .unwrap_or_else(|| panic!("instance {instance} has no driver"));
             assert_eq!(driver.kind(), kind, "instance {instance}");
         }
-        assert!(DriverHandle::for_instance("cursor", &approvals, None).is_none());
+        let grok = DriverHandle::for_instance("grok", &approvals, None)
+            .unwrap_or_else(|| panic!("the retired grok kind has no driver"));
+        assert_eq!(grok.kind(), "grok");
+        assert!(!provider_drivers().contains_key("grok"));
+        assert!(DriverHandle::for_instance("acpRegistry", &approvals, None).is_none());
     }
 }
