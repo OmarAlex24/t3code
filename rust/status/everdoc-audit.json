@@ -8,7 +8,10 @@
     "mcp verified: everdoc mcp-tool name registered in non-test crates/t3-mcp/src/*.rs AND called in an E2E script",
     "env ported: everdoc env-var name read via env::var/var_os (literal or const) in non-test Rust code; .env(\"NAME\", ..) passes to children and is not counted",
     "processes ported: everdoc external-process name passed to Command::new/CommandBuilder::new (literal, const, or driver program field in a crate that spawns Command::new(program)); exercised is informational",
-    "flows ported: trigger.entity in the verified rpc/http/cli/mcp sets; ipc-channel flows never count",
+    "flows ported: trigger.entity in the verified rpc/http/cli/mcp sets; ipc-channel flows never count; a flow whose trigger is a stub handler (one that answers a constant and touches no store) is excluded",
+    "rpc verified evidence: an E2E line that invokes the method (a client member call or a request helper's tag argument), never a comment, record label or name allowlist",
+    "http verified evidence: one boundary-checked regex per route, so /a/b never matches a line that only calls /a/b/c",
+    "flows overlap: a ported flow is verified only through its trigger, which rpc/http/cli/mcp already count, so flows are reported beside the parity total and never added to it",
     "approximation: non-test code is each .rs file cut at the first ^#[cfg(test)] line"
   ],
   "rpc": {
@@ -21,232 +24,278 @@
       {
         "name": "filesystem.browse",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:64",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 2459
       },
       {
         "name": "filesystem.getMetadata",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:68",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 2613
       },
       {
         "name": "orchestration.dispatchCommand",
         "registration": "crates/t3-server/src/handlers.rs:405",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 15524
       },
       {
         "name": "orchestration.getArchivedShellSnapshot",
         "registration": "crates/t3-server/src/handlers.rs:387",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 14816
       },
       {
         "name": "orchestration.getThreadProjection",
         "registration": "crates/t3-server/src/handlers.rs:417",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 16024
       },
       {
         "name": "orchestration.getThreadTitles",
         "registration": "crates/t3-server/src/handlers.rs:424",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 16317
       },
       {
         "name": "orchestration.launchThread",
-        "registration": "crates/t3-server/src/handlers_launch.rs:207",
-        "helper": "typed_unary"
+        "registration": "crates/t3-server/src/handlers_launch.rs:251",
+        "helper": "typed_unary",
+        "index": 9662
       },
       {
         "name": "orchestration.subscribeShell",
         "registration": "crates/t3-server/src/handlers.rs:399",
-        "helper": "typed_stream"
+        "helper": "typed_stream",
+        "index": 15294
       },
       {
         "name": "orchestration.subscribeThread",
-        "registration": "crates/t3-server/src/handlers_thread_stream.rs:204",
-        "helper": "typed_stream"
+        "registration": "crates/t3-server/src/handlers_thread_stream.rs:277",
+        "helper": "typed_stream",
+        "index": 10930
       },
       {
         "name": "projects.listEntries",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:29",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 1173
       },
       {
         "name": "projects.listIgnoredFiles",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:44",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 1733
       },
       {
         "name": "projects.mutate",
         "registration": "crates/t3-server/src/handlers.rs:431",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 16594
       },
       {
         "name": "projects.readFile",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:50",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 1945
       },
       {
         "name": "projects.searchContents",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:38",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 1528
       },
       {
         "name": "projects.searchEntries",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:32",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 1326
       },
       {
         "name": "projects.writeFile",
         "registration": "crates/t3-server/src/handlers_projects_fs.rs:57",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 2200
       },
       {
         "name": "server.getConfig",
         "registration": "crates/t3-server/src/handlers.rs:360",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 13884
       },
       {
         "name": "server.getHostResources",
         "registration": "crates/t3-server/src/handlers_settings.rs:1567",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 60149
       },
       {
         "name": "server.getSettings",
         "registration": "crates/t3-server/src/handlers_settings.rs:1520",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 58212
       },
       {
         "name": "server.listTextGeneratorModels",
         "registration": "crates/t3-server/src/handlers_settings.rs:1560",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 59848
       },
       {
         "name": "server.probe",
         "registration": "crates/t3-server/src/handlers.rs:372",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 14304
       },
       {
         "name": "server.refreshProviders",
         "registration": "crates/t3-server/src/handlers_settings.rs:1534",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 58821
       },
       {
         "name": "server.removeKeybinding",
         "registration": "crates/t3-server/src/handlers_settings.rs:1547",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 59326
       },
       {
         "name": "server.reportClientActivity",
-        "registration": "crates/t3-server/src/handlers_lifecycle.rs:94",
-        "helper": "typed_unary"
+        "registration": "crates/t3-server/src/handlers_lifecycle.rs:168",
+        "helper": "typed_unary",
+        "index": 5496
       },
       {
         "name": "server.updateProvider",
         "registration": "crates/t3-server/src/handlers_settings.rs:1554",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 59606
       },
       {
         "name": "server.updateSettings",
         "registration": "crates/t3-server/src/handlers_settings.rs:1527",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 58550
       },
       {
         "name": "server.upsertKeybinding",
         "registration": "crates/t3-server/src/handlers_settings.rs:1540",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 59052
       },
       {
         "name": "subscribeDeviceState",
-        "registration": "crates/t3-server/src/handlers_lifecycle.rs:83",
-        "helper": "typed_stream"
+        "registration": "crates/t3-server/src/handlers_lifecycle.rs:157",
+        "helper": "typed_stream",
+        "index": 5096
       },
       {
         "name": "subscribeServerConfig",
         "registration": "crates/t3-server/src/handlers.rs:381",
-        "helper": "typed_stream"
+        "helper": "typed_stream",
+        "index": 14592
       },
       {
         "name": "subscribeServerLifecycle",
-        "registration": "crates/t3-server/src/handlers_lifecycle.rs:69",
-        "helper": "typed_stream"
+        "registration": "crates/t3-server/src/handlers_lifecycle.rs:143",
+        "helper": "typed_stream",
+        "index": 4502
       },
       {
         "name": "terminal.attach",
         "registration": "crates/t3-server/src/handlers_terminal.rs:48",
-        "helper": "typed_stream"
+        "helper": "typed_stream",
+        "index": 1838
       },
       {
         "name": "terminal.clear",
         "registration": "crates/t3-server/src/handlers_terminal.rs:100",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 4018
       },
       {
         "name": "terminal.close",
         "registration": "crates/t3-server/src/handlers_terminal.rs:113",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 4555
       },
       {
         "name": "terminal.observe",
         "registration": "crates/t3-server/src/handlers_terminal.rs:61",
-        "helper": "typed_stream"
+        "helper": "typed_stream",
+        "index": 2364
       },
       {
         "name": "terminal.open",
         "registration": "crates/t3-server/src/handlers_terminal.rs:35",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 1257
       },
       {
         "name": "terminal.resize",
         "registration": "crates/t3-server/src/handlers_terminal.rs:87",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 3477
       },
       {
         "name": "terminal.write",
         "registration": "crates/t3-server/src/handlers_terminal.rs:73",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 2846
       },
       {
         "name": "vcs.createRef",
         "registration": "crates/t3-server/src/handlers_vcs.rs:208",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 7628
       },
       {
         "name": "vcs.createWorktree",
         "registration": "crates/t3-server/src/handlers_vcs.rs:167",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 6125
       },
       {
         "name": "vcs.init",
         "registration": "crates/t3-server/src/handlers_vcs.rs:232",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 8564
       },
       {
         "name": "vcs.listRefs",
         "registration": "crates/t3-server/src/handlers_vcs.rs:149",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 5422
       },
       {
         "name": "vcs.pull",
         "registration": "crates/t3-server/src/handlers_vcs.rs:241",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 8866
       },
       {
         "name": "vcs.refreshBranch",
         "registration": "crates/t3-server/src/handlers_vcs.rs:137",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 4941
       },
       {
         "name": "vcs.refreshStatus",
         "registration": "crates/t3-server/src/handlers_vcs.rs:124",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 4446
       },
       {
         "name": "vcs.removeWorktree",
         "registration": "crates/t3-server/src/handlers_vcs.rs:186",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 6859
       },
       {
         "name": "vcs.switchRef",
         "registration": "crates/t3-server/src/handlers_vcs.rs:220",
-        "helper": "typed_unary"
+        "helper": "typed_unary",
+        "index": 8096
       }
     ],
     "verified": [
@@ -282,7 +331,7 @@
       },
       {
         "name": "orchestration.launchThread",
-        "registration": "crates/t3-server/src/handlers_launch.rs:207",
+        "registration": "crates/t3-server/src/handlers_launch.rs:251",
         "e2e": "scripts/smoke-web-ui-vs-rust.ts:313"
       },
       {
@@ -292,7 +341,7 @@
       },
       {
         "name": "orchestration.subscribeThread",
-        "registration": "crates/t3-server/src/handlers_thread_stream.rs:204",
+        "registration": "crates/t3-server/src/handlers_thread_stream.rs:277",
         "e2e": "scripts/smoke-web-ui-vs-rust.ts:314"
       },
       {
@@ -367,7 +416,7 @@
       },
       {
         "name": "server.reportClientActivity",
-        "registration": "crates/t3-server/src/handlers_lifecycle.rs:94",
+        "registration": "crates/t3-server/src/handlers_lifecycle.rs:168",
         "e2e": "scripts/smoke-web-ui-vs-rust.ts:312"
       },
       {
@@ -387,7 +436,7 @@
       },
       {
         "name": "subscribeDeviceState",
-        "registration": "crates/t3-server/src/handlers_lifecycle.rs:83",
+        "registration": "crates/t3-server/src/handlers_lifecycle.rs:157",
         "e2e": "scripts/smoke-web-ui-vs-rust.ts:311"
       },
       {
@@ -397,7 +446,7 @@
       },
       {
         "name": "subscribeServerLifecycle",
-        "registration": "crates/t3-server/src/handlers_lifecycle.rs:69",
+        "registration": "crates/t3-server/src/handlers_lifecycle.rs:143",
         "e2e": "scripts/smoke-web-ui-vs-rust.ts:310"
       },
       {
@@ -550,7 +599,7 @@
         "name": "POST /api/auth/websocket-ticket",
         "id": "http-route:POST:/api/auth/websocket-ticket",
         "rust": "crates/t3-rpc/src/ws.rs:274",
-        "e2e": "scripts/smoke-ts-client-vs-rust.ts:747"
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:1173"
       },
       {
         "name": "POST /api/auth/websocket-ticket/:use",
@@ -630,7 +679,7 @@
         "name": "POST /api/auth/websocket-ticket",
         "id": "http-route:POST:/api/auth/websocket-ticket",
         "rust": "crates/t3-rpc/src/ws.rs:274",
-        "e2e": "scripts/smoke-ts-client-vs-rust.ts:747"
+        "e2e": "scripts/smoke-ts-client-vs-rust.ts:1173"
       },
       {
         "name": "POST /api/auth/websocket-ticket/:use",
@@ -1200,13 +1249,15 @@
   },
   "flows": {
     "total": 767,
-    "ported": 69,
+    "ported": 67,
     "byTriggerKind": {
       "cli-command": 6,
       "http-route": 13,
       "mcp-tool": 4,
-      "rpc": 46
+      "rpc": 44
     },
+    "multiEntity": 0,
+    "overlapsTriggerSurfaces": true,
     "items": [
       "flow:cli-command%3At3",
       "flow:cli-command%3At3%3Aauth%3Apairing%3Acreate",
@@ -1254,11 +1305,9 @@
       "flow:rpc%3Aserver.probe",
       "flow:rpc%3Aserver.refreshProviders",
       "flow:rpc%3Aserver.removeKeybinding",
-      "flow:rpc%3Aserver.reportClientActivity",
       "flow:rpc%3Aserver.updateProvider",
       "flow:rpc%3Aserver.updateSettings",
       "flow:rpc%3Aserver.upsertKeybinding",
-      "flow:rpc%3AsubscribeDeviceState",
       "flow:rpc%3AsubscribeServerConfig",
       "flow:rpc%3AsubscribeServerLifecycle",
       "flow:rpc%3Aterminal.attach",
@@ -1278,5 +1327,37 @@
       "flow:rpc%3Avcs.removeWorktree",
       "flow:rpc%3Avcs.switchRef"
     ]
-  }
+  },
+  "stubRpcs": [
+    {
+      "name": "server.reportClientActivity",
+      "reason": "the registered handler only answers a constant (or reports its service disabled)"
+    },
+    {
+      "name": "subscribeDeviceState",
+      "reason": "the registered handler only answers a constant (or reports its service disabled)"
+    }
+  ],
+  "excluded": [
+    {
+      "surface": "flow",
+      "name": "flow:rpc%3Aserver.reportClientActivity",
+      "reason": "triggered by server.reportClientActivity: the registered handler only answers a constant (or reports its service disabled)"
+    },
+    {
+      "surface": "flow",
+      "name": "flow:rpc%3AsubscribeDeviceState",
+      "reason": "triggered by subscribeDeviceState: the registered handler only answers a constant (or reports its service disabled)"
+    },
+    {
+      "surface": "rpc",
+      "name": "server.reportClientActivity",
+      "reason": "the registered handler only answers a constant (or reports its service disabled); served and called, but its flows do not count"
+    },
+    {
+      "surface": "rpc",
+      "name": "subscribeDeviceState",
+      "reason": "the registered handler only answers a constant (or reports its service disabled); served and called, but its flows do not count"
+    }
+  ]
 }

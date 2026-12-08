@@ -97,10 +97,57 @@ async function main() {
     for (const script of e2e) {
       const lines = script.text.split("\n");
       for (let i = 0; i < lines.length; i += 1) {
-        if (predicate(lines[i], i, lines)) return { file: script.path, line: i + 1 };
+        if (predicate(lines[i], i, lines, script.path)) return { file: script.path, line: i + 1 };
       }
     }
     return null;
+  };
+
+  const requestShape = /(httpRequest|postJson|fetch|WebSocket)\(|\brequest\(/;
+  /**
+   * HTTP evidence for `pattern`: a line that performs the request when one exists, otherwise the
+   * first boundary-matching line of the case that makes it. Comments never count.
+   */
+  const httpEvidence = (pattern) => {
+    const hits = [];
+    for (const script of e2e) {
+      const lines = script.text.split("\n");
+      for (let i = 0; i < lines.length; i += 1) {
+        if (!isComment(lines[i]) && pattern.test(lines[i])) {
+          hits.push({ file: script.path, line: i + 1, invoked: requestShape.test(lines[i]) });
+        }
+      }
+    }
+    return hits.find((hit) => hit.invoked) ?? hits[0] ?? null;
+  };
+
+  const escapeLiteral = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /** A comment line is never evidence: it describes a call instead of making one. */
+  const isComment = (line) => /^\s*(\/\/|\*|\/\*)/.test(line);
+  /**
+   * The E2E lines that really invoke a method: the typed client's member call and the request
+   * helpers of both smoke scripts pass the tag as their call argument. Bare names (record labels,
+   * name allowlists, comments) are not invocations.
+   */
+  // The web E2E records each method it watched the real UI send: `for (const method of [...])`
+  // whose body asserts `rpcTags.has(method)`. Names inside that array are observed invocations.
+  const observedMethodLines = new Map(); // script path -> Set of 0-based line indexes
+  for (const script of e2e) {
+    const loop = /for \(const method of \[([^\]]*)\]\) \{\s*record\([^;]*rpcTags\.has\(method\)/g;
+    const lines = new Set();
+    for (const match of script.text.matchAll(loop)) {
+      const first = script.text.slice(0, match.index + match[0].indexOf("[")).split("\n").length - 1;
+      match[1].split("\n").forEach((_, offset) => lines.add(first + offset));
+    }
+    observedMethodLines.set(script.path, lines);
+  }
+  const rpcInvocation = (name) => {
+    const escaped = escapeLiteral(name);
+    return (line, index, _lines, path) =>
+      !isComment(line) &&
+      ((observedMethodLines.get(path)?.has(index) && line.includes(`"${name}"`)) ||
+        new RegExp(`\\bclient\\[\\s*"${escaped}"\\s*\\]`).test(line) ||
+        new RegExp(`\\b(?:request|[A-Za-z0-9_$]*(?:Call|Request|Rpc))\\([^)]*"${escaped}"`).test(line));
   };
 
   // --- const table (all crates, non-test code) --------------------------------
@@ -144,17 +191,52 @@ async function main() {
         if (!constEntry) continue;
         name = constEntry.value;
       }
-      rpcServed.push({ name, registration: `${evidenceFile}:${evidenceLine}`, helper: match[1] });
+      rpcServed.push({
+        name,
+        registration: `${evidenceFile}:${evidenceLine}`,
+        helper: match[1],
+        index: match.index,
+      });
     }
   }
   const seenRpc = new Set();
   const rpcServedSorted = rpcServed
     .filter((r) => (seenRpc.has(r.name) ? false : seenRpc.add(r.name)))
     .sort((a, b) => a.name.localeCompare(b.name));
+  /** The registration call's whole text, so a handler body can be judged. */
+  const registrationBody = (code, index) => {
+    const open = code.indexOf("(", index);
+    if (open < 0) return code.slice(index);
+    let depth = 0;
+    for (let i = open; i < code.length; i += 1) {
+      if (code[i] === "(") depth += 1;
+      else if (code[i] === ")") {
+        depth -= 1;
+        if (depth === 0) return code.slice(index, i + 1);
+      }
+    }
+    return code.slice(index);
+  };
+  /**
+   * A handler that answers a constant and touches no store, reducer or provider is a stub: it
+   * decodes its payload and does nothing, so its flows are not multi-step verifications.
+   */
+  const stubReason = (body) => {
+    const constant = /Ok[^;]*Value::Null|json!\(\s*\{\s*\}\s*\)|\bdisabled_[a-z_]*\(\)/.test(body);
+    const doesWork = /\.await|\.pool|dispatch_command|read_|write_|load_|commit_|events\(/.test(body);
+    return constant && !doesWork ? "the registered handler only answers a constant (or reports its service disabled)" : null;
+  };
+  const stubRpcs = new Map(); // name -> reason
+  for (const served of rpcServedSorted) {
+    const code = files.get(served.registration.slice(0, served.registration.lastIndexOf(":"))).code;
+    if (code === undefined) continue;
+    const reason = stubReason(registrationBody(code, served.index));
+    if (reason !== null) stubRpcs.set(served.name, reason);
+  }
   const rpcVerified = [];
   const rpcServedNotVerified = [];
   for (const served of rpcServedSorted) {
-    const evidence = e2eEvidence((line) => line.includes(`"${served.name}"`));
+    const evidence = e2eEvidence(rpcInvocation(served.name));
     if (evidence) rpcVerified.push({ name: served.name, registration: served.registration, e2e: `${evidence.file}:${evidence.line}` });
     else rpcServedNotVerified.push({ name: served.name, registration: served.registration });
   }
@@ -205,14 +287,15 @@ async function main() {
     if (rust.wildcard) {
       e2eEvidenceHit = e2eEvidence((line) => /httpRequest\("GET",[^\n]*\$\{baseUrl\([^)]*\)\}\/`/.test(line));
     } else {
-      // A `:param` segment matches any concrete segment the E2E calls it with.
+      // Every route is boundary-checked, so `/api/auth/websocket-ticket` never matches a line
+      // that only calls `/api/auth/websocket-ticket/rpc`.
       const routePattern = new RegExp(
         routePath
           .split(/(:[A-Za-z0-9_]+)/)
-          .map((part) => (part.startsWith(":") ? "[A-Za-z0-9_.-]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+          .map((part) => (part.startsWith(":") ? "[A-Za-z0-9_.-]+" : escapeLiteral(part)))
           .join("") + "(?![A-Za-z0-9_/-])",
       );
-      e2eEvidenceHit = e2eEvidence((line) => (routePath.includes(":") ? routePattern.test(line) : line.includes(routePath)));
+      e2eEvidenceHit = httpEvidence(routePattern);
     }
     const item = { name: entity.name, id: entity.id, rust: rust.evidence };
     if (e2eEvidenceHit) {
@@ -396,13 +479,46 @@ async function main() {
   for (const id of httpVerifiedEntityIds) verifiedEntityIds.add(id);
   for (const id of cliVerifiedEntityIds) verifiedEntityIds.add(id);
   for (const id of mcpVerifiedEntityIds) verifiedEntityIds.add(id);
+  // A stub handler does no work, so the flow it triggers is not a verified multi-step flow.
+  const excluded = [];
+  const flowTriggerName = (entity) => entity.slice(entity.indexOf(":") + 1);
+  const stubFlow = (flow) => {
+    const name = flowTriggerName(flow.trigger.entity);
+    return stubRpcs.get(name) ?? null;
+  };
+  for (const flow of snapshot.flows) {
+    if (flow.trigger.kind === "ipc-channel") continue;
+    const reason = stubFlow(flow);
+    if (reason !== null) {
+      excluded.push({ surface: "flow", name: flow.id, reason: `triggered by ${flowTriggerName(flow.trigger.entity)}: ${reason}` });
+    }
+  }
   const portedFlows = snapshot.flows
-    .filter((flow) => flow.trigger.kind !== "ipc-channel" && verifiedEntityIds.has(flow.trigger.entity))
+    .filter(
+      (flow) =>
+        flow.trigger.kind !== "ipc-channel" &&
+        verifiedEntityIds.has(flow.trigger.entity) &&
+        stubFlow(flow) === null,
+    )
     .sort((a, b) => a.id.localeCompare(b.id));
   const flowsByTriggerKind = {};
   for (const flow of portedFlows) {
     flowsByTriggerKind[flow.trigger.kind] = (flowsByTriggerKind[flow.trigger.kind] ?? 0) + 1;
   }
+
+  // --- flows overlap their trigger surfaces ----------------------------------------------
+  // A flow counts as ported only through its trigger, which rpc/http/cli/mcp already count, so the
+  // site shows flows beside the total and never adds them to it.
+  const flowEntities = (flow) => [...new Set((flow.steps ?? []).map((step) => step.entity).filter(Boolean))];
+  const multiEntityFlows = portedFlows.filter((flow) => flowEntities(flow).length > 1).length;
+  for (const [name, reason] of stubRpcs) {
+    if (rpcVerified.some((r) => r.name === name)) {
+      excluded.push({ surface: "rpc", name, reason: `${reason}; served and called, but its flows do not count` });
+    }
+  }
+  const excludedSorted = [...excluded].sort(
+    (a, b) => a.surface.localeCompare(b.surface) || a.name.localeCompare(b.name),
+  );
 
   // --- sanity checks (fail loudly rather than report a false audit) -----------------------
   const assert = (condition, message) => {
@@ -433,7 +549,10 @@ async function main() {
       "mcp verified: everdoc mcp-tool name registered in non-test crates/t3-mcp/src/*.rs AND called in an E2E script",
       "env ported: everdoc env-var name read via env::var/var_os (literal or const) in non-test Rust code; .env(\"NAME\", ..) passes to children and is not counted",
       "processes ported: everdoc external-process name passed to Command::new/CommandBuilder::new (literal, const, or driver program field in a crate that spawns Command::new(program)); exercised is informational",
-      "flows ported: trigger.entity in the verified rpc/http/cli/mcp sets; ipc-channel flows never count",
+      "flows ported: trigger.entity in the verified rpc/http/cli/mcp sets; ipc-channel flows never count; a flow whose trigger is a stub handler (one that answers a constant and touches no store) is excluded",
+      "rpc verified evidence: an E2E line that invokes the method (a client member call or a request helper's tag argument), never a comment, record label or name allowlist",
+      "http verified evidence: one boundary-checked regex per route, so /a/b never matches a line that only calls /a/b/c",
+      "flows overlap: a ported flow is verified only through its trigger, which rpc/http/cli/mcp already count, so flows are reported beside the parity total and never added to it",
       "approximation: non-test code is each .rs file cut at the first ^#[cfg(test)] line",
     ],
     rpc: {
@@ -464,8 +583,12 @@ async function main() {
       total: snapshot.flows.length,
       ported: portedFlows.length,
       byTriggerKind: flowsByTriggerKind,
+      multiEntity: multiEntityFlows,
+      overlapsTriggerSurfaces: true,
       items: portedFlows.map((flow) => flow.id),
     },
+    stubRpcs: sortByName([...stubRpcs].map(([name, reason]) => ({ name, reason }))),
+    excluded: excludedSorted,
   };
 
   const table = [
