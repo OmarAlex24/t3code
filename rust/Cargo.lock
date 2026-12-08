@@ -4742,6 +4742,7 @@ dependencies = [
  "hmac",
  "http-body-util",
  "hyper",
+ "hyper-rustls",
  "hyper-util",
  "ignore",
  "nix 0.29.0",

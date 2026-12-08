@@ -1441,11 +1441,11 @@ try {
 
       // A method that is still unported must fail closed, not answer wrong data.
       const unserved = yield* Effect.exit(
-        client["orchestration.getThreadFamily"]({ threadId: "thread-one" }),
+        client["orchestration.getWorkflowScript"]({ threadId: "thread-one", scriptPath: "workflow.js" }),
       );
       const defect = Exit.isFailure(unserved) ? String(Cause.squash(unserved.cause)) : "";
       record(
-        "orchestration.getThreadFamily fails closed",
+        "orchestration.getWorkflowScript fails closed",
         "answered with a defect naming it unserved",
         Exit.isFailure(unserved) && defect.includes("not served by this server yet"),
         `exit=${Exit.isFailure(unserved) ? defect : "success"}`,
@@ -4530,6 +4530,224 @@ try {
         "an orchestration:read session gets getTurnDiff and is refused attachments.createUploadUrl",
         Exit.isSuccess(readDiff) && Exit.isFailure(denied),
         `diff=${Exit.isSuccess(readDiff)} denied=${JSON.stringify(deniedError)?.slice(0, 200)}`,
+      );
+    }),
+  );
+  // ---------------------------------------------------------------------------
+  // Wave 4A: orchestration queries, project creation, favicons, chat attachments and server
+  // diagnostics, every success decoded by the real TS client's contract schemas.
+  // ---------------------------------------------------------------------------
+  const wave4aThread = THREAD_IDS[0]!;
+  const faviconRoot = NodeFS.mkdtempSync(NodePath.join(t3Home, "wave4a-favicon-"));
+  const faviconPng = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  NodeFS.writeFileSync(NodePath.join(faviconRoot, "favicon.png"), faviconPng);
+  // Each bootstrap exchange replaces the previous session, so this block exchanges its own.
+  const wave4aFull = await exchangeToken(convergencePort);
+  const wave4aFullTicket = await mintTicket(convergencePort, wave4aFull.access_token);
+  await withClient(convergencePort, Redacted.value(wave4aFullTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const family = yield* client["orchestration.getThreadFamily"]({ threadId: wave4aThread });
+      const worktree = yield* client["orchestration.getWorktreeThreadIds"]({ worktreePath: "/wave4a/none" });
+      const metadata = yield* client["orchestration.getThreadLinkMetadata"]({ threadIds: [wave4aThread] });
+      const older = yield* client["orchestration.getOlderSettledThreads"]({
+        before: { settledAt: "2100-01-01T00:00:00.000Z" },
+        limit: 10,
+      });
+      const titlesOnly = yield* client["orchestration.searchThreads"]({ query: "thread", titlesOnly: true });
+      const messages = yield* client["orchestration.searchThreads"]({ query: "thread" });
+      const childWork = yield* client["orchestration.getNativeChildWork"]({ threadId: wave4aThread });
+      const missingItem = yield* Effect.exit(
+        client["orchestration.getTurnItem"]({ threadId: "thread-wave4a-missing", itemId: "item-1" }),
+      );
+      const missingError: any = Exit.isFailure(missingItem) ? Cause.squash(missingItem.cause) : null;
+      record(
+        "wave 4A orchestration queries decode through the TS client",
+        "getThreadFamily, getWorktreeThreadIds, getThreadLinkMetadata, getOlderSettledThreads, searchThreads (titlesOnly empty), getNativeChildWork decode with the TS schemas; getTurnItem for an unknown thread fails with OrchestrationV2GetThreadProjectionError",
+        family.threads.some((thread: any) => thread.id === wave4aThread) &&
+          worktree.threadIds.length === 0 &&
+          typeof metadata[wave4aThread]?.title === "string" &&
+          Array.isArray(older.threads ?? []) &&
+          titlesOnly.matches.length === 0 &&
+          Array.isArray(messages.matches) &&
+          Array.isArray(childWork.children) &&
+          missingError?._tag === "OrchestrationV2GetThreadProjectionError",
+        `family=${family.threads.length} worktree=${JSON.stringify(worktree)} metadata=${JSON.stringify(metadata).slice(0, 120)} titlesOnly=${titlesOnly.matches.length} messages=${messages.matches.length} missing=${missingError?._tag}`,
+      );
+
+      const scratchA = yield* client["projects.ensureScratch"]({});
+      const scratchB = yield* client["projects.ensureScratch"]({});
+      const named = yield* client["projects.createNew"]({ name: "Wave Four App" });
+      const escape = yield* Effect.exit(client["projects.createNew"]({ name: "../escape" }));
+      record(
+        "wave 4A projects.ensureScratch / createNew stay in the managed home",
+        "ensureScratch is idempotent; createNew makes a folder under <T3 home>/projects and refuses a traversal name",
+        scratchA.projectId === scratchB.projectId &&
+          NodeFS.existsSync(named.workspaceRoot) &&
+          NodeFS.realpathSync(named.workspaceRoot).startsWith(NodeFS.realpathSync(t3Home)) &&
+          Exit.isFailure(escape),
+        `scratch=${scratchA.projectId}/${scratchB.projectId} named=${named.workspaceRoot} escape=${Exit.isFailure(escape)}`,
+      );
+
+      yield* client["projects.mutate"]({
+        type: "project.create",
+        commandId: "cmd:wave4a:favicon",
+        projectId: "project-wave4a-favicon",
+        title: "Wave 4A favicon",
+        workspaceRoot: faviconRoot,
+      });
+      const favicon = yield* client["assets.createUrl"]({ resource: { _tag: "project-favicon", cwd: faviconRoot } });
+      const servedFavicon = yield* Effect.promise(() =>
+        httpRequest("GET", `${convergenceBase}${favicon.relativeUrl}`),
+      );
+      record(
+        "wave 4A project-favicon is signed and served as a confined image",
+        "assets.createUrl signs the project's favicon.png (versioned name); GET serves image/png with nosniff and a CSP",
+        favicon.relativeUrl.endsWith("-favicon.png") &&
+          servedFavicon.status === 200 &&
+          servedFavicon.headers["content-type"] === "image/png" &&
+          servedFavicon.headers["x-content-type-options"] === "nosniff" &&
+          String(servedFavicon.headers["content-security-policy"]).includes("default-src 'none'"),
+        `url=${favicon.relativeUrl.slice(-40)} status=${servedFavicon.status} type=${servedFavicon.headers["content-type"]}`,
+      );
+
+      const persisted = yield* client["assets.persistChatAttachments"]({
+        threadId: wave4aThread,
+        messageId: "message-wave4a",
+        attachments: [
+          {
+            type: "image",
+            name: "pixel.png",
+            mimeType: "image/png",
+            sizeBytes: faviconPng.length,
+            dataUrl: `data:image/png;base64,${faviconPng.toString("base64")}`,
+          },
+        ],
+      });
+      record(
+        "wave 4A assets.persistChatAttachments stores the decoded image",
+        "the TS client decodes PersistChatAttachmentsResult with one image attachment",
+        persisted.attachments.length === 1 && persisted.attachments[0]?.type === "image",
+        JSON.stringify(persisted).slice(0, 200),
+      );
+
+      const storage: any = Array.from(
+        yield* Stream.runCollect(client["server.getDatabaseStorage"]({}).pipe(Stream.take(1))),
+      )[0];
+      // `canReclaim: false` (no desktop restart path): the reclaim names the offline command.
+      const reclaim = yield* Effect.exit(client["server.reclaimDatabaseSpace"]({}));
+      const reclaimError: any = Exit.isFailure(reclaim) ? Cause.squash(reclaim.cause) : null;
+      const cleanup = yield* client["server.runStorageCleanup"]({});
+      const cleanupStream: any = Array.from(
+        yield* Stream.runCollect(client["server.getStorageCleanupReport"]({}).pipe(Stream.take(1))),
+      )[0];
+      const processes = yield* client["server.getProcessDiagnostics"]({});
+      const resourceHistory = yield* client["server.getProcessResourceHistory"]({ windowMs: 60_000, bucketMs: 10_000 });
+      const telemetry = yield* client["server.getResourceTelemetryHistory"]({ windowMs: 60_000, bucketMs: 10_000 });
+      const usage = yield* client["server.getUsageSummary"]({ sinceDay: "2026-12-01", untilDay: "2026-12-08", timeZone: "UTC" });
+      const limits = yield* client["server.getProviderRuntimeModeLimits"]({ instanceId: "codex", cwd: faviconRoot });
+      const traces = yield* client["server.getTraceDiagnostics"]({});
+      const otlp = yield* client["server.checkOtlpEndpoint"]({
+        signal: "traces",
+        url: "http://user:hunter2@127.0.0.1:9/v1/traces",
+      });
+      record(
+        "wave 4A server diagnostics decode through the TS client",
+        "getDatabaseStorage streams real SQLite sizes, reclaimDatabaseSpace fails with DatabaseReclaimError naming the compactCommand, runStorageCleanup succeeds, getStorageCleanupReport streams the manual report, process diagnostics name the Rust server pid, histories/usage/limits/traces decode, checkOtlpEndpoint reports a closed port unreachable without echoing userinfo",
+        storage !== null &&
+          storage.databaseBytes > 0 &&
+          storage.canReclaim === false &&
+          reclaimError?._tag === "DatabaseReclaimError" &&
+          String(reclaimError?.reason).endsWith(storage.compactCommand) &&
+          cleanup.trigger === "manual" &&
+          cleanupStream?.trigger === "manual" &&
+          processes.serverPid === convergenceServer.pid &&
+          resourceHistory !== undefined &&
+          telemetry !== undefined &&
+          usage !== undefined &&
+          Array.isArray(limits.limits) &&
+          traces !== undefined &&
+          otlp._tag === "Unreachable" &&
+          !JSON.stringify(otlp).includes("hunter2"),
+        `db=${storage?.databaseBytes} reclaim=${reclaimError?._tag} cleanup=${cleanup.trigger} pid=${processes.serverPid}/${convergenceServer.pid} otlp=${otlp._tag}`,
+      );
+    }),
+  );
+
+  // Wave 4A HTTP reads and scope denials.
+  const wave4aReadOnly = await exchangeToken(convergencePort, authContracts.AuthOrchestrationReadScope);
+  const orchestrationHeaders = (token: string) => ({
+    authorization: `Bearer ${token}`,
+    "x-t3-orchestration-protocol": "2",
+  });
+  const shellHttp = await httpRequest("GET", `${convergenceBase}/api/orchestration/shell`, {
+    headers: orchestrationHeaders(wave4aReadOnly.access_token),
+  });
+  const threadHttp = await Promise.all(
+    ["", "/bounded", "/transcript"].map((suffix) =>
+      httpRequest("GET", `${convergenceBase}/api/orchestration/threads/${wave4aThread}${suffix}`, {
+        headers: orchestrationHeaders(wave4aReadOnly.access_token),
+      }),
+    ),
+  );
+  const missingThreadHttp = await httpRequest("GET", `${convergenceBase}/api/orchestration/threads/thread-wave4a-missing`, {
+    headers: orchestrationHeaders(wave4aReadOnly.access_token),
+  });
+  const projectsHttp = await httpRequest("GET", `${convergenceBase}/api/projects`, {
+    headers: { authorization: `Bearer ${wave4aReadOnly.access_token}` },
+  });
+  const anonymousHttp = await Promise.all(
+    ["/api/orchestration/shell", `/api/orchestration/threads/${wave4aThread}`, "/api/projects"].map((path) =>
+      httpRequest("GET", `${convergenceBase}${path}`),
+    ),
+  );
+  const mutateBody = JSON.stringify({
+    type: "project.update",
+    commandId: "cmd:wave4a:http-denied",
+    projectId: "project-wave4a-favicon",
+    title: "Denied rename",
+  });
+  const deniedMutate = await httpRequest("POST", `${convergenceBase}/api/projects/mutate`, {
+    headers: {
+      authorization: `Bearer ${wave4aReadOnly.access_token}`,
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(mutateBody)),
+    },
+    body: mutateBody,
+  });
+  record(
+    "wave 4A HTTP: /api/orchestration/* and /api/projects authenticate and serve JSON",
+    "a read-only bearer reads the shell (with the seeded thread), the thread, bounded and transcript snapshots and the project list; an unknown thread is 404; no credential is 401; a read-only POST /api/projects/mutate is 403",
+    shellHttp.status === 200 &&
+      shellHttp.body.includes(wave4aThread) &&
+      threadHttp.every((reply) => reply.status === 200 && reply.body.startsWith("{")) &&
+      missingThreadHttp.status === 404 &&
+      projectsHttp.status === 200 &&
+      projectsHttp.body.includes("project-wave4a-favicon") &&
+      anonymousHttp.every((reply) => reply.status === 401) &&
+      deniedMutate.status === 403,
+    `shell=${shellHttp.status} threads=${threadHttp.map((reply) => reply.status).join(",")} missing=${missingThreadHttp.status} projects=${projectsHttp.status} anonymous=${anonymousHttp.map((reply) => reply.status).join(",")} mutate=${deniedMutate.status}`,
+  );
+  const wave4aReadOnlyTicket = await mintTicket(convergencePort, wave4aReadOnly.access_token);
+  await withClient(convergencePort, Redacted.value(wave4aReadOnlyTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const denials = [];
+      for (const [method, payload] of [
+        ["orchestration.forceStopThread", { threadId: wave4aThread }],
+        ["projects.ensureScratch", {}],
+        ["assets.persistChatAttachments", { threadId: wave4aThread, messageId: "message-denied", attachments: [] }],
+        ["server.reclaimDatabaseSpace", {}],
+        ["server.runStorageCleanup", {}],
+        ["server.getProcessDiagnostics", {}],
+      ] as const) {
+        const exit = yield* Effect.exit(client[method](payload));
+        const error: any = Exit.isFailure(exit) ? Cause.squash(exit.cause) : null;
+        denials.push(`${method}:${error?._tag ?? "allowed"}`);
+      }
+      record(
+        "wave 4A scopes: a read-only session is refused every mutating or diagnostic RPC",
+        "forceStopThread, ensureScratch, persistChatAttachments, reclaimDatabaseSpace, runStorageCleanup and getProcessDiagnostics fail with EnvironmentAuthorizationError",
+        denials.every((denial) => denial.endsWith(":EnvironmentAuthorizationError")),
+        denials.join(" "),
       );
     }),
   );

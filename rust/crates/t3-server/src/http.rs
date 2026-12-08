@@ -149,14 +149,16 @@ pub(crate) fn auth_invalid(reason: EnvironmentAuthInvalidReason) -> Response {
 }
 
 pub(crate) fn bad_request(message: &str) -> Response {
-    (
+    let mut response = (
         StatusCode::BAD_REQUEST,
         Json(EnvironmentHttpBadRequestError {
             tag: HttpBadRequestTag::Tag,
             message: message.to_owned(),
         }),
     )
-        .into_response()
+        .into_response();
+    credential_headers(&mut response);
+    response
 }
 
 /// TS `failEnvironmentScopeRequired`: the scope a revoke operation needs.
@@ -165,7 +167,7 @@ pub(crate) fn scope_required(scope: AuthEnvironmentScope) -> Response {
         return internal_error();
     };
     let required = auth_scope_required_response(scope);
-    (
+    let mut response = (
         StatusCode::FORBIDDEN,
         Json(EnvironmentScopeRequiredError {
             tag: ScopeRequiredTag::Tag,
@@ -175,7 +177,9 @@ pub(crate) fn scope_required(scope: AuthEnvironmentScope) -> Response {
             trace_id,
         }),
     )
-        .into_response()
+        .into_response();
+    credential_headers(&mut response);
+    response
 }
 
 /// TS `failEnvironmentOperationForbidden("current_session_revoke_not_allowed")`.
@@ -318,6 +322,14 @@ pub fn app(ctx: Arc<ServerContext>, rpc: t3_rpc::ws::RpcState) -> axum::Router {
         .with_state(state.clone())
         .merge(crate::http_pairing::routes(rpc.clone()))
         .merge(crate::handlers_attachments::routes(Arc::clone(&state.ctx)))
+        .merge(crate::handlers_orch_queries::routes(
+            Arc::clone(&state.ctx),
+            rpc.clone(),
+        ))
+        .merge(crate::handlers_projects_extra::routes(
+            Arc::clone(&state.ctx),
+            rpc.clone(),
+        ))
         .merge(t3_mcp::router(mcp_state(&state)))
         .merge(t3_rpc::ws::rpc_routes(rpc))
         .fallback_service(
