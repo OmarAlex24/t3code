@@ -6,7 +6,7 @@ use t3_client_runtime::ansi::{CellStyle, StyledLine};
 use crate::app::App;
 use crate::icons;
 use crate::theme::{Palette, metrics, rgb8, type_};
-use crate::view::{glyph, icon_button};
+use crate::view::glyph;
 
 /// Where a run's style puts its ink and fill, with inverse and dim applied.
 fn run_colors(style: &CellStyle, palette: &Palette) -> (rune::Color, Option<rune::Color>) {
@@ -60,6 +60,32 @@ pub fn styled_line(line: &StyledLine, palette: &Palette) -> El {
         .spans(spans)
 }
 
+/// `ThreadTerminalDrawer`'s action group: hairline-split icon buttons in one outlined pill.
+fn drawer_actions(palette: &Palette) -> El {
+    let action = |key: &str, label: &str, glyph_icon: &'static rune::Icon| {
+        el().key(key.to_owned())
+            .role("button")
+            .label(label.to_owned())
+            .size(22.0, 22.0)
+            .center()
+            .hover(palette.accent)
+            .child(glyph(glyph_icon, 13.0, palette.foreground.alpha(0.9)))
+    };
+    row()
+        .h(24.0)
+        .center_y()
+        .radius(6.0)
+        .fill(palette.background)
+        .border(1.0, palette.border.alpha(0.8))
+        .clip_rounded(6.0)
+        .child(
+            action("terminal/clear", "Clear terminal", &icons::ERASER)
+                .on_press(App::clear_terminal),
+        )
+        .child(el().w(1.0).h(14.0).fill(palette.border.alpha(0.8)))
+        .child(action("terminal/close", "Close terminal", &icons::X).on_press(App::toggle_terminal))
+}
+
 /// The drawer.
 pub fn drawer(app: &App, palette: &Palette) -> El {
     let terminal = app.vm.terminal.as_ref();
@@ -73,41 +99,34 @@ pub fn drawer(app: &App, palette: &Palette) -> El {
         .map(|terminal| terminal.cwd.clone())
         .unwrap_or_default();
     let running = terminal.is_some_and(|terminal| terminal.status == "running");
+    let actions = drawer_actions(palette);
     let head = row()
-        .h(36.0)
+        .h(32.0)
         .w_full()
-        .px(12.0)
+        .pl(14.0)
+        .pr(8.0)
         .gap(8.0)
         .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
-        .child(glyph(&icons::TERMINAL, 14.0, palette.muted))
+        .child(el().size(6.0, 6.0).radius(3.0).fill(if running {
+            palette.success
+        } else {
+            palette.muted.alpha(0.6)
+        }))
         .child(
             text(title)
                 .font(type_::SMALL_MEDIUM)
                 .color(palette.foreground),
         )
-        .child(el().size(6.0, 6.0).radius(3.0).fill(if running {
-            palette.success
-        } else {
-            palette.muted
-        }))
         .child(
             text(cwd)
-                .font(type_::MONO)
-                .color(palette.secondary)
-                .truncate()
+                .font(type_::MONO_SMALL)
+                .color(palette.muted)
+                .truncate_head()
                 .shrink(),
         )
         .child(el().grow(1.0))
-        .child(
-            icon_button("terminal/clear", "Clear terminal", &icons::ERASER, palette)
-                .on_press(App::clear_terminal),
-        )
-        .child(
-            icon_button("terminal/close", "Close terminal", &icons::X, palette)
-                .on_press(App::toggle_terminal),
-        );
-    let mut lines = col().w_full().px(14.0).py(10.0);
+        .child(actions);
+    let mut lines = col().w_full().px(14.0).pt(2.0).pb(10.0);
     match terminal {
         Some(terminal) => {
             for line in &terminal.lines {
@@ -140,7 +159,7 @@ pub fn drawer(app: &App, palette: &Palette) -> El {
         .w_full()
         .h(metrics::TERMINAL_HEIGHT)
         .fill(palette.terminal)
-        .border_sides([1.0, 0.0, 0.0, 0.0], palette.border)
+        .border_sides([1.0, 0.0, 0.0, 0.0], palette.border.alpha(0.8))
         .child(head)
         .child(
             lines

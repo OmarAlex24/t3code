@@ -15,25 +15,26 @@ pub mod terminal;
 pub mod timeline;
 pub mod workspace;
 
-use rune::{Color, Cx, El, Icon, el, icon, row, text};
+use rune::{Color, Cx, El, Icon, Shadow, el, icon, row, text};
 use t3_client_runtime::view_model::{ProjectBadge, RowStatus};
 
 use crate::app::{App, Overlay};
 use crate::icons;
-use crate::theme::{Palette, type_};
+use crate::theme::{Palette, metrics, type_};
 
 /// The window: sidebar, workspace and details panel, with the open overlay above them.
 pub fn root(app: &App, cx: &mut Cx<App>) -> El {
-    let palette = Palette::new(app.theme.is_dark(cx.system_dark()));
+    let palette = app.palette(cx.system_dark());
     let (width, height) = cx.window_size();
     let sidebar_visible = app.sidebar_visible(width);
+    let titlebar_inset = cx.titlebar_inset();
     let mut shell = row()
         .key("shell")
         .w_full()
         .h_full()
         .fill(palette.background);
     if sidebar_visible {
-        shell = shell.child(sidebar::sidebar(app, &palette));
+        shell = shell.child(sidebar::sidebar(app, &palette, titlebar_inset));
     }
     let sidebar_width = if sidebar_visible {
         crate::theme::metrics::SIDEBAR_WIDTH
@@ -44,6 +45,7 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         app,
         &palette,
         sidebar_visible,
+        titlebar_inset,
         width - sidebar_width,
     ));
     if let Some(model) = app.vm.inspector.as_ref().filter(|_| app.panel.is_none()) {
@@ -53,7 +55,7 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     match app.overlay {
         Overlay::None => {}
         Overlay::Palette => layers.extend(overlays::palette(app, &palette, height)),
-        Overlay::Settings => layers.extend(settings::settings(app, &palette)),
+        Overlay::Settings => layers.extend(settings::settings(app, &palette, width)),
         Overlay::ModelPicker => layers.push(composer::model_picker(app, &palette)),
         Overlay::RuntimeMode => layers.push(composer::mode_menu(app, &palette)),
         Overlay::AddProject => layers.push(overlays::add_project(app, &palette)),
@@ -62,6 +64,17 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         layers.push(toast);
     }
     el().key("root").w_full().h_full().children(layers)
+}
+
+/// The leading padding of a top bar that starts at the window's left edge: Rune Kit's 8 points
+/// past the macOS traffic lights (`Cx::titlebar_inset`), or `base` where none are drawn there.
+#[must_use]
+pub fn titlebar_lead(titlebar_inset: f32, base: f32) -> f32 {
+    if titlebar_inset > 0.0 {
+        base.max(titlebar_inset + 8.0)
+    } else {
+        base
+    }
 }
 
 /// A 16-point project monogram tile: the colour's ink at 14% behind the ink itself.
@@ -83,62 +96,101 @@ pub fn glyph(glyph: &'static Icon, size: f32, color: Color) -> El {
     icon(glyph, size).color(color)
 }
 
-/// A square, borderless icon button (the web's `ghost` `icon-sm`).
+/// A square, borderless icon button (the web's `ghost` `icon-sm`: 28pt, `--control-radius`).
 pub fn icon_button(key: &str, label: &str, glyph_icon: &'static Icon, palette: &Palette) -> El {
     el().key(key.to_owned())
         .role("button")
         .label(label.to_owned())
-        .size(28.0, 28.0)
-        .radius(6.0)
+        .size(metrics::CONTROL_HEIGHT_SM, metrics::CONTROL_HEIGHT_SM)
+        .radius(metrics::CONTROL_RADIUS)
         .center()
-        .hover(palette.accent)
-        .child(glyph(glyph_icon, 16.0, palette.muted))
+        .hover_fill(palette.accent)
+        .press_fill(palette.accent)
+        .press_scale(0.97)
+        .child(glyph(glyph_icon, 16.0, palette.icon_muted))
 }
 
-/// How a text button looks.
+/// How a text button looks (`ui/button.tsx`'s variants).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonLook {
-    /// The primary action: filled with the accent.
+    /// `default`: the theme's action colour, with the control highlight on top.
     Primary,
-    /// A secondary action: outlined.
+    /// `outline`: the popover fill inside an `--input` hairline.
     Outline,
-    /// A quiet action: no chrome until hovered.
+    /// `ghost`: no chrome until hovered.
     Ghost,
+    /// `secondary`: a quiet filled button.
+    Secondary,
+    /// `destructive-outline`: an outlined button in the error ink.
+    Destructive,
 }
 
-/// A 30-point text button (the web's `Button size="sm"`).
+/// A text button: `size="sm"` (28pt, `--control-radius`, `text-sm` medium).
 pub fn button(key: &str, label: &str, look: ButtonLook, palette: &Palette) -> El {
-    let (fill, ink, border) = match look {
-        ButtonLook::Primary => (Some(palette.primary), palette.primary_foreground, None),
-        ButtonLook::Outline => (
-            None,
-            palette.foreground,
-            Some(if palette.dark {
-                palette.input
-            } else {
-                palette.border
-            }),
-        ),
-        ButtonLook::Ghost => (None, palette.muted, None),
+    let ink = match look {
+        ButtonLook::Primary => palette.primary_foreground,
+        ButtonLook::Destructive => palette.error,
+        ButtonLook::Outline | ButtonLook::Ghost | ButtonLook::Secondary => palette.foreground,
     };
-    let mut button = row()
+    let button = row()
         .key(key.to_owned())
         .role("button")
         .label(label.to_owned())
-        .h(30.0)
-        .px(12.0)
+        .h(metrics::CONTROL_HEIGHT_SM)
+        .px(10.0)
+        .gap(6.0)
         .center()
-        .radius(7.0)
-        .child(text(label.to_owned()).font(type_::SMALL_MEDIUM).color(ink));
-    if let Some(fill) = fill {
-        button = button.fill(fill).hover(fill.alpha(0.88));
-    } else {
-        button = button.hover(palette.accent);
+        .radius(metrics::CONTROL_RADIUS)
+        .press_scale(0.97)
+        .child(text(label.to_owned()).font(type_::BODY_MEDIUM).color(ink));
+    button_chrome(button, look, palette)
+}
+
+/// The fill, outline and states of `look` on `control`.
+pub fn button_chrome(control: El, look: ButtonLook, palette: &Palette) -> El {
+    match look {
+        ButtonLook::Primary => control
+            .fill(palette.primary)
+            .border(1.0, palette.primary)
+            .hover_fill(palette.primary.alpha(0.9))
+            .box_shadow(Shadow {
+                y: 1.0,
+                color: Color::WHITE.alpha(0.16),
+                inset: true,
+                ..Shadow::default()
+            })
+            .shadow(1.0, 2.0, palette.primary.alpha(0.24)),
+        ButtonLook::Outline | ButtonLook::Destructive => {
+            let fill = if palette.dark {
+                palette.input.alpha(palette.input.a * 0.32)
+            } else {
+                palette.popover
+            };
+            let hover = match (look, palette.dark) {
+                (ButtonLook::Destructive, _) => palette.error.alpha(0.04),
+                (_, true) => palette.input.alpha(palette.input.a * 0.64),
+                (_, false) => palette.accent.alpha(palette.accent.a * 0.5),
+            };
+            let control = control
+                .fill(fill)
+                .border(1.0, palette.input)
+                .hover_fill(hover)
+                .shadow(1.0, 2.0, Color::BLACK.alpha(0.05));
+            if look == ButtonLook::Destructive {
+                control.hover_border(palette.error.alpha(0.32))
+            } else {
+                control
+            }
+        }
+        ButtonLook::Ghost => control
+            .hover_fill(palette.accent)
+            .press_fill(palette.accent),
+        ButtonLook::Secondary => control.fill(palette.surface_secondary).hover_fill(
+            palette
+                .surface_secondary
+                .alpha(palette.surface_secondary.a * 0.9),
+        ),
     }
-    if let Some(border) = border {
-        button = button.border(1.0, border);
-    }
-    button
 }
 
 /// A thread status: its glyph, colour and words, or `None` when the row shows its age.
@@ -167,16 +219,84 @@ pub fn status_badge(status: RowStatus, meta: &str, palette: &Palette) -> El {
     }
 }
 
-/// A small keyboard hint chip (`Ctrl K`).
+/// Whether key caps read the macOS way (`⌘K`, not `Ctrl+K`).
+pub const MAC: bool = cfg!(target_os = "macos");
+
+/// A shortcut written the portable way (`Ctrl K`, `Ctrl+Shift+G`, `Mod+,`) as this platform
+/// shows it (`formatShortcutLabel`): `⌘⇧G` on macOS, where `Ctrl`/`Mod` is the command key,
+/// and `Ctrl+Shift+G` elsewhere. Anything that is not a chord (`Enter`, `↑↓`) passes through.
+#[must_use]
+pub fn shortcut_label(spec: &str, mac: bool) -> String {
+    let parts: Vec<&str> = spec
+        .split(|c: char| c.is_whitespace() || c == '+')
+        .filter(|part| !part.is_empty())
+        .collect();
+    let modifier = |part: &str| {
+        let lower = part.to_ascii_lowercase();
+        let named = match lower.as_str() {
+            "ctrl" | "control" | "mod" | "cmd" | "command" | "meta" | "⌘" => ("⌘", "Ctrl"),
+            "shift" | "⇧" => ("⇧", "Shift"),
+            "alt" | "option" | "opt" | "⌥" => ("⌥", "Alt"),
+            _ => return None,
+        };
+        Some(if mac { named.0 } else { named.1 })
+    };
+    if parts.len() < 2 || modifier(parts[0]).is_none() {
+        return spec.to_owned();
+    }
+    let keys: Vec<String> = parts
+        .iter()
+        .map(|part| {
+            modifier(part).map_or_else(
+                || {
+                    if part.chars().count() == 1 {
+                        part.to_uppercase()
+                    } else {
+                        (*part).to_owned()
+                    }
+                },
+                str::to_owned,
+            )
+        })
+        .collect();
+    keys.join(if mac { "" } else { "+" })
+}
+
+/// The primary modifier with `key`: `⌘K` on macOS, `Ctrl+K` elsewhere.
+#[must_use]
+pub fn mod_key(key: &str) -> String {
+    shortcut_label(&format!("Ctrl {key}"), MAC)
+}
+
+/// A keyboard hint chip (`ui/kbd.tsx`): 20pt, `rounded-sm`, the foreground's 7% wash. The keys
+/// read as this platform writes them ([`shortcut_label`]).
 pub fn kbd(keys: &str, palette: &Palette) -> El {
-    el().px(5.0)
-        .h(18.0)
+    el().px(4.0)
+        .h(20.0)
+        .min_w(20.0)
         .center()
-        .radius(4.0)
-        .fill(palette.foreground.alpha(0.08))
+        .radius(metrics::RADIUS_SM)
+        .fill(palette.wash(0.07))
         .child(
-            text(keys.to_owned())
-                .font(type_::SMALL)
+            text(shortcut_label(keys, MAC))
+                .font(type_::SMALL_MEDIUM)
                 .color(palette.muted),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shortcut_label;
+
+    #[test]
+    fn shortcuts_read_the_way_each_platform_writes_them() {
+        assert_eq!(shortcut_label("Ctrl K", true), "⌘K");
+        assert_eq!(shortcut_label("Ctrl K", false), "Ctrl+K");
+        assert_eq!(shortcut_label("Ctrl Shift G", true), "⌘⇧G");
+        assert_eq!(shortcut_label("mod+shift+n", false), "Ctrl+Shift+N");
+        assert_eq!(shortcut_label("Ctrl ,", true), "⌘,");
+        for plain in ["Enter", "Esc", "↑↓", "Search  Ctrl K"] {
+            assert_eq!(shortcut_label(plain, true), plain);
+        }
+    }
 }

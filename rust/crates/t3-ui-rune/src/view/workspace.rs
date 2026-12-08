@@ -1,7 +1,8 @@
 //! The workspace column: header breadcrumb, connection banner, conversation timeline, composer
 //! dock and the collapsible terminal drawer.
 
-use rune::{El, ScrollSpec, col, row, text};
+use rune::tok::TextStyle;
+use rune::{El, ScrollSpec, col, el, row, text};
 use rune_kit::Kit;
 use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::view_model::ConversationModel;
@@ -11,9 +12,34 @@ use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{Bind, empty_state};
 use crate::view::{
-    ButtonLook, button, composer, git_panel, glyph, icon_button, keybindings_panel, mcp_panel,
-    monogram, onboarding, terminal, timeline,
+    composer, git_panel, glyph, keybindings_panel, mcp_panel, monogram, onboarding, terminal,
+    timeline,
 };
+
+/// `--workspace-controls-left`: where the topbar's content starts when the sidebar is folded
+/// away and no traffic lights are drawn; [`super::titlebar_lead`] clears them when they are.
+const CONTROLS_LEFT: f32 = 12.0;
+
+/// The `sm` workspace gutter (1.25rem).
+const GUTTER: f32 = 20.0;
+
+/// A titlebar control: the web's ghost `Toggle size="sm"`, 28 points, an 80% foreground glyph
+/// that turns solid and sits on the accent while pressed.
+fn titlebar_button(
+    key: &str,
+    label: &str,
+    glyph_icon: &'static rune::Icon,
+    palette: &Palette,
+) -> El {
+    el().key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .size(28.0, 28.0)
+        .radius(metrics::RADIUS_MD)
+        .center()
+        .hover(palette.accent)
+        .child(glyph(glyph_icon, 16.0, palette.foreground.alpha(0.8)))
+}
 
 fn toggle(
     key: &str,
@@ -23,65 +49,147 @@ fn toggle(
     enabled: bool,
     palette: &Palette,
 ) -> El {
-    let mut toggle = icon_button(key, label, glyph_icon, palette).checked(on);
     if !enabled && !on {
         // These panels belong to a thread; with no thread there is nothing to open.
-        toggle = toggle.disabled(true).opacity(0.4);
+        return el()
+            .key(key.to_owned())
+            .role("button")
+            .label(label.to_owned())
+            .size(28.0, 28.0)
+            .center()
+            .checked(false)
+            .disabled(true)
+            .child(glyph(glyph_icon, 16.0, palette.muted.alpha(0.6)));
     }
+    let toggle = el()
+        .key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .checked(on)
+        .size(28.0, 28.0)
+        .radius(metrics::RADIUS_MD)
+        .center()
+        .hover(palette.accent);
     if on {
-        toggle = toggle.fill(palette.accent);
+        toggle
+            .fill(palette.accent)
+            .child(glyph(glyph_icon, 16.0, palette.foreground))
+    } else {
+        toggle.child(glyph(glyph_icon, 16.0, palette.foreground.alpha(0.8)))
     }
-    toggle
 }
 
-fn vcs_crumb(vcs: &t3_client_runtime::view_model::VcsLine, palette: &Palette) -> El {
-    row()
-        .ml(4.0)
-        .gap(5.0)
+/// The branch and its line counts, as one quiet outlined pill after the breadcrumb.
+fn vcs_pill(vcs: &t3_client_runtime::view_model::VcsLine, palette: &Palette) -> El {
+    let mut pill = row()
+        .key("header/vcs")
+        .h(22.0)
+        .px(8.0)
+        .gap(6.0)
         .center_y()
-        .child(glyph(&icons::GIT_BRANCH, 13.0, palette.muted))
+        .radius(11.0)
+        .border(1.0, palette.border)
+        .shrink()
+        .min_w(0.0)
+        .child(glyph(&icons::GIT_BRANCH, 12.0, palette.muted))
         .child(
             text(vcs.branch.clone())
                 .font(type_::SMALL)
-                .color(palette.muted),
-        )
-        .child(
-            text(format!("+{}", vcs.insertions))
-                .font(type_::MONO)
-                .color(palette.addition),
-        )
-        .child(
-            text(format!("-{}", vcs.deletions))
-                .font(type_::MONO)
-                .color(palette.deletion),
-        )
+                .color(palette.muted)
+                .truncate()
+                .shrink(),
+        );
+    if vcs.insertions > 0 || vcs.deletions > 0 {
+        pill = pill
+            .child(
+                text(format!("+{}", vcs.insertions))
+                    .font(type_::MONO_SMALL)
+                    .color(palette.addition),
+            )
+            .child(
+                text(format!("-{}", vcs.deletions))
+                    .font(type_::MONO_SMALL)
+                    .color(palette.deletion),
+            );
+    }
+    pill
+}
+
+/// A breadcrumb's `/` (`WorkspaceBreadcrumbSeparator`, in `--icon-muted`).
+fn separator(palette: &Palette) -> El {
+    text("/")
+        .font(type_::BODY_MEDIUM)
+        .color(palette.muted.alpha(0.55))
+}
+
+/// The bare topbar (`ChatView`'s `header`): 52 points, the `sm` gutter, a window drag region,
+/// and the Show sidebar control parked clear of the window controls when the sidebar is away.
+/// `hairline` draws `WorkspacePageHeader`'s `border-b` for pages without a scrolling timeline.
+fn topbar(sidebar_visible: bool, titlebar_inset: f32, hairline: bool, palette: &Palette) -> El {
+    let mut bar = row()
+        .key("header")
+        .h(metrics::TOPBAR_HEIGHT)
+        .w_full()
+        .pr(GUTTER)
+        .gap(12.0)
+        .center_y()
+        .window_drag();
+    if hairline {
+        bar = bar.border_sides([0.0, 0.0, 1.0, 0.0], palette.border);
+    }
+    if sidebar_visible {
+        bar.pl(GUTTER)
+    } else {
+        bar.pl(super::titlebar_lead(titlebar_inset, CONTROLS_LEFT))
+            .child(
+                titlebar_button(
+                    "header/sidebar",
+                    "Show sidebar",
+                    &icons::PANEL_LEFT,
+                    palette,
+                )
+                .on_press(App::show_sidebar),
+            )
+    }
+}
+
+fn palette_button(palette: &Palette) -> El {
+    titlebar_button(
+        "header/palette",
+        "Command palette",
+        &icons::COMMAND,
+        palette,
+    )
+    .on_press(|app: &mut App| app.toggle_overlay(crate::app::Overlay::Palette))
 }
 
 /// The topbar over a panel: its name, the palette and a way back to the thread.
-fn panel_header(app: &App, panel: Panel, palette: &Palette, sidebar_visible: bool) -> El {
-    let mut crumbs = row().gap(8.0).center_y().grow(1.0).min_w(0.0);
-    if !sidebar_visible {
-        crumbs = crumbs.child(
-            icon_button(
-                "header/sidebar",
-                "Show sidebar",
-                &icons::PANEL_LEFT,
-                palette,
-            )
-            .on_press(App::show_sidebar),
-        );
-    }
+fn panel_header(
+    app: &App,
+    panel: Panel,
+    palette: &Palette,
+    sidebar_visible: bool,
+    titlebar_inset: f32,
+) -> El {
+    let mut crumbs = row().gap(12.0).center_y().grow(1.0).min_w(0.0);
     if let Some(conversation) = app.vm.conversation.as_ref().filter(|_| panel == Panel::Git) {
         crumbs = crumbs
-            .child(monogram(&conversation.badge, palette))
             .child(
-                text(conversation.project_title.clone())
-                    .font(type_::BODY)
-                    .color(palette.muted)
-                    .truncate()
-                    .shrink(),
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .shrink()
+                    .min_w(0.0)
+                    .child(monogram(&conversation.badge, palette))
+                    .child(
+                        text(conversation.project_title.clone())
+                            .font(type_::BODY_MEDIUM)
+                            .color(palette.muted)
+                            .truncate()
+                            .shrink(),
+                    ),
             )
-            .child(text("/").font(type_::BODY).color(palette.muted.alpha(0.6)));
+            .child(separator(palette));
     }
     crumbs = crumbs.child(
         text(panel.title())
@@ -90,57 +198,55 @@ fn panel_header(app: &App, panel: Panel, palette: &Palette, sidebar_visible: boo
             .truncate()
             .shrink(),
     );
-    row()
-        .key("header")
-        .h(metrics::TOPBAR_HEIGHT)
-        .w_full()
-        .px(20.0)
-        .gap(6.0)
-        .center_y()
-        .window_drag()
+    topbar(sidebar_visible, titlebar_inset, true, palette)
         .child(crumbs)
         .child(
-            icon_button(
-                "header/palette",
-                "Command palette",
-                &icons::COMMAND,
-                palette,
-            )
-            .on_press(|app: &mut App| app.toggle_overlay(crate::app::Overlay::Palette)),
-        )
-        .child(
-            icon_button(
-                "header/close-panel",
-                "Back to the thread",
-                &icons::X,
-                palette,
-            )
-            .on_press(App::close_panel),
+            row()
+                .gap(4.0)
+                .center_y()
+                .child(palette_button(palette))
+                .child(
+                    titlebar_button(
+                        "header/close-panel",
+                        "Back to the thread",
+                        &icons::X,
+                        palette,
+                    )
+                    .on_press(App::close_panel),
+                ),
         )
 }
 
-fn header(app: &App, palette: &Palette, sidebar_visible: bool) -> El {
-    let mut crumbs = row().gap(8.0).center_y().grow(1.0).min_w(0.0);
-    if !sidebar_visible {
-        crumbs = crumbs.child(
-            icon_button(
-                "header/sidebar",
-                "Show sidebar",
-                &icons::PANEL_LEFT,
-                palette,
-            )
-            .on_press(App::show_sidebar),
-        );
-    }
+/// Below this workspace width the branch pill yields its room to the thread title.
+const VCS_PILL_MIN_WIDTH: f32 = 820.0;
+
+fn header(
+    app: &App,
+    palette: &Palette,
+    sidebar_visible: bool,
+    titlebar_inset: f32,
+    width: f32,
+) -> El {
+    let mut crumbs = row().gap(12.0).center_y().grow(1.0).min_w(0.0);
     if let Some(conversation) = &app.vm.conversation {
         crumbs = crumbs
-            .child(monogram(&conversation.badge, palette))
             .child(
-                text(conversation.project_title.clone())
-                    .font(type_::BODY)
-                    .color(palette.muted),
+                row()
+                    .key("header/project")
+                    .gap(6.0)
+                    .center_y()
+                    .min_w(0.0)
+                    .max_w(240.0)
+                    .child(monogram(&conversation.badge, palette))
+                    .child(
+                        text(conversation.project_title.clone())
+                            .font(type_::BODY_MEDIUM)
+                            .color(palette.muted)
+                            .truncate()
+                            .shrink(),
+                    ),
             )
-            .child(text("/").font(type_::BODY).color(palette.muted.alpha(0.6)))
+            .child(separator(palette))
             .child(
                 text(conversation.title.clone())
                     .font(type_::BODY_MEDIUM)
@@ -148,14 +254,19 @@ fn header(app: &App, palette: &Palette, sidebar_visible: bool) -> El {
                     .truncate()
                     .shrink(),
             );
-        if let Some(vcs) = &conversation.vcs {
-            crumbs = crumbs.child(vcs_crumb(vcs, palette));
+        if let Some(vcs) = conversation
+            .vcs
+            .as_ref()
+            .filter(|_| width >= VCS_PILL_MIN_WIDTH)
+        {
+            crumbs = crumbs.child(vcs_pill(vcs, palette));
         }
     } else {
+        // `NoActiveThreadState`'s Electron titlebar label.
         crumbs = crumbs.child(
-            text("T3 Code")
-                .font(type_::BODY_MEDIUM)
-                .color(palette.foreground),
+            text("No active thread")
+                .font(type_::SMALL)
+                .color(palette.muted.alpha(0.5)),
         );
     }
     let has_thread = app.vm.conversation.is_some();
@@ -181,35 +292,26 @@ fn header(app: &App, palette: &Palette, sidebar_visible: bool) -> El {
     if has_thread || app.ui.inspector_open {
         details_toggle = details_toggle.on_press(App::toggle_inspector);
     }
-    row()
-        .key("header")
-        .h(metrics::TOPBAR_HEIGHT)
-        .w_full()
-        .px(20.0)
-        .gap(6.0)
-        .center_y()
-        .window_drag()
+    topbar(sidebar_visible, titlebar_inset, !has_thread, palette)
         .child(crumbs)
         .child(
-            icon_button(
-                "header/palette",
-                "Command palette",
-                &icons::COMMAND,
-                palette,
-            )
-            .on_press(|app: &mut App| app.toggle_overlay(crate::app::Overlay::Palette)),
+            row()
+                .key("header/controls")
+                .gap(4.0)
+                .center_y()
+                .child(palette_button(palette))
+                .child(
+                    titlebar_button(
+                        "header/git",
+                        "Source control (Ctrl Shift G)",
+                        &icons::GIT_BRANCH,
+                        palette,
+                    )
+                    .on_press(|app: &mut App| app.open_panel(Panel::Git)),
+                )
+                .child(terminal_toggle)
+                .child(details_toggle),
         )
-        .child(
-            icon_button(
-                "header/git",
-                "Source control (Ctrl Shift G)",
-                &icons::GIT_BRANCH,
-                palette,
-            )
-            .on_press(|app: &mut App| app.open_panel(Panel::Git)),
-        )
-        .child(terminal_toggle)
-        .child(details_toggle)
 }
 
 /// The open panel, filling the workspace below the topbar.
@@ -305,47 +407,31 @@ fn placeholder(message: &str, palette: &Palette) -> El {
         )
 }
 
+/// `EmptyTitle`: `text-xl font-semibold`.
+const EMPTY_TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
+
+/// `NoActiveThreadState`: a centred title and one line of guidance.
 fn no_thread(app: &App, palette: &Palette) -> El {
     if app.ui.selected_thread.is_some() {
         return placeholder("Creating thread…", palette).key("timeline/none");
     }
     let prompt = col()
-        .gap(6.0)
+        .w_full()
+        .max_w(512.0)
+        .px(32.0)
+        .py(48.0)
+        .gap(8.0)
         .items_center()
         .child(
-            text("Pick a thread")
-                .font(type_::BODY_MEDIUM)
+            text("Pick a thread to continue")
+                .font(EMPTY_TITLE)
                 .color(palette.foreground),
         )
         .child(
-            text("Its conversation, tool calls and terminal open here.")
-                .font(type_::SMALL)
-                .color(palette.muted),
-        )
-        .child(
-            row()
-                .mt(10.0)
-                .gap(8.0)
-                .child(
-                    button(
-                        "empty/new-thread",
-                        "New thread",
-                        ButtonLook::Outline,
-                        palette,
-                    )
-                    .on_press(App::new_thread),
-                )
-                .child(
-                    button(
-                        "empty/palette",
-                        "Search  Ctrl K",
-                        ButtonLook::Ghost,
-                        palette,
-                    )
-                    .on_press(|app: &mut App| {
-                        app.open_overlay(crate::app::Overlay::Palette);
-                    }),
-                ),
+            text("Select an existing thread or create a new one to get started.")
+                .font(type_::BODY)
+                .color(palette.muted)
+                .wrap(),
         );
     col()
         .key("timeline/none")
@@ -355,110 +441,119 @@ fn no_thread(app: &App, palette: &Palette) -> El {
         .child(prompt)
 }
 
-/// A quiet status pill under the header while the server is not live; Reconnect retries now,
-/// and `environments` offers the way to another server (or back to the local one).
+/// A compact action inside the connection strip.
+fn strip_action(key: &str, label: &str, primary: bool, palette: &Palette) -> El {
+    let action = row()
+        .key(key.to_owned())
+        .role("button")
+        .label(label.to_owned())
+        .h(24.0)
+        .px(9.0)
+        .center()
+        .radius(6.0);
+    if primary {
+        action
+            .fill(palette.foreground.alpha(0.08))
+            .hover(palette.foreground.alpha(0.14))
+            .child(
+                text(label.to_owned())
+                    .font(type_::SMALL_MEDIUM)
+                    .color(palette.foreground),
+            )
+    } else {
+        action.hover(palette.accent).child(
+            text(label.to_owned())
+                .font(type_::SMALL_MEDIUM)
+                .color(palette.muted),
+        )
+    }
+}
+
+/// A quiet strip under the header while the server is not live: a status glyph, what is
+/// happening and why, then Reconnect and the way to another server (or back to the local one).
 fn connection_banner(
     connection: &ConnectionStatus,
     environments: bool,
     palette: &Palette,
 ) -> Option<El> {
-    let (glyph_icon, ink, title, detail, fill) = match connection {
+    let (glyph_icon, ink, title, detail) = match connection {
         ConnectionStatus::Live => return None,
         ConnectionStatus::Connecting => (
             &icons::LOADER,
             palette.muted,
             "Connecting to the server…".to_owned(),
             None,
-            palette.accent,
         ),
         ConnectionStatus::Reconnecting { attempt, reason } => (
             &icons::LOADER,
             palette.warning,
             format!("Reconnecting (attempt {attempt})"),
             Some(reason.clone()),
-            palette.warning.alpha(0.08),
         ),
         ConnectionStatus::Offline(reason) => (
             &icons::WIFI_OFF,
             palette.error,
             "Offline".to_owned(),
             Some(reason.clone()),
-            palette.error.alpha(0.08),
         ),
     };
-    let mut pill = row()
+    let mut strip = row()
         .key("connection")
         .role("status")
         .label(match &detail {
             Some(reason) => format!("{title}: {reason}"),
             None => title.clone(),
         })
-        .h(32.0)
+        .w_full()
+        .min_h(36.0)
         .pl(12.0)
-        .pr(4.0)
+        .pr(6.0)
+        .py(6.0)
         .gap(8.0)
         .center_y()
-        .max_w(metrics::CHAT_MAX_WIDTH)
-        .radius(16.0)
-        .fill(fill)
-        .border(1.0, ink.alpha(0.2))
+        .radius(metrics::RADIUS_LG)
+        .fill(palette.card)
+        .border(1.0, palette.border)
         .child(glyph(glyph_icon, 14.0, ink))
-        .child(text(title).font(type_::SMALL_MEDIUM).color(ink));
-    if let Some(reason) = detail {
-        pill = pill.child(
-            text(reason)
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .truncate()
-                .shrink(),
+        .child(
+            text(title)
+                .font(type_::SMALL_MEDIUM)
+                .color(palette.foreground),
         );
-    }
+    strip = strip.child(match detail {
+        Some(reason) => text(reason)
+            .font(type_::SMALL)
+            .color(palette.muted)
+            .truncate()
+            .shrink()
+            .grow(1.0),
+        None => el().grow(1.0),
+    });
     if connection.can_reconnect() {
-        pill = pill.child(
-            row()
-                .key("connection/reconnect")
-                .role("button")
-                .label("Reconnect")
-                .h(24.0)
-                .px(10.0)
-                .center()
-                .radius(12.0)
-                .fill(palette.foreground.alpha(0.08))
-                .hover(palette.foreground.alpha(0.14))
-                .on_press(App::reconnect)
-                .child(
-                    text("Reconnect")
-                        .font(type_::SMALL_MEDIUM)
-                        .color(palette.foreground),
-                ),
+        strip = strip.child(
+            strip_action("connection/reconnect", "Reconnect", true, palette)
+                .on_press(App::reconnect),
         );
         if environments {
-            pill = pill.child(
-                row()
-                    .key("connection/environments")
-                    .role("button")
-                    .label("Environments")
-                    .h(24.0)
-                    .px(10.0)
-                    .center()
-                    .radius(12.0)
-                    .hover(palette.foreground.alpha(0.08))
-                    .on_press(|app: &mut App| app.open_panel(Panel::Environments))
-                    .child(
-                        text("Environments")
-                            .font(type_::SMALL_MEDIUM)
-                            .color(palette.muted),
-                    ),
+            strip = strip.child(
+                strip_action("connection/environments", "Environments", false, palette)
+                    .on_press(|app: &mut App| app.open_panel(Panel::Environments)),
             );
         }
     } else {
-        pill = pill.pr(12.0);
+        strip = strip.pr(12.0);
     }
-    Some(row().w_full().justify_center().px(24.0).pb(4.0).child(pill))
+    Some(chat_column(strip).pt(8.0).pb(4.0))
 }
 
 /// The workspace column, `width` points wide.
-pub fn workspace(app: &App, palette: &Palette, sidebar_visible: bool, width: f32) -> El {
+pub fn workspace(
+    app: &App,
+    palette: &Palette,
+    sidebar_visible: bool,
+    titlebar_inset: f32,
+    width: f32,
+) -> El {
     if let Some(panel) = app.panel {
         let mut column = col()
             .key("workspace")
@@ -466,7 +561,13 @@ pub fn workspace(app: &App, palette: &Palette, sidebar_visible: bool, width: f32
             .grow(1.0)
             .h_full()
             .min_w(0.0)
-            .child(panel_header(app, panel, palette, sidebar_visible));
+            .child(panel_header(
+                app,
+                panel,
+                palette,
+                sidebar_visible,
+                titlebar_inset,
+            ));
         let environments = panel != Panel::Environments;
         if let Some(banner) = connection_banner(&app.vm.connection, environments, palette) {
             column = column.child(banner);
@@ -484,7 +585,7 @@ pub fn workspace(app: &App, palette: &Palette, sidebar_visible: bool, width: f32
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .child(header(app, palette, sidebar_visible));
+        .child(header(app, palette, sidebar_visible, titlebar_inset, width));
     if let Some(banner) = connection_banner(&app.vm.connection, true, palette) {
         column = column.child(banner);
     }

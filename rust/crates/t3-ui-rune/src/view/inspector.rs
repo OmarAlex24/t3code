@@ -1,7 +1,7 @@
 //! The thread details panel: the checkout, its branch and upstream, the changed files and the
 //! diff this thread's edits recorded for the selected one.
 
-use rune::{El, ScrollSpec, col, row, text};
+use rune::{El, ScrollSpec, col, el, row, text};
 use t3_client_runtime::view_model::{InspectorFile, InspectorModel};
 
 use crate::app::App;
@@ -50,11 +50,11 @@ fn file_row(file: &InspectorFile, palette: &Palette) -> El {
         .label(file.path.clone())
         .expanded(file.selected)
         .w_full()
-        .h(30.0)
+        .h(28.0)
         .px(8.0)
         .gap(8.0)
         .center_y()
-        .radius(7.0)
+        .radius(6.0)
         .hover(palette.row_hover)
         .on_press(move |app: &mut App| app.select_inspector_file(&path))
         .child(glyph(&icons::FILE_DIFF, 14.0, palette.muted))
@@ -215,13 +215,16 @@ fn status_line(words: &str, loading: bool, palette: &Palette) -> El {
     )
 }
 
+/// The panel's titlebar: its name and a ghost close control, on the topbar's 52-point line.
 fn header(palette: &Palette) -> El {
     row()
         .h(metrics::TOPBAR_HEIGHT)
         .w_full()
-        .px(16.0)
+        .pl(16.0)
+        .pr(12.0)
         .gap(8.0)
         .center_y()
+        .window_drag()
         .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
         .child(
             text("Thread details")
@@ -230,8 +233,15 @@ fn header(palette: &Palette) -> El {
                 .grow(1.0),
         )
         .child(
-            crate::view::icon_button("inspector/close", "Close details", &icons::X, palette)
-                .on_press(App::toggle_inspector),
+            el().key("inspector/close")
+                .role("button")
+                .label("Close details")
+                .size(28.0, 28.0)
+                .radius(metrics::RADIUS_MD)
+                .center()
+                .hover(palette.accent)
+                .on_press(App::toggle_inspector)
+                .child(glyph(&icons::X, 16.0, palette.foreground.alpha(0.8))),
         )
 }
 

@@ -53,7 +53,13 @@ fn main() {
                 (None, None)
             };
             let ran = t3_ui_rune::app()
-                .init(move || App::new(store, link, now_ms()))
+                .init(move || {
+                    let app = App::new(store, link, now_ms());
+                    match t3_ui_rune::theme::AppearancePrefs::default_home() {
+                        Some(home) => app.with_appearance_home(home),
+                        None => app,
+                    }
+                })
                 .args(rune_args)
                 .try_run();
             // Stops every server the window started and joins the runtime thread before exiting.

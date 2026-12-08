@@ -6,7 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use t3_contracts::orchestration_v2::{
-    OrchestrationProjectShell, OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell,
+    OrchestrationProjectShell, OrchestrationV2ShellSnapshot, OrchestrationV2ThreadProjection,
+    OrchestrationV2ThreadShell,
 };
 use t3_contracts::server::ServerConfig;
 use tokio::sync::watch;
@@ -206,6 +207,31 @@ pub struct VcsOutcome {
     pub cwd: String,
     /// What the user can read: a success summary, or why it failed.
     pub result: Result<String, String>,
+}
+
+fn repository_identity(
+    project: &OrchestrationProjectShell,
+) -> Option<&serde_json::Map<String, serde_json::Value>> {
+    project
+        .repository_identity
+        .as_ref()
+        .and_then(Option::as_ref)
+}
+
+/// `retainRepositoryIdentity` (`shellReducer.ts`): an identity-less project keeps the identity
+/// already resolved for the same workspace root.
+fn retain_repository_identity(
+    previous: Option<&OrchestrationProjectShell>,
+    next: &mut OrchestrationProjectShell,
+) {
+    if repository_identity(next).is_none()
+        && let Some(previous) = previous
+        && previous.workspace_root == next.workspace_root
+        && repository_identity(previous).is_some()
+    {
+        next.repository_identity
+            .clone_from(&previous.repository_identity);
+    }
 }
 
 /// The client's copy of one server's state.
@@ -550,40 +576,56 @@ impl ClientStore {
         }
     }
 
+    /// An authoritative snapshot: replaces the shell and moves the cursor to it.
+    fn apply_snapshot(&mut self, snapshot: OrchestrationV2ShellSnapshot) {
+        let sequence = snapshot.snapshot_sequence.get();
+        self.sequence = sequence;
+        let mut projects = snapshot.projects;
+        for project in &mut projects {
+            let previous = self.projects.iter().find(|known| known.id == project.id);
+            retain_repository_identity(previous, project);
+        }
+        self.projects = projects;
+        self.threads = snapshot.threads;
+        self.thread_sequences = self
+            .threads
+            .iter()
+            .map(|thread| (thread.id.to_string(), sequence))
+            .collect();
+        let active: HashSet<String> = self.thread_sequences.keys().cloned().collect();
+        let revisions = &mut self.projection_revisions;
+        self.projections.retain(|thread_id, _| {
+            let keep = active.contains(thread_id);
+            if !keep {
+                *revisions.entry(thread_id.clone()).or_default() += 1;
+            }
+            keep
+        });
+        self.archived = snapshot
+            .archived_threads
+            .iter()
+            .map(|thread| thread.id.to_string())
+            .collect();
+        if !snapshot.archived_threads.is_empty() || self.archived_threads.is_some() {
+            self.archived_threads = Some(snapshot.archived_threads);
+        }
+        self.snapshots += 1;
+        self.synchronized = true;
+        self.changed();
+    }
+
     /// Applies one shell stream item. A delta at or below the applied sequence is a duplicate.
     pub fn apply_shell_item(&mut self, item: ShellStreamItem) -> ShellApply {
         if let ShellStreamItem::Snapshot(snapshot) = item {
-            let snapshot = *snapshot;
-            let sequence = snapshot.snapshot_sequence.get();
-            self.sequence = sequence;
-            self.projects = snapshot.projects;
-            self.threads = snapshot.threads;
-            self.thread_sequences = self
-                .threads
-                .iter()
-                .map(|thread| (thread.id.to_string(), sequence))
-                .collect();
-            let active: HashSet<String> = self.thread_sequences.keys().cloned().collect();
-            let revisions = &mut self.projection_revisions;
-            self.projections.retain(|thread_id, _| {
-                let keep = active.contains(thread_id);
-                if !keep {
-                    *revisions.entry(thread_id.clone()).or_default() += 1;
-                }
-                keep
-            });
-            self.archived = snapshot
-                .archived_threads
-                .iter()
-                .map(|thread| thread.id.to_string())
-                .collect();
-            if !snapshot.archived_threads.is_empty() || self.archived_threads.is_some() {
-                self.archived_threads = Some(snapshot.archived_threads);
-            }
-            self.snapshots += 1;
-            self.synchronized = true;
-            self.changed();
+            self.apply_snapshot(*snapshot);
             return ShellApply::Applied;
+        }
+        if let ShellStreamItem::EnrichmentRefresh {
+            projects,
+            resolved_roots,
+        } = item
+        {
+            return self.apply_enrichment(&projects, &resolved_roots);
         }
         match item.sequence() {
             Some(sequence) if sequence <= self.sequence => return ShellApply::Ignored,
@@ -629,13 +671,18 @@ impl ClientStore {
                 }
             }
             ShellStreamItem::ProjectUpdated { project, .. } => {
-                let project = *project;
+                let mut project = *project;
                 match self
                     .projects
                     .iter_mut()
                     .find(|known| known.id == project.id)
                 {
-                    Some(known) => *known = project,
+                    Some(known) => {
+                        // Enrichment is async: an update can land without the identity an
+                        // earlier snapshot already resolved for the same root.
+                        retain_repository_identity(Some(known), &mut project);
+                        *known = project;
+                    }
                     None => self.projects.push(project),
                 }
             }
@@ -643,9 +690,44 @@ impl ClientStore {
                 self.projects
                     .retain(|project| project.id.to_string() != project_id);
             }
-            ShellStreamItem::Unknown { .. } | ShellStreamItem::Snapshot(_) => {
+            ShellStreamItem::Unknown { .. }
+            | ShellStreamItem::Snapshot(_)
+            | ShellStreamItem::EnrichmentRefresh { .. } => {
                 return ShellApply::Ignored;
             }
+        }
+        self.changed();
+        ShellApply::Applied
+    }
+
+    /// `mergeShellSnapshotProjects` with options: listed roots take the refreshed identity
+    /// exactly (`null` included), others only fill a missing one. Structure and cursor stay.
+    fn apply_enrichment(
+        &mut self,
+        candidates: &[OrchestrationProjectShell],
+        resolved_roots: &[String],
+    ) -> ShellApply {
+        let mut changed = false;
+        for project in &mut self.projects {
+            let Some(candidate) = candidates.iter().find(|candidate| {
+                candidate.id == project.id && candidate.workspace_root == project.workspace_root
+            }) else {
+                continue;
+            };
+            let resolved = resolved_roots
+                .iter()
+                .any(|root| root.as_str() == project.workspace_root.as_ref());
+            let current = repository_identity(project);
+            let next = repository_identity(candidate);
+            if (resolved && current != next) || (current.is_none() && next.is_some()) {
+                project
+                    .repository_identity
+                    .clone_from(&candidate.repository_identity);
+                changed = true;
+            }
+        }
+        if !changed {
+            return ShellApply::Ignored;
         }
         self.changed();
         ShellApply::Applied

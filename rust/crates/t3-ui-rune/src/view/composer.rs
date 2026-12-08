@@ -1,7 +1,7 @@
 //! The composer dock: the draft, the model chip with its provider and model picker, the runtime
 //! mode chip with its menu, and send / stop.
 
-use rune::{Align, El, ScrollSpec, Side, Tx, col, el, row, text};
+use rune::{Align, Color, El, ScrollSpec, Side, Tx, col, el, row, text};
 use rune_kit::{Kit, TextArea};
 use t3_client_runtime::commands::RuntimeMode;
 
@@ -11,36 +11,44 @@ use crate::theme::{Palette, metrics, type_};
 use crate::view::glyph;
 use crate::view::workspace::chat_column;
 
+/// The primary action: a 36-point round send in `--message-action` (a `foreground/12` well
+/// while there is nothing to send), or the 32-point destructive Stop with its filled square.
 fn send_button(app: &App, palette: &Palette) -> El {
-    let has_draft = !app.draft.text.trim().is_empty();
-    let (glyph_icon, fill, ink) = if app.vm.composer.running {
-        (&icons::SQUARE, palette.foreground, palette.background)
-    } else if has_draft && app.vm.composer.enabled {
-        (
-            &icons::ARROW_UP,
-            palette.primary,
-            palette.primary_foreground,
-        )
+    if app.vm.composer.running {
+        return el()
+            .key("composer/send")
+            .role("button")
+            .label("Stop")
+            .size(32.0, 32.0)
+            .radius(16.0)
+            .center()
+            .fill(palette.error.alpha(0.9))
+            .hover(palette.error)
+            .on_press(App::interrupt)
+            .child(el().size(8.0, 8.0).radius(1.5).fill(Color::WHITE));
+    }
+    let ready = !app.draft.text.trim().is_empty() && app.vm.composer.enabled;
+    let (fill, ink) = if ready {
+        (palette.primary, palette.primary_foreground)
     } else {
-        (&icons::ARROW_UP, palette.send_idle, palette.muted)
+        (palette.foreground.alpha(0.12), palette.muted)
     };
-    el().key("composer/send")
+    let mut send = el()
+        .key("composer/send")
         .role("button")
-        .label(if app.vm.composer.running {
-            "Stop"
-        } else {
-            "Send"
-        })
-        .size(32.0, 32.0)
-        .radius(16.0)
+        .label("Send")
+        .size(36.0, 36.0)
+        .radius(18.0)
         .center()
         .fill(fill)
-        .on_press(if app.vm.composer.running {
-            App::interrupt
-        } else {
-            App::submit
-        })
-        .child(glyph(glyph_icon, 16.0, ink))
+        .on_press(App::submit)
+        .child(glyph(&icons::ARROW_UP, 16.0, ink));
+    if ready {
+        send = send
+            .hover(palette.primary.alpha(0.9))
+            .shadow(1.0, 2.0, palette.primary.alpha(0.24));
+    }
+    send
 }
 
 fn mode_glyph(mode: RuntimeMode) -> &'static rune::Icon {
@@ -51,6 +59,7 @@ fn mode_glyph(mode: RuntimeMode) -> &'static rune::Icon {
     }
 }
 
+/// A footer control (`ComposerControl`): 28 points, no chrome until hovered or open.
 fn chip(key: &str, label: &str, open: bool, palette: &Palette) -> El {
     let mut chip = row()
         .key(key.to_owned())
@@ -60,13 +69,22 @@ fn chip(key: &str, label: &str, open: bool, palette: &Palette) -> El {
         .gap(6.0)
         .center_y()
         .px(8.0)
-        .h(32.0)
+        .h(28.0)
         .radius(metrics::RADIUS_MD)
         .hover(palette.accent);
     if open {
         chip = chip.fill(palette.accent);
     }
     chip
+}
+
+/// `--chat-composer-outline`: black at 8% on light, white at 5% on dark.
+fn outline(palette: &Palette) -> Color {
+    if palette.dark {
+        Color::WHITE.alpha(0.05)
+    } else {
+        Color::BLACK.alpha(0.08)
+    }
 }
 
 /// The composer card.
@@ -82,21 +100,23 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
         .build(kit);
     let composer = &app.vm.composer;
     let has_thread = app.vm.conversation.is_some();
+    let control_ink = palette.foreground.alpha(0.8);
     let mode = chip(
         "composer/mode",
         &format!("Runtime mode: {}", composer.runtime_mode.label()),
         app.overlay == Overlay::RuntimeMode,
         palette,
     )
+    .pl(6.0)
     .child(glyph(
         mode_glyph(composer.runtime_mode),
-        14.0,
+        16.0,
         palette.muted,
     ))
     .child(
         text(composer.runtime_mode.label())
-            .font(type_::SMALL_MEDIUM)
-            .color(palette.muted),
+            .font(type_::BODY_MEDIUM)
+            .color(control_ink),
     );
     let picked = app.ui.model_choice.is_some();
     let model = chip(
@@ -105,15 +125,18 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
         app.overlay == Overlay::ModelPicker,
         palette,
     )
-    .child(glyph(&icons::REPLAY, 14.0, palette.warning))
+    .pr(4.0)
+    .child(glyph(&icons::REPLAY, 16.0, palette.warning))
     .child(
         text(composer.model_label.clone())
             .font(type_::BODY_MEDIUM)
-            .color(palette.foreground),
+            .color(control_ink)
+            .truncate()
+            .shrink(),
     )
     .child(glyph(
         &icons::CHEVRON_DOWN,
-        13.0,
+        14.0,
         if picked {
             palette.primary
         } else {
@@ -126,11 +149,13 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
             model.on_press(|app: &mut App| app.toggle_overlay(Overlay::ModelPicker)),
         )
     } else {
-        (mode.opacity(0.5), model)
+        (mode.opacity(0.64), model)
     };
     let footer = row()
         .w_full()
-        .gap(4.0)
+        .px(8.0)
+        .pb(8.0)
+        .gap(8.0)
         .center_y()
         .child(crate::view::icon_button(
             "composer/attach",
@@ -138,27 +163,29 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
             &icons::PAPERCLIP,
             palette,
         ))
-        .child(mode)
-        .child(el().grow(1.0))
-        .child(model)
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .center_y()
+                .justify_end()
+                .child(mode)
+                .child(model),
+        )
         .child(send_button(app, palette));
     let mut card = col()
         .key("composer")
         .w_full()
-        .pt(12.0)
-        .px(12.0)
-        .pb(10.0)
-        .gap(6.0)
-        .radius(metrics::RADIUS_XL + 2.0)
+        .padding(1.0)
+        .radius(16.0)
         .fill(palette.card)
-        .border(1.0, palette.border)
-        .child(el().px(4.0).w_full().child(editor))
+        .border(1.0, outline(palette))
+        .child(el().w_full().px(16.0).pt(16.0).pb(8.0).child(editor))
         .child(footer);
-    card = if palette.dark {
-        card.shadow(14.0, 32.0, rune::Color::BLACK.alpha(0.45))
-    } else {
-        card.shadow(1.0, 2.0, rune::Color::BLACK.alpha(0.05))
-    };
+    if !palette.dark {
+        card = card.shadow(1.0, 2.0, Color::BLACK.alpha(0.05));
+    }
     chat_column(card).pb(20.0)
 }
 

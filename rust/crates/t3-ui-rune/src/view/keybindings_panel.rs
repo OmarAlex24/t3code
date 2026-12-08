@@ -2,11 +2,13 @@
 //! conflicts called out, recording a new chord in place, and a broken config file reported
 //! without losing the defaults.
 
-use rune::{El, ScrollSpec, TextEdit, col, el, row, text};
+use rune::{El, ScrollSpec, TextEdit, col, row, text};
 
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::parts::{self, Bind, KEYBOARD, Tone, action_button, banner, dot, tag};
+use crate::view::parts::{
+    self, Badge, Bind, KEYBOARD, Tone, action_button, badge, banner, fade, group, heading,
+};
 use crate::view::{ButtonLook, glyph, icon_button};
 
 /// A group of commands.
@@ -418,36 +420,19 @@ impl KeybindingsPanel {
     }
 }
 
-/// One key cap (`⌘`).
+/// One key cap (`⌘`), as the web's `Kbd` draws it.
 pub fn key_cap(key: &str, palette: &Palette) -> El {
     row()
-        .min_w(22.0)
-        .h(22.0)
-        .px(6.0)
+        .min_w(20.0)
+        .h(20.0)
+        .px(4.0)
         .center()
-        .radius(5.0)
-        .fill(if palette.dark {
-            palette.foreground.alpha(0.06)
-        } else {
-            palette.card
-        })
-        .border(
-            1.0,
-            if palette.dark {
-                palette.input
-            } else {
-                palette.border
-            },
-        )
-        .shadow(
-            0.0,
-            1.0,
-            rune::Color::BLACK.alpha(if palette.dark { 0.4 } else { 0.06 }),
-        )
+        .radius(4.0)
+        .fill(palette.foreground.alpha(0.07))
         .child(
             text(key.to_owned())
                 .font(type_::SMALL_MEDIUM)
-                .color(palette.foreground),
+                .color(palette.muted),
         )
 }
 
@@ -457,11 +442,15 @@ fn chord(key: String, keys: &[String], palette: &Palette) -> El {
         .min_w(0.0)
         .shrink()
         .flex_wrap()
-        .gaps(3.0, 3.0)
+        .gaps(4.0, 4.0)
         .center_y()
         .clip_rounded(0.0);
     if keys.is_empty() {
-        return caps.child(text("Unbound").font(type_::SMALL).color(palette.secondary));
+        return caps.child(
+            text("Unassigned")
+                .font(type_::SMALL)
+                .color(palette.secondary),
+        );
     }
     for key in keys {
         caps = caps.child(key_cap(key, palette));
@@ -469,16 +458,26 @@ fn chord(key: String, keys: &[String], palette: &Palette) -> El {
     caps
 }
 
+/// The category filter as a segmented control: neutral, the chosen one raised.
 fn category_pills<S: 'static>(
     model: &KeybindingsPanel,
     bind: Bind<S, KeybindingsPanel, KeybindingAction>,
     palette: &Palette,
 ) -> El {
-    let mut pills = row()
+    let mut segments = row()
         .key("keys/categories")
         .role("radiogroup")
-        .gap(6.0)
-        .center_y();
+        .h(32.0)
+        .padding(2.0)
+        .gap(2.0)
+        .center_y()
+        .radius(metrics::RADIUS_MD)
+        .fill(if palette.dark {
+            fade(palette.input, 0.32)
+        } else {
+            palette.accent
+        })
+        .border(1.0, fade(palette.border, 0.6));
     for category in Category::ALL {
         let selected = model.category == category;
         let mut item = row()
@@ -486,30 +485,36 @@ fn category_pills<S: 'static>(
             .role("radio")
             .checked(selected)
             .label(category.label().to_owned())
-            .h(28.0)
-            .px(12.0)
+            .h(26.0)
+            .px(10.0)
             .center()
-            .radius(14.0)
+            .radius(6.0)
             .on_press(bind.send(KeybindingAction::SelectCategory(category)))
             .child(
                 text(category.label().to_owned())
                     .font(type_::SMALL_MEDIUM)
                     .color(if selected {
-                        palette.primary_foreground
+                        palette.foreground
                     } else {
                         palette.muted
                     }),
             );
         item = if selected {
-            item.fill(palette.primary)
+            item.fill(if palette.dark {
+                palette.foreground.alpha(0.1)
+            } else {
+                palette.card
+            })
+            .shadow(0.0, 1.0, rune::Color::BLACK.alpha(0.08))
         } else {
-            item.border(1.0, palette.border).hover(palette.accent)
+            item.hover(palette.accent)
         };
-        pills = pills.child(item);
+        segments = segments.child(item);
     }
-    pills
+    segments
 }
 
+/// The inline capture state under the row it records for.
 fn recording_card<S: 'static>(
     recording: &Recording,
     title: &str,
@@ -517,9 +522,9 @@ fn recording_card<S: 'static>(
     palette: &Palette,
 ) -> El {
     let captured = if recording.captured.is_empty() {
-        row().child(
+        row().h(20.0).center_y().child(
             text("Press keys to bind…")
-                .font(type_::BODY)
+                .font(type_::SMALL)
                 .color(palette.muted),
         )
     } else {
@@ -533,25 +538,23 @@ fn recording_card<S: 'static>(
         .key("keys/recording")
         .role("status")
         .w_full()
-        .px(14.0)
-        .py(12.0)
+        .px(16.0)
+        .py(10.0)
         .gap(12.0)
         .center_y()
-        .radius(metrics::RADIUS_LG)
         .fill(
             palette
                 .primary
-                .alpha(if palette.dark { 0.10 } else { 0.06 }),
+                .alpha(if palette.dark { 0.08 } else { 0.05 }),
         )
-        .border(1.0, palette.primary.alpha(0.45))
-        .child(glyph(&KEYBOARD, 18.0, palette.primary))
+        .child(glyph(&KEYBOARD, 16.0, palette.primary))
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(6.0)
                 .child(
-                    text(format!("Recording a chord for {title}"))
+                    text(format!("Recording a shortcut for {title}"))
                         .font(type_::SMALL_MEDIUM)
                         .color(palette.foreground)
                         .truncate(),
@@ -579,24 +582,55 @@ fn recording_card<S: 'static>(
         ))
 }
 
+/// `When terminalFocus`, or `Always`, under the command's title.
+fn when_line(key: &str, binding: &Keybinding, palette: &Palette) -> El {
+    row()
+        .w_full()
+        .min_w(0.0)
+        .gap(6.0)
+        .center_y()
+        .child(
+            text("When")
+                .font(type_::SMALL)
+                .color(fade(palette.muted, 0.7)),
+        )
+        .child(match &binding.when {
+            Some(when) => text(when.clone())
+                .key(format!("{key}/when"))
+                .font(type_::MONO_SMALL)
+                .color(palette.muted)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+            None => text("Always").font(type_::SMALL).color(palette.muted),
+        })
+}
+
 fn binding_row<S: 'static>(
     index: usize,
     binding: &Keybinding,
     conflicted: bool,
-    recording: bool,
     bind: Bind<S, KeybindingsPanel, KeybindingAction>,
     palette: &Palette,
 ) -> El {
     let key = format!("keys/row/{index}/{}", binding.command);
     let modified = binding.is_modified();
-    let mut state = row().w(16.0).h(16.0).center();
+    let mut title = row().w_full().gap(8.0).center_y().child(
+        text(binding.title.clone())
+            .font(type_::BODY_MEDIUM)
+            .color(palette.foreground)
+            .help(binding.command.clone())
+            .truncate()
+            .min_w(0.0)
+            .shrink(),
+    );
     if modified {
-        state = state
-            .key(format!("{key}/modified"))
-            .label("Modified".to_owned())
-            .child(dot(palette.primary));
-    } else {
-        state = state.child(dot(palette.foreground.alpha(0.16)));
+        title = title.child(badge(
+            Some(format!("{key}/modified")),
+            "Modified",
+            Badge::Outline,
+            palette,
+        ));
     }
     let mut reset = icon_button(
         &format!("{key}/reset"),
@@ -609,56 +643,16 @@ fn binding_row<S: 'static>(
     } else {
         reset.disabled(true).opacity(0.35)
     };
-    let mut item = row()
-        .key(key.clone())
-        .w_full()
-        .h(52.0)
-        .px(12.0)
-        .gap(12.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
-        .child(state)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(1.0)
-                .child(
-                    text(binding.title.clone())
-                        .font(type_::BODY_MEDIUM)
-                        .color(palette.foreground)
-                        .truncate(),
-                )
-                .child(
-                    text(binding.command.clone())
-                        .font(type_::MONO_SMALL)
-                        .color(palette.secondary)
-                        .truncate(),
-                ),
-        )
-        .child(
-            row().w(150.0).min_w(0.0).child(match &binding.when {
-                Some(when) => tag(when, true, palette).key(format!("{key}/when")),
-                None => text("Everywhere")
-                    .font(type_::SMALL)
-                    .color(palette.secondary)
-                    .truncate(),
-            }),
-        )
-        .child(
-            row()
-                .w(132.0)
-                .min_w(0.0)
-                .gap(6.0)
-                .center_y()
-                .child(chord(format!("{key}/chord"), &binding.keys, palette))
-                .child(if conflicted {
-                    glyph(&parts::TRIANGLE_ALERT, 13.0, palette.warning)
-                        .key(format!("{key}/conflict"))
-                } else {
-                    el().size(13.0, 13.0)
-                }),
-        )
+    let mut controls = row().min_w(0.0).shrink().gap(6.0).center_y();
+    if conflicted {
+        controls = controls.child(
+            glyph(&parts::TRIANGLE_ALERT, 14.0, palette.warning)
+                .key(format!("{key}/conflict"))
+                .help("Another command uses this shortcut in the same context"),
+        );
+    }
+    controls = controls
+        .child(chord(format!("{key}/chord"), &binding.keys, palette))
         .child(
             row().gap(2.0).center_y().child(reset).child(
                 icon_button(
@@ -670,10 +664,23 @@ fn binding_row<S: 'static>(
                 .on_press(bind.send(KeybindingAction::Record(index))),
             ),
         );
-    if recording {
-        item = item.fill(palette.primary.alpha(0.06));
-    }
-    item
+    row()
+        .key(key.clone())
+        .label(binding.title.clone())
+        .w_full()
+        .px(16.0)
+        .py(10.0)
+        .gap(16.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(3.0)
+                .child(title)
+                .child(when_line(&key, binding, palette)),
+        )
+        .child(controls)
 }
 
 fn banners(model: &KeybindingsPanel, conflicts: &[Conflict], palette: &Palette) -> Vec<El> {
@@ -708,36 +715,101 @@ fn banners(model: &KeybindingsPanel, conflicts: &[Conflict], palette: &Palette) 
     banners
 }
 
-fn table<S: 'static>(
+/// One category's rows under its heading, the recording inline under the row it is for.
+fn category_section<S: 'static>(
+    category: Category,
+    rows: &[(usize, &Keybinding)],
     model: &KeybindingsPanel,
     conflicts: &[Conflict],
     bind: Bind<S, KeybindingsPanel, KeybindingAction>,
     palette: &Palette,
 ) -> El {
-    let shown = model.visible();
-    let mut table = parts::card("keys/table".to_owned(), palette).clip_rounded(metrics::RADIUS_LG);
-    if shown.is_empty() {
-        table = table.child(
-            text("No command matches the search.")
-                .key("keys/no-match")
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .padding(14.0),
-        );
-    }
-    for (index, binding) in shown {
+    let mut items = Vec::new();
+    for &(index, binding) in rows {
         let conflicted = conflicts
             .iter()
             .any(|conflict| conflict.bindings.contains(&index));
-        let recording = model
+        items.push(binding_row(index, binding, conflicted, bind, palette));
+        if let Some(recording) = model
             .recording
             .as_ref()
-            .is_some_and(|recording| recording.index == index);
-        table = table.child(binding_row(
-            index, binding, conflicted, recording, bind, palette,
+            .filter(|recording| recording.index == index)
+        {
+            items.push(recording_card(recording, &binding.title, bind, palette));
+        }
+    }
+    col()
+        .key(format!("keys/section/{}", category.label()))
+        .w_full()
+        .gap(8.0)
+        .child(heading(
+            category.label(),
+            None,
+            Some(badge(
+                None,
+                &rows.len().to_string(),
+                Badge::Tint(palette.muted),
+                palette,
+            )),
+            palette,
+        ))
+        .child(group(
+            format!("keys/group/{}", category.label()),
+            items,
+            palette,
+        ))
+}
+
+fn sections<S: 'static>(
+    model: &KeybindingsPanel,
+    conflicts: &[Conflict],
+    bind: Bind<S, KeybindingsPanel, KeybindingAction>,
+    palette: &Palette,
+) -> Vec<El> {
+    let shown = model.visible();
+    let mut sections = Vec::new();
+    let recording_shown = model
+        .recording
+        .as_ref()
+        .is_some_and(|recording| shown.iter().any(|(index, _)| *index == recording.index));
+    if let Some(recording) = model.recording.as_ref().filter(|_| !recording_shown) {
+        let title = model
+            .bindings
+            .get(recording.index)
+            .map_or(recording.command.as_str(), |binding| binding.title.as_str());
+        sections.push(group(
+            "keys/recording-group".to_owned(),
+            vec![recording_card(recording, title, bind, palette)],
+            palette,
         ));
     }
-    table
+    if shown.is_empty() {
+        sections.push(group(
+            "keys/table".to_owned(),
+            vec![
+                text("No command matches the search.")
+                    .key("keys/no-match")
+                    .font(type_::SMALL)
+                    .color(palette.muted)
+                    .padding(16.0),
+            ],
+            palette,
+        ));
+        return sections;
+    }
+    for category in Category::ALL.into_iter().skip(1) {
+        let rows: Vec<(usize, &Keybinding)> = shown
+            .iter()
+            .copied()
+            .filter(|(_, binding)| binding.category == category)
+            .collect();
+        if !rows.is_empty() {
+            sections.push(category_section(
+                category, &rows, model, conflicts, bind, palette,
+            ));
+        }
+    }
+    sections
 }
 
 /// The panel, filling its parent.
@@ -752,14 +824,6 @@ pub fn render<S: 'static>(
         .iter()
         .filter(|binding| binding.is_modified())
         .count();
-    let mut list = col()
-        .key("keys/list")
-        .w_full()
-        .max_w(920.0)
-        .px(20.0)
-        .py(16.0)
-        .gap(12.0)
-        .children(banners(model, &conflicts, palette));
     let search = bind
         .field(
             &model.filter,
@@ -769,21 +833,30 @@ pub fn render<S: 'static>(
         )
         .leading_icon(&icons::SEARCH)
         .build(&palette.kit());
-    list = list.child(
-        col()
-            .w_full()
-            .gap(10.0)
-            .child(row().key("keys/search").w_full().child(search))
-            .child(category_pills(model, bind, palette)),
-    );
-    if let Some(recording) = &model.recording {
-        let title = model
-            .bindings
-            .get(recording.index)
-            .map_or(recording.command.as_str(), |binding| binding.title.as_str());
-        list = list.child(recording_card(recording, title, bind, palette));
-    }
-    list = list.child(table(model, &conflicts, bind, palette));
+    let list = col()
+        .key("keys/list")
+        .w_full()
+        .max_w(920.0)
+        .px(20.0)
+        .py(16.0)
+        .gap(20.0)
+        .children(banners(model, &conflicts, palette))
+        .child(
+            row()
+                .w_full()
+                .flex_wrap()
+                .gaps(10.0, 10.0)
+                .center_y()
+                .child(
+                    row()
+                        .key("keys/search")
+                        .grow(1.0)
+                        .min_w(240.0)
+                        .child(search),
+                )
+                .child(category_pills(model, bind, palette)),
+        )
+        .children(sections(model, &conflicts, bind, palette));
     col()
         .key("keys")
         .role("region")

@@ -63,6 +63,14 @@ fn typed<T: serde::de::DeserializeOwned>(
 pub enum ShellStreamItem {
     /// The whole active shell.
     Snapshot(Box<OrchestrationV2ShellSnapshot>),
+    /// A `snapshot` carrying `resolvedRepositoryIdentityRoots`: a metadata-only refresh of project
+    /// repository identities. Its threads are empty by design, so it never replaces the shell.
+    EnrichmentRefresh {
+        /// The projects whose identities may have resolved.
+        projects: Vec<OrchestrationProjectShell>,
+        /// Roots whose identity is now exact, `null` included.
+        resolved_roots: Vec<String>,
+    },
     /// The snapshot or replay is complete; live deltas follow.
     Synchronized,
     /// The resume gap is too old to replay: fetch a fresh snapshot.
@@ -110,7 +118,18 @@ impl ShellStreamItem {
         const WHAT: &str = "shell stream item";
         let kind = string_of(value, "kind", WHAT)?;
         Ok(match kind.as_str() {
-            "snapshot" => Self::Snapshot(Box::new(typed(value, "snapshot", "shell snapshot")?)),
+            "snapshot" => {
+                let snapshot: OrchestrationV2ShellSnapshot =
+                    typed(value, "snapshot", "shell snapshot")?;
+                if field(value, "resolvedRepositoryIdentityRoots").is_some() {
+                    Self::EnrichmentRefresh {
+                        projects: snapshot.projects,
+                        resolved_roots: typed(value, "resolvedRepositoryIdentityRoots", WHAT)?,
+                    }
+                } else {
+                    Self::Snapshot(Box::new(snapshot))
+                }
+            }
             "synchronized" => Self::Synchronized,
             "snapshot-required" => Self::SnapshotRequired,
             "thread.updated" => Self::ThreadUpdated {
@@ -143,7 +162,10 @@ impl ShellStreamItem {
             | Self::ThreadRemoved { sequence, .. }
             | Self::ProjectUpdated { sequence, .. }
             | Self::ProjectRemoved { sequence, .. } => Some(*sequence),
-            Self::Synchronized | Self::SnapshotRequired | Self::Unknown { .. } => None,
+            Self::EnrichmentRefresh { .. }
+            | Self::Synchronized
+            | Self::SnapshotRequired
+            | Self::Unknown { .. } => None,
         }
     }
 }

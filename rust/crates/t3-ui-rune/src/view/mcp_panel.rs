@@ -6,10 +6,10 @@ use std::collections::BTreeSet;
 use rune::{El, ScrollSpec, TextEdit, col, row, text};
 
 use crate::icons;
-use crate::theme::{Palette, metrics, type_};
+use crate::theme::{Palette, type_};
 use crate::view::parts::{
-    self, Bind, LOCK, PLUG, SERVER, Tone, action_button, banner, card, empty_state, pill,
-    status_pill, tag,
+    self, Badge, Bind, LOCK, PLUG, SERVER, Tone, action_button, badge, banner, dot, dot_badge,
+    empty_state, fade, glyph_button, group,
 };
 use crate::view::{ButtonLook, glyph, icon_button};
 
@@ -410,52 +410,50 @@ impl McpPanel {
     }
 }
 
-fn stat(key: &str, label: &str, value: usize, ink: rune::Color, palette: &Palette) -> El {
+fn stat(key: &str, label: &str, value: usize, ink: Option<rune::Color>, palette: &Palette) -> El {
     col()
         .key(format!("mcp/stat/{key}"))
         .grow(1.0)
         .min_w(0.0)
-        .px(14.0)
+        .px(16.0)
         .py(10.0)
         .gap(2.0)
-        .child(text(value.to_string()).font(type_::TITLE).color(ink))
         .child(
-            text(label.to_owned())
-                .font(type_::SMALL)
-                .color(palette.muted),
+            text(value.to_string())
+                .font(type_::TITLE)
+                .color(palette.foreground),
+        )
+        .child(
+            row().gap(6.0).center_y().children(ink.map(dot)).child(
+                text(label.to_owned())
+                    .font(type_::SMALL)
+                    .color(palette.muted)
+                    .truncate()
+                    .min_w(0.0),
+            ),
         )
 }
 
 fn summary_bar(summary: Summary, palette: &Palette) -> El {
-    let divider = || row().w(1.0).h(32.0).fill(palette.border);
-    row()
-        .key("mcp/summary")
+    let divider = || row().w(1.0).h(32.0).fill(fade(palette.border, 0.5));
+    let stats = row()
         .w_full()
         .center_y()
-        .radius(metrics::RADIUS_LG)
-        .fill(palette.card)
-        .border(1.0, palette.border)
-        .child(stat(
-            "servers",
-            "Servers",
-            summary.servers,
-            palette.foreground,
-            palette,
-        ))
+        .child(stat("servers", "Servers", summary.servers, None, palette))
         .child(divider())
         .child(stat(
             "connected",
-            "Ready",
+            "Connected",
             summary.connected,
-            palette.success,
+            Some(palette.success),
             palette,
         ))
         .child(divider())
         .child(stat(
             "degraded",
-            "Degraded",
+            "Errors",
             summary.degraded,
-            palette.warning,
+            Some(palette.error),
             palette,
         ))
         .child(divider())
@@ -463,25 +461,20 @@ fn summary_bar(summary: Summary, palette: &Palette) -> El {
             "disabled",
             "Disabled",
             summary.disabled,
-            palette.muted,
+            Some(palette.muted),
             palette,
         ))
         .child(divider())
-        .child(stat(
-            "tools",
-            "Tools",
-            summary.tools,
-            palette.foreground,
-            palette,
-        ))
+        .child(stat("tools", "Tools", summary.tools, None, palette));
+    group("mcp/summary".to_owned(), vec![stats], palette)
 }
 
 fn health_pill(server: &McpServer, palette: &Palette) -> El {
     let key = Some(format!("mcp/server/{}/health", server.id));
     match &server.health {
-        Health::Connected => status_pill(key, "Ready", palette.success),
-        Health::Degraded(_) => status_pill(key, "Degraded", palette.warning),
-        Health::Disabled => status_pill(key, "Disabled", palette.muted),
+        Health::Connected => dot_badge(key, "Connected", palette.success, palette),
+        Health::Degraded(_) => dot_badge(key, "Error", palette.error, palette),
+        Health::Disabled => dot_badge(key, "Disabled", palette.muted, palette),
     }
 }
 
@@ -490,7 +483,7 @@ fn tool_row(server: &McpServer, tool: &McpTool, palette: &Palette) -> El {
         .key(format!("mcp/server/{}/tool/{}", server.id, tool.name))
         .w_full()
         .min_h(30.0)
-        .px(14.0)
+        .px(16.0)
         .py(5.0)
         .gap(12.0)
         .center_y()
@@ -510,9 +503,9 @@ fn tool_row(server: &McpServer, tool: &McpTool, palette: &Palette) -> El {
                 .shrink(),
         )
         .child(if tool.read_only {
-            pill(None, "Read-only", palette.info)
+            badge(None, "Read-only", Badge::Tint(palette.muted), palette)
         } else {
-            pill(None, "Writes", palette.warning)
+            badge(None, "Writes", Badge::Tint(palette.warning), palette)
         })
 }
 
@@ -558,7 +551,7 @@ fn card_title<S: 'static>(
         .min_w(0.0)
         .gap(8.0)
         .center_y()
-        .child(glyph(&SERVER, 15.0, palette.muted))
+        .child(glyph(&SERVER, 16.0, palette.muted))
         .child(
             text(server.name.clone())
                 .font(type_::BODY_MEDIUM)
@@ -566,12 +559,18 @@ fn card_title<S: 'static>(
                 .truncate()
                 .min_w(0.0),
         )
-        .child(tag(server.transport.label(), true, palette).shrink_by(0.0));
+        .child(badge(
+            None,
+            server.transport.label(),
+            Badge::Outline,
+            palette,
+        ));
     if server.project_override {
-        name = name.child(pill(
+        name = name.child(badge(
             Some(format!("mcp/server/{}/override", server.id)),
             "Project override",
-            palette.info,
+            Badge::Tint(palette.info),
+            palette,
         ));
     }
     row()
@@ -609,7 +608,7 @@ fn catalog(server: &McpServer, tools: &[&McpTool], palette: &Palette) -> El {
             text("This server lists no tools.")
                 .font(type_::SMALL)
                 .color(palette.muted)
-                .px(14.0)
+                .px(16.0)
                 .py(6.0),
         );
     }
@@ -629,8 +628,9 @@ fn server_card<S: 'static>(
     let enabled = server.health != Health::Disabled;
     let mut body = col()
         .w_full()
-        .padding(14.0)
-        .gap(8.0)
+        .px(16.0)
+        .py(12.0)
+        .gap(6.0)
         .child(card_title(server, bind, palette))
         .child(endpoint_line(server, palette));
     if let Health::Degraded(reason) = &server.health {
@@ -638,12 +638,14 @@ fn server_card<S: 'static>(
             text(reason.clone())
                 .key(format!("mcp/server/{}/reason", server.id))
                 .font(type_::SMALL)
-                .color(palette.warning)
+                .color(palette.error)
                 .wrap(),
         );
     }
     let tools = model.visible_tools(server);
-    let mut item = card(format!("mcp/server/{}", server.id), palette)
+    let mut item = col()
+        .key(format!("mcp/server/{}", server.id))
+        .w_full()
         .child(body)
         .child(
             row()
@@ -653,10 +655,10 @@ fn server_card<S: 'static>(
                 .expanded(expanded)
                 .w_full()
                 .h(34.0)
-                .px(14.0)
+                .px(16.0)
                 .gap(6.0)
                 .center_y()
-                .border_sides([1.0, 0.0, 0.0, 0.0], palette.border)
+                .border_sides([1.0, 0.0, 0.0, 0.0], fade(palette.border, 0.5))
                 .hover(palette.accent)
                 .on_press(bind.send(McpAction::Toggle(server.id.clone())))
                 .child(glyph(
@@ -697,14 +699,8 @@ pub fn render<S: 'static>(
     palette: &Palette,
     bind: Bind<S, McpPanel, McpAction>,
 ) -> El {
-    let add = action_button(
-        "mcp/add",
-        "Add MCP server",
-        ButtonLook::Primary,
-        true,
-        bind.send(McpAction::AddServer),
-        palette,
-    );
+    let add = glyph_button("mcp/add", "Add server", &icons::PLUS, palette)
+        .on_press(bind.send(McpAction::AddServer));
     let mut panel = col()
         .key("mcp")
         .role("region")
@@ -767,7 +763,7 @@ pub fn render<S: 'static>(
                 summary.degraded,
                 if summary.degraded == 1 { " needs" } else { "s need" }
             ),
-            "Agents can still use the ready servers. Reload a degraded one after fixing its configuration.",
+            "Agents can still use the connected servers. Reload a failing one after fixing its configuration.",
             palette,
         ));
     }
@@ -780,8 +776,15 @@ pub fn render<S: 'static>(
                 .color(palette.muted),
         );
     }
-    for server in shown {
-        list = list.child(server_card(model, server, bind, palette));
+    if !shown.is_empty() {
+        list = list.child(group(
+            "mcp/servers".to_owned(),
+            shown
+                .into_iter()
+                .map(|server| server_card(model, server, bind, palette))
+                .collect(),
+            palette,
+        ));
     }
     panel.child(
         col()

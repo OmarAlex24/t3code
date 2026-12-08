@@ -677,7 +677,7 @@ fn git_commit_needs_a_subject_something_staged_and_nothing_running() {
             FileStatus::Untracked
         ]
         .map(FileStatus::letter),
-        ["M", "A", "D", "R", "?"]
+        ["M", "A", "D", "R", "U"]
     );
 }
 
@@ -1134,9 +1134,8 @@ fn environment_cards_switch_unlink_reconnect_and_connect() {
         runtime.presented("env/mac/unlink").is_none(),
         "the local server can't be unlinked"
     );
-    click(&mut runtime, "env/mac/switch");
     assert!(
-        sent(&mut runtime).is_empty(),
+        runtime.presented("env/mac/switch").is_none(),
         "the current one is not a switch"
     );
     click(&mut runtime, "env/boat/switch");

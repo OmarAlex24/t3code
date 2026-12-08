@@ -1,12 +1,12 @@
 //! Pieces the standalone panels (git, MCP, keybindings, environments) share: the [`Bind`] that
 //! connects a panel to whatever state hosts it, and the pills, banners and fields they draw.
 
-use rune::{Align, Color, El, Icon, TextEdit, col, el, row, text};
+use rune::{Align, Color, El, Icon, Shadow, TextEdit, col, el, row, text};
 use rune_kit::TextInput;
 
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::{ButtonLook, button, glyph};
+use crate::view::{ButtonLook, button, button_chrome, glyph};
 
 macro_rules! lucide {
     ($name:ident, $id:literal, $body:literal) => {
@@ -74,6 +74,16 @@ lucide!(
     r#"<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>"#
 );
 lucide!(
+    SUN,
+    "sun",
+    r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>"#
+);
+lucide!(
+    MOON,
+    "moon",
+    r#"<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>"#
+);
+lucide!(
     GLOBE,
     "globe",
     r#"<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>"#
@@ -129,7 +139,7 @@ pub fn when_enabled<S: 'static>(
     if enabled {
         control.on_press(press)
     } else {
-        control.disabled(true).opacity(0.5)
+        control.disabled(true).opacity(0.64)
     }
 }
 
@@ -147,39 +157,33 @@ pub fn action_button<S: 'static>(
 
 /// A compact outlined button led by a glyph (`↓ Pull`); the caller attaches its press.
 pub fn glyph_button(key: &str, label: &str, glyph_icon: &'static Icon, palette: &Palette) -> El {
-    row()
+    let control = row()
         .key(key.to_owned())
         .role("button")
         .label(label.to_owned())
-        .h(28.0)
-        .px(10.0)
+        .h(metrics::CONTROL_HEIGHT_SM)
+        .px(9.0)
         .gap(6.0)
         .center_y()
-        .radius(7.0)
-        .border(
-            1.0,
-            if palette.dark {
-                palette.input
-            } else {
-                palette.border
-            },
-        )
-        .hover(palette.accent)
-        .child(glyph(glyph_icon, 14.0, palette.muted))
+        .radius(metrics::CONTROL_RADIUS)
+        .press_scale(0.97)
+        .child(glyph(glyph_icon, 14.0, palette.icon_muted))
         .child(
             text(label.to_owned())
                 .font(type_::SMALL_MEDIUM)
                 .color(palette.foreground),
-        )
+        );
+    button_chrome(control, ButtonLook::Outline, palette)
 }
 
-/// A rounded tag: `ink` on its own 12% tint.
+/// A badge (`ui/badge.tsx`, a tone variant): `ink` on its own tint, `rounded-sm`.
 pub fn pill(key: Option<String>, words: &str, ink: Color) -> El {
     let mut tag = row()
         .h(20.0)
-        .px(7.0)
+        .min_w(20.0)
+        .px(6.0)
         .center()
-        .radius(10.0)
+        .radius(metrics::RADIUS_SM)
         .fill(ink.alpha(0.12))
         .child(text(words.to_owned()).font(type_::SMALL_MEDIUM).color(ink));
     if let Some(key) = key {
@@ -188,7 +192,7 @@ pub fn pill(key: Option<String>, words: &str, ink: Color) -> El {
     tag
 }
 
-/// A quiet outlined tag for neutral facts (a transport, a `when` context).
+/// A quiet outlined badge for neutral facts (a transport, a `when` context): `outline`.
 pub fn tag(words: &str, mono: bool, palette: &Palette) -> El {
     row()
         .h(20.0)
@@ -196,8 +200,13 @@ pub fn tag(words: &str, mono: bool, palette: &Palette) -> El {
         .shrink()
         .px(6.0)
         .center()
-        .radius(5.0)
-        .border(1.0, palette.border)
+        .radius(metrics::RADIUS_SM)
+        .fill(if palette.dark {
+            palette.input.alpha(palette.input.a * 0.32)
+        } else {
+            palette.background
+        })
+        .border(1.0, palette.input)
         .child(
             text(words.to_owned())
                 .font(if mono {
@@ -216,7 +225,7 @@ pub fn dot(ink: Color) -> El {
     el().size(6.0, 6.0).radius(3.0).fill(ink)
 }
 
-/// A pill led by a status dot (`● Live`).
+/// A badge led by a status dot (`● Live`).
 pub fn status_pill(key: Option<String>, words: &str, ink: Color) -> El {
     let mut tag = row()
         .h(22.0)
@@ -224,7 +233,7 @@ pub fn status_pill(key: Option<String>, words: &str, ink: Color) -> El {
         .gap(6.0)
         .center_y()
         .radius(11.0)
-        .fill(ink.alpha(0.12))
+        .fill(ink.alpha(0.1))
         .child(dot(ink))
         .child(text(words.to_owned()).font(type_::SMALL_MEDIUM).color(ink));
     if let Some(key) = key {
@@ -244,12 +253,34 @@ pub enum Tone {
     Error,
 }
 
-/// A tinted, outlined message across the panel: a glyph, a title and a detail.
+/// An alert (`ui/alert.tsx`) across the panel: a glyph, a title and a detail, `rounded-xl`,
+/// the tone's surface inside its 32% outline.
 pub fn banner(key: &str, tone: Tone, title: &str, detail: &str, palette: &Palette) -> El {
-    let (ink, glyph_icon) = match tone {
-        Tone::Info => (palette.info, &icons::INFO),
-        Tone::Warning => (palette.warning, &TRIANGLE_ALERT),
-        Tone::Error => (palette.error, &icons::CIRCLE_X),
+    let (icon_ink, title_ink, detail_ink, surface, outline, glyph_icon) = match tone {
+        Tone::Info => (
+            palette.info,
+            palette.foreground,
+            palette.muted,
+            palette.info.alpha(0.04),
+            palette.info.alpha(0.32),
+            &icons::INFO,
+        ),
+        Tone::Warning => (
+            palette.warning,
+            palette.warning,
+            palette.warning.alpha(0.8),
+            palette.warning_surface,
+            palette.warning.alpha(0.32),
+            &TRIANGLE_ALERT,
+        ),
+        Tone::Error => (
+            palette.error,
+            palette.error,
+            palette.error.alpha(0.8),
+            palette.error_surface,
+            palette.error.alpha(0.32),
+            &icons::CIRCLE_X,
+        ),
     };
     row()
         .key(key.to_owned())
@@ -259,13 +290,13 @@ pub fn banner(key: &str, tone: Tone, title: &str, detail: &str, palette: &Palett
             "status"
         })
         .w_full()
-        .px(12.0)
-        .py(10.0)
+        .px(14.0)
+        .py(12.0)
         .gap(10.0)
-        .radius(metrics::RADIUS_MD)
-        .fill(ink.alpha(if palette.dark { 0.08 } else { 0.06 }))
-        .border(1.0, ink.alpha(0.28))
-        .child(glyph(glyph_icon, 15.0, ink).mt(1.0))
+        .radius(metrics::RADIUS_LG)
+        .fill(surface)
+        .border(1.0, outline)
+        .child(glyph(glyph_icon, 16.0, icon_ink).mt(2.0))
         .child(
             col()
                 .grow(1.0)
@@ -273,14 +304,14 @@ pub fn banner(key: &str, tone: Tone, title: &str, detail: &str, palette: &Palett
                 .gap(2.0)
                 .child(
                     text(title.to_owned())
-                        .font(type_::SMALL_MEDIUM)
-                        .color(palette.foreground)
+                        .font(type_::BODY_MEDIUM)
+                        .color(title_ink)
                         .wrap(),
                 )
                 .child(
                     text(detail.to_owned())
-                        .font(type_::SMALL)
-                        .color(palette.muted)
+                        .font(type_::BODY)
+                        .color(detail_ink)
                         .wrap(),
                 ),
         )
@@ -341,7 +372,8 @@ pub fn section(title: &str, count: Option<usize>, palette: &Palette) -> El {
     label
 }
 
-/// The centred message of a panel with nothing to show, and an optional call to action.
+/// The centred message of a panel with nothing to show (`ui/empty.tsx`): an outlined icon
+/// tile, a title, a muted line and an optional call to action.
 pub fn empty_state(
     key: &str,
     glyph_icon: &'static Icon,
@@ -353,31 +385,33 @@ pub fn empty_state(
     let mut block = col()
         .key(key.to_owned())
         .w_full()
-        .max_w(420.0)
-        .gap(8.0)
+        .max_w(384.0)
         .items_center()
         .child(
-            el().size(40.0, 40.0)
-                .radius(10.0)
+            el().size(36.0, 36.0)
+                .radius(metrics::RADIUS_MD - 2.0)
                 .center()
-                .fill(palette.foreground.alpha(0.06))
-                .child(glyph(glyph_icon, 20.0, palette.muted)),
+                .fill(palette.card)
+                .border(1.0, palette.border)
+                .shadow(1.0, 2.0, Color::BLACK.alpha(0.05))
+                .child(glyph(glyph_icon, 18.0, palette.foreground))
+                .mb(24.0),
         )
         .child(
             text(title.to_owned())
-                .font(type_::TITLE)
-                .color(palette.foreground)
-                .mt(4.0),
+                .font(type_::HEADING)
+                .color(palette.foreground),
         )
         .child(
             text(detail.to_owned())
                 .font(type_::BODY)
                 .color(palette.muted)
                 .wrap()
-                .align(Align::Center),
+                .align(Align::Center)
+                .mt(4.0),
         );
     if let Some(action) = action {
-        block = block.child(action.mt(8.0));
+        block = block.child(action.mt(16.0));
     }
     col().w_full().grow(1.0).center().padding(32.0).child(block)
 }
@@ -399,14 +433,21 @@ pub fn line_counts(additions: u32, deletions: u32, palette: &Palette) -> El {
         )
 }
 
-/// The outlined surface panels group content in.
+/// The outlined surface panels group content in (`SettingsGroup`): `rounded-xl`, the card at
+/// 40% inside a 60% hairline, with the faint control drop.
 pub fn card(key: String, palette: &Palette) -> El {
     col()
         .key(key)
         .w_full()
         .radius(metrics::RADIUS_LG)
-        .fill(palette.card)
-        .border(1.0, palette.border)
+        .fill(palette.card.alpha(palette.card.a * 0.4))
+        .border(1.0, palette.hairline(0.6))
+        .box_shadow(Shadow {
+            y: 1.0,
+            blur: 2.0,
+            color: Color::BLACK.alpha(0.05),
+            ..Shadow::default()
+        })
 }
 
 /// Whether `needle` (already lowercased and trimmed) is in any of `haystacks`, ignoring case.
@@ -422,4 +463,125 @@ pub fn matches(needle: &str, haystacks: &[&str]) -> bool {
 #[must_use]
 pub fn query(edit: &TextEdit) -> String {
     edit.text.trim().to_lowercase()
+}
+
+/// `color` at `factor` of its own opacity, as Tailwind's `/60` scales a translucent token.
+pub fn fade(color: Color, factor: f32) -> Color {
+    color.alpha(color.a * factor)
+}
+
+/// How a [`badge`] reads: the web `Badge`'s tinted variants, or its outline.
+#[derive(Debug, Clone, Copy)]
+pub enum Badge {
+    /// `ink` on its own 8% tint (16% in the dark).
+    Tint(Color),
+    /// A neutral outlined fact.
+    Outline,
+}
+
+/// The web's `Badge`: 18 points tall with 4-point corners, never a rounded pill.
+pub fn badge(key: Option<String>, words: &str, look: Badge, palette: &Palette) -> El {
+    let (fill, ink) = match look {
+        Badge::Tint(ink) => (ink.alpha(if palette.dark { 0.16 } else { 0.08 }), ink),
+        Badge::Outline => (
+            if palette.dark {
+                fade(palette.input, 0.32)
+            } else {
+                palette.background
+            },
+            palette.foreground,
+        ),
+    };
+    let mut chip = row()
+        .h(18.0)
+        .px(5.0)
+        .gap(4.0)
+        .center_y()
+        .radius(4.0)
+        .fill(fill)
+        .child(text(words.to_owned()).font(type_::SMALL_MEDIUM).color(ink));
+    if matches!(look, Badge::Outline) {
+        chip = chip.border(1.0, palette.input);
+    }
+    if let Some(key) = key {
+        chip = chip.key(key);
+    }
+    chip
+}
+
+/// A tinted [`badge`] led by a status dot (`● Live`).
+pub fn dot_badge(key: Option<String>, words: &str, ink: Color, palette: &Palette) -> El {
+    let chip = row()
+        .h(18.0)
+        .pl(5.0)
+        .pr(6.0)
+        .gap(5.0)
+        .center_y()
+        .radius(4.0)
+        .fill(ink.alpha(if palette.dark { 0.16 } else { 0.08 }))
+        .child(dot(ink))
+        .child(text(words.to_owned()).font(type_::SMALL_MEDIUM).color(ink));
+    match key {
+        Some(key) => chip.key(key),
+        None => chip,
+    }
+}
+
+/// The web's `SettingsSection` heading: a semibold title, an optional muted line under it, and
+/// `trailing` at the right, inset to line up with the rows below.
+pub fn heading(
+    title: &str,
+    description: Option<&str>,
+    trailing: Option<El>,
+    palette: &Palette,
+) -> El {
+    col()
+        .w_full()
+        .px(16.0)
+        .gap(2.0)
+        .child(
+            row()
+                .w_full()
+                .min_h(28.0)
+                .gap(12.0)
+                .center_y()
+                .child(
+                    text(title.to_owned())
+                        .font(type_::TITLE)
+                        .color(palette.foreground)
+                        .truncate()
+                        .grow(1.0)
+                        .shrink(),
+                )
+                .children(trailing),
+        )
+        .children(description.map(|line| {
+            text(line.to_owned())
+                .font(type_::SMALL)
+                .color(palette.muted)
+                .wrap()
+        }))
+}
+
+/// The web's grouped `SettingsGroup`: a faint card whose rows a hairline divides.
+pub fn group(key: String, rows: Vec<El>, palette: &Palette) -> El {
+    let divider = fade(palette.border, 0.5);
+    let mut surface = col()
+        .key(key)
+        .w_full()
+        .radius(metrics::RADIUS_LG)
+        .fill(fade(palette.card, 0.4))
+        .border(1.0, fade(palette.border, 0.6))
+        .clip_rounded(metrics::RADIUS_LG);
+    if !palette.dark {
+        surface = surface.shadow(1.0, 2.0, Color::BLACK.alpha(0.05));
+    }
+    for (index, item) in rows.into_iter().enumerate() {
+        surface = surface.child(if index == 0 {
+            item
+        } else {
+            item.border_sides([1.0, 0.0, 0.0, 0.0], divider)
+        });
+    }
+    surface
 }

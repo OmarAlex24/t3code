@@ -1,7 +1,7 @@
 //! The conversation timeline: user turns, assistant replies, reasoning, tool calls and notices.
 
-use rune::{El, TextEdit, col, el, row, text};
-use rune_kit::{Kit, Markdown, TextInput};
+use rune::{Color, El, TextEdit, col, el, row, text};
+use rune_kit::{CodeFrame, Kit, Markdown, MarkdownStyle, TextInput};
 use t3_client_runtime::commands::ApprovalDecision;
 use t3_client_runtime::view_model::requests::{
     ApprovalCard, InputQuestion, RequestState, UserInputCard,
@@ -16,33 +16,38 @@ use crate::theme::{Palette, metrics, type_};
 use crate::view::diff::diff_block;
 use crate::view::{ButtonLook, button, glyph};
 
+/// The user's turn: `max-w-[80%] rounded-2xl bg-message p-3`, right-aligned.
 fn user_turn(id: &str, body: &str, palette: &Palette) -> El {
     row()
         .key(format!("turn/{id}"))
         .w_full()
         .justify_end()
         .child(
-            el().max_w(560.0)
-                .px(16.0)
-                .py(11.0)
-                .radius(metrics::RADIUS_XL)
+            el().max_w(metrics::CHAT_MAX_WIDTH * 0.8)
+                .padding(12.0)
+                .radius(16.0)
                 .fill(palette.message)
                 .child(
                     text(body.to_owned())
                         .font(type_::BODY)
-                        .color(palette.foreground),
+                        .color(palette.foreground)
+                        .wrap()
+                        .selectable(true),
                 ),
         )
 }
 
+/// The "Worked for …" divider that closes a turn's work log.
 fn worked_for(id: &str, label: &str, palette: &Palette) -> El {
     col()
         .key(format!("worked/{id}"))
         .w_full()
-        .pb(10.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
+        .pt(4.0)
+        .pb(8.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], palette.border.alpha(0.6))
         .child(
             row()
+                .px(4.0)
                 .gap(4.0)
                 .center_y()
                 .child(
@@ -54,35 +59,83 @@ fn worked_for(id: &str, label: &str, palette: &Palette) -> El {
         )
 }
 
+/// `MarkdownCodeBlock`: a `--code-background` card with a hairline, its language in a small
+/// monospace header over the code.
+fn code_frame(card: El, frame: &CodeFrame<'_>, palette: &Palette) -> El {
+    let language = frame.language.unwrap_or("text").to_owned();
+    col()
+        .w_full()
+        .radius(metrics::RADIUS_MD)
+        .fill(palette.code)
+        .border(1.0, palette.border)
+        .clip_rounded(metrics::RADIUS_MD)
+        .child(
+            row().w_full().pl(12.0).pr(6.0).pt(6.0).child(
+                text(language)
+                    .font(type_::MONO_SMALL)
+                    .color(palette.foreground.alpha(0.72)),
+            ),
+        )
+        .child(card)
+}
+
 fn assistant_turn(id: &str, body: &str, streaming: bool, kit: &Kit, palette: &Palette) -> El {
     let reply = if body.is_empty() {
         text(if streaming { "Thinking…" } else { "" })
             .font(type_::BODY)
             .color(palette.muted)
     } else {
+        let frame_palette = *palette;
         Markdown::new(body.to_owned())
             .streaming(streaming)
             .selectable(true)
+            .style(
+                MarkdownStyle::from_kit(kit)
+                    .code_block(palette.code, Color::TRANSPARENT)
+                    .code_block_radius(metrics::RADIUS_MD)
+                    .code_block_padding(12.0, 10.0)
+                    .code_margin(10.0, 10.0),
+            )
+            .code_frame(move |card, frame| code_frame(card, frame, &frame_palette))
+            .code_frame_key(palette.dark)
             .build(kit)
     };
     col().key(format!("turn/{id}")).w_full().child(reply)
 }
 
-fn reasoning(id: &str, body: &str, palette: &Palette) -> El {
+/// One work-log line (`WorkLogLine`): a 24-point icon slot, the label and trailing status.
+fn work_line(glyph_icon: &'static rune::Icon, ink: Color, label: El) -> El {
     row()
-        .key(format!("turn/{id}"))
         .w_full()
-        .gap(8.0)
+        .min_h(24.0)
+        .px(2.0)
+        .gap(6.0)
         .center_y()
-        .child(glyph(&icons::BRAIN, 14.0, palette.muted))
-        .child(text("Thought").font(type_::BODY).color(palette.muted))
         .child(
-            text(body.lines().next().unwrap_or_default().to_owned())
-                .font(type_::BODY)
-                .color(palette.secondary)
-                .truncate()
-                .grow(1.0),
+            el().size(24.0, 24.0)
+                .center()
+                .child(glyph(glyph_icon, 16.0, ink)),
         )
+        .child(label.grow(1.0).min_w(0.0))
+}
+
+fn reasoning(id: &str, body: &str, palette: &Palette) -> El {
+    work_line(
+        &icons::BRAIN,
+        palette.muted.alpha(0.8),
+        row()
+            .gap(6.0)
+            .center_y()
+            .child(text("Thought").font(type_::BODY).color(palette.muted))
+            .child(
+                text(body.lines().next().unwrap_or_default().to_owned())
+                    .font(type_::BODY)
+                    .color(palette.secondary)
+                    .truncate()
+                    .shrink(),
+            ),
+    )
+    .key(format!("turn/{id}"))
 }
 
 fn tool_glyph(kind: ToolKind) -> &'static rune::Icon {
@@ -107,81 +160,83 @@ fn tool_verb(kind: ToolKind, state: ToolState) -> &'static str {
     }
 }
 
+/// A tool call as the web's work-log row: a muted kind glyph, the verb and headline, the line
+/// counts and a status glyph, with its diff or output beneath, indented under the label.
 fn tool_card(card: &ToolCard, palette: &Palette) -> El {
     let title_font = if card.kind == ToolKind::Command {
         type_::MONO
     } else {
         type_::BODY
     };
-    let mut head = row()
-        .w_full()
-        .h(28.0)
-        .gap(8.0)
+    let has_detail = card.diff.is_some() || !card.output.is_empty();
+    let icon_ink = match card.state {
+        ToolState::Failed => palette.error.alpha(0.7),
+        _ => palette.muted.alpha(0.8),
+    };
+    let mut label = row()
+        .gap(6.0)
         .center_y()
-        .child(glyph(tool_glyph(card.kind), 14.0, palette.muted))
         .child(
             text(tool_verb(card.kind, card.state))
                 .font(type_::BODY)
-                .color(palette.muted),
+                .color(palette.secondary),
         )
         .child(
             text(card.title.clone())
                 .font(title_font)
-                .color(palette.foreground)
+                .color(palette.foreground.alpha(0.8))
                 .truncate()
                 .shrink(),
         )
         .child(el().grow(1.0));
     if let (Some(additions), Some(deletions)) = (card.additions, card.deletions) {
-        head = head
+        label = label
             .child(
                 text(format!("+{additions}"))
-                    .font(type_::MONO)
+                    .font(type_::MONO_SMALL)
                     .color(palette.addition),
             )
             .child(
                 text(format!("-{deletions}"))
-                    .font(type_::MONO)
+                    .font(type_::MONO_SMALL)
                     .color(palette.deletion),
             );
     }
-    head = match card.state {
-        ToolState::Running => head.child(glyph(&icons::LOADER, 14.0, palette.info)),
+    label = match card.state {
+        ToolState::Running => label.child(glyph(&icons::LOADER, 13.0, palette.info)),
         ToolState::Failed => {
             let code = card
                 .exit_code
                 .map_or_else(|| "Failed".to_owned(), |code| format!("exit {code}"));
-            head.child(text(code).font(type_::SMALL).color(palette.error))
-                .child(glyph(&icons::CIRCLE_X, 14.0, palette.error))
+            label
+                .child(text(code).font(type_::SMALL).color(palette.error))
+                .child(glyph(&icons::CIRCLE_X, 13.0, palette.error.alpha(0.7)))
         }
-        ToolState::Done => head.child(glyph(&icons::CHEVRON_DOWN, 14.0, palette.muted)),
+        ToolState::Done if has_detail => {
+            label.child(glyph(&icons::CHEVRON_DOWN, 13.0, palette.muted.alpha(0.7)))
+        }
+        ToolState::Done => label,
     };
     let mut card_el = col()
         .key(format!("tool/{}", card.id))
         .w_full()
-        .gap(6.0)
-        .child(head);
+        .child(work_line(tool_glyph(card.kind), icon_ink, label));
     if let Some(diff) = &card.diff {
-        card_el = card_el.child(diff_block(
+        card_el = card_el.child(el().w_full().pl(4.0).pt(2.0).pb(8.0).child(diff_block(
             &format!("tool/{}/diff", card.id),
             &card_diff(diff),
             palette,
-        ));
+        )));
     }
     if !card.output.is_empty() {
-        let mut output = col()
-            .w_full()
-            .px(12.0)
-            .py(10.0)
-            .radius(metrics::RADIUS_MD)
-            .fill(palette.code)
-            .border(1.0, palette.border);
+        let mut output = col().w_full().pl(30.0).pr(2.0).py(4.0);
         for line in &card.output {
             output = output.child(
                 text(line.clone())
-                    .font(type_::MONO)
-                    .color(palette.muted)
-                    .truncate(),
+                    .font(type_::MONO_SMALL)
+                    .color(palette.secondary)
+                    .truncate()
+                    .selectable(true),
             );
         }
         card_el = card_el.child(output);
@@ -190,25 +245,26 @@ fn tool_card(card: &ToolCard, palette: &Palette) -> El {
 }
 
 fn notice(id: &str, body: &str, tone: Tone, palette: &Palette) -> El {
-    let (glyph_icon, color) = match tone {
-        Tone::Info => (&icons::INFO, palette.muted),
-        Tone::Error => (&icons::CIRCLE_X, palette.error),
+    let (glyph_icon, icon_ink, ink, font) = match tone {
+        Tone::Info => (
+            &icons::INFO,
+            palette.muted.alpha(0.8),
+            palette.secondary,
+            type_::BODY,
+        ),
+        Tone::Error => (
+            &icons::CIRCLE_X,
+            palette.error,
+            palette.error,
+            type_::BODY_MEDIUM,
+        ),
     };
-    row()
-        .key(format!("notice/{id}"))
-        .w_full()
-        .gap(8.0)
-        .px(12.0)
-        .py(10.0)
-        .radius(metrics::RADIUS_MD)
-        .fill(color.alpha(0.08))
-        .child(glyph(glyph_icon, 14.0, color))
-        .child(
-            text(body.to_owned())
-                .font(type_::BODY)
-                .color(color)
-                .grow(1.0),
-        )
+    work_line(
+        glyph_icon,
+        icon_ink,
+        text(body.to_owned()).font(font).color(ink).wrap(),
+    )
+    .key(format!("notice/{id}"))
 }
 
 fn request_shell(
@@ -218,11 +274,6 @@ fn request_shell(
     open: bool,
     palette: &Palette,
 ) -> El {
-    let accent = if open {
-        palette.warning
-    } else {
-        palette.border
-    };
     let mut card = col()
         .key(key)
         .role("group")
@@ -233,9 +284,9 @@ fn request_shell(
         .py(12.0)
         .radius(metrics::RADIUS_LG)
         .fill(palette.card)
-        .border(1.0, if open { accent.alpha(0.45) } else { accent });
+        .border(1.0, if open { palette.input } else { palette.border });
     if open && !palette.dark {
-        card = card.shadow(1.0, 2.0, rune::Color::BLACK.alpha(0.04));
+        card = card.shadow(1.0, 2.0, Color::BLACK.alpha(0.05));
     }
     card.child(
         row()

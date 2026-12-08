@@ -2,13 +2,13 @@
 //! pairing a new one from a URL and one-time token (or a pasted `…/pair#token=…` link), and the
 //! first-run welcome when there is none.
 
-use rune::{El, ScrollSpec, TextEdit, col, row, text};
+use rune::{El, Icon, ScrollSpec, TextEdit, col, row, text};
 use url::Url;
 
-use crate::icons;
-use crate::theme::{Palette, type_};
+use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{
-    self, Bind, GLOBE, LAPTOP, LINK, Tone, action_button, banner, card, pill, status_pill,
+    self, Badge, Bind, GLOBE, LAPTOP, LINK, Tone, action_button, badge, banner, dot_badge, fade,
+    group, heading,
 };
 use crate::view::{ButtonLook, button, glyph};
 
@@ -349,138 +349,120 @@ pub enum EnvironmentAction {
     FocusPairing,
 }
 
-fn connection_pill(environment: &Environment, palette: &Palette) -> El {
-    let key = Some(format!("env/{}/connection", environment.id));
-    match environment.connection {
-        Connection::Live => status_pill(key, "Live", palette.success),
-        Connection::Reconnecting => status_pill(key, "Reconnecting", palette.warning),
-        Connection::Offline => status_pill(key, "Offline", palette.error),
-        Connection::Idle => status_pill(key, "Not connected", palette.muted),
-    }
-}
-
-fn fact(value: String, label: &str, palette: &Palette) -> El {
+/// A 32-point square holding a glyph, as the web's mode cards lead with.
+fn icon_tile(glyph_icon: &'static Icon, palette: &Palette) -> El {
     row()
-        .gap(4.0)
-        .center_y()
-        .child(
-            text(value)
-                .font(type_::SMALL_MEDIUM)
-                .color(palette.foreground),
-        )
-        .child(
-            text(label.to_owned())
-                .font(type_::SMALL)
-                .color(palette.muted),
-        )
+        .size(32.0, 32.0)
+        .center()
+        .radius(metrics::RADIUS_MD)
+        .border(1.0, fade(palette.border, 0.7))
+        .fill(palette.background)
+        .child(glyph(glyph_icon, 16.0, palette.muted))
 }
 
-fn environment_title(environment: &Environment, palette: &Palette) -> El {
+fn connection_badge(environment: &Environment, palette: &Palette) -> El {
+    let key = Some(format!("env/{}/connection", environment.id));
+    let (words, ink) = match environment.connection {
+        Connection::Live => ("Live", palette.success),
+        Connection::Reconnecting => ("Reconnecting", palette.warning),
+        Connection::Offline => ("Offline", palette.error),
+        Connection::Idle => ("Not connected", palette.muted),
+    };
+    dot_badge(key, words, ink, palette)
+}
+
+fn facts(environment: &Environment) -> String {
+    let mut facts = Vec::new();
+    if let (Connection::Live, Some(ms)) = (environment.connection, environment.latency_ms) {
+        facts.push(format!("{ms} ms"));
+    }
+    facts.push(match environment.projects {
+        1 => "1 project".to_owned(),
+        count => format!("{count} projects"),
+    });
+    facts.push(format!("{} running", environment.active_threads));
+    facts.join(" · ")
+}
+
+fn environment_identity(environment: &Environment, palette: &Palette) -> El {
     let mut title = row()
         .w_full()
-        .gap(8.0)
+        .gap(6.0)
         .center_y()
         .child(
-            row()
-                .size(32.0, 32.0)
-                .center()
-                .radius(8.0)
-                .fill(palette.foreground.alpha(0.06))
-                .child(glyph(
-                    if environment.local { &LAPTOP } else { &GLOBE },
-                    16.0,
-                    palette.muted,
-                )),
-        )
-        .child(
-            col()
-                .grow(1.0)
+            text(environment.name.clone())
+                .font(type_::BODY_MEDIUM)
+                .color(palette.foreground)
+                .truncate()
                 .min_w(0.0)
-                .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .child(
-                            text(environment.name.clone())
-                                .font(type_::BODY_MEDIUM)
-                                .color(palette.foreground)
-                                .truncate()
-                                .shrink(),
-                        )
-                        .child(pill(
-                            None,
-                            if environment.local { "Local" } else { "Linked" },
-                            if environment.local {
-                                palette.muted
-                            } else {
-                                palette.info
-                            },
-                        )),
-                )
+                .shrink(),
+        )
+        .child(badge(
+            None,
+            if environment.local { "Local" } else { "Linked" },
+            Badge::Outline,
+            palette,
+        ));
+    if environment.current {
+        title = title.child(badge(
+            Some(format!("env/{}/current", environment.id)),
+            "Current",
+            Badge::Tint(palette.foreground),
+            palette,
+        ));
+    }
+    col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(title.child(connection_badge(environment, palette)))
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .center_y()
                 .child(
                     text(environment.host.clone())
                         .font(type_::MONO_SMALL)
-                        .color(palette.secondary)
-                        .truncate(),
-                )
-                .children(environment.saved.then(|| {
-                    text("Saved session · auto-connects on launch")
-                        .key(format!("env/{}/saved", environment.id))
-                        .font(type_::SMALL)
                         .color(palette.muted)
                         .truncate()
-                })),
+                        .min_w(0.0)
+                        .shrink(),
+                )
+                .child(text("·").font(type_::SMALL).color(palette.secondary))
+                .child(
+                    text(facts(environment))
+                        .font(type_::SMALL)
+                        .color(palette.secondary)
+                        .truncate()
+                        .min_w(0.0)
+                        .shrink(),
+                ),
         )
-        .child(connection_pill(environment, palette));
-    if environment.current {
-        title = title.child(
-            glyph(&icons::CHECK, 15.0, palette.primary)
-                .key(format!("env/{}/current", environment.id)),
-        );
-    }
-    title
+        .children(environment.saved.then(|| {
+            text("Saved session · auto-connects on launch")
+                .key(format!("env/{}/saved", environment.id))
+                .font(type_::SMALL)
+                .color(palette.muted)
+                .truncate()
+        }))
 }
 
-fn environment_footer<S: 'static>(
+fn environment_actions<S: 'static>(
     environment: &Environment,
     bind: Bind<S, Onboarding, EnvironmentAction>,
     palette: &Palette,
-) -> El {
+) -> Option<El> {
     let key = format!("env/{}", environment.id);
-    let latency = match (environment.connection, environment.latency_ms) {
-        (Connection::Live, Some(ms)) => format!("{ms} ms"),
-        _ => "—".to_owned(),
-    };
-    let facts = row()
-        .gap(14.0)
-        .center_y()
-        .child(fact(latency, "latency", palette))
-        .child(fact(
-            environment.projects.to_string(),
-            if environment.projects == 1 {
-                "project"
-            } else {
-                "projects"
-            },
-            palette,
-        ))
-        .child(fact(
-            environment.active_threads.to_string(),
-            "running",
-            palette,
-        ));
-    let mut actions = row().grow(1.0).gap(8.0).center_y().justify_end();
+    let mut actions = Vec::new();
     if !environment.local {
-        actions = actions.child(pill(
+        actions.push(badge(
             Some(format!("{key}/access")),
             environment.access.label(),
-            if environment.access == Access::Full {
-                palette.warning
-            } else {
-                palette.muted
-            },
+            Badge::Tint(palette.muted),
+            palette,
         ));
-        actions = actions.child(if environment.saved {
+        actions.push(if environment.saved {
             action_button(
                 &format!("{key}/forget"),
                 if environment.current {
@@ -488,7 +470,7 @@ fn environment_footer<S: 'static>(
                 } else {
                     "Forget"
                 },
-                ButtonLook::Ghost,
+                ButtonLook::Outline,
                 true,
                 bind.send(EnvironmentAction::ForgetSaved),
                 palette,
@@ -504,57 +486,61 @@ fn environment_footer<S: 'static>(
             )
         });
     }
-    let actions = if environment.connection == Connection::Offline {
-        actions.child(action_button(
+    if environment.connection == Connection::Offline {
+        actions.push(action_button(
             &format!("{key}/reconnect"),
             "Reconnect",
             ButtonLook::Outline,
             true,
             bind.send(EnvironmentAction::Reconnect(environment.id.clone())),
             palette,
-        ))
-    } else {
-        actions.child(action_button(
+        ));
+    } else if !environment.current {
+        actions.push(action_button(
             &format!("{key}/switch"),
-            match (environment.current, environment.connection) {
-                (true, _) => "Current",
-                (false, Connection::Idle) => "Connect",
-                (false, _) => "Switch",
-            },
-            if environment.current {
-                ButtonLook::Outline
+            if environment.connection == Connection::Idle {
+                "Connect"
             } else {
-                ButtonLook::Primary
+                "Switch"
             },
-            !environment.current,
+            ButtonLook::Outline,
+            true,
             bind.send(EnvironmentAction::Switch(environment.id.clone())),
             palette,
-        ))
-    };
-    // Wraps the actions under the facts when the card is too narrow for both on one line.
-    row()
-        .w_full()
-        .flex_wrap()
-        .gaps(10.0, 14.0)
-        .center_y()
-        .child(facts)
-        .child(actions)
+        ));
+    }
+    (!actions.is_empty()).then(|| row().gap(6.0).center_y().children(actions))
 }
 
-fn environment_card<S: 'static>(
+/// The web's `EnvironmentRow`: machine glyph, name over host, controls at the right (under the
+/// name once the row is too narrow for both).
+fn environment_row<S: 'static>(
     environment: &Environment,
     bind: Bind<S, Onboarding, EnvironmentAction>,
     palette: &Palette,
 ) -> El {
-    let mut item = card(format!("env/{}", environment.id), palette)
-        .padding(14.0)
+    row()
+        .key(format!("env/{}", environment.id))
+        .w_full()
+        .px(16.0)
+        .py(12.0)
         .gap(12.0)
-        .child(environment_title(environment, palette))
-        .child(environment_footer(environment, bind, palette));
-    if environment.current {
-        item = item.border(1.0, palette.primary.alpha(0.55));
-    }
-    item
+        .center_y()
+        .child(glyph(
+            if environment.local { &LAPTOP } else { &GLOBE },
+            16.0,
+            palette.muted,
+        ))
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .flex_wrap()
+                .gaps(10.0, 16.0)
+                .center_y()
+                .child(environment_identity(environment, palette).min_w(240.0))
+                .children(environment_actions(environment, bind, palette)),
+        )
 }
 
 fn labelled(label: &str, key: &str, field: El, palette: &Palette) -> El {
@@ -563,8 +549,8 @@ fn labelled(label: &str, key: &str, field: El, palette: &Palette) -> El {
         .gap(6.0)
         .child(
             text(label.to_owned())
-                .font(type_::LABEL)
-                .color(palette.muted),
+                .font(type_::SMALL_MEDIUM)
+                .color(palette.foreground),
         )
         .child(row().key(key.to_owned()).w_full().child(field))
 }
@@ -620,7 +606,7 @@ fn connect_button<S: 'static>(
     } else {
         "Connect"
     };
-    let control = button("pair/connect", label, ButtonLook::Primary, palette);
+    let control = button("pair/connect", label, ButtonLook::Primary, palette).w_full();
     match model.target() {
         Ok(target) if !connecting => {
             control.on_press(bind.send(EnvironmentAction::Connect(target)))
@@ -629,6 +615,7 @@ fn connect_button<S: 'static>(
     }
 }
 
+/// The web's Add Environment form: a remote link's server URL and pairing token.
 fn pairing_panel<S: 'static>(
     model: &Onboarding,
     bind: Bind<S, Onboarding, EnvironmentAction>,
@@ -636,43 +623,60 @@ fn pairing_panel<S: 'static>(
 ) -> El {
     let validation = model.validation();
     let pairing = &model.pairing;
-    let mut title = row().w_full().gap(8.0).center_y().child(
-        text("Pair a server")
-            .font(type_::TITLE)
-            .color(palette.foreground)
-            .grow(1.0),
-    );
-    if let Some(access) = pairing.access {
-        title = title.child(pill(
-            Some("pair/access".to_owned()),
-            access.label(),
-            if access == Access::Full {
-                palette.warning
-            } else {
-                palette.muted
-            },
-        ));
-    }
-    let mut form = card("pair".to_owned(), palette)
+    let title = row()
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(icon_tile(&LINK, palette))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text("Pair a server")
+                        .font(type_::BODY_MEDIUM)
+                        .color(palette.foreground),
+                )
+                .child(
+                    text("Enter its URL and a one-time pairing token.")
+                        .font(type_::SMALL)
+                        .color(palette.muted)
+                        .wrap(),
+                ),
+        )
+        .children(pairing.access.map(|access| {
+            badge(
+                Some("pair/access".to_owned()),
+                access.label(),
+                Badge::Tint(palette.muted),
+                palette,
+            )
+        }));
+    let mut form = group("pair".to_owned(), Vec::new(), palette)
         .role("form")
         .label("Pair a server")
         .padding(16.0)
-        .gap(12.0)
+        .gap(14.0)
         .child(title)
+        .children(pairing_fields(model, validation, bind, palette))
         .child(
-            text("On the other machine, run t3 pair and paste the link or token it prints.")
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .wrap(),
-        )
-        .children(pairing_fields(model, validation, bind, palette));
+            text(
+                "On the other machine, run t3 pair and paste the link or token it prints; a \
+full link fills both fields.",
+            )
+            .font(type_::SMALL)
+            .color(palette.secondary)
+            .wrap(),
+        );
     if let Some(error) = validation {
         form = form.child(
             text(error.message())
                 .key("pair/validation")
                 .role("alert")
                 .font(type_::SMALL)
-                .color(palette.error),
+                .color(palette.error)
+                .wrap(),
         );
     }
     if let PairingStatus::Failed(reason) = &pairing.status {
@@ -684,12 +688,7 @@ fn pairing_panel<S: 'static>(
             palette,
         ));
     }
-    form.child(
-        row()
-            .w_full()
-            .justify_end()
-            .child(connect_button(model, bind, palette)),
-    )
+    form.child(connect_button(model, bind, palette))
 }
 
 /// The T3 Code server running on this computer, and how to share it: pair once, and the app
@@ -708,43 +707,37 @@ fn live_card<S: 'static>(
         Some(version) => format!("{origin} · v{version}"),
         None => origin,
     };
-    card("env/live".to_owned(), palette)
+    group("env/live".to_owned(), Vec::new(), palette)
         .role("region")
         .label("T3 Code is running on this computer")
         .padding(16.0)
         .gap(12.0)
-        .border(1.0, palette.info.alpha(0.4))
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
-                .child(
-                    row()
-                        .size(32.0, 32.0)
-                        .center()
-                        .radius(8.0)
-                        .fill(palette.info.alpha(0.12))
-                        .child(glyph(&LAPTOP, 16.0, palette.info)),
-                )
+                .child(icon_tile(&LAPTOP, palette))
                 .child(
                     col()
                         .grow(1.0)
                         .min_w(0.0)
+                        .gap(2.0)
                         .child(
                             text(format!("{} is running on this computer", live.label))
                                 .font(type_::BODY_MEDIUM)
                                 .color(palette.foreground)
-                                .truncate(),
+                                .wrap(),
                         )
                         .child(
                             text(address)
                                 .key("env/live/origin")
                                 .font(type_::MONO_SMALL)
-                                .color(palette.secondary)
+                                .color(palette.muted)
                                 .truncate(),
                         ),
-                ),
+                )
+                .child(dot_badge(None, "Live", palette.success, palette)),
         )
         .child(
             text(
@@ -758,7 +751,7 @@ T3 Code (or run t3 pair), paste it once, and this app reconnects on every launch
         .child(row().w_full().justify_end().child(action_button(
             "env/live/use",
             "Connect to this server",
-            ButtonLook::Primary,
+            ButtonLook::Outline,
             true,
             bind.send(EnvironmentAction::UseLiveServer(live.origin.clone())),
             palette,
@@ -788,6 +781,16 @@ fn recovery<S: 'static>(
     } else {
         (Tone::Warning, format!("Reconnecting to {}…", lost.name))
     };
+    let outline = |key: &str, label: &str, action: EnvironmentAction| {
+        action_button(
+            key,
+            label,
+            ButtonLook::Outline,
+            true,
+            bind.send(action),
+            palette,
+        )
+    };
     Some(
         col()
             .key("env/recovery")
@@ -807,29 +810,20 @@ another server, or work on this computer's own server meanwhile.",
                     .flex_wrap()
                     .gap(8.0)
                     .justify_end()
-                    .child(action_button(
+                    .child(outline(
                         "env/recovery/retry",
                         "Retry",
-                        ButtonLook::Primary,
-                        true,
-                        bind.send(EnvironmentAction::Reconnect(lost.id.clone())),
-                        palette,
+                        EnvironmentAction::Reconnect(lost.id.clone()),
                     ))
-                    .child(action_button(
+                    .child(outline(
                         "env/recovery/pair",
                         "Pair another server",
-                        ButtonLook::Outline,
-                        true,
-                        bind.send(EnvironmentAction::FocusPairing),
-                        palette,
+                        EnvironmentAction::FocusPairing,
                     ))
-                    .child(action_button(
+                    .child(outline(
                         "env/recovery/local",
                         "Switch to local server",
-                        ButtonLook::Outline,
-                        true,
-                        bind.send(EnvironmentAction::Switch(local.id.clone())),
-                        palette,
+                        EnvironmentAction::Switch(local.id.clone()),
                     )),
             ),
     )
@@ -840,19 +834,51 @@ fn welcome<S: 'static>(
     bind: Bind<S, Onboarding, EnvironmentAction>,
     palette: &Palette,
 ) -> El {
+    let start_local = row()
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(12.0)
+        .center_y()
+        .child(icon_tile(&LAPTOP, palette))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text("Use this machine")
+                        .font(type_::BODY_MEDIUM)
+                        .color(palette.foreground),
+                )
+                .child(
+                    text("Start a local server for projects on this computer.")
+                        .font(type_::SMALL)
+                        .color(palette.muted)
+                        .wrap(),
+                ),
+        )
+        .child(action_button(
+            "env/start-local/button",
+            "Start",
+            ButtonLook::Outline,
+            true,
+            bind.send(EnvironmentAction::StartLocal),
+            palette,
+        ));
     col()
         .key("env/welcome")
         .w_full()
-        .max_w(460.0)
+        .max_w(480.0)
         .gap(16.0)
         .child(
             col()
                 .w_full()
                 .gap(6.0)
                 .items_center()
+                .pb(8.0)
                 .child(
                     row()
-                        .gap(0.0)
                         .child(text("T3").font(type_::BRAND).color(palette.foreground))
                         .child(text(" Code").font(type_::BRAND_LIGHT).color(palette.muted)),
                 )
@@ -869,42 +895,11 @@ fn welcome<S: 'static>(
                         .align(rune::Align::Center),
                 ),
         )
-        .child(
-            card("env/start-local".to_owned(), palette)
-                .padding(16.0)
-                .gap(12.0)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(12.0)
-                        .center_y()
-                        .child(glyph(&LAPTOP, 18.0, palette.muted))
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .child(
-                                    text("Use this machine")
-                                        .font(type_::BODY_MEDIUM)
-                                        .color(palette.foreground),
-                                )
-                                .child(
-                                    text("Start a local server for projects on this computer.")
-                                        .font(type_::SMALL)
-                                        .color(palette.muted)
-                                        .wrap(),
-                                ),
-                        )
-                        .child(action_button(
-                            "env/start-local/button",
-                            "Start",
-                            ButtonLook::Outline,
-                            true,
-                            bind.send(EnvironmentAction::StartLocal),
-                            palette,
-                        )),
-                ),
-        )
+        .child(group(
+            "env/start-local".to_owned(),
+            vec![start_local],
+            palette,
+        ))
         .children(model.live.as_ref().map(|live| live_card(live, bind, palette)))
         .child(pairing_panel(model, bind, palette))
 }
@@ -942,22 +937,29 @@ pub fn render<S: 'static>(
         .iter()
         .filter(|environment| environment.connection == Connection::Live)
         .count();
-    // The 1000:1 grow keeps the pairing column at its 380-point minimum beside the cards, and
-    // lets it fill the line once the wrap stacks it under them (below about 860 points).
-    let mut cards = col()
+    // The 1000:1 grow keeps the pairing column at its 380-point minimum beside the list, and
+    // lets it fill the line once the wrap stacks it under the list (below about 860 points).
+    let list = col()
         .key("env/list")
         .grow(1000.0)
         .min_w(420.0)
-        .gap(12.0)
-        .child(parts::section(
+        .gap(10.0)
+        .child(heading(
             "Environments",
-            Some(model.environments.len()),
+            Some("Servers this app can open. Switch to one to work on its projects."),
+            None,
             palette,
         ))
-        .children(recovery(model, bind, palette));
-    for environment in &model.environments {
-        cards = cards.child(environment_card(environment, bind, palette));
-    }
+        .children(recovery(model, bind, palette))
+        .child(group(
+            "env/rows".to_owned(),
+            model
+                .environments
+                .iter()
+                .map(|environment| environment_row(environment, bind, palette))
+                .collect(),
+            palette,
+        ));
     panel
         .child(parts::header(
             "env/header",
@@ -978,17 +980,22 @@ pub fn render<S: 'static>(
                     row()
                         .w_full()
                         .padding(20.0)
-                        .gap(20.0)
+                        .gap(24.0)
                         .flex_wrap()
                         .items_start()
-                        .child(cards)
+                        .child(list)
                         .child(
                             col()
                                 .key("env/pairing")
                                 .grow(1.0)
                                 .min_w(380.0)
-                                .gap(12.0)
-                                .child(parts::section("Add an environment", None, palette))
+                                .gap(10.0)
+                                .child(heading(
+                                    "Add environment",
+                                    Some("Pair another environment to this client."),
+                                    None,
+                                    palette,
+                                ))
                                 .children(
                                     model
                                         .live

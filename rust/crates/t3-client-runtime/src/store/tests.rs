@@ -396,3 +396,157 @@ fn a_fresh_snapshot_drops_projections_of_threads_it_no_longer_has() {
     assert_eq!(store.thread_sequence("t2"), Some(30));
     assert_eq!(store.thread_sequence("t1"), None);
 }
+
+fn identity(key: &str) -> serde_json::Value {
+    json!({ "canonicalKey": key, "locator": { "source": "git-remote", "remoteName": "origin", "remoteUrl": key } })
+}
+
+fn project_with_identity(id: &str, root: &str, identity: &serde_json::Value) -> serde_json::Value {
+    let mut project = project_json(id, id, root);
+    project["repositoryIdentity"] = identity.clone();
+    project
+}
+
+fn identity_key(store: &ClientStore, project_id: &str) -> Option<String> {
+    store
+        .project(project_id)
+        .and_then(|project| repository_identity(project))
+        .and_then(|identity| identity.get("canonicalKey"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+}
+
+fn enrichment(projects: &[serde_json::Value], roots: &[&str]) -> ShellStreamItem {
+    ShellStreamItem::decode(&json!({
+        "kind": "snapshot",
+        "snapshot": {
+            "schemaVersion": 1,
+            "snapshotSequence": 10,
+            "threads": [],
+            "archivedThreads": [],
+            "projects": projects,
+        },
+        "resolvedRepositoryIdentityRoots": roots,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn an_enrichment_refresh_only_touches_repository_identities() {
+    let mut store = ClientStore::new();
+    let full = snapshot(
+        10,
+        &[
+            project_with_identity("pa", "/a", &identity("github.com/acme/a")),
+            project_with_identity("pb", "/b", &serde_json::Value::Null),
+            project_with_identity("pc", "/c", &identity("github.com/acme/c")),
+        ],
+        &[thread_json("t1", "pa", "First", &json!({}))],
+    );
+    let mut full = serde_json::to_value(full).unwrap();
+    full["archivedThreads"] = json!([thread_json(
+        "t9",
+        "pa",
+        "Old",
+        &json!({ "archivedAt": "2026-12-07T11:00:00.000Z" })
+    )]);
+    let full: t3_contracts::orchestration_v2::OrchestrationV2ShellSnapshot =
+        serde_json::from_value(full).unwrap();
+    store.apply_shell_item(ShellStreamItem::Snapshot(Box::new(full)));
+    store.set_projection(projection("t1"));
+    let snapshots = store.snapshot_count();
+
+    // `/a` is listed and now has no identity; `/b` is unlisted but fills a missing one; `/c` is
+    // unlisted, so its resolved identity is not replaced.
+    let refresh = enrichment(
+        &[
+            project_with_identity("pa", "/a", &serde_json::Value::Null),
+            project_with_identity("pb", "/b", &identity("github.com/acme/b")),
+            project_with_identity("pc", "/c", &identity("github.com/acme/other")),
+        ],
+        &["/a"],
+    );
+    assert!(matches!(refresh, ShellStreamItem::EnrichmentRefresh { .. }));
+    assert_eq!(store.apply_shell_item(refresh), ShellApply::Applied);
+
+    assert_eq!(identity_key(&store, "pa"), None);
+    assert_eq!(
+        identity_key(&store, "pb").as_deref(),
+        Some("github.com/acme/b")
+    );
+    assert_eq!(
+        identity_key(&store, "pc").as_deref(),
+        Some("github.com/acme/c")
+    );
+    assert_eq!(store.sequence(), 10);
+    assert_eq!(store.snapshot_count(), snapshots);
+    assert_eq!(store.threads().len(), 1);
+    assert_eq!(store.thread_sequence("t1"), Some(10));
+    assert!(store.projection("t1").is_some());
+    assert_eq!(store.archived_count(), 1);
+    assert_eq!(store.archived_threads().map(<[_]>::len), Some(1));
+
+    let again = enrichment(
+        &[project_with_identity(
+            "pc",
+            "/c",
+            &identity("github.com/acme/c"),
+        )],
+        &["/c"],
+    );
+    assert_eq!(store.apply_shell_item(again), ShellApply::Ignored);
+}
+
+#[test]
+fn an_empty_root_list_is_still_an_enrichment_refresh() {
+    let mut store = seeded();
+    let refresh = enrichment(&[project_json("p1", "postplan", "/w/postplan")], &[]);
+    assert!(matches!(refresh, ShellStreamItem::EnrichmentRefresh { .. }));
+    assert_eq!(refresh.sequence(), None);
+    assert_eq!(store.apply_shell_item(refresh), ShellApply::Ignored);
+    assert_eq!(store.threads().len(), 2);
+}
+
+#[test]
+fn identity_less_snapshots_and_project_updates_keep_the_resolved_identity() {
+    let mut store = ClientStore::new();
+    store.apply_shell_item(ShellStreamItem::Snapshot(Box::new(snapshot(
+        10,
+        &[
+            project_with_identity("pa", "/a", &identity("github.com/acme/a")),
+            project_with_identity("pb", "/b", &identity("github.com/acme/b")),
+        ],
+        &[],
+    ))));
+    store.apply_shell_item(ShellStreamItem::Snapshot(Box::new(snapshot(
+        11,
+        &[
+            project_with_identity("pa", "/a", &serde_json::Value::Null),
+            project_with_identity("pb", "/moved", &serde_json::Value::Null),
+        ],
+        &[],
+    ))));
+    assert_eq!(
+        identity_key(&store, "pa").as_deref(),
+        Some("github.com/acme/a")
+    );
+    assert_eq!(
+        identity_key(&store, "pb"),
+        None,
+        "a new root does not inherit it"
+    );
+
+    let renamed = ShellStreamItem::ProjectUpdated {
+        sequence: 12,
+        project: Box::new(project("pa", "renamed", "/a")),
+    };
+    assert_eq!(store.apply_shell_item(renamed), ShellApply::Applied);
+    assert_eq!(
+        identity_key(&store, "pa").as_deref(),
+        Some("github.com/acme/a")
+    );
+    assert_eq!(
+        store.project("pa").map(|project| project.title.to_string()),
+        Some("renamed".to_owned())
+    );
+}

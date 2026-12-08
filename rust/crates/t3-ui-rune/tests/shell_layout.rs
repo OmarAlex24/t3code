@@ -1,7 +1,7 @@
 //! The workspace shell on Rune's headless runtime (no GPU): geometry from the web client's CSS
 //! and the intents each control sends to the runtime thread.
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit};
+use rune::{Chrome, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use serde_json::{Value, json};
 use t3_client_runtime::StoreHandle;
 use t3_client_runtime::commands::{ApprovalDecision, ModelSelection, RuntimeMode, RuntimeResponse};
@@ -155,6 +155,70 @@ fn the_shell_lays_out_like_the_web_client() {
     assert!(
         composer[1] + composer[3] <= 900.0 - 19.0,
         "the composer floats 20pt above the bottom: {composer:?}"
+    );
+}
+
+/// What Rune's `--chrome` check flags: text, icons and controls within 4 pt of the macOS
+/// traffic lights where a full-size-content window draws them.
+fn under_traffic_lights(runtime: &Runtime<App>) -> Vec<String> {
+    let lights = Chrome::DEFAULT
+        .traffic_light_rects()
+        .expect("a full-size-content window has traffic lights");
+    let [close, _, zoom] = lights;
+    let zone = [
+        close[0] - 4.0,
+        close[1] - 4.0,
+        zoom[0] + zoom[2] + 4.0,
+        zoom[1] + zoom[3] + 4.0,
+    ];
+    runtime
+        .elements()
+        .into_iter()
+        .filter(|element| {
+            let drawn =
+                element.text.is_some() || matches!(element.role, "icon" | "button" | "textbox");
+            let [x, y, w, h] = element.visible;
+            drawn
+                && element.opacity > 0.01
+                && w > 0.0
+                && h > 0.0
+                && x < zone[2]
+                && x + w > zone[0]
+                && y < zone[3]
+                && y + h > zone[1]
+        })
+        .map(|element| element.path)
+        .collect()
+}
+
+#[test]
+fn the_top_bars_clear_the_macos_traffic_lights() {
+    let (mut runtime, _) = shell((1280.0, 820.0));
+    runtime.set_titlebar_inset(Chrome::DEFAULT.titlebar_inset());
+    settle(&mut runtime);
+    assert_eq!(under_traffic_lights(&runtime), Vec::<String>::new());
+
+    runtime.click("thread/t1");
+    runtime.click("sidebar/toggle");
+    settle(&mut runtime);
+    assert!(runtime.presented("header/sidebar").is_some());
+    assert_eq!(under_traffic_lights(&runtime), Vec::<String>::new());
+
+    let shift_ctrl = Mods {
+        shift: true,
+        ..ctrl()
+    };
+    press(&mut runtime, Key::Command('g'), shift_ctrl);
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, Some(Panel::Git));
+    assert_eq!(under_traffic_lights(&runtime), Vec::<String>::new());
+
+    runtime.set_titlebar_inset(0.0);
+    settle(&mut runtime);
+    assert_eq!(
+        rect(&runtime, "header/sidebar")[0],
+        12.0,
+        "full screen has no lights to clear: back to `--workspace-controls-left`"
     );
 }
 

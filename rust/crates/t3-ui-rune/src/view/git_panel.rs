@@ -4,10 +4,10 @@
 use rune::{El, ScrollSpec, TextEdit, col, row, text};
 
 use crate::icons;
-use crate::theme::{Palette, type_};
+use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{
-    self, Bind, GIT_COMMIT, GIT_PULL_REQUEST, Tone, action_button, banner, card, empty_state,
-    glyph_button, line_counts, pill, section, status_pill,
+    self, Badge, Bind, GIT_COMMIT, GIT_PULL_REQUEST, Tone, action_button, badge, banner, dot_badge,
+    empty_state, fade, glyph_button, group, heading, line_counts, section,
 };
 use crate::view::{ButtonLook, glyph};
 
@@ -35,7 +35,7 @@ impl FileStatus {
             Self::Added => "A",
             Self::Deleted => "D",
             Self::Renamed => "R",
-            Self::Untracked => "?",
+            Self::Untracked => "U",
         }
     }
 
@@ -238,6 +238,9 @@ impl GitPanel {
     }
 }
 
+/// A status letter: the monospace scale at semibold.
+const STATUS_LETTER: rune::tok::TextStyle = rune::tok::TextStyle::new(12.0, 600.0).lh(18.0).mono();
+
 fn status_ink(status: FileStatus, palette: &Palette) -> rune::Color {
     match status {
         FileStatus::Modified | FileStatus::Renamed => palette.warning,
@@ -269,23 +272,16 @@ fn file_row<S: 'static>(
         .key(format!("git/{side}/{}", file.path))
         .label(format!("{} {}", file.status.label(), file.path))
         .w_full()
-        .h(32.0)
-        .px(8.0)
-        .gap(8.0)
+        .h(36.0)
+        .px(12.0)
+        .gap(10.0)
         .center_y()
-        .radius(7.0)
         .hover(palette.row_hover)
         .child(
             row()
-                .size(18.0, 18.0)
+                .w(12.0)
                 .center()
-                .radius(4.0)
-                .fill(ink.alpha(0.14))
-                .child(
-                    text(file.status.letter())
-                        .font(type_::MONO_SMALL)
-                        .color(ink),
-                ),
+                .child(text(file.status.letter()).font(STATUS_LETTER).color(ink)),
         )
         .child(
             row()
@@ -318,7 +314,7 @@ fn file_row<S: 'static>(
                 .px(8.0)
                 .center()
                 .radius(6.0)
-                .border(1.0, palette.border)
+                .border(1.0, palette.input)
                 .hover(palette.accent)
                 .on_press(bind.send(action))
                 .child(
@@ -340,17 +336,15 @@ fn changes<S: 'static>(
     bind: Bind<S, GitPanel, GitAction>,
     palette: &Palette,
 ) -> El {
-    let mut list = col().key(key.to_owned()).w_full().gap(2.0).child(
-        row()
-            .w_full()
-            .min_h(28.0)
-            .gap(8.0)
-            .center_y()
-            .child(section(title, Some(files.len()), palette).grow(1.0))
-            .children(trailing),
+    let count = badge(
+        None,
+        &files.len().to_string(),
+        Badge::Tint(palette.muted),
+        palette,
     );
+    let mut rows = Vec::new();
     if files.is_empty() {
-        list = list.child(
+        rows.push(
             text(if staged {
                 "Nothing staged. Stage changes below to commit them."
             } else if read_only {
@@ -360,14 +354,24 @@ fn changes<S: 'static>(
             })
             .font(type_::SMALL)
             .color(palette.muted)
-            .px(8.0)
-            .py(6.0),
+            .px(12.0)
+            .py(10.0),
         );
     }
     for file in files {
-        list = list.child(file_row(file, staged, read_only, bind, palette));
+        rows.push(file_row(file, staged, read_only, bind, palette));
     }
-    list
+    col()
+        .key(key.to_owned())
+        .w_full()
+        .gap(8.0)
+        .child(heading(
+            title,
+            None,
+            Some(row().gap(8.0).center_y().child(count).children(trailing)),
+            palette,
+        ))
+        .child(group(format!("{key}/files"), rows, palette))
 }
 
 fn composer<S: 'static>(
@@ -385,7 +389,7 @@ fn composer<S: 'static>(
         )
         .leading_icon(&GIT_COMMIT)
         .build(&palette.kit());
-    card("git/composer".to_owned(), palette)
+    group("git/composer".to_owned(), Vec::new(), palette)
         .padding(12.0)
         .gap(10.0)
         .child(row().key("git/subject").w_full().child(input))
@@ -443,7 +447,7 @@ fn pull_request<S: 'static>(
         Mergeable::Conflicts => ("Conflicts", palette.error),
         Mergeable::Blocked => ("Blocked", palette.warning),
     };
-    card("git/pr".to_owned(), palette)
+    group("git/pr".to_owned(), Vec::new(), palette)
         .role("button")
         .label(format!("Pull request #{}", pr.number))
         .padding(12.0)
@@ -474,12 +478,18 @@ fn pull_request<S: 'static>(
             row()
                 .gap(6.0)
                 .center_y()
-                .child(status_pill(
+                .child(dot_badge(
                     Some("git/pr/checks".to_owned()),
                     &checks,
                     checks_ink,
+                    palette,
                 ))
-                .child(pill(Some("git/pr/mergeable".to_owned()), merge, merge_ink)),
+                .child(badge(
+                    Some("git/pr/mergeable".to_owned()),
+                    merge,
+                    Badge::Tint(merge_ink),
+                    palette,
+                )),
         )
 }
 
@@ -581,21 +591,27 @@ fn branches<S: 'static>(
 }
 
 fn summary(repo: &Repo, palette: &Palette) -> Vec<El> {
+    let outline = if palette.dark {
+        fade(palette.input, 0.32)
+    } else {
+        palette.background
+    };
     let branch = repo.branch.clone().unwrap_or_else(|| "detached".to_owned());
     let mut badges = vec![
         row()
             .key("git/branch")
             .label(branch.clone())
-            .h(24.0)
+            .h(28.0)
             .max_w(220.0)
             .min_w(0.0)
             .shrink()
-            .px(8.0)
+            .px(10.0)
             .gap(6.0)
             .center_y()
-            .radius(6.0)
-            .fill(palette.foreground.alpha(0.06))
-            .child(glyph(&icons::GIT_BRANCH, 13.0, palette.foreground))
+            .radius(metrics::RADIUS_MD)
+            .fill(outline)
+            .border(1.0, palette.input)
+            .child(glyph(&icons::GIT_BRANCH, 13.0, palette.muted))
             .child(
                 text(branch)
                     .font(type_::MONO_SMALL)
@@ -631,12 +647,18 @@ fn summary(repo: &Repo, palette: &Palette) -> Vec<El> {
         );
     }
     badges.push(if repo.is_clean() {
-        status_pill(Some("git/state".to_owned()), "Clean", palette.success)
+        dot_badge(
+            Some("git/state".to_owned()),
+            "Clean",
+            palette.success,
+            palette,
+        )
     } else {
-        status_pill(
+        dot_badge(
             Some("git/state".to_owned()),
             &format!("{} changed", repo.staged.len() + repo.unstaged.len()),
             palette.warning,
+            palette,
         )
     });
     badges
@@ -820,7 +842,7 @@ run in the terminal drawer (Ctrl J).",
     main = main.child(composer(model, bind, palette));
     main = main.child(changes(
         "git/staged",
-        "Staged",
+        "Staged changes",
         &repo.staged,
         true,
         false,

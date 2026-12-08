@@ -22,7 +22,7 @@ use t3_client_runtime::{AppViewModel, ClientStore, StoreHandle, UiState};
 use tokio::sync::mpsc;
 
 use crate::bridge::Target;
-use crate::theme::metrics;
+use crate::theme::{AppearancePrefs, EnvironmentTheme, Palette, metrics};
 use crate::view::git_panel::{Branch, FileStatus, GitAction, GitFile, GitPanel, RemoteOp, Repo};
 use crate::view::keybindings_panel::{Category, Keybinding, KeybindingAction, KeybindingsPanel};
 use crate::view::mcp_panel::{Health, McpAction, McpPanel, McpServer, Transport};
@@ -245,42 +245,8 @@ pub struct Link {
     pub waker: crate::bridge::WakerSlot,
 }
 
-/// The appearance the user chose.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum ThemeChoice {
-    /// Follow the system.
-    #[default]
-    System,
-    /// Always light.
-    Light,
-    /// Always dark.
-    Dark,
-}
-
-impl ThemeChoice {
-    /// Whether to draw dark when the system says `system_dark`.
-    #[must_use]
-    pub fn is_dark(self, system_dark: bool) -> bool {
-        match self {
-            Self::System => system_dark,
-            Self::Light => false,
-            Self::Dark => true,
-        }
-    }
-
-    /// The label a picker shows.
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::System => "System",
-            Self::Light => "Light",
-            Self::Dark => "Dark",
-        }
-    }
-
-    /// Every choice.
-    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
-}
+/// The appearance the user chose (light, dark or the system's).
+pub use crate::theme::AppearanceMode as ThemeChoice;
 
 /// The one overlay open at a time.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -325,6 +291,12 @@ pub struct App {
     pub sidebar_choice: Option<bool>,
     /// The appearance.
     pub theme: ThemeChoice,
+    /// The theme's id: a built-in (`ThemePreset::id`) or one the server publishes.
+    pub theme_id: String,
+    /// The themes the connected server publishes (`ServerConfig.environmentThemes`).
+    pub environment_themes: Vec<EnvironmentTheme>,
+    /// Where the look is remembered (`appearance.json`); `None` keeps it in memory only.
+    pub appearance_home: Option<std::path::PathBuf>,
     /// The open overlay.
     pub overlay: Overlay,
     /// The composer's draft.
@@ -335,6 +307,8 @@ pub struct App {
     pub palette_items: Vec<PaletteItem>,
     /// The highlighted palette row.
     pub palette_index: usize,
+    /// The settings dialog's page.
+    pub settings_tab: crate::view::settings::SettingsTab,
     /// The settings form, once the settings arrived.
     pub settings_draft: Option<SettingsDraft>,
     /// The worktrees directory field.
@@ -432,11 +406,15 @@ impl App {
             ui,
             sidebar_choice: None,
             theme: ThemeChoice::System,
+            theme_id: crate::theme::ThemePreset::T3Code.id().to_owned(),
+            environment_themes: Vec::new(),
+            appearance_home: None,
             overlay: Overlay::None,
             draft: TextEdit::default(),
             palette_query: TextEdit::default(),
             palette_items: Vec::new(),
             palette_index: 0,
+            settings_tab: crate::view::settings::SettingsTab::General,
             settings_draft: None,
             settings_directory: TextEdit::default(),
             settings_errors: Vec::new(),
@@ -468,6 +446,51 @@ impl App {
         }
     }
 
+    /// Remembers the look in `<home>/appearance.json`, starting from what it saved.
+    #[must_use]
+    pub fn with_appearance_home(mut self, home: std::path::PathBuf) -> Self {
+        let saved = AppearancePrefs::load(&home);
+        self.theme = saved.mode;
+        self.theme_id = saved.theme;
+        self.appearance_home = Some(home);
+        self
+    }
+
+    /// The palette this window draws when the system says `system_dark`.
+    #[must_use]
+    pub fn palette(&self, system_dark: bool) -> Palette {
+        crate::theme::resolve(
+            &self.theme_id,
+            self.theme.is_dark(system_dark),
+            &self.environment_themes,
+        )
+    }
+
+    /// Draws light, dark or the system's, and remembers it.
+    pub fn set_appearance_mode(&mut self, mode: ThemeChoice) {
+        self.theme = mode;
+        self.save_appearance();
+    }
+
+    /// Draws theme `id`, and remembers it.
+    pub fn set_theme(&mut self, id: &str) {
+        id.clone_into(&mut self.theme_id);
+        self.save_appearance();
+    }
+
+    fn save_appearance(&self) {
+        let Some(home) = &self.appearance_home else {
+            return;
+        };
+        let prefs = AppearancePrefs {
+            mode: self.theme,
+            theme: self.theme_id.clone(),
+        };
+        if let Err(error) = prefs.save(home) {
+            tracing::warn!(%error, "could not remember the appearance");
+        }
+    }
+
     /// Re-derives the view model from the store and the UI state.
     pub fn refresh(&mut self) {
         self.settle_creates();
@@ -479,16 +502,23 @@ impl App {
         let ui = self.ui.clone();
         let now = self.now_ms;
         let cache = &mut self.cache;
-        let (vm, revision, view_revision) = self.store.read(|state| {
+        let (vm, revision, view_revision, themes) = self.store.read(|state| {
             (
                 AppViewModel::derive_cached(state, &ui, now, cache),
                 state.revision(),
                 state.view_revision(),
+                state
+                    .config()
+                    .and_then(|config| config.environment_themes.as_ref())
+                    .and_then(Option::as_deref)
+                    .map(EnvironmentTheme::parse_all)
+                    .unwrap_or_default(),
             )
         });
         self.vm = vm;
         self.seen_revision = revision;
         self.seen_view_revision = view_revision;
+        self.environment_themes = themes;
         let failed = self.store.update(ClientStore::take_failed_responses);
         for request_id in failed {
             self.responding.remove(&request_id);
@@ -934,11 +964,11 @@ impl App {
 
     /// System → Light → Dark → System.
     pub fn cycle_theme(&mut self) {
-        self.theme = match self.theme {
+        self.set_appearance_mode(match self.theme {
             ThemeChoice::System => ThemeChoice::Light,
             ThemeChoice::Light => ThemeChoice::Dark,
             ThemeChoice::Dark => ThemeChoice::System,
-        };
+        });
     }
 
     /// Retries the connection now.
