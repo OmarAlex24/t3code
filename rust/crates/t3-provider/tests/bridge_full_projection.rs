@@ -603,7 +603,7 @@ async fn approvals_flow_end_to_end() {
     // The effect executor delivers the decision to the broker.
     let sink = Arc::new(SqliteRuntimeEventSink::new(pool.clone(), fixed_clock()));
     let executor = ProviderEffectExecutor::new(pool.clone(), sink, fixed_clock());
-    let receiver = executor.approvals().register("req-1");
+    let receiver = executor.approvals().register(THREAD_ID, "req-1");
     let effect = outbox_from(
         effects[0]["id"].as_str().unwrap(),
         effects[0]["commandId"].as_str().unwrap(),
@@ -821,4 +821,344 @@ async fn a_second_run_resumes_the_provider_thread() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     panic!("the second run never completed");
+}
+
+/// An approval effect may only answer the running turn of its own provider session: a stale
+/// effect naming another session is refused, and the pending request stays pending.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_approval_effect_for_another_provider_session_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = open_pool(&dir.path().join("statev2.sqlite")).await;
+    commit(
+        &pool,
+        &thread_command("cmd:create"),
+        "2026-01-01T00:00:00.000Z",
+        0,
+    )
+    .await;
+    let effects = commit(
+        &pool,
+        &dispatch_command(
+            "run a command",
+            "cmd:message:1",
+            &format!("message:{THREAD_ID}:1"),
+        ),
+        FIXED_NOW,
+        1,
+    )
+    .await;
+    let start = effects
+        .iter()
+        .find(|effect| effect["request"]["type"] == json!("provider-turn.start"))
+        .expect("the dispatch plans a provider-turn.start effect");
+    let sink = Arc::new(SqliteRuntimeEventSink::new(pool.clone(), fixed_clock()));
+    // A slow replay keeps the turn running while the approval effects arrive.
+    let executor = ProviderEffectExecutor::new(pool.clone(), sink, fixed_clock())
+        .with_replay_chunk_delay(std::time::Duration::from_millis(200));
+    let first = outbox_from(
+        start["id"].as_str().unwrap(),
+        start["commandId"].as_str().unwrap(),
+        start["request"].clone(),
+    );
+    executor.execute(&first, false).await.unwrap();
+
+    // Wait for the running turn to name its provider session.
+    let session_id = loop {
+        let map = projection(&pool).await;
+        if let Some(id) = map["providerSessions"]
+            .as_array()
+            .and_then(|sessions| sessions.first())
+            .and_then(|session| session["id"].as_str())
+        {
+            break id.to_owned();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    let mut receiver = executor.approvals().register(THREAD_ID, "req-1");
+
+    // The same request id on another provider session must not resolve this turn's approval.
+    let stale = outbox_from(
+        "effect:cmd:stRespond:runtime-request.respond:req-1",
+        "cmd:stRespond",
+        json!({
+            "type": "runtime-request.respond", "requestId": "req-1", "decision": "accept",
+            "providerSessionId": "some-other-session",
+        }),
+    );
+    let answer = executor.execute(&stale, false).await;
+    assert!(
+        matches!(&answer, Err(message) if message.contains("not pending")),
+        "the stale effect is refused: {answer:?}"
+    );
+    assert!(
+        receiver.try_recv().is_err(),
+        "the stale effect leaves the approval pending"
+    );
+
+    // The effect of the running session resolves it.
+    let live = outbox_from(
+        "effect:cmd:respond:runtime-request.respond:req-1",
+        "cmd:respond",
+        json!({
+            "type": "runtime-request.respond", "requestId": "req-1", "decision": "accept",
+            "providerSessionId": session_id,
+        }),
+    );
+    executor
+        .execute(&live, false)
+        .await
+        .expect("the live effect resolves");
+    assert!(
+        matches!(receiver.try_recv(), Ok(ApprovalDecision::Accept)),
+        "the broker receives Accept from the matching session"
+    );
+    executor.shutdown().await;
+}
+
+#[test]
+fn turn_failed_emits_the_provider_failure_turn_item() {
+    let request = ProviderTurnRequest {
+        thread_id: THREAD_ID.to_owned(),
+        run_id: "run-failure".to_owned(),
+        provider_instance_id: DEV_REPLAY_INSTANCE_ID.to_owned(),
+        driver: DEV_REPLAY_DRIVER.to_owned(),
+        cwd: None,
+        input_text: "boom: quota".to_owned(),
+        model: None,
+        resume: None,
+        projection: serde_json::from_str(r#"{
+            "thread": { "runtimeMode": "full-access", "interactionMode": "default" },
+            "runs": [{ "id": "run-failure", "ordinal": 1, "activeAttemptId": null, "rootNodeId": null, "providerThreadId": null }],
+            "attempts": [],
+            "nodes": [],
+            "providerThreads": [],
+            "turnItems": []
+        }"#)
+        .expect("the projection is valid"),
+    };
+    let counter = Arc::new(AtomicUsize::new(0));
+    let alloc_counter = Arc::clone(&counter);
+    let alloc: Box<dyn FnMut() -> String + Send> = Box::new(move || {
+        let n = alloc_counter.fetch_add(1, Ordering::SeqCst);
+        format!("event:failure:{n}")
+    });
+    let mut projector = TurnProjector::new(request, alloc, fixed_clock());
+    assert!(
+        !projector
+            .project(&ProviderRuntimeEvent::SessionReady {
+                native_thread_id: "session-1".to_owned(),
+            })
+            .is_empty(),
+        "the session starts"
+    );
+    assert!(
+        !projector
+            .project(&ProviderRuntimeEvent::TurnStarted {
+                native_turn_id: "turn-1".to_owned(),
+            })
+            .is_empty(),
+        "the turn starts"
+    );
+    let events = projector.project(&ProviderRuntimeEvent::TurnFailed {
+        message: "boom: quota".to_owned(),
+    });
+    assert!(
+        events.len() >= 2,
+        "a failed turn still ends the turn and emits the failure item: {events:?}"
+    );
+    let item = events
+        .iter()
+        .find(|event| event["payload"]["type"] == "error")
+        .unwrap_or_else(|| panic!("a provider-failure turn item is emitted: {events:?}"));
+    assert_eq!(item["payload"]["status"], "failed", "the item failed");
+    assert_eq!(
+        item["payload"]["title"], "Provider error",
+        "the item is titled"
+    );
+    assert_eq!(
+        item["payload"]["failure"],
+        json!({
+            "class": "unknown",
+            "message": "boom: quota",
+            "code": null,
+            "retryable": null,
+        }),
+        "the failure carries the real message"
+    );
+    assert!(
+        item["payload"]["completedAt"].is_string(),
+        "the item has a completedAt: {item:?}"
+    );
+    assert!(
+        item["payload"]["updatedAt"].is_string(),
+        "the item has an updatedAt: {item:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| event["payload"]["type"] == "run_interrupt_result"),
+        "a failed turn does not emit the interrupt result item: {events:?}"
+    );
+}
+
+#[test]
+fn token_usage_maps_the_pi_cache_read_key() {
+    let request = ProviderTurnRequest {
+        thread_id: THREAD_ID.to_owned(),
+        run_id: "run-usage".to_owned(),
+        provider_instance_id: DEV_REPLAY_INSTANCE_ID.to_owned(),
+        driver: DEV_REPLAY_DRIVER.to_owned(),
+        cwd: None,
+        input_text: "hi".to_owned(),
+        model: None,
+        resume: None,
+        projection: serde_json::from_str(r#"{
+            "thread": { "runtimeMode": "full-access", "interactionMode": "default" },
+            "runs": [{ "id": "run-usage", "ordinal": 1, "activeAttemptId": null, "rootNodeId": null, "providerThreadId": null }],
+            "attempts": [],
+            "nodes": [],
+            "providerThreads": [],
+            "turnItems": []
+        }"#)
+        .expect("the projection is valid"),
+    };
+    let counter = Arc::new(AtomicUsize::new(0));
+    let alloc_counter = Arc::clone(&counter);
+    let alloc: Box<dyn FnMut() -> String + Send> = Box::new(move || {
+        let n = alloc_counter.fetch_add(1, Ordering::SeqCst);
+        format!("event:usage:{n}")
+    });
+    let mut projector = TurnProjector::new(request, alloc, fixed_clock());
+    assert!(
+        !projector
+            .project(&ProviderRuntimeEvent::SessionReady {
+                native_thread_id: "session-1".to_owned(),
+            })
+            .is_empty(),
+        "the session starts"
+    );
+    assert!(
+        !projector
+            .project(&ProviderRuntimeEvent::TurnStarted {
+                native_turn_id: "session-1:turn:run-usage".to_owned(),
+            })
+            .is_empty(),
+        "the turn starts"
+    );
+    let events = projector.project(&ProviderRuntimeEvent::TokenUsage {
+        usage: json!({ "input": 3, "cacheRead": 7, "totalTokens": 15 }),
+    });
+    assert!(!events.is_empty(), "the usage event projects");
+    let usage = events
+        .iter()
+        .find_map(|event| {
+            event["payload"]["tokenUsage"]
+                .as_object()
+                .cloned()
+                .map(Value::Object)
+        })
+        .unwrap_or_else(|| panic!("a tokenUsage payload is emitted: {events:?}"));
+    assert_eq!(
+        usage["cachedInputTokens"],
+        json!(7),
+        "the pi `cacheRead` key maps to cachedInputTokens"
+    );
+    assert_eq!(usage["usedTokens"], json!(15), "the total is kept");
+}
+
+/// A cancelled approval settles its `runtime-request`, its node and its approval turn item, so a
+/// waiting item never stays `waiting` forever.
+#[test]
+fn a_cancelled_approval_settles_node_and_turn_item() {
+    let request = ProviderTurnRequest {
+        thread_id: THREAD_ID.to_owned(),
+        run_id: "run-cancel".to_owned(),
+        provider_instance_id: DEV_REPLAY_INSTANCE_ID.to_owned(),
+        driver: DEV_REPLAY_DRIVER.to_owned(),
+        cwd: None,
+        input_text: "cancel me".to_owned(),
+        model: None,
+        resume: None,
+        projection: serde_json::from_str(r#"{
+            "thread": { "runtimeMode": "full-access", "interactionMode": "default" },
+            "runs": [{ "id": "run-cancel", "ordinal": 1, "activeAttemptId": null, "rootNodeId": null, "providerThreadId": null }],
+            "attempts": [],
+            "nodes": [],
+            "providerThreads": [],
+            "turnItems": []
+        }"#)
+        .expect("the projection is valid"),
+    };
+    let counter = Arc::new(AtomicUsize::new(0));
+    let alloc_counter = Arc::clone(&counter);
+    let alloc: Box<dyn FnMut() -> String + Send> = Box::new(move || {
+        let n = alloc_counter.fetch_add(1, Ordering::SeqCst);
+        format!("event:cancel:{n}")
+    });
+    let mut projector = TurnProjector::new(request, alloc, fixed_clock());
+    let opening = projector.project(&ProviderRuntimeEvent::SessionReady {
+        native_thread_id: "session-1".to_owned(),
+    });
+    assert!(!opening.is_empty(), "the session starts");
+    assert!(
+        !projector
+            .project(&ProviderRuntimeEvent::TurnStarted {
+                native_turn_id: "turn-1".to_owned(),
+            })
+            .is_empty(),
+        "the turn starts"
+    );
+    let waiting = projector.project(&ProviderRuntimeEvent::ApprovalRequested {
+        request_id: "req-1".to_owned(),
+        kind: "execute".to_owned(),
+        title: "Run echo hi?".to_owned(),
+        detail: json!({ "toolCall": { "kind": "execute", "title": "bash" } }),
+    });
+    assert_eq!(
+        waiting.len(),
+        3,
+        "the request emits node, request and item: {waiting:?}"
+    );
+    let cancelled = projector.project(&ProviderRuntimeEvent::ApprovalResolved {
+        request_id: "req-1".to_owned(),
+        decision: ApprovalDecision::Cancel,
+    });
+    assert_eq!(
+        cancelled.len(),
+        3,
+        "the cancel emits node, request and item: {cancelled:?}"
+    );
+    for (event, table) in cancelled.iter().zip([
+        "runtime-request.updated",
+        "node.updated",
+        "turn-item.updated",
+    ]) {
+        assert_eq!(
+            event["envelope"]["type"], event["envelope"]["type"],
+            "case {table}"
+        );
+        assert!(
+            event["payload"]["status"] == json!("cancelled"),
+            "case {table}: the payload is cancelled, got {event:?}"
+        );
+    }
+    let item = &cancelled[2]["payload"];
+    assert_eq!(
+        item["type"],
+        json!("approval_request"),
+        "case turn-item.updated"
+    );
+    assert!(
+        item["completedAt"].is_string(),
+        "case turn-item.updated: completedAt is set, got {item:?}"
+    );
+    assert!(
+        item["updatedAt"].is_string(),
+        "case turn-item.updated: updatedAt is set, got {item:?}"
+    );
+    let node = &cancelled[1]["payload"];
+    assert!(
+        node["completedAt"].is_string(),
+        "case node.updated: completedAt is set, got {node:?}"
+    );
 }

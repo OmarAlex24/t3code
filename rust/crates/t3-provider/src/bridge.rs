@@ -33,10 +33,14 @@ const RESPOND_EFFECT: &str = "runtime-request.respond";
 struct ActiveTurn {
     /// Flips the driver's cooperative interrupt flag.
     interrupt: watch::Sender<bool>,
+    /// The app thread id of the running turn.
+    thread_id: String,
     /// The run's provider thread id, from the run record of the planning projection.
     provider_thread_id: String,
     /// The projected provider turn id, set when the turn starts.
     provider_turn_id: Option<String>,
+    /// The provider session id the projector stamps, set on the first session event.
+    provider_session_id: Option<String>,
 }
 
 /// The lock that keeps a poisoned lock from failing a turn.
@@ -139,11 +143,13 @@ impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
         &self.approvals
     }
 
-    /// Aborts every spawned turn task, so a server shutdown leaves no turn behind.
-    pub fn shutdown(&self) {
-        if let Ok(mut tasks) = self.tasks.lock() {
-            tasks.abort_all();
-        }
+    /// Aborts every spawned turn task and waits for each to finish, so a server shutdown leaves
+    /// no turn behind and no task commits after this returns.
+    pub async fn shutdown(&self) {
+        // Take the set out of the mutex: no guard may live across an `.await`.
+        let mut tasks = std::mem::take(&mut *recover(self.tasks.lock()));
+        tasks.abort_all();
+        while tasks.join_next().await.is_some() {}
         // An aborted task drops its interrupt guard only when the runtime next polls it.
         recover(self.interrupts.lock()).clear();
     }
@@ -216,8 +222,10 @@ impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
             run_id.clone(),
             ActiveTurn {
                 interrupt: interrupt_tx,
-                provider_thread_id: provider_thread_id.clone(),
+                thread_id: thread_id.clone(),
+                provider_thread_id,
                 provider_turn_id: None,
+                provider_session_id: None,
             },
         );
 
@@ -355,7 +363,21 @@ async fn drive_turn<S: RuntimeEventSink>(
                 turn.provider_turn_id = Some(turn_id);
             }
         }
+        let names_a_session = matches!(
+            event,
+            ProviderRuntimeEvent::SessionReady { .. } | ProviderRuntimeEvent::TurnStarted { .. }
+        );
         let events = projector.project(&event);
+        // The projector builds the session record while projecting, so read it afterwards.
+        if let Some(provider_session_id) = names_a_session
+            .then(|| projector.provider_session_id())
+            .flatten()
+        {
+            let mut interrupts = recover(interrupts.lock());
+            if let Some(turn) = interrupts.get_mut(&run_id) {
+                turn.provider_session_id = Some(provider_session_id);
+            }
+        }
         if events.is_empty() {
             continue;
         }
@@ -443,6 +465,32 @@ impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
             .get("requestId")
             .and_then(Value::as_str)
             .ok_or_else(|| "Runtime request effect has no requestId".to_owned())?;
+        let thread_id = effect.thread_id.as_str();
+        let provider_session_id = effect
+            .request
+            .get("providerSessionId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        // Only a running turn of this thread, on the very provider session the effect names,
+        // may answer: a stale effect never resolves another turn's approval.
+        let interrupts = lock_or_recover(&self.interrupts)?;
+        let running = interrupts
+            .values()
+            .filter(|turn| turn.thread_id == thread_id)
+            .count();
+        // A thread with a running turn only answers on the session that turn asked from; a thread
+        // without one falls through to the broker, which rejects an unknown request.
+        let session_matches = running == 0
+            || interrupts.values().any(|turn| {
+                turn.thread_id == thread_id
+                    && turn.provider_session_id.as_deref() == provider_session_id.as_deref()
+            });
+        drop(interrupts);
+        if !session_matches {
+            return Err(format!(
+                "Runtime request {request_id} is not pending in this server"
+            ));
+        }
         let decision = match effect.request.get("decision").and_then(Value::as_str) {
             Some("acceptForSession" | "acceptAlways") => ApprovalDecision::AcceptForSession,
             Some("decline") => ApprovalDecision::Decline,
@@ -450,7 +498,7 @@ impl<S: RuntimeEventSink + 'static> ProviderEffectExecutor<S> {
             // `accept`, and an answer without a decision, allow the one action.
             _ => ApprovalDecision::Accept,
         };
-        if self.approvals.resolve(request_id, decision) {
+        if self.approvals.resolve(thread_id, request_id, decision) {
             Ok(())
         } else {
             Err(format!(

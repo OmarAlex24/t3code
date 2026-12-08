@@ -23,6 +23,8 @@
 //   ends with an assistant `message_end` (`stopReason: "stop"`, usage) and `agent_end`.
 // - `pi-approval`: the prompt opens an `extension_ui_request` (`confirm`) and waits for the
 //   `extension_ui_response` before finishing.
+// - `pi-approval-twice`: the prompt opens two `extension_ui_request`s (`ui-1`, `ui-2`) at once
+//   and finishes once both are answered, naming the order the answers arrived in.
 // - `pi-interrupt`: the prompt waits for the driver's `abort`, then emits `agent_end`.
 // - `pi-replay`: plays the recorded transcript named by `T3_MOCK_TRANSCRIPT` over stdio:
 //   each `expect_outbound` consumes the driver's next stdin line (remembering command ids so
@@ -49,6 +51,7 @@ function send(message) {
 }
 
 const rl = createInterface({ input: process.stdin });
+const piAnswers = [];
 
 // ---------------------------------------------------------------------------
 // ACP
@@ -278,6 +281,14 @@ function handlePi(frame) {
         // The abort arrives later and ends the turn.
         return;
       }
+      if (mode === "pi-approval-twice") {
+        send({ type: "agent_start" });
+        for (const id of ["ui-1", "ui-2"]) {
+          send({ type: "extension_ui_request", id, method: "confirm", title: `Allow ${id}?` });
+        }
+        trace({ marker: "pi-ui-requested-twice" });
+        return;
+      }
       if (mode === "pi-approval") {
         send({ type: "agent_start" });
         send({
@@ -331,6 +342,17 @@ function handlePi(frame) {
       }
       break;
     case "extension_ui_response":
+      if (mode === "pi-approval-twice") {
+        piAnswers.push(frame.id);
+        if (piAnswers.length < 2) break;
+        send({
+          type: "message_update",
+          assistantMessageEvent: { type: "text_delta", delta: piAnswers.join(",") },
+        });
+        send({ type: "message_end", message: { role: "assistant", stopReason: "stop" } });
+        send({ type: "agent_end", messages: [] });
+        break;
+      }
       if (mode === "pi-approval") {
         send({
           type: "message_update",

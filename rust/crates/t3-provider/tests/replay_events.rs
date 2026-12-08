@@ -739,7 +739,7 @@ async fn a_dropped_turn_leaves_no_active_turn_behind() {
     let start_effect = outbox(start);
     executor.execute(&start_effect, false).await.unwrap();
     tokio::time::sleep(Duration::from_millis(60)).await;
-    executor.shutdown();
+    executor.shutdown().await;
     let committed = provider_events(&pool).await.len();
 
     let answer = executor.execute(&interrupt, false).await;

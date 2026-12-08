@@ -132,7 +132,7 @@ async fn run_case(
                 let Some(event) = event else { break };
                 if let (Some((wanted_id, decision)), ProviderRuntimeEvent::ApprovalRequested { request_id, .. }) = (&resolve, &event)
                     && wanted_id == request_id {
-                        broker.resolve(request_id, *decision);
+                        broker.resolve("thread-1", request_id, *decision);
                     }
                 let terminal = matches!(
                     event,

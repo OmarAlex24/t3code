@@ -133,6 +133,7 @@ impl ClaudeDriver {
     #[allow(clippy::too_many_lines)]
     fn handle_frame(
         &self,
+        thread_id: &str,
         value: &Value,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
         state: &mut TurnState,
@@ -368,7 +369,7 @@ impl ClaudeDriver {
                         detail: input,
                     },
                 )?;
-                let receiver = self.approvals.register(&request_id);
+                let receiver = self.approvals.register(thread_id, &request_id);
                 let reply_tx = reply_tx.clone();
                 let waiter_id = request_id.clone();
                 let handle = tokio::spawn(async move {
@@ -406,9 +407,9 @@ impl ClaudeDriver {
     }
 
     /// Drops every pending approval: the broker forgets the request and its waiter is aborted.
-    fn forget_approvals(&self, state: &mut TurnState) {
+    fn forget_approvals(&self, thread_id: &str, state: &mut TurnState) {
         for (request_id, handle) in state.pending_approvals.drain(..) {
-            self.approvals.forget(&request_id);
+            self.approvals.forget(thread_id, &request_id);
             handle.abort();
         }
     }
@@ -423,6 +424,35 @@ struct TurnState {
     stream_message_id: Option<String>,
     last_assistant_key: Option<String>,
     pending_approvals: Vec<(String, tokio::task::JoinHandle<()>)>,
+}
+
+/// The opening `user` frame carrying the prompt.
+fn user_message(request: &ProviderTurnRequest) -> Value {
+    json!({
+        "type": "user",
+        "message": {
+            "role": "user",
+            "content": [{"type": "text", "text": request.input_text}],
+        }
+    })
+}
+
+/// Writes the interrupt control request; `true` means the process is gone and the turn ended.
+async fn send_interrupt_frame(
+    process: &mut NdjsonProcess,
+    events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
+    run_id: &str,
+) -> Result<bool, ProviderError> {
+    let frame = json!({
+        "type": "control_request",
+        "request_id": format!("t3-interrupt-{run_id}"),
+        "request": {"subtype": "interrupt"},
+    });
+    if process.send(&frame).await.is_err() {
+        emit(events, ProviderRuntimeEvent::TurnInterrupted)?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// Rejects a request-controlled argv value that a CLI would read as another flag.
@@ -501,16 +531,9 @@ impl ProviderDriver for ClaudeDriver {
             request.cwd.as_deref().map(Path::new),
             &self.config.env,
         )?;
-        let user_message = json!({
-            "type": "user",
-            "message": {
-                "role": "user",
-                "content": [{"type": "text", "text": request.input_text}],
-            }
-        });
         if !send_user_message(
             &mut process,
-            &user_message,
+            &user_message(&request),
             "the claude process exited before the turn settled",
             &events,
         )
@@ -540,7 +563,14 @@ impl ProviderDriver for ClaudeDriver {
                         }
                         Some(NdjsonLine::Json(value)) => {
                             if self
-                                .handle_frame(&value, &events, &mut state, interrupted, &reply_tx)?
+                                .handle_frame(
+                                    &request.thread_id,
+                                    &value,
+                                    &events,
+                                    &mut state,
+                                    interrupted,
+                                    &reply_tx,
+                                )?
                             {
                                 break;
                             }
@@ -569,13 +599,7 @@ impl ProviderDriver for ClaudeDriver {
                         continue;
                     }
                     interrupted = true;
-                    let frame = json!({
-                        "type": "control_request",
-                        "request_id": format!("t3-interrupt-{}", request.run_id),
-                        "request": {"subtype": "interrupt"},
-                    });
-                    if process.send(&frame).await.is_err() {
-                        emit(&events, ProviderRuntimeEvent::TurnInterrupted)?;
+                    if send_interrupt_frame(&mut process, &events, &request.run_id).await? {
                         break;
                     }
                     interrupt_deadline = Some(tokio::time::Instant::now() + INTERRUPT_RESULT_GRACE);
@@ -588,7 +612,7 @@ impl ProviderDriver for ClaudeDriver {
             }
         }
         process.shutdown(RESULT_EXIT_GRACE).await;
-        self.forget_approvals(&mut state);
+        self.forget_approvals(&request.thread_id, &mut state);
         Ok(())
     }
 }
