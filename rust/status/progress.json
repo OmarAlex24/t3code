@@ -2,15 +2,15 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-07T20:40:00Z",
+  "updatedAt": "2026-12-08T01:29:22Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "600b0a3bf5"
+    "commit": "6f2e5efd71"
   },
   "current": {
-    "phase": "F3"
+    "phase": "F4"
   },
   "phases": [
     {
@@ -971,10 +971,10 @@
     },
     {
       "id": "F3",
-      "status": "in_progress",
+      "status": "done",
       "title": "Providers/CLI",
       "weight": 20,
-      "summary": "Wave 3C done: the real apps/web runs on the Rust server, approvals, resume and a real pi turn work live (46 live RPCs).",
+      "summary": "Phase 3 sealed: the real apps/web and the TS client run on the Rust server (147/147 + 18/18 live), Review 3C closed 3 P0 + 6 P1 + 3 P2. Providers: 7 of 10 drivers implemented, 1 of 10 (Pi) proven against its real CLI.",
       "waves": [
         {
           "id": "3A",
@@ -1374,8 +1374,30 @@
           "closedAt": "2026-12-07T20:40:00Z",
           "review": {
             "id": "adversarial-3c",
-            "status": "pending",
-            "reviewer": "Gemini 4 Neon (cross-provider)"
+            "status": "done",
+            "reviewer": "Gemini 4 Neon (cross-provider)",
+            "reviewedCommit": "30bf4ac10e",
+            "p0Closed": 3,
+            "p1Closed": 6,
+            "p2Closed": 3,
+            "honestyClosed": true,
+            "hygieneClosed": true,
+            "closedAt": "2026-12-08T01:29:22Z",
+            "closedIn": [
+              "51c1c94f65",
+              "05f4fbc36f",
+              "3364b3bba0",
+              "2b6c90ee71",
+              "6f2e5efd71"
+            ],
+            "evidence": [
+              "3 P0 + 6 P1 + 3 P2 + Section B honesty + Section C hygiene closed, each with regression tests: 749/749 Rust tests (0 failed, 2 #[ignore]d real-pi tests not counted), replay_events 10/10 runs, the dropped-turn drain test 20/20 runs, plus a live redaction check (147/147 TS client) and 18/18 real apps/web checks",
+              "P0: settings secrets (text generator, source control, cloud speech, usage-limit, provider and device-host fields, MCP and provider-env sensitive variables, OTLP URL credentials and query values) are redacted in server.getSettings, server.updateSettings, server.getConfig and subscribeServerConfig, and an echoed redaction keeps the saved secret; approvals are keyed by (thread, request) and runtime-request.respond resolves only on the running turn's own provider session, so two threads both pending child rpc id 1 never cancel or answer each other; listTextGeneratorModels and the pairing probe time out request plus body and cap bodies at 4 MiB / 64 KiB",
+              "P1: background-activity overrides resolve by name; malformed keybindings.json falls back to the 93 defaults with its issue, commands validate against the 91 TS static commands plus script.<id>.run with UTF-16 limits, and the whole read-modify-write holds the lock on the blocking pool with stale-lock recovery; t3 pair needs a live pid and a T3 environment descriptor or writes nothing; TurnFailed projects the provider failure item with its message; Pi names each run's native turn, maps cacheRead, and a cancelled approval settles its node and turn item; shutdown drains aborted turns before returning",
+              "P2: launchThread validates projectId and initialMessage before committing; subscribeThread honors afterSequence, reads 500-row batches and skips other threads' wakeups; reportClientActivity decodes ClientActivityReportInput; listTextGeneratorModels strips ?query/#hash, checks status before JSON and caps detail at 300 UTF-16 units",
+              "Section B: HTTP evidence is boundary-matched, RPC evidence must invoke the method (comments and allowlists no longer count; the web E2E's observed-method assertions do), stub handlers (reportClientActivity, subscribeDeviceState) no longer verify flows, and flows are shown beside the parity total instead of inside it because every ported flow is verified only through its trigger",
+              "Section C: real-pi tests are #[ignore]d instead of passing empty, NDJSON lines are capped at 16 MiB with a framing error"
+            ]
           },
           "tickets": [
             {
@@ -1491,10 +1513,101 @@
                 "lines": 710,
                 "summary": "the pi worker wrote the auditor; the coordinator wrote the Chromium E2E and fixed what the real web app hit (subscribeServerLifecycle, subscribeDeviceState, server.reportClientActivity, orchestration.launchThread, orchestration.subscribeThread, live settings in getConfig, replay scenario models, terminal worktreePath null, the launchThread/listTextGeneratorModels scope rules), and the auditor's merged-router, axum::routing:: and :param route matching"
               }
+            },
+            {
+              "id": "R3C-PROVIDER",
+              "title": "Review 3C fixes: approvals scoped per thread and checked against the running turn's provider session, overlapping ACP/Pi requests, TurnFailed failure item, Pi native turn id and cacheRead, cancelled approvals settle, shutdown drain, 16 MiB NDJSON cap, #[ignore]d real-pi tests",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-provider",
+              "commit": "3364b3bba0",
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 2,
+                "turns": 607,
+                "toolCalls": 608,
+                "inputTokens": 463063,
+                "outputTokens": 134322,
+                "reasoningTokens": 15777,
+                "cacheReadTokens": 35991328,
+                "promptCacheHitRatio": 0.987,
+                "wallSeconds": 5147,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 1386,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "review-fix",
+                "lines": 100,
+                "summary": "one decision channel per turn for overlapping requests; interrupt lookup by provider thread restored"
+              }
+            },
+            {
+              "id": "R3C-SETTINGS",
+              "title": "Review 3C fixes: settings secrets redacted on every client read and kept on echo, timed and capped model-list and environment probes, background overrides by name, keybindings defaults fallback, command validation and locked edits, t3 pair fails closed, listTextGeneratorModels parity",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-server, t3-cli",
+              "commit": "05f4fbc36f",
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 166,
+                "toolCalls": 175,
+                "inputTokens": 251000,
+                "outputTokens": 70338,
+                "reasoningTokens": 18177,
+                "cacheReadTokens": 11903168,
+                "promptCacheHitRatio": 0.979,
+                "wallSeconds": 3843,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 1710,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "review-fix",
+                "lines": 220,
+                "summary": "MCP/provider-env secret shape and echo per TS, driver-keyed provider secrets, getConfig fallback redaction"
+              }
+            },
+            {
+              "id": "R3C-STREAM",
+              "title": "Review 3C fixes: launchThread validates before committing, subscribeThread afterSequence with bounded batches and thread-scoped wakeups, reportClientActivity decoding, honest everdoc matchers",
+              "status": "done",
+              "worker": "pi-1",
+              "crate": "t3-server, scripts",
+              "commit": "51c1c94f65",
+              "telemetry": {
+                "engine": "pi",
+                "model": "Qwen4-35B-A3B-Splash-DFlash2",
+                "thinking": "low",
+                "attempts": 1,
+                "turns": 135,
+                "toolCalls": 146,
+                "inputTokens": 155632,
+                "outputTokens": 54213,
+                "reasoningTokens": 19522,
+                "cacheReadTokens": 8057184,
+                "promptCacheHitRatio": 0.981,
+                "wallSeconds": 2841,
+                "circuitBreakerTripped": false
+              },
+              "rustLinesAdded": 837,
+              "escalation": {
+                "by": "coordinator",
+                "kind": "review-fix",
+                "lines": 6,
+                "summary": "auditor keeps observed-method evidence; flows overlap reported instead of a no-op de-dup"
+              }
             }
           ]
         }
-      ]
+      ],
+      "commit": "6f2e5efd71"
     },
     {
       "id": "F4",
@@ -1541,17 +1654,19 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 712,
-      "total": 712
+      "passed": 749,
+      "total": 749,
+      "ignored": 2,
+      "note": "cargo test --workspace: 749 passed, 0 failed; the 2 real-pi tests are #[ignore]d (T3_REAL_PI_CLI=1) and not counted"
     },
     "goldenVectors": {
-      "passed": 15247,
-      "total": 15247
+      "passed": 15309,
+      "total": 15309
     },
-    "localShare": 0.895,
+    "localShare": 0.894,
     "e2eChecks": {
-      "passed": 146,
-      "total": 146,
+      "passed": 147,
+      "total": 147,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     },
     "webE2eChecks": {
@@ -1568,15 +1683,15 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 712,
-    "rustTestBinaries": 44,
+    "rustTestsPassing": 749,
+    "rustTestBinaries": 43,
     "goldenFixtureFiles": 22,
     "goldenFixtureFilesVerified": 22,
     "goldenCasesVerified": 15309,
-    "rustLinesInCrates": 101147,
-    "rustLinesByPiWorkers": 89472,
-    "rustLinesByCoordinator": 10674,
-    "piShareOfRustLines": 0.893,
+    "rustLinesInCrates": 104537,
+    "rustLinesByPiWorkers": 93079,
+    "rustLinesByCoordinator": 11011,
+    "piShareOfRustLines": 0.894,
     "rustLinesGeneratedByPiTools": 6088
   },
   "telemetry": {
@@ -2414,6 +2529,45 @@
         "modelMs": 1081579,
         "lastExitCode": 0,
         "cacheHitRatio": 0.96
+      },
+      "R3C-PROVIDER": {
+        "attempts": 2,
+        "turns": 607,
+        "toolCalls": 608,
+        "inputTokens": 463063,
+        "outputTokens": 134322,
+        "cacheReadTokens": 35991328,
+        "reasoningTokens": 15777,
+        "wallSeconds": 5147,
+        "modelMs": 3016855,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.987
+      },
+      "R3C-SETTINGS": {
+        "attempts": 1,
+        "turns": 166,
+        "toolCalls": 175,
+        "inputTokens": 251000,
+        "outputTokens": 70338,
+        "cacheReadTokens": 11903168,
+        "reasoningTokens": 18177,
+        "wallSeconds": 3843,
+        "modelMs": 2026945,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.979
+      },
+      "R3C-STREAM": {
+        "attempts": 1,
+        "turns": 135,
+        "toolCalls": 146,
+        "inputTokens": 155632,
+        "outputTokens": 54213,
+        "cacheReadTokens": 8057184,
+        "reasoningTokens": 19522,
+        "wallSeconds": 2841,
+        "modelMs": 1559460,
+        "lastExitCode": 0,
+        "cacheHitRatio": 0.981
       }
     },
     "passes": {
@@ -2598,19 +2752,47 @@
         "workerWallSecondsSum": 32577,
         "waveWallSeconds": 5598,
         "circuitBreakerTrips": 2
+      },
+      "wave-3c": {
+        "tickets": 3,
+        "attempts": 4,
+        "turns": 588,
+        "toolCalls": 627,
+        "inputTokens": 808263,
+        "outputTokens": 244739,
+        "reasoningTokens": 95355,
+        "cacheReadTokens": 34577728,
+        "workerWallSecondsSum": 12291,
+        "waveWallSeconds": 13958,
+        "waveWallSource": "git commit times f57970aeeb..30bf4ac10e",
+        "circuitBreakerTrips": 0
+      },
+      "review-3c": {
+        "tickets": 3,
+        "attempts": 4,
+        "turns": 908,
+        "toolCalls": 929,
+        "inputTokens": 869695,
+        "outputTokens": 258873,
+        "reasoningTokens": 53476,
+        "cacheReadTokens": 55951680,
+        "workerWallSecondsSum": 11831,
+        "waveWallSeconds": 7245,
+        "circuitBreakerTrips": 0,
+        "note": "R3C-PROVIDER's attempt 1 hit the 75 min lane timeout (exit 124, its wall time recorded as 4500 s); attempt 2 finished on a continuation ticket, so the breaker (2 attempts) did not trip"
       }
     },
     "totals": {
-      "tickets": 64,
-      "attempts": 77,
-      "turns": 7897,
-      "toolCalls": 8462,
-      "inputTokens": 13107292,
-      "outputTokens": 4476640,
-      "reasoningTokens": 2089120,
-      "cacheReadTokens": 463589920,
-      "workerWallSecondsSum": 193848,
-      "waveWallSeconds": 72972,
+      "tickets": 67,
+      "attempts": 81,
+      "turns": 8805,
+      "toolCalls": 9391,
+      "inputTokens": 13976987,
+      "outputTokens": 4735513,
+      "reasoningTokens": 2142596,
+      "cacheReadTokens": 519541600,
+      "workerWallSecondsSum": 205679,
+      "waveWallSeconds": 80217,
       "circuitBreakerTrips": 6
     },
     "escalations": [
@@ -2803,6 +2985,26 @@
         "ticket": "R3B-integration",
         "lines": 17,
         "reason": "instance resolvers run on the blocking pool (the lane blocked an async worker on recv_timeout), OpenCode reconnects resend the newest Last-Event-ID"
+      },
+      {
+        "ticket": "R3C-PROVIDER",
+        "lines": 100,
+        "reason": "attempt 1 timed out at 75 min; after attempt 2 the coordinator: restored the interrupt lookup by the run's provider thread (the lane matched providerThreadId against the session id), moved ACP/Pi pending requests onto one decision channel per turn (the lane waited only on an arbitrary first request's Notify, so answering a later request first could hang the turn), removed a dead projector field, added the out-of-order overlapping-request mock and test"
+      },
+      {
+        "ticket": "R3C-SETTINGS",
+        "lines": 220,
+        "reason": "MCP and provider-environment secrets follow TS ({value:\"\",valueRedacted:true}, echo keeps the saved value; the lane wrote the marker into the value, skipped provider env and treated projectSettingsOverrides as an array), provider secret fields key on instance.driver, secret references read as the marker for older clients, getConfig redacts its startup-settings fallback too"
+      },
+      {
+        "ticket": "R3C-STREAM",
+        "lines": 6,
+        "reason": "removed an expect() from the replay cursor; auditor (script, not crate lines): accepted the web E2E's observed-method assertions the lane's matcher dropped (46 RPCs stay verified), replaced a no-op name de-dup with flow-overlap reporting, flagged disabled-service stubs"
+      },
+      {
+        "ticket": "R3C-integration",
+        "lines": 11,
+        "reason": "server shutdown awaits ProviderEffectExecutor::shutdown's drain; plus a live smoke check for settings redaction and the site's flows-beside-the-total change (not crate lines)"
       }
     ],
     "sccache": {
@@ -2845,33 +3047,31 @@
     }
   },
   "review": {
-    "id": "adversarial-3b",
+    "id": "adversarial-3c",
     "status": "done",
     "reviewer": "Gemini 4 Neon (cross-provider)",
-    "reviewedCommit": "2e0e95db01",
-    "p0Closed": 5,
-    "p1Closed": 9,
-    "p2Closed": 4,
-    "asyncHygieneClosed": true,
+    "reviewedCommit": "30bf4ac10e",
+    "p0Closed": 3,
+    "p1Closed": 6,
+    "p2Closed": 3,
+    "honestyClosed": true,
+    "hygieneClosed": true,
+    "closedAt": "2026-12-08T01:29:22Z",
     "closedIn": [
-      "27251138a4",
-      "ea871f6036",
-      "f4a790df46",
-      "1e0ba8fcd9",
-      "3f187f42f4",
-      "600b0a3bf5"
+      "51c1c94f65",
+      "05f4fbc36f",
+      "3364b3bba0",
+      "2b6c90ee71",
+      "6f2e5efd71"
     ],
     "evidence": [
-      "5 P0 + 9 P1 + 4 P2 + Section C closed, each with regression tests (669/669 Rust tests, 53 binaries), plus 12 new live E2E checks (139/139 against the live binary)",
-      "P0: browser cookies count only from the app's own origin (TS isBrowserOriginAllowed: Origin, Sec-Fetch-Site same-origin, Host/X-Forwarded-Host, desktop renderer origins) on /api/auth/session, websocket-ticket, pairing-token, pairing-links/revoke, clients/revoke(-others) and /ws, and JSON routes refuse non-application/json bodies; pairing-token decodes AuthCreatePairingCredentialInput with deny_unknown_fields, so {access:\"read-only\"} mints only orchestration:read; static web canonicalizes index.html inside --web-dist, normalizes // and /./ before the reserved-prefix check and 404s extensionless escapes; server.updateSettings ports applyServerSettingsPatch's deep merge, validates every ClientServerSettingsPatch key before writing and serializes the read-modify-write; OpenCode speaks opencode2-http.sse (replayed from opencode2_simple), fails on HTTP 4xx/5xx and drops other sessions' events",
-      "P1: /mcp sessions bind to the opening principal (foreign use/DELETE is 404), thread tools need orchestration:read, only POST/DELETE are served, the registry caps 256 sessions with a 30 min idle TTL; MCP bearer needs a bearer-access-token row; t3_thread_read reports archived/pinned from non-null stamps, pages ascending with exact boundaries, narrows to itemId and ends text chunks with textTruncated:false; run.interrupt takes the pre-provider-turn path for preparing/starting/running runs whatever startedAt says; Pi arms a 2 s abort grace then SIGKILLs the group, Pi and ACP ignore a dropped interrupt sender, interrupted EOF is TurnInterrupted in Pi/Claude/Codex, absent isError is success; Claude and Pi refuse '-'-prefixed model/resume; Codex arms the interrupt deadline during the handshake and maps mcpToolCall.result/fileChange.changes; Claude usage counts absent cache counters as 0 and resets saw_stream_text per message; /oauth/token redeems pairing credentials; resolveSessionCookieName (+ legacy name) is the one cookie name everywhere; re-pairing revokes the previous browser session; providerInstanceMutation:null never decodes",
-      "P2: Cache-Control immutable only for non-HTML assets/<name>-<8>.<ext> the Vite manifest lists; OpenCode per-part delta tracking, AcceptForSession -> always, provider/model split, serve args and Last-Event-ID; approval waiters are forgotten and aborted when Claude/Codex/OpenCode turns end; exact X-Forwarded-Proto https; t3-cli pairing list hides mcp-approval codes",
-      "Section C: auth-store (SQLite mutex) calls in HTTP/WS handlers, static-web filesystem calls, settings reads/writes, getHostResources /proc reads and the ACP instance resolver all run on the blocking pool",
-      "E2E: 139/139 against the live binary, 12 new; against 2e0e95db01 9 of the 12 fail on the exact defects (codex.binaryPath wiped, \"yes\" accepted as a boolean, concurrent keys lost, token B hijacks and deletes token A's MCP session, PUT /mcp not 405, filesystem:read lists threads, read-only pairing ignored, /oauth/token refuses pairing codes) and the run aborts when the corrupted settings.json no longer decodes",
-      "Coordinator: 1641 of 5316 .rs lines added; the web-auth and mcp-settings lanes tripped the 2-attempt circuit breaker (attempt 1 of every lane survived an environment hiccup, so attempts 1 and 2 briefly co-edited each worktree until the duplicates were stopped); one hung acp_and_pi_drivers test binary (the pre-fix Pi hang the lane was proving) was stopped by PID",
-      "Deliberate divergence: server.updateSettings refuses patch keys ClientServerSettingsPatch does not declare, where TS Schema.Struct silently drops them"
-    ],
-    "closedAt": "2026-12-07T16:27:46Z"
+      "3 P0 + 6 P1 + 3 P2 + Section B honesty + Section C hygiene closed, each with regression tests: 749/749 Rust tests (0 failed, 2 #[ignore]d real-pi tests not counted), replay_events 10/10 runs, the dropped-turn drain test 20/20 runs, plus a live redaction check (147/147 TS client) and 18/18 real apps/web checks",
+      "P0: settings secrets (text generator, source control, cloud speech, usage-limit, provider and device-host fields, MCP and provider-env sensitive variables, OTLP URL credentials and query values) are redacted in server.getSettings, server.updateSettings, server.getConfig and subscribeServerConfig, and an echoed redaction keeps the saved secret; approvals are keyed by (thread, request) and runtime-request.respond resolves only on the running turn's own provider session, so two threads both pending child rpc id 1 never cancel or answer each other; listTextGeneratorModels and the pairing probe time out request plus body and cap bodies at 4 MiB / 64 KiB",
+      "P1: background-activity overrides resolve by name; malformed keybindings.json falls back to the 93 defaults with its issue, commands validate against the 91 TS static commands plus script.<id>.run with UTF-16 limits, and the whole read-modify-write holds the lock on the blocking pool with stale-lock recovery; t3 pair needs a live pid and a T3 environment descriptor or writes nothing; TurnFailed projects the provider failure item with its message; Pi names each run's native turn, maps cacheRead, and a cancelled approval settles its node and turn item; shutdown drains aborted turns before returning",
+      "P2: launchThread validates projectId and initialMessage before committing; subscribeThread honors afterSequence, reads 500-row batches and skips other threads' wakeups; reportClientActivity decodes ClientActivityReportInput; listTextGeneratorModels strips ?query/#hash, checks status before JSON and caps detail at 300 UTF-16 units",
+      "Section B: HTTP evidence is boundary-matched, RPC evidence must invoke the method (comments and allowlists no longer count; the web E2E's observed-method assertions do), stub handlers (reportClientActivity, subscribeDeviceState) no longer verify flows, and flows are shown beside the parity total instead of inside it because every ported flow is verified only through its trigger",
+      "Section C: real-pi tests are #[ignore]d instead of passing empty, NDJSON lines are capped at 16 MiB with a framing error"
+    ]
   },
   "toolchain": {
     "rustc": "1.97.1",
@@ -2885,8 +3085,8 @@
     }
   },
   "parity": {
-    "measuredAt": "2026-12-07T20:40:00Z",
-    "commit": "6d3fb1053a",
+    "measuredAt": "2026-12-08T01:29:22Z",
+    "commit": "6f2e5efd71",
     "baselineContentHash": "622a4d01b97f1fcfeb4deaf9bdaae42a",
     "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
     "surfaces": [
@@ -2907,7 +3107,7 @@
       {
         "id": "rpc",
         "ported": 46,
-        "note": "Every method the Rust router registers is now exercised end to end (46 of 46 served; node rust/scripts/audit-everdoc-surfaces.mjs lists each with its registration and E2E line). Wave 3C adds server.upsertKeybinding, server.removeKeybinding, server.updateProvider and server.listTextGeneratorModels (decoded by the TS RpcClient in smoke-ts-client-vs-rust.ts), and orchestration.launchThread, orchestration.subscribeThread, subscribeServerLifecycle, subscribeDeviceState and server.reportClientActivity (driven by the real apps/web in smoke-web-ui-vs-rust.ts). orchestration.dispatchCommand now also plans runtime-request.respond. The web app still calls 9 methods this port answers with a not-served defect (assets.createUrl, scheduledTasks.subscribe, server.discoverSourceControl, server.getProviderRuntimeModeLimits, subscribeAuthAccess, subscribeDiscoveredLocalServers, subscribeProjectClones, subscribeTerminalMetadata, subscribeVcsStatus) and tolerates them.",
+        "note": "Every method the Rust router registers is exercised end to end (46 of 46 served). Since Review 3C an E2E line counts only when it invokes the method (a client member call, a request helper's tag, or the web E2E's assertion that the real UI sent it); comments and name lists no longer count. Wave 3C adds server.upsertKeybinding, server.removeKeybinding, server.updateProvider and server.listTextGeneratorModels (decoded by the TS RpcClient in smoke-ts-client-vs-rust.ts), and orchestration.launchThread, orchestration.subscribeThread, subscribeServerLifecycle, subscribeDeviceState and server.reportClientActivity (driven by the real apps/web in smoke-web-ui-vs-rust.ts). orchestration.dispatchCommand now also plans runtime-request.respond. The web app still calls 9 methods this port answers with a not-served defect (assets.createUrl, scheduledTasks.subscribe, server.discoverSourceControl, server.getProviderRuntimeModeLimits, subscribeAuthAccess, subscribeDiscoveredLocalServers, subscribeProjectClones, subscribeTerminalMetadata, subscribeVcsStatus) and tolerates them. server.reportClientActivity (decoded, then discarded) and subscribeDeviceState (reports the device hub disabled) are served stubs: counted here, but their flows are not.",
         "criterion": "RPC methods the Rust t3-server registers that a real TS client (the TS RpcClient in smoke-ts-client-vs-rust.ts, or the production apps/web in smoke-web-ui-vs-rust.ts) calls end to end, as counted by audit-everdoc-surfaces.mjs.",
         "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
@@ -2934,10 +3134,10 @@
       },
       {
         "id": "flows",
-        "ported": 69,
+        "ported": 67,
         "total": 767,
         "criterion": "everdoc flows whose trigger entity (an rpc, http-route, cli-command or mcp-tool) is in the verified sets above; ipc-channel flows never count. A flow counts by its trigger, not by every downstream step it touches.",
-        "note": "By trigger: cli-command 6, http-route 13, mcp-tool 4, rpc 46.",
+        "note": "Shown beside the parity total, never added to it: every one of these 67 flows has a single entity, its trigger, which the RPC/HTTP/MCP/CLI surfaces already count. By trigger: cli-command 6, http-route 13, mcp-tool 4, rpc 44. Flows triggered by stub handlers are excluded.",
         "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
@@ -2993,7 +3193,7 @@
         "title": "Pure providers",
         "phase": "F3",
         "status": "in_progress",
-        "body": "Provider adapters as pure Rust over the same CLIs and agents, plus the t3 binary as a drop-in for the Node server. Wave 3B added turn-protocol drivers for 7 of the 10; Wave 3C projects reasoning, plans, usage, typed tool kinds and approvals, resumes multi-turn sessions, and runs Pi live: a real `pi --mode rpc` turn completes through PiDriver, the projector and the EventSink in the live server, with its reasoning item and token usage in the projection. Pi is the 1 counted; its live approvals (extension_ui_request), multi-turn resume (the first turn runs --no-session) and model selection (the driver does not forward the model) are not proven yet. The other drivers pass mock and recorded-transcript tests and the ACP driver runs the real TS dev-replay agent, but none has run against its real CLI.",
+        "body": "Provider adapters as pure Rust over the same CLIs and agents, plus the t3 binary as a drop-in for the Node server. Wave 3B added turn-protocol drivers for 7 of the 10; Wave 3C projects reasoning, plans, usage, typed tool kinds and approvals, resumes multi-turn sessions, and runs Pi live: a real `pi --mode rpc` turn completes through PiDriver, the projector and the EventSink in the live server, with its reasoning item and token usage in the projection. Pi is the 1 counted; its live approvals (extension_ui_request), multi-turn resume (the first turn runs --no-session) and model selection (the driver does not forward the model) are not proven yet. The other drivers pass mock and recorded-transcript tests and the ACP driver runs the real TS dev-replay agent, but none has run against its real CLI. Phase 3 closes with 7 of 10 drivers implemented and 1 of 10 (Pi) verified live against its real CLI; the gate stays 1 / 10 until each of the others runs against its real CLI.",
         "gate": {
           "label": "provider adapters ported",
           "passed": 1,
