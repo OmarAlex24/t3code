@@ -116,7 +116,7 @@ fn actions(context: PaletteContext) -> Vec<PaletteItem> {
         (
             "new-thread",
             "New thread",
-            Some("Ctrl N"),
+            Some("Ctrl Shift N"),
             PaletteAction::NewThread,
         ),
         (

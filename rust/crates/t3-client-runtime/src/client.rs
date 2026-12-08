@@ -45,6 +45,15 @@ impl T3Client {
         })
     }
 
+    /// A client over an already open connection.
+    #[cfg(test)]
+    pub(crate) fn from_connection(endpoint: ServerEndpoint, connection: RpcConnection) -> Self {
+        Self {
+            endpoint,
+            connection,
+        }
+    }
+
     /// The server this client talks to.
     #[must_use]
     pub fn endpoint(&self) -> &ServerEndpoint {

@@ -1,6 +1,6 @@
 //! The conversation timeline: user turns, assistant replies, reasoning, tool calls and notices.
 
-use rune::{El, col, el, row, text};
+use rune::{El, TextEdit, col, el, row, text};
 use rune_kit::{Kit, Markdown, TextInput};
 use t3_client_runtime::commands::ApprovalDecision;
 use t3_client_runtime::view_model::requests::{
@@ -370,9 +370,11 @@ fn option_chip(app: &App, card: &UserInputCard, question: &InputQuestion, palett
         .and_then(|drafts| drafts.get(&question.id))
         .map(|draft| draft.selected.clone())
         .unwrap_or_default();
+    let typed = app.typed_answer(&card.request_id, question);
+    let typed_wins = question.custom_overrides_options(&typed);
     let mut options = row().w_full().gap(6.0).flex_wrap();
     for option in &question.options {
-        let selected = chosen.contains(&option.value);
+        let selected = !typed_wins && chosen.contains(&option.value);
         let (request_id, question_owned, value) = (
             card.request_id.clone(),
             question.clone(),
@@ -457,7 +459,8 @@ fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> 
         }
         if question.allow_custom && open {
             let slot = format!("{}/{}", card.request_id, question.id);
-            let edit = app.input_text.get(&slot).cloned().unwrap_or_default();
+            let edit = TextEdit::new(app.typed_answer(&card.request_id, question));
+            let initial = question.initial_answer.clone().unwrap_or_default();
             block = block.child(
                 TextInput::new(&edit)
                     .placeholder(if question.options.is_empty() {
@@ -466,7 +469,11 @@ fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> 
                         "Or type your own answer"
                     })
                     .label(question.question.clone())
-                    .on_edit(move |app: &mut App| app.input_text.entry(slot.clone()).or_default())
+                    .on_edit(move |app: &mut App| {
+                        app.input_text
+                            .entry(slot.clone())
+                            .or_insert_with(|| TextEdit::new(&initial))
+                    })
                     .build(kit),
             );
         }

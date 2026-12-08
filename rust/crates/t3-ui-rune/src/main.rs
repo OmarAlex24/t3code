@@ -2,12 +2,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use rune::App as RuneApp;
 use t3_client_runtime::StoreHandle;
 use t3_client_runtime::store::ConnectionStatus;
 use t3_ui_rune::app::{App, now_ms};
 use t3_ui_rune::cli::{self, Mode};
-use t3_ui_rune::{bridge, headless, spec};
+use t3_ui_rune::{bridge, headless};
 
 fn main() {
     let mode = match cli::parse(std::env::args().skip(1).collect()) {
@@ -53,7 +52,7 @@ fn main() {
                 });
                 (None, None)
             };
-            let ran = RuneApp::new(spec())
+            let ran = t3_ui_rune::app()
                 .init(move || App::new(store, link, now_ms()))
                 .args(rune_args)
                 .try_run();

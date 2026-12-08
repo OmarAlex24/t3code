@@ -284,10 +284,16 @@ fn the_terminal_toggle_opens_and_closes_the_drawer() {
         composer[1] + composer[3] <= drawer[1],
         "the composer stays above the drawer"
     );
+    drain(&mut commands);
     runtime.click("terminal/close");
     settle(&mut runtime);
     assert!(!runtime.state.ui.terminal_open);
     assert!(runtime.presented("terminal").is_none());
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::CloseTerminalDrawer],
+        "a reconnect must not reopen a closed drawer"
+    );
 }
 
 #[test]
@@ -600,6 +606,148 @@ fn new_thread_and_add_project_dispatch_from_the_sidebar() {
         ("harbor-api", "/srv/code/harbor-api")
     );
     assert_eq!(runtime.state.overlay, Overlay::None);
+
+    runtime.click("sidebar/add-project");
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.state.project_path.text, "/srv/code/harbor-api/",
+        "the path survives until the project arrives, to retry a refusal"
+    );
+    for bad in ["1:not-a-drive", "/srv/a\u{0}b"] {
+        runtime.state.project_path = TextEdit::new(bad);
+        runtime.click("add-project/submit");
+        settle(&mut runtime);
+        assert!(runtime.presented("add-project/error").is_some(), "{bad:?}");
+    }
+    assert!(drain(&mut commands).is_empty());
+    for (typed, root, named) in [
+        ("/", "/", "/"),
+        ("\\\\host\\share\\", "\\\\host\\share", "share"),
+    ] {
+        runtime.update(|app, _| app.open_overlay(Overlay::AddProject));
+        settle(&mut runtime);
+        runtime.state.project_path = TextEdit::new(typed);
+        runtime.click("add-project/submit");
+        settle(&mut runtime);
+        let UiCommand::AddProject {
+            title,
+            workspace_root,
+            ..
+        } = one(&mut commands)
+        else {
+            panic!("project.create");
+        };
+        assert_eq!((title.as_str(), workspace_root.as_str()), (named, root));
+    }
+}
+
+#[test]
+fn a_refused_thread_create_puts_the_previous_thread_back() {
+    let store = store();
+    let (mut runtime, mut commands) = shell_over(store.clone(), (1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    drain(&mut commands);
+    runtime.click("sidebar/new-thread");
+    settle(&mut runtime);
+    let UiCommand::CreateThread {
+        thread_id, model, ..
+    } = one(&mut commands)
+    else {
+        panic!("thread.create");
+    };
+    assert!(!model.model.is_empty());
+    assert!(runtime.presented("timeline/none").is_some());
+    store.update(|state| state.fail_thread_create(&thread_id));
+    settle(&mut runtime);
+    assert_eq!(runtime.state.ui.selected_thread.as_deref(), Some("t1"));
+    assert!(
+        runtime.presented("timeline/none").is_none(),
+        "no stuck placeholder"
+    );
+}
+
+#[test]
+fn an_archived_thread_opens_its_conversation() {
+    let store = store();
+    let mut archived = thread("a1", "Retired share links", "idle");
+    archived["archivedAt"] = json!("2026-12-06T10:00:00.000Z");
+    store.update(|state| {
+        state.set_archived(&t3_client_runtime::wire::ArchivedShellSnapshot {
+            schema_version: 1,
+            snapshot_sequence: 4,
+            projects: Vec::new(),
+            threads: vec![serde_json::from_value(archived).expect("a thread shell")],
+        });
+    });
+    let (mut runtime, mut commands) = shell_over(store, (1440.0, 900.0));
+    runtime.click("sidebar/archived");
+    settle(&mut runtime);
+    drain(&mut commands);
+    runtime.click("thread/a1");
+    settle(&mut runtime);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::OpenThread {
+            thread_id: "a1".into(),
+            cwd: Some("/w/postplan".into()),
+        }]
+    );
+    let conversation = runtime
+        .state
+        .vm
+        .conversation
+        .as_ref()
+        .expect("its conversation");
+    assert_eq!(conversation.title, "Retired share links");
+    assert!(
+        runtime.presented("timeline/none").is_none(),
+        "not Creating thread…"
+    );
+}
+
+#[test]
+fn offline_archive_and_settings_offer_a_retry_and_keep_the_theme() {
+    let store = store_with(ConnectionStatus::Offline("connection refused".into()));
+    let (mut runtime, mut commands) = shell_over(store.clone(), (1440.0, 900.0));
+    runtime.click("sidebar/archived");
+    settle(&mut runtime);
+    assert!(runtime.presented("sidebar/archived-loading").is_none());
+    drain(&mut commands);
+    runtime.click("sidebar/archived-offline");
+    runtime.frame(0.016);
+    assert_eq!(drain(&mut commands), [UiCommand::Reconnect]);
+
+    press(&mut runtime, Key::Command(','), ctrl());
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("settings/theme").is_some(),
+        "the theme is local"
+    );
+    drain(&mut commands);
+    runtime.click("settings/retry");
+    runtime.frame(0.016);
+    assert_eq!(drain(&mut commands), [UiCommand::Reconnect]);
+
+    store.update(|state| state.set_connection(ConnectionStatus::Live));
+    settle(&mut runtime);
+    let sent = drain(&mut commands);
+    assert!(sent.contains(&UiCommand::LoadArchived), "{sent:?}");
+    assert!(sent.contains(&UiCommand::LoadSettings), "{sent:?}");
+    assert!(
+        runtime.presented("settings/pending").is_some(),
+        "loading once live"
+    );
+}
+
+#[test]
+fn the_sidebar_buttons_sit_beside_search_not_inside_it() {
+    let (runtime, _) = shell((1440.0, 900.0));
+    let search = rect(&runtime, "sidebar/search");
+    for key in ["sidebar/add-project", "sidebar/new-thread"] {
+        let button = rect(&runtime, key);
+        assert!(button[0] >= search[0] + search[2], "{key} is a sibling");
+    }
 }
 
 #[test]
@@ -728,6 +876,77 @@ fn the_terminal_takes_keys_clears_resizes_and_streams_without_re_deriving() {
         [UiCommand::ClearTerminal {
             thread_id: "t1".into()
         }]
+    );
+}
+
+#[test]
+fn a_focused_shell_keeps_its_control_keys_and_sizes_stay_bounded() {
+    let store = store();
+    let (mut runtime, mut commands) = shell_over(store.clone(), (1280.0, 720.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    runtime.click("header/terminal");
+    settle(&mut runtime);
+    store.update(|state| {
+        state.apply_terminal_event(
+            "t1",
+            "drawer",
+            TerminalStreamEvent::Snapshot(
+                serde_json::from_value(json!({"threadId": "t1", "terminalId": "drawer",
+                    "cwd": "/w/postplan", "status": "running", "pid": 1, "history": "$ ",
+                    "exitCode": null, "label": "zsh"}))
+                .unwrap(),
+            ),
+        );
+    });
+    settle(&mut runtime);
+    runtime.click("terminal/scroll");
+    runtime.frame(0.016);
+    drain(&mut commands);
+    for letter in ['k', 'j', 'i'] {
+        press(&mut runtime, Key::Command(letter), ctrl());
+    }
+    assert_eq!(runtime.state.overlay, Overlay::None);
+    assert!(runtime.state.ui.terminal_open && !runtime.state.ui.inspector_open);
+    let typed: Vec<String> = drain(&mut commands)
+        .into_iter()
+        .filter_map(|command| match command {
+            UiCommand::WriteTerminal { data, .. } => Some(data),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        typed,
+        ["\u{b}", "\u{a}", "\u{9}"],
+        "plain Ctrl+K/J/I reach the focused shell"
+    );
+    press(
+        &mut runtime,
+        Key::Command('k'),
+        Mods {
+            shift: true,
+            ..ctrl()
+        },
+    );
+    assert_eq!(
+        runtime.state.overlay,
+        Overlay::Palette,
+        "Ctrl+Shift+K still opens the palette"
+    );
+    press(&mut runtime, Key::Escape, Mods::default());
+    runtime.update(|app, _| app.terminal_resized([0.0, 0.0, 1.0e6, 1.0e6]));
+    runtime.update(|app, _| app.terminal_resized([0.0, 0.0, 0.0, 0.0]));
+    let sizes: Vec<(u16, u16)> = drain(&mut commands)
+        .into_iter()
+        .filter_map(|command| match command {
+            UiCommand::ResizeTerminal { cols, rows, .. } => Some((cols, rows)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sizes,
+        [(1000, 500), (2, 2)],
+        "sizes stay inside t3-pty's bounds"
     );
 }
 

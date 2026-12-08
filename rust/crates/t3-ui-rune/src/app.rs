@@ -8,7 +8,9 @@ use serde_json::{Map, Value};
 use t3_client_runtime::commands::{
     self, ApprovalDecision, ModelSelection, RuntimeMode, RuntimeResponse,
 };
-use t3_client_runtime::settings::{FieldError, SettingsDraft};
+use t3_client_runtime::settings::{
+    FieldError, SettingsDraft, server_path_problem, trim_trailing_separators,
+};
 use t3_client_runtime::view_model::palette::{
     PaletteAction, PaletteContext, PaletteItem, palette_items,
 };
@@ -128,6 +130,8 @@ pub enum UiCommand {
         /// The thread.
         thread_id: String,
     },
+    /// The drawer closed: a reconnect no longer reopens its terminal (the shell keeps running).
+    CloseTerminalDrawer,
     /// Retry the connection now.
     Reconnect,
 }
@@ -199,6 +203,10 @@ pub enum Overlay {
 /// Points one terminal cell takes in the drawer's monospace face.
 pub const TERMINAL_CELL: (f32, f32) = (7.2, 18.0);
 
+/// The PTY sizes `t3-pty` accepts.
+const TERMINAL_COLS: std::ops::RangeInclusive<u16> = 2..=1000;
+const TERMINAL_ROWS: std::ops::RangeInclusive<u16> = 2..=500;
+
 /// The window state Rune renders.
 pub struct App {
     /// The client store the runtime thread fills.
@@ -247,6 +255,15 @@ pub struct App {
     pub input_text: HashMap<String, TextEdit>,
     /// The size last sent with `terminal.resize`.
     pub terminal_size: Option<(String, u16, u16)>,
+    /// Whether the drawer's scrollback has focus, so plain control keys go to the shell.
+    pub terminal_focused: bool,
+    /// Threads asked for with `thread.create` and not yet in the shell, with the selection
+    /// before each, restored if the server refuses it.
+    pub creating: HashMap<String, Option<String>>,
+    /// The project an Add project submit is waiting on; the path field clears once it arrives.
+    pub pending_project: Option<String>,
+    /// Whether the connection was live at the last refresh, to reload what waited on it.
+    pub was_live: bool,
     /// The runtime link; `None` for a static (headless) state.
     pub link: Option<Link>,
     /// The clock the age labels read, in Unix milliseconds.
@@ -309,6 +326,10 @@ impl App {
             input_drafts: HashMap::new(),
             input_text: HashMap::new(),
             terminal_size: None,
+            terminal_focused: false,
+            creating: HashMap::new(),
+            pending_project: None,
+            was_live: false,
             link,
             now_ms,
         }
@@ -316,6 +337,7 @@ impl App {
 
     /// Re-derives the view model from the store and the UI state.
     pub fn refresh(&mut self) {
+        self.settle_creates();
         self.ui.model_choice = self
             .ui
             .selected_thread
@@ -338,6 +360,8 @@ impl App {
         for request_id in failed {
             self.responding.remove(&request_id);
         }
+        self.settle_project();
+        self.reload_after_reconnect();
         self.settle_requests();
         self.sync_settings_draft();
         if self.overlay == Overlay::Palette {
@@ -353,6 +377,52 @@ impl App {
             vm.refresh_terminal(state, ui);
             state.revision()
         });
+    }
+
+    /// Puts back the selection a refused `thread.create` replaced; forgets the ones that landed.
+    fn settle_creates(&mut self) {
+        if self.creating.is_empty() {
+            return;
+        }
+        let failed = self.store.update(ClientStore::take_failed_thread_creates);
+        for thread_id in failed {
+            let previous = self.creating.remove(&thread_id).flatten();
+            if self.ui.selected_thread.as_deref() == Some(thread_id.as_str()) {
+                self.ui.selected_thread = previous;
+            }
+        }
+        let store = &self.store;
+        self.creating
+            .retain(|thread_id, _| store.read(|state| state.thread(thread_id).is_none()));
+    }
+
+    fn settle_project(&mut self) {
+        if let Some(project_id) = &self.pending_project
+            && self.store.read(|state| state.project(project_id).is_some())
+        {
+            self.pending_project = None;
+            self.project_path.clear();
+        }
+    }
+
+    /// What the window asked for while offline, asked again once the server is live.
+    fn reload_after_reconnect(&mut self) {
+        let live = self.vm.connection == t3_client_runtime::store::ConnectionStatus::Live;
+        if live && !self.was_live {
+            let (archive, settings) = self.store.read(|state| {
+                (
+                    state.archived_threads().is_none(),
+                    state.settings().is_none(),
+                )
+            });
+            if self.ui.archived_open && archive {
+                self.send(UiCommand::LoadArchived);
+            }
+            if self.overlay == Overlay::Settings && settings {
+                self.send(UiCommand::LoadSettings);
+            }
+        }
+        self.was_live = live;
     }
 
     /// Forgets "responding" marks of requests the server no longer holds open.
@@ -439,6 +509,9 @@ impl App {
         self.refresh();
         if self.ui.terminal_open {
             self.open_terminal();
+        } else {
+            self.terminal_focused = false;
+            self.send(UiCommand::CloseTerminalDrawer);
         }
     }
 
@@ -542,7 +615,7 @@ impl App {
             self.ui
                 .selected_thread
                 .as_deref()
-                .and_then(|thread_id| state.thread(thread_id))
+                .and_then(|thread_id| state.thread_or_archived(thread_id))
                 .map(|thread| thread.project_id.to_string())
                 .or_else(|| {
                     state
@@ -563,20 +636,22 @@ impl App {
     /// Starts a thread in `project_id` on the open thread's model (else the first provider's),
     /// in the server's default runtime mode, and opens it.
     pub fn new_thread_in(&mut self, project_id: &str) {
-        let Some(model) = self.vm.composer.model.clone().or_else(|| {
-            self.vm
-                .settings
-                .providers
-                .iter()
-                .find(|provider| provider.enabled)
-                .map(|provider| ModelSelection {
-                    instance_id: provider.instance_id.clone(),
-                    model: provider
-                        .models
-                        .first()
-                        .map_or_else(String::new, |model| model.slug.clone()),
+        let Some(model) = self
+            .vm
+            .composer
+            .model
+            .clone()
+            .filter(|model| !model.model.is_empty())
+            .or_else(|| {
+                self.vm.settings.providers.iter().find_map(|provider| {
+                    let first = provider.models.first().filter(|_| provider.enabled)?;
+                    Some(ModelSelection {
+                        instance_id: provider.instance_id.clone(),
+                        model: first.slug.clone(),
+                    })
                 })
-        }) else {
+            })
+        else {
             self.store.update(|state| {
                 state.push_notice(
                     t3_client_runtime::store::NoticeTone::Error,
@@ -603,7 +678,8 @@ impl App {
             model,
             runtime_mode,
         });
-        self.ui.selected_thread = Some(thread_id);
+        let previous = self.ui.selected_thread.replace(thread_id.clone());
+        self.creating.insert(thread_id, previous);
         self.ui.inspector_file = None;
         self.refresh();
     }
@@ -635,10 +711,8 @@ impl App {
                 self.sync_settings_draft();
                 self.send(UiCommand::LoadSettings);
             }
-            Overlay::AddProject => {
-                self.project_path.clear();
-                self.project_error = None;
-            }
+            // The path survives a refused submit, to fix and retry.
+            Overlay::AddProject => self.project_error = None,
             Overlay::ModelPicker | Overlay::RuntimeMode | Overlay::None => {}
         }
     }
@@ -744,10 +818,20 @@ impl App {
         });
     }
 
-    /// Chooses (or toggles) an option of a question.
+    /// What is typed for a question so far: the field's text, else its initial answer.
+    #[must_use]
+    pub fn typed_answer(&self, request_id: &str, question: &InputQuestion) -> String {
+        self.input_text
+            .get(&format!("{request_id}/{}", question.id))
+            .map(|edit| edit.text.clone())
+            .or_else(|| question.initial_answer.clone())
+            .unwrap_or_default()
+    }
+
+    /// Chooses (or toggles) an option of a question; the typed answer empties.
     pub fn choose_option(&mut self, request_id: &str, question: &InputQuestion, value: &str) {
         self.input_text
-            .remove(&format!("{request_id}/{}", question.id));
+            .insert(format!("{request_id}/{}", question.id), TextEdit::default());
         self.input_drafts
             .entry(request_id.to_owned())
             .or_default()
@@ -769,16 +853,8 @@ impl App {
             .cloned()
             .unwrap_or_default();
         for question in questions {
-            if let Some(typed) = self
-                .input_text
-                .get(&format!("{request_id}/{}", question.id))
-            {
-                drafts
-                    .entry(question.id.clone())
-                    .or_default()
-                    .custom
-                    .clone_from(&typed.text);
-            }
+            drafts.entry(question.id.clone()).or_default().custom =
+                self.typed_answer(request_id, question);
         }
         build_answers(questions, &drafts)
     }
@@ -797,7 +873,7 @@ impl App {
             return;
         };
         let current = self.store.read(|state| {
-            state.thread(&thread_id).and_then(|thread| {
+            state.thread_or_archived(&thread_id).and_then(|thread| {
                 Some(ModelSelection {
                     instance_id: thread
                         .model_selection
@@ -866,19 +942,17 @@ impl App {
 
     /// Submits the Add project form: an absolute folder on the server.
     pub fn submit_project(&mut self) {
-        let path = self
-            .project_path
-            .text
-            .trim()
-            .trim_end_matches('/')
-            .to_owned();
-        let absolute = path.starts_with('/')
-            || path.starts_with("~/")
-            || path.as_bytes().get(1) == Some(&b':');
-        if path.is_empty() || !absolute {
-            self.project_error = Some("Enter the folder's absolute path on the server.".into());
+        let typed = self.project_path.text.trim();
+        let problem = if typed.is_empty() {
+            Some("Enter the folder's absolute path on the server.")
+        } else {
+            server_path_problem(typed)
+        };
+        if let Some(problem) = problem {
+            self.project_error = Some(problem.to_owned());
             return;
         }
+        let path = trim_trailing_separators(typed).to_owned();
         let title = path
             .rsplit(['/', '\\'])
             .find(|part| !part.is_empty())
@@ -887,6 +961,7 @@ impl App {
         let Ok(project_id) = commands::new_id("project") else {
             return;
         };
+        self.pending_project = Some(project_id.clone());
         self.send(UiCommand::AddProject {
             project_id,
             title,
@@ -927,14 +1002,17 @@ impl App {
             return;
         };
         let (cell_w, cell_h) = TERMINAL_CELL;
-        let fit = |extent: f32, cell: f32| {
+        let fit = |extent: f32, cell: f32, range: std::ops::RangeInclusive<u16>| {
             let cells = ((extent - 28.0) / cell).floor().max(1.0);
             // Bounded above by the cast: a drawer is never 65 535 cells wide.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let cells = cells.min(f32::from(u16::MAX)) as u16;
-            cells.max(2)
+            cells.clamp(*range.start(), *range.end())
         };
-        let (cols, rows) = (fit(rect[2], cell_w), fit(rect[3], cell_h));
+        let (cols, rows) = (
+            fit(rect[2], cell_w, TERMINAL_COLS),
+            fit(rect[3], cell_h, TERMINAL_ROWS),
+        );
         let next = Some((thread_id.clone(), cols, rows));
         if self.terminal_size != next {
             self.terminal_size = next;
@@ -953,13 +1031,22 @@ impl App {
         }
     }
 
-    /// The window-wide shortcuts, heard before whatever has focus.
+    /// The window-wide shortcuts, heard before whatever has focus. While the drawer's shell has
+    /// focus, plain Ctrl+J/K/I are its own control keys; Ctrl+Shift (or Cmd) still works.
     pub fn shortcut(&mut self, event: &KeyEvent) -> bool {
+        let shell_keys = self.terminal_focused
+            && event.mods.ctrl
+            && !event.mods.shift
+            && self.terminal_thread().is_some();
         match event.key {
-            Key::Command('k') => self.toggle_overlay(Overlay::Palette),
+            Key::Command('k') if !shell_keys => self.toggle_overlay(Overlay::Palette),
             Key::Command(',') => self.toggle_overlay(Overlay::Settings),
-            Key::Command('j') if self.overlay == Overlay::None => self.toggle_terminal(),
-            Key::Command('i') if self.overlay == Overlay::None => self.toggle_inspector(),
+            Key::Command('j') if !shell_keys && self.overlay == Overlay::None => {
+                self.toggle_terminal();
+            }
+            Key::Command('i') if !shell_keys && self.overlay == Overlay::None => {
+                self.toggle_inspector();
+            }
             Key::Command('n') if self.overlay == Overlay::None && event.mods.shift => {
                 self.new_thread();
             }

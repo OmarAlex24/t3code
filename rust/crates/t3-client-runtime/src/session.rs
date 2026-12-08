@@ -25,6 +25,11 @@ pub const MAX_RETRY_DELAY: Duration = Duration::from_secs(15);
 /// How many failures in a row the session retries on its own before it waits for the user.
 pub const MAX_AUTO_RETRIES: u32 = 8;
 
+/// How long a connection must stay live before its drop no longer counts toward
+/// [`MAX_AUTO_RETRIES`]: a socket that upgrades and then drops (or loses its bearer to another
+/// window's exchange) right away is a failure, not a recovery.
+pub const STABLE_CONNECTION: Duration = Duration::from_secs(10);
+
 /// The wait before retry `attempt` (1-based).
 #[must_use]
 pub fn retry_delay(attempt: u32) -> Duration {
@@ -62,7 +67,10 @@ impl BootstrapConnector {
             .clone();
         if let Some(bearer) = cached {
             match T3Client::connect(self.endpoint.clone(), &bearer).await {
-                Err(ClientError::Auth { status: 401, .. }) => {}
+                Err(ClientError::Auth { status: 401, .. }) => {
+                    // The bearer is revoked: forget it even if the exchange below fails.
+                    *self.bearer.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                }
                 connected => return connected,
             }
         }
@@ -93,9 +101,12 @@ impl SessionHandle {
         self.client.clone()
     }
 
-    /// Retries now: skips a pending backoff, or wakes a session that gave up.
+    /// Retries now: skips a pending backoff, or wakes a session that gave up. A no-op while
+    /// connected, so a stale request never cuts a later backoff short.
     pub fn reconnect(&self) {
-        self.reconnect.notify_one();
+        if self.client.borrow().is_none() {
+            self.reconnect.notify_one();
+        }
     }
 }
 
@@ -147,8 +158,12 @@ impl Session {
             });
             let reason = match connect().await {
                 Ok(client) => {
-                    failures = 0;
-                    self.connected(&client, store).await
+                    let started = tokio::time::Instant::now();
+                    let (reason, ended_live) = self.connected(&client, store).await;
+                    if ended_live && started.elapsed() >= STABLE_CONNECTION {
+                        failures = 0;
+                    }
+                    reason
                 }
                 Err(error) => error.to_string(),
             };
@@ -172,8 +187,9 @@ impl Session {
         }
     }
 
-    /// Serves one connection until its shell stream ends; answers why it ended.
-    async fn connected(&self, client: &T3Client, store: &StoreHandle) -> String {
+    /// Serves one connection until its shell stream ends; answers why it ended and whether the
+    /// shell was live when it did.
+    async fn connected(&self, client: &T3Client, store: &StoreHandle) -> (String, bool) {
         if let Err(error) = sync::load_config(client, store).await {
             tracing::warn!(%error, "server.getConfig failed");
         }
@@ -181,10 +197,12 @@ impl Session {
         self.client.send_replace(Some(client.clone()));
         let end = sync::run_shell_sync(client, store, resume).await;
         self.client.send_replace(None);
-        match end {
+        let ended_live = store.read(ClientStore::connection) == ConnectionStatus::Live;
+        let reason = match end {
             ShellSyncEnd::Ended => "the server ended the shell stream".to_owned(),
             ShellSyncEnd::Failed(reason) => reason,
-        }
+        };
+        (reason, ended_live)
     }
 }
 
@@ -277,6 +295,45 @@ mod tests {
             "a reconnect during a backoff skips the wait"
         );
         assert_eq!(tokio::time::Instant::now(), paused_at, "no backoff elapsed");
+        run.abort();
+    }
+
+    /// A socket that upgrades and then drops at once (a bearer another window's exchange revoked,
+    /// a proxy that closes after the handshake) is a failure: it backs off and settles `Offline`.
+    #[tokio::test(start_paused = true)]
+    async fn connections_that_drop_right_after_the_upgrade_still_back_off_to_offline() {
+        use tokio_tungstenite::WebSocketStream;
+        use tokio_tungstenite::tungstenite::protocol::Role;
+
+        let store = StoreHandle::new();
+        let session = Session::new();
+        let attempts = Arc::new(AtomicU32::new(0));
+        let counted = Arc::clone(&attempts);
+        let run = tokio::spawn({
+            let store = store.clone();
+            async move {
+                session
+                    .run(&store, || {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        async {
+                            let (client, server) = tokio::io::duplex(1 << 12);
+                            drop(server);
+                            let socket =
+                                WebSocketStream::from_raw_socket(client, Role::Client, None).await;
+                            Ok(T3Client::from_connection(
+                                ServerEndpoint::parse("http://127.0.0.1:1").expect("endpoint"),
+                                crate::rpc::RpcConnection::from_socket(socket),
+                            ))
+                        }
+                    })
+                    .await;
+            }
+        });
+        status_after(&store, |status| {
+            matches!(status, ConnectionStatus::Offline(_))
+        })
+        .await;
+        assert_eq!(attempts.load(Ordering::SeqCst), MAX_AUTO_RETRIES + 1);
         run.abort();
     }
 }

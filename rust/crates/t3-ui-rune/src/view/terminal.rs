@@ -150,6 +150,9 @@ pub fn drawer(app: &App, palette: &Palette) -> El {
                 .focusable(true)
                 .focus_on_press()
                 .on_key(|app: &mut App, event: &KeyEvent, _: &mut Tx| app.terminal_key(event))
+                .on_focus_change(|app: &mut App, focused: bool, _: &mut Tx| {
+                    app.terminal_focused = focused;
+                })
                 .on_layout(|app: &mut App, rect: [f32; 4]| app.terminal_resized(rect))
                 .scroll(ScrollSpec::stick_bottom())
                 .scroll_edge_fade(14.0)

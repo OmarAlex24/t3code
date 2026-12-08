@@ -37,20 +37,19 @@ fn wordmark(palette: &Palette) -> El {
         )
 }
 
+/// The search button and, beside it rather than inside it, the Add project and New thread
+/// buttons: a button never nests another.
 fn search(palette: &Palette) -> El {
-    row()
+    let open_palette = row()
         .key("sidebar/search")
         .role("button")
         .label("Search threads and commands")
         .on_press(|app: &mut App| app.open_overlay(Overlay::Palette))
-        .h(36.0)
-        .mx(8.0)
+        .h_full()
+        .grow(1.0)
         .pl(8.0)
-        .pr(2.0)
         .gap(8.0)
         .center_y()
-        .radius(metrics::RADIUS_MD)
-        .hover(palette.row_hover)
         .child(glyph(&icons::SEARCH, 16.0, palette.muted))
         .child(
             text("Search")
@@ -58,7 +57,17 @@ fn search(palette: &Palette) -> El {
                 .color(palette.muted)
                 .grow(1.0),
         )
-        .child(crate::view::kbd("Ctrl K", palette).mr(4.0))
+        .child(crate::view::kbd("Ctrl K", palette).mr(4.0));
+    row()
+        .key("sidebar/search-bar")
+        .h(36.0)
+        .mx(8.0)
+        .pr(2.0)
+        .gap(8.0)
+        .center_y()
+        .radius(metrics::RADIUS_MD)
+        .hover(palette.row_hover)
+        .child(open_palette)
         .child(
             icon_button(
                 "sidebar/add-project",
@@ -269,7 +278,20 @@ pub fn sidebar(app: &App, palette: &Palette) -> El {
         )
         .on_press(App::toggle_archived),
     );
-    if model.archived_loading {
+    if model.archived_loading && app.vm.connection.can_reconnect() {
+        list = list.child(
+            quiet_line(
+                "sidebar/archived-offline",
+                "Offline. Retry to load archived threads.",
+                palette,
+            )
+            .role("button")
+            .label("Offline. Retry the connection to load archived threads")
+            .radius(metrics::RADIUS_MD)
+            .hover(palette.row_hover)
+            .on_press(App::reconnect),
+        );
+    } else if model.archived_loading {
         list = list.child(quiet_line(
             "sidebar/archived-loading",
             "Loading archived threads…",

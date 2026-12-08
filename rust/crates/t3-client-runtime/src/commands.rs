@@ -195,7 +195,10 @@ pub fn message_dispatch(
         "attachments": [],
         "dispatchMode": { "type": "start_immediately" },
     });
-    if let Some(model) = model {
+    // An empty selection would be refused; the thread's own model applies instead.
+    if let Some(model) =
+        model.filter(|model| !model.instance_id.is_empty() && !model.model.is_empty())
+    {
         command["modelSelection"] = model.to_value();
     }
     command

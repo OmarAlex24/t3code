@@ -1263,7 +1263,7 @@ impl AppViewModel {
         let selected = ui
             .selected_thread
             .as_deref()
-            .and_then(|thread_id| store.thread(thread_id));
+            .and_then(|thread_id| store.thread_or_archived(thread_id));
         let providers = providers_of(store);
         let model = effective_model(selected, ui);
         let conversation = selected.map(|thread| conversation(store, thread, cache));

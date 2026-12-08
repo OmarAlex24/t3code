@@ -69,7 +69,7 @@ pub struct InputOption {
     pub label: String,
     /// The explanation under it.
     pub description: String,
-    /// What choosing it answers (`value`, else the label).
+    /// What choosing it answers: the provider's `value` verbatim, else the label.
     pub value: String,
 }
 
@@ -90,6 +90,19 @@ pub struct InputQuestion {
     pub allow_custom: bool,
     /// Whether the question needs an answer.
     pub required: bool,
+    /// The fewest options a required multi-select takes; typed text cannot stand in for them.
+    pub min_selections: Option<usize>,
+    /// The typed answer the field starts with; once set, the typed text is sent untrimmed.
+    pub initial_answer: Option<String>,
+}
+
+impl InputQuestion {
+    /// Whether typed text `custom` answers the question, so its option chips show unchecked
+    /// (`isPendingUserInputOptionSelected`).
+    #[must_use]
+    pub fn custom_overrides_options(&self, custom: &str) -> bool {
+        self.allow_custom && !custom.trim().is_empty()
+    }
 }
 
 /// A user-input request card.
@@ -130,6 +143,45 @@ impl InputDraft {
     }
 }
 
+/// One question's answer, or `None` while it has none (`resolvePendingUserInputAnswer`).
+fn resolve_answer(question: &InputQuestion, draft: InputDraft) -> Option<Value> {
+    let selections_required =
+        question.multi_select && question.required && question.min_selections.is_some();
+    let custom = if !question.allow_custom {
+        None
+    } else if question.initial_answer.is_some() {
+        Some(draft.custom)
+    } else {
+        Some(draft.custom.trim().to_owned()).filter(|custom| !custom.is_empty())
+    };
+    if let Some(custom) = custom.as_ref().filter(|custom| !custom.is_empty())
+        && !selections_required
+    {
+        return Some(Value::String(custom.clone()));
+    }
+    if !question.required && question.options.is_empty() {
+        return Some(Value::String(String::new()));
+    }
+    let fallback = custom.map(Value::String);
+    if question.multi_select {
+        if draft.selected.is_empty() {
+            return if selections_required {
+                None
+            } else {
+                fallback.or_else(|| (!question.required).then(|| Value::Array(Vec::new())))
+            };
+        }
+        return (draft.selected.len() >= question.min_selections.unwrap_or(1))
+            .then(|| Value::Array(draft.selected.into_iter().map(Value::String).collect()));
+    }
+    draft
+        .selected
+        .into_iter()
+        .next()
+        .map(Value::String)
+        .or(fallback)
+}
+
 /// The answers to submit keyed by question id, or `None` while a required question has none.
 #[must_use]
 pub fn build_answers<S: BuildHasher>(
@@ -139,22 +191,7 @@ pub fn build_answers<S: BuildHasher>(
     let mut answers = Map::new();
     for question in questions {
         let draft = drafts.get(&question.id).cloned().unwrap_or_default();
-        let custom = draft.custom.trim();
-        let answer = if question.allow_custom && !custom.is_empty() {
-            Some(Value::String(custom.to_owned()))
-        } else if !question.required && question.options.is_empty() {
-            Some(Value::String(String::new()))
-        } else if question.multi_select {
-            if draft.selected.is_empty() {
-                (!question.required).then(|| Value::Array(Vec::new()))
-            } else {
-                Some(Value::Array(
-                    draft.selected.into_iter().map(Value::String).collect(),
-                ))
-            }
-        } else {
-            draft.selected.into_iter().next().map(Value::String)
-        };
+        let answer = resolve_answer(question, draft);
         match answer {
             Some(answer) => {
                 answers.insert(question.id.clone(), answer);
@@ -186,11 +223,12 @@ pub(crate) fn request_index(requests: &[Value]) -> HashMap<String, RequestInfo> 
                 RequestInfo {
                     kind: text("kind").unwrap_or_default().to_owned(),
                     status: text("status").unwrap_or("pending").to_owned(),
+                    // `threadRequests.ts`: only a `live` capability can still take an answer.
                     live: request
                         .get("responseCapability")
                         .and_then(|capability| capability.get("type"))
                         .and_then(Value::as_str)
-                        != Some("not_resumable"),
+                        == Some("live"),
                     decision: text("decision").map(str::to_owned),
                 },
             ))
@@ -323,8 +361,11 @@ pub(crate) fn user_input_card(
                                     .filter_map(|option| {
                                         let label = text_of(option, "label")?;
                                         Some(InputOption {
-                                            value: text_of(option, "value")
-                                                .unwrap_or_else(|| label.clone()),
+                                            // Provider values stay exact, whitespace and all.
+                                            value: option
+                                                .get("value")
+                                                .and_then(Value::as_str)
+                                                .map_or_else(|| label.clone(), str::to_owned),
                                             description: text_of(option, "description")
                                                 .unwrap_or_default(),
                                             label,
@@ -336,6 +377,14 @@ pub(crate) fn user_input_card(
                         multi_select: flag("multiSelect").unwrap_or(false),
                         allow_custom: flag("allowCustomAnswer").unwrap_or(true),
                         required: flag("required").unwrap_or(true),
+                        min_selections: question
+                            .get("minSelections")
+                            .and_then(Value::as_u64)
+                            .and_then(|count| usize::try_from(count).ok()),
+                        initial_answer: question
+                            .get("initialAnswer")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
                     })
                 })
                 .collect()
@@ -404,7 +453,64 @@ mod tests {
             multi_select: multi,
             allow_custom: true,
             required,
+            min_selections: None,
+            initial_answer: None,
         }
+    }
+
+    #[test]
+    fn answers_follow_pending_user_input_ts() {
+        let mut picky = question("m", true, true);
+        picky.min_selections = Some(2);
+        let mut drafts = HashMap::new();
+        let draft = drafts
+            .entry("m".to_owned())
+            .or_insert_with(InputDraft::default);
+        draft.custom = "typed".into();
+        draft.choose(&picky, "yes");
+        draft.custom = "typed".into();
+        assert_eq!(
+            build_answers(std::slice::from_ref(&picky), &drafts),
+            None,
+            "text cannot stand in for the minimum, and one is below it"
+        );
+        drafts.get_mut("m").unwrap().choose(&picky, "no");
+        assert_eq!(
+            build_answers(std::slice::from_ref(&picky), &drafts).map(Value::Object),
+            Some(json!({"m": ["yes", "no"]}))
+        );
+
+        let mut seeded = question("s", false, true);
+        seeded.initial_answer = Some("  keep me  ".into());
+        let drafts = HashMap::from([(
+            "s".to_owned(),
+            InputDraft {
+                selected: Vec::new(),
+                custom: "  keep me  ".into(),
+            },
+        )]);
+        assert_eq!(
+            build_answers(&[seeded], &drafts).map(Value::Object),
+            Some(json!({"s": "  keep me  "})),
+            "an initial answer is sent as typed"
+        );
+
+        let card = user_input_card(
+            "i".into(),
+            &json!({"requestId": "r", "questions": [{"id": "q", "question": "?", "options": [
+                {"label": "Space", "value": " padded "}, {"label": "Empty", "value": ""},
+                {"label": "Bare"}]}]}),
+            &HashMap::new(),
+        )
+        .expect("a card");
+        let values: Vec<&str> = card.questions[0]
+            .options
+            .iter()
+            .map(|option| option.value.as_str())
+            .collect();
+        assert_eq!(values, [" padded ", "", "Bare"], "values stay verbatim");
+        assert!(card.questions[0].custom_overrides_options(" x "));
+        assert!(!card.questions[0].custom_overrides_options("  "));
     }
 
     #[test]
@@ -455,6 +561,13 @@ mod tests {
         assert_eq!(resolved.choices.len(), 3, "Deny, Always allow, Approve");
         let gone = approval_card("i3".into(), "r3", None, &requests);
         assert_eq!(gone.state, RequestState::Pending { can_respond: false });
+        let message_only = request_index(&[json!({"id": "r4", "kind": "command",
+            "status": "pending", "responseCapability": {"type": "message"}})]);
+        assert_eq!(
+            approval_card("i4".into(), "r4", None, &message_only).state,
+            RequestState::Pending { can_respond: false },
+            "only a live capability is actionable"
+        );
         let described = std::collections::HashSet::from(["r1".to_owned()]);
         let orphans = orphan_approvals(&requests, &described);
         assert_eq!(

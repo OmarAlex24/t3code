@@ -110,32 +110,35 @@ pub fn parse_unified_diff(text: &str, max_lines: usize) -> DiffModel {
         let line = match raw.chars().next() {
             Some('+') => {
                 model.additions += 1;
-                new += 1;
+                let line = new;
+                new = new.saturating_add(1);
                 DiffLine {
                     kind: DiffLineKind::Addition,
                     old: None,
-                    new: Some(new - 1),
+                    new: Some(line),
                     text: raw[1..].to_owned(),
                 }
             }
             Some('-') => {
                 model.deletions += 1;
-                old += 1;
+                let line = old;
+                old = old.saturating_add(1);
                 DiffLine {
                     kind: DiffLineKind::Deletion,
-                    old: Some(old - 1),
+                    old: Some(line),
                     new: None,
                     text: raw[1..].to_owned(),
                 }
             }
             Some('\\') => note(raw),
             _ => {
-                old += 1;
-                new += 1;
+                let lines = (old, new);
+                old = old.saturating_add(1);
+                new = new.saturating_add(1);
                 DiffLine {
                     kind: DiffLineKind::Context,
-                    old: Some(old - 1),
-                    new: Some(new - 1),
+                    old: Some(lines.0),
+                    new: Some(lines.1),
                     text: raw.get(1..).unwrap_or_default().to_owned(),
                 }
             }
@@ -194,6 +197,29 @@ mod tests {
         assert_eq!(model.lines.len(), 3);
         assert_eq!(model.hidden, 7);
         assert_eq!(model.additions, 4, "totals count every line");
+    }
+
+    #[test]
+    fn huge_hunk_starts_saturate_instead_of_overflowing() {
+        let model = parse_unified_diff(
+            "@@ -4294967295,2 +4294967295,2 @@\n ctx\n-old\n+new\n+more\n",
+            10,
+        );
+        let numbers: Vec<(Option<u32>, Option<u32>)> = model
+            .lines
+            .iter()
+            .map(|line| (line.old, line.new))
+            .collect();
+        assert_eq!(
+            numbers,
+            [
+                (None, None),
+                (Some(u32::MAX), Some(u32::MAX)),
+                (Some(u32::MAX), None),
+                (None, Some(u32::MAX)),
+                (None, Some(u32::MAX)),
+            ]
+        );
     }
 
     #[test]

@@ -186,6 +186,7 @@ pub struct ClientStore {
     notice: Option<Notice>,
     next_notice: u64,
     failed_responses: Vec<String>,
+    failed_thread_creates: Vec<String>,
     projection_revisions: HashMap<String, u64>,
     snapshots: u64,
     thread_sequences: HashMap<String, u64>,
@@ -293,6 +294,17 @@ impl ClientStore {
         self.threads
             .iter()
             .find(|thread| thread.id.to_string() == thread_id)
+    }
+
+    /// One thread, active or (once the archive arrived) archived: what opening a thread shows.
+    #[must_use]
+    pub fn thread_or_archived(&self, thread_id: &str) -> Option<&OrchestrationV2ThreadShell> {
+        self.thread(thread_id).or_else(|| {
+            self.archived_threads
+                .as_deref()?
+                .iter()
+                .find(|thread| thread.id.to_string() == thread_id)
+        })
     }
 
     /// One project.
@@ -415,6 +427,17 @@ impl ClientStore {
     /// The refused answers since the last call; the UI re-enables their cards.
     pub fn take_failed_responses(&mut self) -> Vec<String> {
         std::mem::take(&mut self.failed_responses)
+    }
+
+    /// Records that the server refused (or never got) a `thread.create` for `thread_id`.
+    pub fn fail_thread_create(&mut self, thread_id: &str) {
+        self.failed_thread_creates.push(thread_id.to_owned());
+        self.changed();
+    }
+
+    /// The refused thread creations since the last call; the UI drops their selection.
+    pub fn take_failed_thread_creates(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.failed_thread_creates)
     }
 
     fn archive_thread(&mut self, thread: OrchestrationV2ThreadShell) {

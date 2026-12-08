@@ -88,8 +88,8 @@ pub struct SettingsDraft {
     pub worktrees_directory: String,
 }
 
-/// The longest worktrees directory a draft accepts, in bytes.
-const MAX_PATH_BYTES: usize = 4_096;
+/// The longest server path a form accepts, in bytes.
+pub const MAX_PATH_BYTES: usize = 4_096;
 
 fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
@@ -101,6 +101,33 @@ fn is_absolute(path: &str) -> bool {
                 && head[1] == b':'
                 && (head[2] == b'\\' || head[2] == b'/')
         })
+}
+
+/// Why `path` (trimmed, non-empty) is not a usable absolute path on the server, if it is not:
+/// what the settings form and the Add project form both check.
+#[must_use]
+pub fn server_path_problem(path: &str) -> Option<&'static str> {
+    if path.chars().any(char::is_control) {
+        Some("The path cannot contain control characters.")
+    } else if path.len() > MAX_PATH_BYTES {
+        Some("The path is too long.")
+    } else if !is_absolute(path) {
+        Some("Use an absolute path.")
+    } else {
+        None
+    }
+}
+
+/// `path` without trailing separators, keeping a root (`/`, `C:\`) whole.
+#[must_use]
+pub fn trim_trailing_separators(path: &str) -> &str {
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    let drive_root = trimmed.len() == 2 && trimmed.as_bytes()[1] == b':';
+    if trimmed.is_empty() || drive_root {
+        path
+    } else {
+        trimmed
+    }
 }
 
 impl SettingsDraft {
@@ -124,14 +151,10 @@ impl SettingsDraft {
     pub fn validate(&self) -> Vec<FieldError> {
         let mut errors = Vec::new();
         let directory = self.worktrees_directory.trim();
-        let problem = if directory.contains('\0') || directory.chars().any(char::is_control) {
-            Some("The path cannot contain control characters.")
-        } else if directory.len() > MAX_PATH_BYTES {
-            Some("The path is too long.")
-        } else if !directory.is_empty() && !is_absolute(directory) {
-            Some("Use an absolute path, or leave it empty for the default.")
-        } else {
+        let problem = if directory.is_empty() {
             None
+        } else {
+            server_path_problem(directory)
         };
         if let Some(message) = problem {
             errors.push(FieldError {
@@ -229,6 +252,24 @@ mod tests {
         }
         draft.worktrees_directory = format!("/{}", "a".repeat(MAX_PATH_BYTES));
         assert_eq!(draft.validate().len(), 1, "an overlong path");
+    }
+
+    #[test]
+    fn server_paths_keep_their_roots_and_refuse_lookalikes() {
+        for ok in ["/", "/srv/a", "~/code", "C:\\code", "\\\\host\\share"] {
+            assert_eq!(server_path_problem(ok), None, "case {ok:?}");
+        }
+        for bad in ["1:not-a-drive", "C:relative", "code/a", "/a\u{0}b"] {
+            assert!(server_path_problem(bad).is_some(), "case {bad:?}");
+        }
+        let trimmed: Vec<&str> = ["/", "/srv/a//", "C:\\", "C:\\code\\", "\\\\host\\share\\"]
+            .into_iter()
+            .map(trim_trailing_separators)
+            .collect();
+        assert_eq!(
+            trimmed,
+            ["/", "/srv/a", "C:\\", "C:\\code", "\\\\host\\share"]
+        );
     }
 
     #[test]

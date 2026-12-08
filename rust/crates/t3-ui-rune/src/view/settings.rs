@@ -300,7 +300,8 @@ fn directory(app: &App, palette: &Palette) -> El {
     block
 }
 
-fn appearance_and_threads(app: &App, draft: &SettingsDraft, palette: &Palette) -> El {
+/// The appearance group: local to this window, so it shows without a server too.
+fn appearance(app: &App, palette: &Palette) -> El {
     col()
         .w_full()
         .child(group("Appearance", palette))
@@ -316,6 +317,12 @@ fn appearance_and_threads(app: &App, draft: &SettingsDraft, palette: &Palette) -
             ),
             palette,
         ))
+}
+
+fn appearance_and_threads(app: &App, draft: &SettingsDraft, palette: &Palette) -> El {
+    col()
+        .w_full()
+        .child(appearance(app, palette))
         .child(group("New threads", palette))
         .child(setting(
             "Default runtime mode",
@@ -414,21 +421,52 @@ fn form(app: &App, draft: &SettingsDraft, palette: &Palette) -> El {
         .child(providers(app, palette))
 }
 
+/// Where the server's settings would be: loading, or offline with a retry.
+fn server_pending(app: &App, palette: &Palette) -> El {
+    let offline = app.vm.connection.can_reconnect();
+    let mut line = row()
+        .key("settings/pending")
+        .w_full()
+        .py(32.0)
+        .gap(8.0)
+        .center()
+        .child(glyph(
+            if offline {
+                &icons::WIFI_OFF
+            } else {
+                &icons::LOADER
+            },
+            14.0,
+            palette.muted,
+        ))
+        .child(
+            text(if offline {
+                "Offline. Server settings load once it is back."
+            } else {
+                "Loading the server's settings…"
+            })
+            .font(type_::BODY)
+            .color(palette.muted),
+        );
+    if offline {
+        line = line.child(
+            button("settings/retry", "Retry", ButtonLook::Outline, palette)
+                .on_press(App::reconnect),
+        );
+    }
+    line
+}
+
 /// The dialog and its scrim.
 pub fn settings(app: &App, palette: &Palette) -> Vec<El> {
     let body = match &app.settings_draft {
         Some(draft) => form(app, draft, palette),
-        None => row()
+        None => col()
             .w_full()
-            .py(40.0)
-            .gap(8.0)
-            .center()
-            .child(glyph(&icons::LOADER, 14.0, palette.muted))
-            .child(
-                text("Loading the server's settings…")
-                    .font(type_::BODY)
-                    .color(palette.muted),
-            ),
+            .px(20.0)
+            .pb(12.0)
+            .child(appearance(app, palette))
+            .child(server_pending(app, palette)),
     };
     let panel = palette
         .popover(

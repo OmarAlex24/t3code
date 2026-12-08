@@ -212,6 +212,38 @@ fn the_conversation_follows_the_selection_and_its_projection() {
 }
 
 #[test]
+fn an_archived_thread_opens_its_conversation() {
+    let mut store = store();
+    store.set_archived(&crate::wire::ArchivedShellSnapshot {
+        schema_version: 1,
+        snapshot_sequence: 6,
+        projects: Vec::new(),
+        threads: vec![crate::test_fixtures::thread(
+            "gone",
+            "p1",
+            "Archived work",
+            &json!({ "archivedAt": "2026-12-06T10:00:00.000Z" }),
+        )],
+    });
+    let ui = UiState {
+        selected_thread: Some("gone".into()),
+        archived_open: true,
+        ..UiState::default()
+    };
+    let conversation = AppViewModel::derive(&store, &ui, NOW)
+        .conversation
+        .expect("an archived thread is still a conversation");
+    assert_eq!(conversation.title, "Archived work");
+    assert_eq!(conversation.cwd.as_deref(), Some("/w/postplan"));
+    assert!(!conversation.loaded);
+    store.set_projection(projection("gone"));
+    let conversation = AppViewModel::derive(&store, &ui, NOW)
+        .conversation
+        .expect("the open thread");
+    assert!(conversation.loaded, "its projection renders");
+}
+
+#[test]
 fn the_timeline_maps_items_and_announces_completed_runs() {
     let items = vec![
         json!({"id": "u1", "type": "user_message", "runId": "r1", "text": "Fix the build"}),

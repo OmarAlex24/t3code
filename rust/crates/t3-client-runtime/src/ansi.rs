@@ -15,6 +15,9 @@ pub const MAX_COLUMNS: usize = 1_024;
 /// The most parameter bytes one CSI sequence may carry before it is dropped.
 const MAX_CSI_BYTES: usize = 64;
 
+/// The most payload bytes one OSC string may carry; past this the string is abandoned.
+const MAX_OSC_BYTES: usize = 8 * 1024;
+
 /// A terminal colour: one of the 256 indexed colours (0–15 are the standard 16), or truecolor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TermColor {
@@ -220,8 +223,9 @@ enum ParseState {
     Ground,
     Escape,
     Csi(String),
-    Osc,
-    OscEscape,
+    /// Inside an OSC string, with how many payload bytes it has carried so far.
+    Osc(usize),
+    OscEscape(usize),
 }
 
 /// A scrollback screen fed with raw terminal output.
@@ -260,12 +264,21 @@ impl TerminalScreen {
             ParseState::Ground => self.ground(glyph),
             ParseState::Escape => match glyph {
                 '[' => self.state = ParseState::Csi(String::new()),
-                ']' => self.state = ParseState::Osc,
-                'c' => self.clear(),
+                ']' => self.state = ParseState::Osc(0),
+                'c' => {
+                    // RIS: a full reset also drops the pen.
+                    self.clear();
+                    self.style = CellStyle::default();
+                }
+                '\u{1b}' => self.state = ParseState::Escape,
                 _ => {}
             },
             ParseState::Csi(mut params) => {
-                if ('@'..='~').contains(&glyph) {
+                if glyph == '\u{1b}' {
+                    self.state = ParseState::Escape;
+                } else if glyph == '\u{18}' || glyph == '\u{1a}' {
+                    // CAN and SUB abort a sequence.
+                } else if ('@'..='~').contains(&glyph) {
                     self.csi(&params, glyph);
                 } else if params.len() < MAX_CSI_BYTES {
                     params.push(glyph);
@@ -275,16 +288,22 @@ impl TerminalScreen {
                     self.state = ParseState::Csi("?".to_owned());
                 }
             }
-            ParseState::Osc => match glyph {
-                '\u{7}' => {}
-                '\u{1b}' => self.state = ParseState::OscEscape,
-                _ => self.state = ParseState::Osc,
-            },
-            ParseState::OscEscape => {
-                if glyph != '\\' {
-                    self.state = ParseState::Osc;
+            ParseState::Osc(len) => match glyph {
+                '\u{7}' | '\u{18}' | '\u{1a}' => {}
+                '\u{1b}' => self.state = ParseState::OscEscape(len),
+                _ => {
+                    let len = len + glyph.len_utf8();
+                    // An unterminated OSC string must not swallow the rest of the output.
+                    if len <= MAX_OSC_BYTES {
+                        self.state = ParseState::Osc(len);
+                    }
                 }
-            }
+            },
+            ParseState::OscEscape(len) => match glyph {
+                '\\' | '\u{7}' => {}
+                '\u{1b}' => self.state = ParseState::OscEscape(len),
+                _ => self.state = ParseState::Osc(len),
+            },
         }
     }
 
@@ -295,7 +314,8 @@ impl TerminalScreen {
             '\r' => self.column = 0,
             '\u{8}' => self.column = self.column.saturating_sub(1),
             '\t' => {
-                let next = (self.column / 8 + 1) * 8;
+                // A tab at the right margin stays there, as in xterm.
+                let next = ((self.column / 8 + 1) * 8).min(MAX_COLUMNS);
                 while self.column < next {
                     self.put(' ');
                 }
@@ -495,6 +515,52 @@ mod tests {
         let mut wide = TerminalScreen::new();
         wide.feed(&"x".repeat(MAX_COLUMNS + 5));
         assert_eq!(wide.line_count(), 2, "an overlong line soft-wraps");
+    }
+
+    #[test]
+    fn a_tab_at_the_right_margin_terminates() {
+        assert_eq!(plain_terminal_lines("\u{1b}[1025G\t!"), ["", "!"]);
+        let full = plain_terminal_lines(&format!("{}\tz", "x".repeat(MAX_COLUMNS)));
+        assert_eq!(full, ["x".repeat(MAX_COLUMNS), "z".to_owned()]);
+        assert_eq!(
+            plain_terminal_lines(&format!("{}\tz", "x".repeat(MAX_COLUMNS - 3))),
+            [
+                format!("{}   ", "x".repeat(MAX_COLUMNS - 3)),
+                "z".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn escape_sequences_recover_from_aborts_and_unbounded_strings() {
+        assert_eq!(
+            plain_terminal_lines("a\u{1b}[31\u{1b}[32mb\n"),
+            ["ab"],
+            "ESC inside a CSI starts a new sequence"
+        );
+        assert_eq!(
+            styled("\u{1b}[31\u{1b}[32mb")[0].runs[0].style.fg,
+            Some(TermColor::Indexed(2))
+        );
+        assert_eq!(
+            plain_terminal_lines("a\u{1b}]0;t\u{1b}\u{1b}\\b"),
+            ["ab"],
+            "a repeated ESC before ST still terminates the OSC"
+        );
+        assert_eq!(plain_terminal_lines("a\u{1b}]0;t\u{1b}\u{7}b"), ["ab"]);
+        let mut screen = TerminalScreen::new();
+        screen.feed("\u{1b}]0;");
+        screen.feed(&"x".repeat(MAX_OSC_BYTES + 1));
+        screen.feed("visible");
+        assert!(
+            screen.plain_lines()[0].ends_with("visible"),
+            "an overlong OSC is abandoned"
+        );
+        let mut reset = TerminalScreen::new();
+        reset.feed("\u{1b}[1;31mred\u{1b}cplain");
+        let lines = reset.tail(usize::MAX);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].runs[0].style.is_plain(), "RIS resets the pen");
     }
 
     #[test]

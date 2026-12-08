@@ -1,7 +1,7 @@
 //! The runtime thread of a windowed app: it owns the tokio runtime, the client and (when asked)
 //! the local server, applies server state to the store, runs [`UiCommand`]s and wakes the window.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -219,8 +219,8 @@ struct Open {
     loaded_sequence: Option<u64>,
     /// The drawer terminal asked for, reattached after a reconnect.
     drawer: Option<(String, String)>,
-    /// The threads whose drawer terminal is open on the current connection.
-    terminals: HashSet<String>,
+    /// The drawer terminals observed on the current connection, by thread.
+    terminals: HashMap<String, tokio::task::JoinHandle<()>>,
     /// The drawer's last size, so a reopened terminal starts at it.
     size: Option<(u16, u16)>,
 }
@@ -251,14 +251,17 @@ async fn serve(
                 if changed.is_err() {
                     return;
                 }
-                open.terminals.clear();
+                for (_, observer) in open.terminals.drain() {
+                    observer.abort();
+                }
                 open.loaded_sequence = None;
                 if let Some(client) = handle.client() {
                     refresh_open(&client, store, &mut open).await;
                     if let Some((thread_id, cwd)) = open.drawer.clone()
-                        && open_terminal(&client, store, &thread_id, cwd, open.size).await
+                        && let Some(observer) =
+                            open_terminal(&client, store, &thread_id, cwd, open.size).await
                     {
-                        open.terminals.insert(thread_id);
+                        open.terminals.insert(thread_id, observer);
                     }
                 }
             }
@@ -333,6 +336,10 @@ async fn command_step(
         let _ = writes.send((thread_id, data));
         return;
     }
+    if command == UiCommand::CloseTerminalDrawer {
+        open.drawer = None;
+        return;
+    }
     let Some(client) = handle.client() else {
         store.update(|state| {
             state.push_notice(
@@ -340,8 +347,14 @@ async fn command_step(
                 "Not connected to the server yet; try again once it is live.",
             );
         });
-        if let UiCommand::RespondRuntimeRequest { request_id, .. } = &command {
-            store.update(|state| state.fail_response(request_id));
+        match &command {
+            UiCommand::RespondRuntimeRequest { request_id, .. } => {
+                store.update(|state| state.fail_response(request_id));
+            }
+            UiCommand::CreateThread { thread_id, .. } => {
+                store.update(|state| state.fail_thread_create(thread_id));
+            }
+            _ => {}
         }
         return;
     };
@@ -361,10 +374,24 @@ async fn command_step(
         }
         UiCommand::OpenTerminal { thread_id, cwd } => {
             open.drawer = Some((thread_id.clone(), cwd.clone()));
-            if !open.terminals.contains(&thread_id)
-                && open_terminal(&client, store, &thread_id, cwd, open.size).await
+            // A shell that exited (or whose observer ended) starts again on reopen.
+            let ended = store.read(|state| {
+                state
+                    .terminal(&thread_id, DRAWER_TERMINAL_ID)
+                    .is_some_and(|terminal| {
+                        terminal.status != "running" && terminal.status != "starting"
+                    })
+            });
+            let observed = open
+                .terminals
+                .get(&thread_id)
+                .is_some_and(|observer| !observer.is_finished());
+            if (!observed || ended)
+                && let Some(observer) =
+                    open_terminal(&client, store, &thread_id, cwd, open.size).await
+                && let Some(previous) = open.terminals.insert(thread_id, observer)
             {
-                open.terminals.insert(thread_id);
+                previous.abort();
             }
         }
         UiCommand::ResizeTerminal { cols, rows, .. } => {
@@ -412,17 +439,24 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
             project_id,
             model,
             runtime_mode,
-        } => (
-            "Could not create the thread",
-            commands::thread_create(
+        } => {
+            let wire = commands::thread_create(
                 command_id,
                 &thread_id,
                 &project_id,
                 "New thread",
                 &model,
                 runtime_mode,
-            ),
-        ),
+            );
+            let (client, store) = (client.clone(), store.clone());
+            tokio::spawn(async move {
+                if let Err(error) = client.dispatch_command(wire).await {
+                    store.update(|state| state.fail_thread_create(&thread_id));
+                    notice(&store, "Could not create the thread", &error);
+                }
+            });
+            return;
+        }
         UiCommand::SetRuntimeMode { thread_id, mode } => (
             "Could not change the runtime mode",
             commands::thread_runtime_mode_set(command_id, &thread_id, mode),
@@ -574,7 +608,12 @@ async fn refresh_open(client: &T3Client, store: &StoreHandle, open: &mut Open) {
     let Some((thread_id, cwd)) = &open.thread else {
         return;
     };
-    let Some(sequence) = store.read(|state| state.thread_sequence(thread_id)) else {
+    // An archived thread gets no shell deltas: its projection loads once.
+    let Some(sequence) = store.read(|state| {
+        state
+            .thread_sequence(thread_id)
+            .or_else(|| state.thread_or_archived(thread_id).map(|_| 0))
+    }) else {
         return;
     };
     if open
@@ -589,7 +628,7 @@ async fn refresh_open(client: &T3Client, store: &StoreHandle, open: &mut Open) {
     }
     let cwd = cwd.clone().or_else(|| {
         store.read(|state| {
-            let thread = state.thread(thread_id)?;
+            let thread = state.thread_or_archived(thread_id)?;
             thread
                 .worktree_path
                 .as_ref()
@@ -612,15 +651,15 @@ async fn refresh_open(client: &T3Client, store: &StoreHandle, open: &mut Open) {
     }
 }
 
-/// Opens the drawer terminal and observes it; false (with the failure in the store) when the
-/// server refused, so a later toggle tries again.
+/// Opens the drawer terminal and observes it, answering the observer; `None` (with the failure
+/// in the store) when the server refused, so a later toggle tries again.
 async fn open_terminal(
     client: &T3Client,
     store: &StoreHandle,
     thread_id: &str,
     cwd: String,
     size: Option<(u16, u16)>,
-) -> bool {
+) -> Option<tokio::task::JoinHandle<()>> {
     let (cols, rows) = size.unwrap_or((120, 16));
     let input = TerminalOpenInput {
         thread_id: thread_id.to_owned(),
@@ -639,17 +678,16 @@ async fn open_terminal(
                 &format!("Could not start the shell: {error}"),
             );
         });
-        return false;
+        return None;
     }
     let client = client.clone();
     let store = store.clone();
     let thread_id = thread_id.to_owned();
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         if let Err(error) =
             sync::run_terminal_sync(&client, &store, &thread_id, DRAWER_TERMINAL_ID).await
         {
             tracing::warn!(%error, "terminal.observe ended");
         }
-    });
-    true
+    }))
 }
