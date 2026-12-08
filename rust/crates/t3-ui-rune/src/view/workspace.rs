@@ -1,12 +1,15 @@
 //! The workspace column: header breadcrumb, connection banner, conversation timeline, composer
 //! dock and the collapsible terminal drawer.
 
+use std::sync::{Arc, PoisonError};
+
 use rune::tok::{TextStyle, motion};
 use rune::{
     Anim, Color, Cursor, Curve, Easing, Edge, El, ScrollSpec, Transition, Tx, col, el, row, text,
 };
 use rune_kit::Kit;
 use t3_client_runtime::store::ConnectionStatus;
+use t3_client_runtime::utility_rpc::{self, Wake};
 use t3_client_runtime::view_model::ConversationModel;
 
 use crate::app::{self, App, Panel};
@@ -14,9 +17,37 @@ use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{Bind, empty_state};
 use crate::view::{
-    MAC, composer, git_panel, glyph, keybindings_panel, mcp_panel, mod_key, monogram, onboarding,
-    shortcut_label, terminal, timeline,
+    MAC, composer, git_panel, glyph, issues_panel, keybindings_panel, mcp_panel, mod_key, monogram,
+    onboarding, pull_requests_panel, shortcut_label, terminal, timeline,
 };
+
+/// What wakes the window once a utility view's read lands.
+pub fn utility_wake(app: &App) -> Option<Wake> {
+    let slot = Arc::clone(&app.link.as_ref()?.waker);
+    Some(Arc::new(move || {
+        let waker = slot.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(waker) = waker {
+            waker();
+        }
+    }))
+}
+
+/// Takes the utility views' answers that landed; whether any did.
+pub fn take_utility_answers(app: &mut App) -> bool {
+    let pull_requests = app.pull_requests.take_answer();
+    let issues = app.issues.take_answer();
+    let usage = app.usage.take_answer();
+    pull_requests || issues || usage
+}
+
+/// Reads what a utility view shows as it opens.
+pub fn load_utility(app: &mut App, panel: Panel) {
+    match panel {
+        Panel::PullRequests => pull_requests_panel::load(app),
+        Panel::Issues => issues_panel::load(app),
+        Panel::Git | Panel::Mcp | Panel::Keybindings | Panel::Environments => {}
+    }
+}
 
 /// `--workspace-controls-left`: where the topbar's content starts when the sidebar is folded
 /// away and no traffic lights are drawn; [`super::titlebar_lead`] clears them when they are.
@@ -431,17 +462,49 @@ fn panel_view(app: &App, panel: Panel, palette: &Palette, width: f32) -> El {
                 dispatch: app::env_dispatch,
             },
         ),
+        Panel::PullRequests | Panel::Issues => {
+            let (links, projects) = app
+                .store
+                .read(|state| (utility_rpc::thread_links(state), state.projects().len()));
+            let cx = pull_requests_panel::Context {
+                now_ms: app.now_ms,
+                links: &links,
+                projects,
+            };
+            if panel == Panel::Issues {
+                issues_panel::render(
+                    &app.issues,
+                    cx,
+                    Bind {
+                        model: |app: &mut App| &mut app.issues,
+                        dispatch: issues_panel::dispatch,
+                    },
+                    palette,
+                )
+            } else {
+                pull_requests_panel::render(
+                    &app.pull_requests,
+                    cx,
+                    Bind {
+                        model: |app: &mut App| &mut app.pull_requests,
+                        dispatch: pull_requests_panel::dispatch,
+                    },
+                    palette,
+                )
+            }
+        }
     };
     col().key("panel").w_full().grow(1.0).min_h(0.0).child(body)
 }
 
-/// Centres `child` in a column no wider than the chat width.
-pub fn chat_column(child: El) -> El {
-    row()
-        .w_full()
-        .justify_center()
-        .px(24.0)
-        .child(col().w_full().max_w(metrics::CHAT_MAX_WIDTH).child(child))
+/// Centres `child` in a column no wider than the device's chat width (Appearance → Chat width).
+pub fn chat_column(child: El, palette: &Palette) -> El {
+    row().w_full().justify_center().px(24.0).child(
+        col()
+            .w_full()
+            .max_w(palette.tuning.chat_max_width_pt)
+            .child(child),
+    )
 }
 
 fn timeline_view(app: &App, conversation: &ConversationModel, kit: &Kit, palette: &Palette) -> El {
@@ -469,7 +532,7 @@ fn timeline_view(app: &App, conversation: &ConversationModel, kit: &Kit, palette
         .on_scroll_tail_gap_if(SCROLL_TO_END_GAP, |app: &mut App, far| {
             app.timeline_ui.set_scrolled_up(far)
         })
-        .child(chat_column(entries));
+        .child(chat_column(entries, palette));
     let mut frame = col()
         .key("timeline/frame")
         .w_full()
@@ -679,7 +742,7 @@ fn connection_banner(
     } else {
         strip = strip.pr(12.0);
     }
-    Some(chat_column(strip).pt(8.0).pb(4.0))
+    Some(chat_column(strip, palette).pt(8.0).pb(4.0))
 }
 
 /// The workspace column, `width` points wide: what the sidebar and details panel leave.
@@ -1018,5 +1081,624 @@ mod tests {
             close(rect(&runtime, "terminal")[3], 140.0),
             "no shorter than 140pt"
         );
+    }
+}
+
+#[cfg(test)]
+mod utility_view_tests {
+    use std::sync::Arc;
+
+    use rune::{Cursor, Env, Key, KeyEvent, Mods, Runtime};
+    use serde_json::{Value, json};
+    use t3_client_runtime::StoreHandle;
+    use t3_client_runtime::store::ConnectionStatus;
+    use t3_client_runtime::utility_rpc::{
+        Fetched, IssueList, PullRequestList, PullRequestStateFilter, UsageReport, UtilityRequest,
+        decode_issues, decode_pull_requests, decode_usage_summary, provider_limits,
+    };
+    use t3_client_runtime::wire::ShellStreamItem;
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    use crate::app::{App, Link, Overlay, Panel, UiCommand};
+
+    /// A utility view as the sidebar opens it: Pull requests and Issues in the workspace's
+    /// place, Usage in the route modal Settings opens in.
+    #[derive(Debug, Clone, Copy)]
+    enum View {
+        PullRequests,
+        Issues,
+        Usage,
+    }
+
+    impl View {
+        fn open(self, app: &mut App) {
+            match self {
+                Self::PullRequests => app.open_panel(Panel::PullRequests),
+                Self::Issues => app.open_panel(Panel::Issues),
+                Self::Usage => app.open_overlay(Overlay::Usage),
+            }
+        }
+    }
+
+    fn now() -> i64 {
+        t3_contracts::DateTimeUtc::parse("2026-12-08T10:00:00.000Z")
+            .expect("an instant")
+            .epoch_millis()
+    }
+
+    fn golden(schema: &str, name: &str) -> Value {
+        let golden = t3_parity_harness::load_golden_json("contracts/orchestration_v2.json");
+        golden["schemas"][schema]["samples"]
+            .as_array()
+            .and_then(|samples| samples.iter().find(|sample| sample["name"] == name))
+            .map(|sample| sample["output"].clone())
+            .expect("a golden sample")
+    }
+
+    fn thread(id: &str, title: &str, extra: &Value) -> Value {
+        let mut thread = golden("OrchestrationV2ThreadShell", "composedA");
+        for (key, value) in [
+            ("id", json!(id)),
+            ("projectId", json!("p1")),
+            ("title", json!(title)),
+            ("status", json!("idle")),
+            (
+                "lineage",
+                json!({ "parentThreadId": null, "rootThreadId": id }),
+            ),
+            (
+                "modelSelection",
+                json!({ "instanceId": "claudeAgent", "model": "claude-opus-5-5" }),
+            ),
+            ("worktreePath", Value::Null),
+            ("settledOverride", Value::Null),
+            ("settledAt", Value::Null),
+            ("archivedAt", Value::Null),
+            ("deletedAt", Value::Null),
+            ("updatedAt", json!("2026-12-08T09:00:00.000Z")),
+        ] {
+            thread[key] = value;
+        }
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            thread[key] = value.clone();
+        }
+        thread
+    }
+
+    fn store() -> StoreHandle {
+        let project = |id: &str, title: &str| {
+            let mut project = golden("OrchestrationProjectShell", "sample0");
+            project["id"] = json!(id);
+            project["title"] = json!(title);
+            project["workspaceRoot"] = json!(format!("/w/{title}"));
+            project
+        };
+        let linked = thread(
+            "t1",
+            "Show the subagents badge while Working",
+            &json!({
+                "status": "running",
+                "pullRequests": [{ "host": "github.com", "repository": "pingdotgg/t3code",
+                                   "number": 48852, "url": "https://github.com/pingdotgg/t3code/pull/48852",
+                                   "source": "created", "linkedAt": "2026-12-07T10:00:00.000Z",
+                                   "snapshot": null, "stack": null }],
+                "issues": [{ "tracker": "github", "host": "github.com",
+                             "scope": "pingdotgg/t3code", "key": "4120", "projectId": "p1",
+                             "url": "https://github.com/pingdotgg/t3code/issues/4120",
+                             "source": "manual", "linkedAt": "2026-12-07T10:00:00.000Z",
+                             "displayKey": "#4120", "title": "Usage view shows stale limits" }]
+            }),
+        );
+        let snapshot = ShellStreamItem::decode(&json!({
+            "kind": "snapshot",
+            "snapshot": {
+                "schemaVersion": 1, "snapshotSequence": 3,
+                "threads": [linked, thread("t2", "Native issues list", &json!({}))],
+                "archivedThreads": [],
+                "projects": [project("p1", "t3code"), project("p2", "docs")],
+            }
+        }))
+        .expect("a snapshot");
+        let golden = t3_parity_harness::load_golden_json("contracts/auth_server.json");
+        let mut config = golden["schemas"]["ServerConfig"]["samples"]
+            .as_array()
+            .and_then(|samples| samples.iter().find(|sample| sample["name"] == "minimal"))
+            .map(|sample| sample["output"].clone())
+            .expect("a server config");
+        config["providers"] = json!([{
+            "instanceId": "claudeAgent", "driver": "claudeAgent", "displayName": "Claude",
+            "enabled": true, "installed": true, "status": "ready",
+            "auth": { "status": "authenticated" },
+            "models": [{ "slug": "claude-opus-5-5", "name": "Claude Opus 5.5" }]
+        }]);
+        let config = serde_json::from_value(config).expect("a server config");
+        let store = StoreHandle::new();
+        store.update(|state| {
+            state.apply_shell_item(snapshot);
+            state.set_config(config);
+            state.set_connection(ConnectionStatus::Live);
+        });
+        store
+    }
+
+    fn pull_request(number: u64, title: &str, extra: &Value) -> Value {
+        let mut entry = json!({
+            "provider": "github", "host": "github.com", "projectId": "p1",
+            "projectTitle": "t3code", "repository": "pingdotgg/t3code", "number": number,
+            "title": title, "url": format!("https://github.com/pingdotgg/t3code/pull/{number}"),
+            "author": { "login": "juliusmarminge", "name": "Julius", "avatarUrl": null },
+            "headBranch": format!("feat/{number}"), "baseBranch": "main", "state": "open",
+            "isDraft": false, "mergeability": "mergeable", "additions": 0, "deletions": 0,
+            "createdAt": "2026-12-01T10:00:00.000Z", "updatedAt": "2026-12-08T08:00:00.000Z",
+            "viewerReviewRequested": false, "labels": []
+        });
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            entry[key] = value.clone();
+        }
+        entry
+    }
+
+    fn pull_requests() -> PullRequestList {
+        decode_pull_requests(&json!({
+            "viewers": { "github.com": "t3dotgg" },
+            "providers": [{ "host": "github.com", "kind": "github", "searchesOnHost": true,
+                            "projectCount": 2, "configured": true, "detail": null }],
+            "entries": [
+                pull_request(48852, "fix(web,mobile): show running subagents badge while thread is Working", &json!({
+                    "state": "merged", "additions": 120, "deletions": 14,
+                    "reviewDecision": "approved", "checksState": "passing",
+                    "labels": [{ "name": "web", "color": "1d76db" }, { "name": "mobile", "color": "0e8a16" }]
+                })),
+                pull_request(49701, "feat(rust): a native pull requests view that matches the web list one to one, row for row", &json!({
+                    "isDraft": true, "viewerReviewRequested": true, "checksState": "pending",
+                    "reviewDecision": "review-required", "updatedAt": "2026-12-08T09:45:00.000Z",
+                    "labels": [{ "name": "rust", "color": "dea584" }, { "name": "ui", "color": null },
+                               { "name": "parity", "color": "5319e7" }, { "name": "wave-3", "color": "fbca04" }]
+                })),
+                pull_request(49644, "fix(server): a scheduled task whose project is gone says so", &json!({
+                    "author": { "login": "t3dotgg", "name": "Theo", "avatarUrl": null },
+                    "checksState": "failing", "reviewDecision": "changes-requested",
+                    "mergeability": "conflicting", "additions": 42, "deletions": 9,
+                    "labels": [{ "name": "bug", "color": "d73a4a" }]
+                })),
+                pull_request(12, "docs: usage limits", &json!({
+                    "projectId": "p2", "projectTitle": "docs", "repository": "pingdotgg/docs",
+                    "state": "closed", "author": null, "updatedAt": "2026-11-20T10:00:00.000Z"
+                })),
+            ],
+            "errors": [],
+            "truncated": false,
+            "nextCursors": {}
+        }))
+        .expect("pull requests")
+    }
+
+    fn issue(key: &str, title: &str, extra: &Value) -> Value {
+        let mut entry = json!({
+            "tracker": "github", "host": "github.com", "scope": "pingdotgg/t3code", "key": key,
+            "displayKey": format!("#{key}"), "title": title,
+            "url": format!("https://github.com/pingdotgg/t3code/issues/{key}"),
+            "author": { "login": "octocat", "name": null, "avatarUrl": null },
+            "state": { "category": "open", "name": "Open" },
+            "createdAt": "2026-12-01T10:00:00.000Z", "updatedAt": "2026-12-08T07:00:00.000Z",
+            "closedAt": null, "assignees": [], "labels": [], "commentCount": 0,
+            "projectId": "p1", "projectTitle": "t3code"
+        });
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            entry[key] = value.clone();
+        }
+        entry
+    }
+
+    fn issues() -> IssueList {
+        decode_issues(&json!({
+            "viewers": {},
+            "trackers": [
+                { "tracker": "github", "host": "github.com", "projectCount": 2,
+                  "capabilities": null, "configured": true, "detail": null },
+                { "tracker": "gitlab", "host": "gitlab.example.com", "projectCount": 1,
+                  "capabilities": null, "configured": false, "detail": "glab is not installed" }
+            ],
+            "entries": [
+                issue("4120", "Usage view shows stale limits after a refresh", &json!({
+                    "assignees": [{ "login": "juliusmarminge", "name": null, "avatarUrl": null },
+                                  { "login": "t3dotgg", "name": null, "avatarUrl": null }],
+                    "labels": [{ "name": "bug", "color": "d73a4a" }, { "name": "usage", "color": "c5def5" }],
+                    "commentCount": 4
+                })),
+                issue("4133", "Start a thread straight from an issue, with its context already in the composer", &json!({
+                    "labels": [{ "name": "enhancement", "color": "a2eeef" }], "commentCount": 12,
+                    "updatedAt": "2026-12-08T09:30:00.000Z"
+                })),
+                issue("3999", "Dark mode for the terminal", &json!({
+                    "state": { "category": "closed", "name": "Closed as not planned", "closeReason": "not_planned" },
+                    "updatedAt": "2026-12-06T07:00:00.000Z"
+                })),
+                issue("ENG-88", "Ship the native issues list", &json!({
+                    "tracker": "linear", "host": "linear.app", "scope": "ENG", "displayKey": "ENG-88",
+                    "url": "https://linear.app/t3/issue/ENG-88",
+                    "state": { "category": "closed", "name": "Done", "closeReason": "completed" },
+                    "updatedAt": "2026-12-05T07:00:00.000Z"
+                })),
+            ],
+            "errors": [],
+            "nextCursors": {}
+        }))
+        .expect("issues")
+    }
+
+    fn usage() -> UsageReport {
+        let providers = json!([
+            { "instanceId": "claudeAgent", "driver": "claudeAgent", "displayName": "Claude",
+              "enabled": true, "installed": true, "status": "ready",
+              "usageLimits": { "checkedAt": "2026-12-08T09:58:00.000Z", "windows": [
+                  { "id": "session", "kind": "session", "label": "5h limit", "usedPercent": 63.4,
+                    "resetsAt": "2026-12-08T12:05:00.000Z" },
+                  { "id": "weekly", "kind": "weekly", "label": "Weekly", "usedPercent": 92,
+                    "resetsAt": "2026-12-11T10:00:00.000Z" } ] } },
+            { "instanceId": "codex", "driver": "codex", "displayName": "Codex", "enabled": true,
+              "usageLimits": { "checkedAt": "2026-12-08T09:00:00.000Z", "windows": [
+                  { "id": "primary", "kind": "session", "label": "5h limit", "usedPercent": 80,
+                    "resetsAt": "2026-12-08T11:00:00.000Z" } ] } },
+            { "instanceId": "cursor", "driver": "cursor", "enabled": true,
+              "usageLimits": { "checkedAt": "2026-12-08T09:00:00.000Z", "windows": [],
+                               "needsUsageAccess": true } }
+        ]);
+        let totals = decode_usage_summary(&json!({
+            "buckets": [
+                { "day": "2026-12-07", "provider": "claude", "model": "claude-opus-5-5",
+                  "totals": { "uncachedInputTokens": 1_200_000, "cachedInputTokens": 18_400_000,
+                              "cacheCreationTokens": 300_000, "outputTokens": 640_000,
+                              "reasoningTokens": 0 },
+                  "costUsd": 48.25, "cacheSavingsUsd": 31.1, "costSource": "modelPriced",
+                  "records": 10, "unpricedRecords": 0, "sessions": 2 },
+                { "day": "2026-12-08", "provider": "codex", "model": "gpt-6",
+                  "totals": { "uncachedInputTokens": 2_100_000, "cachedInputTokens": 1_000_000,
+                              "cacheCreationTokens": 0, "outputTokens": 210_000,
+                              "reasoningTokens": 0 },
+                  "costUsd": 6.4, "cacheSavingsUsd": 0.8, "costSource": "providerReported",
+                  "records": 4, "unpricedRecords": 0, "sessions": 1 }
+            ],
+            "sources": [{ "distinctSessions": 9 }]
+        }))
+        .expect("usage");
+        UsageReport {
+            limits: provider_limits(providers.as_array().map(Vec::as_slice).unwrap_or_default()),
+            totals: Fetched::Ready(totals),
+        }
+    }
+
+    /// Answers every read the views asked for, as the bridge would; how many there were.
+    fn answer(received: &mut UnboundedReceiver<UiCommand>) -> Vec<UtilityRequest> {
+        let mut answered = Vec::new();
+        while let Ok(command) = received.try_recv() {
+            let UiCommand::Utility(request) = command else {
+                continue;
+            };
+            match &request {
+                UtilityRequest::PullRequests { ticket, .. } => {
+                    ticket.answer(Fetched::Ready(pull_requests()));
+                }
+                UtilityRequest::Issues { ticket, .. } => ticket.answer(Fetched::Ready(issues())),
+                UtilityRequest::Usage { ticket, .. } => ticket.answer(Fetched::Ready(usage())),
+            }
+            answered.push(request);
+        }
+        answered
+    }
+
+    fn settle(runtime: &mut Runtime<App>) {
+        for _ in 0..30 {
+            runtime.frame(1.0 / 60.0);
+        }
+    }
+
+    fn open(
+        view: View,
+        size: (f32, f32),
+        dark: bool,
+    ) -> (Runtime<App>, UnboundedReceiver<UiCommand>) {
+        let (commands, received) = tokio::sync::mpsc::unbounded_channel();
+        let link = Link {
+            commands,
+            waker: Arc::default(),
+            favicons: None,
+        };
+        let store = store();
+        let mut runtime = crate::app()
+            .init(move || App::new(store, Some(link), now()))
+            .headless_runtime(size, Env::new(dark, 2.0));
+        runtime.frame(0.0);
+        runtime.update(move |app, tx| {
+            view.open(app);
+            tx.animated();
+        });
+        settle(&mut runtime);
+        (runtime, received)
+    }
+
+    fn center(runtime: &Runtime<App>, key: &str) -> (f32, f32) {
+        let rect = runtime
+            .presented(key)
+            .unwrap_or_else(|| panic!("{key} is on screen"))
+            .0;
+        (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
+    }
+
+    fn hover(runtime: &mut Runtime<App>, key: &str) -> Cursor {
+        let (x, y) = center(runtime, key);
+        runtime.pointer_move(x, y);
+        runtime.frame(0.016);
+        runtime.cursor()
+    }
+
+    fn read<T>(runtime: &mut Runtime<App>, look: impl FnOnce(&App) -> T) -> T {
+        let mut seen = None;
+        runtime.update(|app, _| seen = Some(look(app)));
+        seen.expect("read")
+    }
+
+    /// The audit's problems inside the views (`prs`, `issues`, `usage` keys and their text): the
+    /// whole window for a view in the workspace's place, the modal's layer for Usage.
+    fn problems(runtime: &Runtime<App>, size: (f32, f32)) -> Vec<String> {
+        let layer = runtime
+            .presented("usage/modal/layer")
+            .is_some()
+            .then_some("usage/modal/layer");
+        let owned = ["prs", "issues", "usage"];
+        let (_, problems) = crate::audit::audit_within(runtime, size, &owned, layer);
+        problems
+    }
+
+    const VIEWS: [(View, &str); 3] = [
+        (View::PullRequests, "prs/row/pingdotgg/t3code/49701"),
+        (View::Issues, "issues/row/github/pingdotgg/t3code/4133"),
+        (View::Usage, "usage/limits/claudeAgent"),
+    ];
+
+    #[test]
+    fn the_views_lay_out_cleanly_light_and_dark_at_both_sizes() {
+        for (panel, landmark) in VIEWS {
+            for size in [(1440.0, 900.0), (900.0, 640.0)] {
+                for dark in [false, true] {
+                    let (mut runtime, mut received) = open(panel, size, dark);
+                    let loading = problems(&runtime, size);
+                    assert!(
+                        loading.is_empty(),
+                        "{panel:?} loading {size:?} dark={dark}: {loading:#?}"
+                    );
+                    assert_eq!(
+                        answer(&mut received).len(),
+                        1,
+                        "{panel:?} reads once as it opens"
+                    );
+                    settle(&mut runtime);
+                    assert!(
+                        runtime.presented(landmark).is_some(),
+                        "{panel:?}: {landmark}"
+                    );
+                    let found = problems(&runtime, size);
+                    assert!(
+                        found.is_empty(),
+                        "{panel:?} {size:?} dark={dark}: {found:#?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pull_request_rows_group_open_on_the_host_and_jump_to_their_thread() {
+        let (mut runtime, mut received) = open(View::PullRequests, (1440.0, 900.0), true);
+        answer(&mut received);
+        settle(&mut runtime);
+        for key in ["prs/group/review", "prs/group/authored", "prs/group/others"] {
+            assert!(runtime.presented(key).is_some(), "{key}");
+        }
+        assert!(
+            runtime
+                .presented("prs/row/pingdotgg/t3code/49701/labels")
+                .is_some()
+                && runtime
+                    .presented("prs/row/pingdotgg/t3code/48852/checks")
+                    .is_some()
+                && runtime
+                    .presented("prs/row/pingdotgg/t3code/49644/conflict")
+                    .is_some(),
+            "labels, checks and the conflict mark show"
+        );
+        for key in [
+            "prs/row/pingdotgg/t3code/49701/open",
+            "prs/row/pingdotgg/t3code/48852/thread",
+            "prs/row/pingdotgg/t3code/48852/git",
+            "prs/state/merged",
+            "prs/refresh",
+        ] {
+            assert_eq!(hover(&mut runtime, key), Cursor::Pointer, "{key}");
+        }
+        runtime.click("prs/row/pingdotgg/t3code/49701/open");
+        runtime.frame(0.016);
+        assert_eq!(
+            runtime.take_url_requests(),
+            ["https://github.com/pingdotgg/t3code/pull/49701"]
+        );
+        runtime.click("prs/state/merged");
+        settle(&mut runtime);
+        let asked = answer(&mut received);
+        assert!(
+            matches!(
+                asked.as_slice(),
+                [UtilityRequest::PullRequests {
+                    state: PullRequestStateFilter::Merged,
+                    ..
+                }]
+            ),
+            "{asked:?}"
+        );
+        settle(&mut runtime);
+        runtime.click("prs/row/pingdotgg/t3code/48852/thread");
+        settle(&mut runtime);
+        let (panel, thread) = read(&mut runtime, |app| {
+            (app.panel, app.ui.selected_thread.clone())
+        });
+        assert_eq!((panel, thread.as_deref()), (None, Some("t1")));
+    }
+
+    #[test]
+    fn issues_group_by_tracker_and_start_a_thread_with_a_draft() {
+        let (mut runtime, mut received) = open(View::Issues, (1440.0, 900.0), false);
+        answer(&mut received);
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("issues/group/1").is_some(),
+            "the unconfigured GitLab"
+        );
+        assert!(runtime.presented("issues/row/linear/ENG/ENG-88").is_some());
+        assert!(
+            runtime
+                .presented("issues/row/github/pingdotgg/t3code/4120/thread")
+                .is_some(),
+            "a linked issue opens its thread"
+        );
+        for key in [
+            "issues/row/github/pingdotgg/t3code/4133/start",
+            "issues/state/closed",
+        ] {
+            assert_eq!(hover(&mut runtime, key), Cursor::Pointer, "{key}");
+        }
+        runtime.click("issues/row/github/pingdotgg/t3code/4133/start");
+        settle(&mut runtime);
+        let (panel, draft) = read(&mut runtime, |app| (app.panel, app.draft.text.clone()));
+        assert_eq!(panel, None);
+        assert_eq!(
+            draft,
+            "Work on #4133: Start a thread straight from an issue, with its context already in the composer\n\nhttps://github.com/pingdotgg/t3code/issues/4133"
+        );
+        let created = std::iter::from_fn(|| received.try_recv().ok()).any(|command| {
+            matches!(command, UiCommand::CreateThread { ref project_id, .. } if project_id == "p1")
+        });
+        assert!(created, "a thread starts in the issue's project");
+    }
+
+    #[test]
+    fn usage_reads_its_period_refreshes_and_closes_on_escape() {
+        let (mut runtime, mut received) = open(View::Usage, (1440.0, 900.0), true);
+        answer(&mut received);
+        settle(&mut runtime);
+        assert_eq!(
+            runtime.presented("usage/modal").expect("the route modal").0,
+            [80.0, 40.0, 1280.0, 820.0],
+            "Settings' AppRouteModal: min(1280, w - 80) x min(960, h - 80), centred"
+        );
+        for key in [
+            "usage/limits/claudeAgent/window/1/bar",
+            "usage/limits/cursor/note",
+            "usage/activity/threads/value",
+            "usage/totals/cost/value",
+            "usage/providers/0",
+        ] {
+            assert!(runtime.presented(key).is_some(), "{key}");
+        }
+        for key in ["usage/period/30", "usage/refresh"] {
+            assert_eq!(hover(&mut runtime, key), Cursor::Pointer, "{key}");
+        }
+        runtime.click("usage/period/30");
+        settle(&mut runtime);
+        runtime.click("usage/refresh");
+        settle(&mut runtime);
+        let asked: Vec<(u16, bool)> = std::iter::from_fn(|| received.try_recv().ok())
+            .filter_map(|command| match command {
+                UiCommand::Utility(UtilityRequest::Usage { days, refresh, .. }) => {
+                    Some((days, refresh))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            asked,
+            [(30, false)],
+            "a refresh waits for the period's read"
+        );
+        runtime.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        settle(&mut runtime);
+        assert_eq!(read(&mut runtime, |app| app.overlay), Overlay::None);
+    }
+
+    #[test]
+    fn a_server_without_the_methods_reads_as_unavailable_once() {
+        for (panel, key) in [
+            (View::PullRequests, "prs/unsupported"),
+            (View::Issues, "issues/unsupported"),
+        ] {
+            let (mut runtime, mut received) = open(panel, (900.0, 640.0), false);
+            while let Ok(command) = received.try_recv() {
+                match command {
+                    UiCommand::Utility(UtilityRequest::PullRequests { ticket, .. }) => {
+                        ticket.answer(Fetched::Unsupported);
+                    }
+                    UiCommand::Utility(UtilityRequest::Issues { ticket, .. }) => {
+                        ticket.answer(Fetched::Unsupported);
+                    }
+                    _ => {}
+                }
+            }
+            settle(&mut runtime);
+            assert!(runtime.presented(key).is_some(), "{key}");
+            assert!(received.try_recv().is_err(), "{panel:?}: no retry loop");
+            assert!(problems(&runtime, (900.0, 640.0)).is_empty());
+        }
+    }
+
+    /// `T3_UTILITY_PNG_DIR=<dir> cargo test -p t3-ui-rune utility_view_pngs -- --ignored`
+    /// renders the three views with Rune's real renderer, light and dark, at both sizes.
+    #[test]
+    #[ignore = "renders PNGs for review"]
+    fn utility_view_pngs() {
+        let dir = std::path::PathBuf::from(
+            std::env::var("T3_UTILITY_PNG_DIR").expect("T3_UTILITY_PNG_DIR"),
+        );
+        std::fs::create_dir_all(&dir).expect("the output directory");
+        for (view, name) in [
+            (View::PullRequests, "pull-requests"),
+            (View::Issues, "issues"),
+            (View::Usage, "usage"),
+        ] {
+            for (width, height) in [(1440, 900), (900, 640)] {
+                for theme in ["light", "dark"] {
+                    let png = dir.join(format!("{name}-{width}x{height}-{theme}.png"));
+                    let argv = vec![
+                        "--snap".to_owned(),
+                        png.display().to_string(),
+                        "--size".to_owned(),
+                        format!("{width}x{height}"),
+                        "--scale".to_owned(),
+                        "1".to_owned(),
+                        "--theme".to_owned(),
+                        theme.to_owned(),
+                        "--settle".to_owned(),
+                    ];
+                    crate::app()
+                        .init(move || {
+                            let mut app = App::new(store(), None, now());
+                            match view {
+                                View::PullRequests => app.panel = Some(Panel::PullRequests),
+                                View::Issues => app.panel = Some(Panel::Issues),
+                                View::Usage => app.overlay = Overlay::Usage,
+                            }
+                            app.pull_requests.list = Some(pull_requests());
+                            app.issues.list = Some(issues());
+                            app.usage.report = Some(usage());
+                            app.refresh();
+                            app
+                        })
+                        .args(argv)
+                        .try_run()
+                        .expect("a render");
+                }
+            }
+        }
     }
 }

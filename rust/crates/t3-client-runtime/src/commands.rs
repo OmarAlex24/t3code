@@ -347,6 +347,23 @@ pub fn thread_unsettle(command_id: &str, thread_id: &str) -> Value {
     json!({ "type": "thread.unsettle", "commandId": command_id, "threadId": thread_id, "reason": "user" })
 }
 
+/// `thread.snooze`: hides the thread on the Snoozed shelf until `snoozed_until` (an ISO instant).
+#[must_use]
+pub fn thread_snooze(command_id: &str, thread_id: &str, snoozed_until: &str) -> Value {
+    json!({
+        "type": "thread.snooze",
+        "commandId": command_id,
+        "threadId": thread_id,
+        "snoozedUntil": snoozed_until,
+    })
+}
+
+/// `thread.unsnooze`: wakes a snoozed thread now.
+#[must_use]
+pub fn thread_unsnooze(command_id: &str, thread_id: &str) -> Value {
+    json!({ "type": "thread.unsnooze", "commandId": command_id, "threadId": thread_id, "reason": "user" })
+}
+
 /// `thread.archive`.
 #[must_use]
 pub fn thread_archive(command_id: &str, thread_id: &str) -> Value {
@@ -623,6 +640,20 @@ mod tests {
             (
                 thread_delete("c6", "t1"),
                 json!({ "type": "thread.delete", "commandId": "c6", "threadId": "t1" }),
+            ),
+            (
+                thread_snooze("c8", "t1", "2026-12-08T15:00:00.000Z"),
+                json!({
+                    "type": "thread.snooze", "commandId": "c8", "threadId": "t1",
+                    "snoozedUntil": "2026-12-08T15:00:00.000Z"
+                }),
+            ),
+            (
+                thread_unsnooze("c9", "t1"),
+                json!({
+                    "type": "thread.unsnooze", "commandId": "c9", "threadId": "t1",
+                    "reason": "user"
+                }),
             ),
         ];
         for (built, wire) in cases {

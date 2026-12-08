@@ -2,6 +2,7 @@
 //! overlays and form drafts, and the link that carries user intents to the runtime thread.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 use serde_json::{Map, Value};
@@ -29,6 +30,9 @@ use crate::view::mcp_panel::{Health, McpAction, McpPanel, McpServer, Transport};
 use crate::view::onboarding::{
     Access, Connection, Environment, EnvironmentAction, LiveServer, Onboarding, Pairing,
     PairingStatus,
+};
+use crate::view::{
+    issues_panel::IssuesPanel, pull_requests_panel::PullRequestsPanel, usage_modal::UsageView,
 };
 
 /// The terminal the drawer opens for a thread.
@@ -66,6 +70,18 @@ pub enum UiCommand {
         thread_id: String,
         /// Whether it settles.
         settled: bool,
+    },
+    /// Snooze a thread until a wake (`thread.snooze`).
+    SnoozeThread {
+        /// The thread.
+        thread_id: String,
+        /// The wake, an ISO instant.
+        snoozed_until: String,
+    },
+    /// Wake a snoozed thread now (`thread.unsnooze`).
+    UnsnoozeThread {
+        /// The thread.
+        thread_id: String,
     },
     /// Pin a thread (`thread.pin`), or unpin it (`thread.unpin`).
     SetPinned {
@@ -131,6 +147,11 @@ pub enum UiCommand {
     },
     /// Fetch the archived threads (`orchestration.getArchivedShellSnapshot`).
     LoadArchived,
+    /// Load the turns before the oldest one a thread's timeline holds ("Load earlier turns").
+    LoadEarlierHistory {
+        /// The thread.
+        thread_id: String,
+    },
     /// Fetch the server settings (`server.getSettings`).
     LoadSettings,
     /// Save a validated settings patch (`server.updateSettings`).
@@ -238,6 +259,8 @@ pub enum UiCommand {
         /// Where the answer goes.
         ticket: crate::view::composer_mentions::SearchTicket,
     },
+    /// A read the Pull requests, Issues or Usage view asked for; the answer lands in its feed.
+    Utility(t3_client_runtime::utility_rpc::UtilityRequest),
 }
 
 /// A git command the panel runs.
@@ -264,6 +287,10 @@ pub enum Panel {
     Keybindings,
     /// Environments and pairing.
     Environments,
+    /// Every project's pull requests.
+    PullRequests,
+    /// Every project's issues.
+    Issues,
 }
 
 impl Panel {
@@ -275,6 +302,8 @@ impl Panel {
             Self::Mcp => "MCP servers",
             Self::Keybindings => "Keybindings",
             Self::Environments => "Environments",
+            Self::PullRequests => "Pull requests",
+            Self::Issues => "Issues",
         }
     }
 }
@@ -286,6 +315,8 @@ pub struct Link {
     pub commands: mpsc::UnboundedSender<UiCommand>,
     /// Where the window's waker goes (`AppSpec::setup`).
     pub waker: crate::bridge::WakerSlot,
+    /// The project icons the connected server serves; the bridge follows its client.
+    pub favicons: Option<Arc<crate::favicons::FaviconCache>>,
 }
 
 /// The appearance the user chose (light, dark or the system's).
@@ -307,6 +338,8 @@ pub enum Overlay {
     RuntimeMode,
     /// The sidebar's Add project form.
     AddProject,
+    /// Usage limits, activity and spend, in the same route modal as Settings.
+    Usage,
 }
 
 /// Points one terminal cell takes in the drawer's monospace face.
@@ -399,6 +432,14 @@ pub struct App {
     pub mcp: McpPanel,
     /// The keybindings editor.
     pub keys: KeybindingsPanel,
+    /// The Pull requests view.
+    pub pull_requests: PullRequestsPanel,
+    /// The Issues view.
+    pub issues: IssuesPanel,
+    /// The Usage view.
+    pub usage: UsageView,
+    /// The project icons the sidebar draws; `None` without a server to read them from.
+    pub favicons: Option<Arc<crate::favicons::FaviconCache>>,
     /// The server's rules behind `keys.bindings`, row for row, as the config spells them: off
     /// macOS `ctrl` and `mod` share one key cap, so a cap never names the rule to remove.
     pub key_rows: Vec<t3_client_runtime::view_model::keybindings::KeybindingRow>,
@@ -493,6 +534,10 @@ impl App {
             },
             git_cwd: None,
             mcp: McpPanel::default(),
+            pull_requests: PullRequestsPanel::default(),
+            issues: IssuesPanel::default(),
+            usage: UsageView::default(),
+            favicons: link.as_ref().and_then(|link| link.favicons.clone()),
             keys: KeybindingsPanel::default(),
             key_rows: Vec::new(),
             environments: Onboarding::default(),
@@ -536,17 +581,20 @@ impl App {
         )
     }
 
-    /// The palette this window draws when the system says `system_dark`, at the device's
-    /// contrast.
+    /// The palette this window draws when the system says `system_dark`, with the device's
+    /// Appearance tuning: its contrast applied, its type sizes and chat width carried.
     #[must_use]
     pub fn palette(&self, system_dark: bool) -> Palette {
         let tuning = crate::view::settings::appearance::tuning(self);
-        crate::theme::resolve(
-            &self.theme_id,
-            self.theme.is_dark(system_dark),
-            self.themes(),
-        )
-        .with_contrast(tuning.contrast_boost)
+        Palette {
+            tuning,
+            ..crate::theme::resolve(
+                &self.theme_id,
+                self.theme.is_dark(system_dark),
+                self.themes(),
+            )
+            .with_contrast(tuning.contrast_boost)
+        }
     }
 
     /// Draws light, dark or the system's, and remembers it.
@@ -839,15 +887,6 @@ impl App {
         self.send(UiCommand::SetSettled { thread_id, settled });
     }
 
-    /// Expands or collapses the Archived section, fetching the archive on the way in.
-    pub fn toggle_archived(&mut self) {
-        self.ui.archived_open = !self.ui.archived_open;
-        self.refresh();
-        if self.ui.archived_open {
-            self.send(UiCommand::LoadArchived);
-        }
-    }
-
     /// Stops the open thread's run; the draft stays for the next send.
     pub fn interrupt(&mut self) {
         let Some(thread_id) = self.ui.selected_thread.clone() else {
@@ -990,6 +1029,7 @@ impl App {
             Overlay::AddProject => self.project_error = None,
             Overlay::ModelPicker => self.model_picker_opened(),
             Overlay::RuntimeMode => self.model_picker.preview_mode = None,
+            Overlay::Usage => crate::view::usage_modal::load(self, false),
             Overlay::None => {}
         }
     }
@@ -1390,6 +1430,7 @@ impl App {
             self.keys.recording = None;
         }
         self.load_panel(panel);
+        crate::view::workspace::load_utility(self, panel);
         self.refresh();
     }
 
@@ -1408,7 +1449,7 @@ impl App {
             }
             Panel::Mcp => self.send(UiCommand::LoadMcp),
             Panel::Environments => self.send(UiCommand::DiscoverLive),
-            Panel::Keybindings => {}
+            Panel::Keybindings | Panel::PullRequests | Panel::Issues => {}
         }
     }
 
@@ -1984,16 +2025,31 @@ pub fn terminal_bytes(event: &KeyEvent) -> Option<String> {
 /// `AppSpec::poll`: re-derives when the runtime thread changed the store; PTY output alone
 /// re-reads only the drawer.
 pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
-    let copied = app.timeline_ui.tick(clock, tx) | app.composer_mentions.take_answer();
+    let copied = app.timeline_ui.tick(clock, tx)
+        | app.composer_mentions.take_answer()
+        | crate::view::workspace::take_utility_answers(app);
     let (revision, view_revision) = app
         .store
         .read(|state| (state.revision(), state.view_revision()));
+    // A snooze that ends changes no store, so its wake re-sorts the list.
+    if revision == app.seen_revision
+        && app
+            .vm
+            .sidebar
+            .next_snooze_wake
+            .is_some_and(|wake| now_ms() >= wake)
+    {
+        app.now_ms = now_ms();
+        app.refresh();
+        return true;
+    }
     if revision == app.seen_revision {
         return copied;
     }
     if view_revision == app.seen_view_revision {
         app.refresh_terminal();
     } else {
+        crate::view::timeline::hold_history_anchor(app, tx);
         let notice = app.vm.notice.as_ref().map(|notice| notice.id);
         app.now_ms = now_ms();
         app.refresh();

@@ -74,8 +74,8 @@ fn every_variant_renders_from_a_live_server() {
         .collect();
     assert_eq!(
         audited.len(),
-        16,
-        "every panel variant is audited:\n{audit}"
+        19,
+        "every panel variant and the Usage modal is audited:\n{audit}"
     );
     assert!(
         audited.iter().all(|line| line.ends_with(" 0 problems")),

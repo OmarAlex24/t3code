@@ -9,12 +9,34 @@ use rune::Runtime;
 /// boxes spilling out of their parent, and keys under one of the `owned` prefixes used twice.
 /// Answers the element count and the problems, one line each.
 #[must_use]
-pub fn audit<S>(
+pub fn audit<S>(runtime: &Runtime<S>, size: (f32, f32), owned: &[&str]) -> (usize, Vec<String>) {
+    audit_within(runtime, size, owned, None)
+}
+
+/// [`audit`] of the subtree keyed `layer` alone when one is named: a modal's layer covers the
+/// window under it, so only what the modal draws counts.
+#[must_use]
+pub fn audit_within<S>(
     runtime: &Runtime<S>,
     (width, height): (f32, f32),
     owned: &[&str],
+    layer: Option<&str>,
 ) -> (usize, Vec<String>) {
     let elements = runtime.elements();
+    let scoped: Vec<bool> = (0..elements.len())
+        .map(|mut index| {
+            let Some(layer) = layer else { return true };
+            loop {
+                if elements[index].key.as_deref() == Some(layer) {
+                    return true;
+                }
+                match elements[index].parent {
+                    Some(parent) => index = parent,
+                    None => return false,
+                }
+            }
+        })
+        .collect();
     let area = |rect: [f32; 4]| rect[2] > 0.01 && rect[3] > 0.01;
     let name = |index: usize| {
         let element = &elements[index];
@@ -27,7 +49,7 @@ pub fn audit<S>(
     let mut problems = Vec::new();
     let mut siblings: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
     for (index, element) in elements.iter().enumerate() {
-        if element.exiting || element.opacity <= 0.0 || element.virtual_extent {
+        if !scoped[index] || element.exiting || element.opacity <= 0.0 || element.virtual_extent {
             continue;
         }
         let parent_visible = element
@@ -70,7 +92,7 @@ pub fn audit<S>(
     }
     // Only the keys under `owned`: kit controls key their parts (`input`, `value`) per control.
     let mut keys: BTreeMap<&str, usize> = BTreeMap::new();
-    for element in &elements {
+    for (element, _) in elements.iter().zip(&scoped).filter(|(_, scoped)| **scoped) {
         if let Some(key) = &element.key
             && owned.contains(&key.split('/').next().unwrap_or_default())
         {
@@ -98,5 +120,5 @@ pub fn audit<S>(
             }
         }
     }
-    (elements.len(), problems)
+    (scoped.iter().filter(|scoped| **scoped).count(), problems)
 }

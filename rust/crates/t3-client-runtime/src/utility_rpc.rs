@@ -1,0 +1,2016 @@
+//! The read-only RPCs behind the Pull requests, Issues and Usage views (`pullRequests.list`,
+//! `issues.list`, `server.getUsageSummary` and the providers' `usageLimits`), decoded leniently
+//! so an older or partial server answers an empty view instead of an error, and the [`Feed`]
+//! their answers land in for the window.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
+use serde_json::{Value, json};
+use t3_contracts::DateTimeUtc;
+use t3_contracts::orchestration_v2::{
+    OrchestrationV2ShellThreadStatus, OrchestrationV2ThreadShell,
+};
+
+use crate::client::T3Client;
+use crate::error::ClientError;
+use crate::store::ClientStore;
+use crate::wire::ProviderSummary;
+
+/// Rows per repository a listing asks for (`PullRequestListInput.limit`, `IssueListInput.limit`).
+pub const LIST_LIMIT: u32 = 50;
+
+/// What a read came to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fetched<T> {
+    /// The server answered.
+    Ready(T),
+    /// The server predates the method: an empty view to explain, not an error to retry.
+    Unsupported,
+    /// The read failed; the words say why.
+    Failed(String),
+}
+
+impl<T> Fetched<T> {
+    /// Sorts a call's result into an answer, a server without the method, or a failure.
+    pub fn from_result(result: Result<T, ClientError>) -> Self {
+        match result {
+            Ok(value) => Self::Ready(value),
+            Err(error) if is_unsupported(&error) => Self::Unsupported,
+            Err(error) => Self::Failed(failure_text(&error)),
+        }
+    }
+}
+
+fn error_words(error: &Value) -> String {
+    match error {
+        Value::String(words) => words.clone(),
+        Value::Object(fields) => ["message", "detail", "_tag"]
+            .iter()
+            .find_map(|key| fields.get(*key).and_then(Value::as_str))
+            .map_or_else(|| error.to_string(), str::to_owned),
+        other => other.to_string(),
+    }
+}
+
+/// Whether `error` is a server saying it has no such method (the Rust server's "not served by
+/// this server yet", Effect RPC's "Unknown request tag").
+#[must_use]
+pub fn is_unsupported(error: &ClientError) -> bool {
+    let ClientError::Defect { defect, .. } = error else {
+        return false;
+    };
+    let words = error_words(defect);
+    words.contains("not served by this server") || words.contains("Unknown request tag")
+}
+
+fn failure_text(error: &ClientError) -> String {
+    match error {
+        ClientError::Failed { error, .. } => error_words(error),
+        ClientError::Defect { defect, .. } => error_words(defect),
+        other => other.to_string(),
+    }
+}
+
+/// What wakes the window once an answer lands.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+struct Slot<T> {
+    asked: u64,
+    pending: bool,
+    answer: Option<Fetched<T>>,
+    wake: Option<Wake>,
+}
+
+/// Where one view's reads land: the newest read asked for and its answer, shared by the window
+/// and the runtime thread. An answer to an older read is dropped.
+pub struct Feed<T>(Arc<Mutex<Slot<T>>>);
+
+impl<T> Clone for Feed<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T> Default for Feed<T> {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(Slot {
+            asked: 0,
+            pending: false,
+            answer: None,
+            wake: None,
+        })))
+    }
+}
+
+impl<T> Feed<T> {
+    fn slot(&self) -> MutexGuard<'_, Slot<T>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Asks for a new read, superseding any still out; `wake` runs once it is answered.
+    pub fn ask(&self, wake: Option<Wake>) -> Ticket<T> {
+        let mut slot = self.slot();
+        slot.asked += 1;
+        slot.pending = true;
+        slot.answer = None;
+        slot.wake = wake;
+        Ticket {
+            feed: self.clone(),
+            generation: slot.asked,
+        }
+    }
+
+    /// The newest read's answer, once.
+    pub fn take(&self) -> Option<Fetched<T>> {
+        self.slot().answer.take()
+    }
+
+    /// Whether the newest read is still unanswered.
+    #[must_use]
+    pub fn is_pending(&self) -> bool {
+        self.slot().pending
+    }
+}
+
+/// One read on its way to the runtime thread, answered through [`Ticket::answer`].
+pub struct Ticket<T> {
+    feed: Feed<T>,
+    generation: u64,
+}
+
+impl<T> Ticket<T> {
+    /// Whether no newer read was asked for since.
+    #[must_use]
+    pub fn is_current(&self) -> bool {
+        self.feed.slot().asked == self.generation
+    }
+
+    /// Lands `fetched` unless a newer read was asked for, then wakes the window.
+    pub fn answer(&self, fetched: Fetched<T>) {
+        let wake = {
+            let mut slot = self.feed.slot();
+            if slot.asked != self.generation {
+                return;
+            }
+            slot.pending = false;
+            slot.answer = Some(fetched);
+            slot.wake.clone()
+        };
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+}
+
+impl<T> Clone for Ticket<T> {
+    fn clone(&self) -> Self {
+        Self {
+            feed: self.feed.clone(),
+            generation: self.generation,
+        }
+    }
+}
+
+impl<T> std::fmt::Debug for Ticket<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("Ticket")
+            .field(&self.generation)
+            .finish()
+    }
+}
+
+impl<T> PartialEq for Ticket<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.feed.0, &other.feed.0) && self.generation == other.generation
+    }
+}
+
+/// A read one of the utility views asked the runtime thread for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UtilityRequest {
+    /// `pullRequests.list` across every project.
+    PullRequests {
+        /// Which states to list.
+        state: PullRequestStateFilter,
+        /// Where the answer goes.
+        ticket: Ticket<PullRequestList>,
+    },
+    /// `issues.list` across every project.
+    Issues {
+        /// Which states to list.
+        state: IssueStateFilter,
+        /// Where the answer goes.
+        ticket: Ticket<IssueList>,
+    },
+    /// The providers' limits (`server.getConfig`) and `server.getUsageSummary`.
+    Usage {
+        /// How many days, ending today, the summary covers.
+        days: u16,
+        /// The clock the days are counted from, in Unix milliseconds.
+        now_ms: i64,
+        /// Probe the limits again first (`server.refreshProviders` with `limitsOnly`).
+        refresh: bool,
+        /// Where the answer goes.
+        ticket: Ticket<UsageReport>,
+    },
+}
+
+impl UtilityRequest {
+    /// Runs the read against `client` and answers its ticket, unless a newer read replaced it.
+    pub async fn run(self, client: &T3Client) {
+        match self {
+            Self::PullRequests { state, ticket } => {
+                if ticket.is_current() {
+                    ticket.answer(list_pull_requests(client, state).await);
+                }
+            }
+            Self::Issues { state, ticket } => {
+                if ticket.is_current() {
+                    ticket.answer(list_issues(client, state).await);
+                }
+            }
+            Self::Usage {
+                days,
+                now_ms,
+                refresh,
+                ticket,
+            } => {
+                if ticket.is_current() {
+                    ticket.answer(load_usage(client, days, now_ms, refresh).await);
+                }
+            }
+        }
+    }
+
+    /// Answers without asking the server, which is out of reach.
+    pub fn refuse(&self, reason: &str) {
+        let reason = reason.to_owned();
+        match self {
+            Self::PullRequests { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
+            Self::Issues { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
+            Self::Usage { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
+        }
+    }
+}
+
+/// An ISO instant as Unix milliseconds; one this client cannot read is `None`, not a failure.
+fn instant<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<i64>, D::Error> {
+    let raw = Option::<Value>::deserialize(deserializer)?;
+    Ok(raw
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(|raw| DateTimeUtc::parse(raw).ok())
+        .map(DateTimeUtc::epoch_millis))
+}
+
+/// The items of `value` this client can read, skipping the rest (`ForwardCompatibleArray`).
+fn lenient<T: DeserializeOwned>(value: Option<&Value>) -> Vec<T> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| T::deserialize(item).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn object<'a>(what: &str, value: &'a Value) -> Result<&'a Value, ClientError> {
+    if value.is_object() {
+        Ok(value)
+    } else {
+        Err(ClientError::decode(what, "expected an object"))
+    }
+}
+
+/// A person on a host (`PullRequestActor`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Actor {
+    /// Their login.
+    pub login: String,
+    /// Their name, when the host knows it.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// A label (`PullRequestLabel`): its name and hex colour (`d73a4a`), when the host has one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Label {
+    /// Its name.
+    pub name: String,
+    /// Its colour, hex without `#`.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+/// A failure reading one project, the rest of the listing still answered.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectError {
+    /// The project's name.
+    pub project_title: String,
+    /// What went wrong.
+    pub message: String,
+}
+
+/// A source-control host or issue tracker the workspace has projects on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostSummary {
+    /// Its kind: `github`, `gitlab`, `linear`, ... (`kind` for hosts, `tracker` for trackers).
+    #[serde(default, alias = "kind")]
+    pub tracker: String,
+    /// Its host name.
+    pub host: String,
+    /// How many of the workspace's projects it serves.
+    #[serde(default)]
+    pub project_count: u64,
+    /// Whether its tool and credentials are set up.
+    #[serde(default = "yes")]
+    pub configured: bool,
+    /// Why it is not, when it is not.
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+const fn yes() -> bool {
+    true
+}
+
+/// Which pull requests the list asks for (`PullRequestListState`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PullRequestStateFilter {
+    /// Open ones.
+    #[default]
+    Open,
+    /// Merged ones.
+    Merged,
+    /// Closed without merging.
+    Closed,
+    /// Every state.
+    All,
+}
+
+impl PullRequestStateFilter {
+    /// Every filter, in the web's order.
+    pub const ALL: [Self; 4] = [Self::Open, Self::Merged, Self::Closed, Self::All];
+
+    /// As the wire spells it.
+    #[must_use]
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Merged => "merged",
+            Self::Closed => "closed",
+            Self::All => "all",
+        }
+    }
+
+    /// As the view labels it.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Open",
+            Self::Merged => "Merged",
+            Self::Closed => "Closed",
+            Self::All => "All",
+        }
+    }
+}
+
+/// Where a pull request stands (`PullRequestState`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PullRequestState {
+    /// Open for review.
+    Open,
+    /// Closed without merging.
+    Closed,
+    /// Merged.
+    Merged,
+    /// A state this client does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+/// The review verdict (`PullRequestReviewDecision`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewDecision {
+    /// Approved.
+    Approved,
+    /// Changes requested.
+    ChangesRequested,
+    /// Waiting on a review.
+    ReviewRequired,
+    /// A verdict this client does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+/// The checks on the head commit (`PullRequestChecksState`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChecksState {
+    /// Every check passed.
+    Passing,
+    /// A check failed.
+    Failing,
+    /// Checks still running.
+    Pending,
+    /// A state this client does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+/// Whether a pull request merges cleanly (`PullRequestMergeability`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mergeability {
+    /// It merges.
+    Mergeable,
+    /// It conflicts with its base.
+    Conflicting,
+    /// Not known yet.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+/// One row of `pullRequests.list` (`PullRequestListEntry`), as much of it as the list shows.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestEntry {
+    /// `github`, `gitlab`, `bitbucket`, `azure-devops`, ...
+    #[serde(default)]
+    pub provider: String,
+    /// The host it lives on.
+    #[serde(default)]
+    pub host: String,
+    /// The project it was read for.
+    pub project_id: String,
+    /// That project's name.
+    #[serde(default)]
+    pub project_title: String,
+    /// `owner/repo`.
+    pub repository: String,
+    /// Its number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Where it lives on the host.
+    #[serde(default)]
+    pub url: String,
+    /// Who opened it; `None` for a deleted account.
+    #[serde(default)]
+    pub author: Option<Actor>,
+    /// The branch it merges.
+    #[serde(default)]
+    pub head_branch: String,
+    /// The branch it merges into.
+    #[serde(default)]
+    pub base_branch: String,
+    /// Where it stands.
+    pub state: PullRequestState,
+    /// Whether it is a draft.
+    #[serde(default)]
+    pub is_draft: bool,
+    /// Whether it merges cleanly.
+    #[serde(default)]
+    pub mergeability: Mergeability,
+    /// Lines added, zero until counted.
+    #[serde(default)]
+    pub additions: u64,
+    /// Lines removed, zero until counted.
+    #[serde(default)]
+    pub deletions: u64,
+    /// When it last changed, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub updated_at: Option<i64>,
+    /// Whether the signed-in account is asked to review it.
+    #[serde(default)]
+    pub viewer_review_requested: bool,
+    /// Its labels.
+    #[serde(default, deserialize_with = "lenient_labels")]
+    pub labels: Vec<Label>,
+    /// The review verdict, when the host reports one.
+    #[serde(default)]
+    pub review_decision: Option<ReviewDecision>,
+    /// The checks on its head, when the host reports them.
+    #[serde(default)]
+    pub checks_state: Option<ChecksState>,
+}
+
+fn lenient_labels<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Label>, D::Error> {
+    let raw = Option::<Value>::deserialize(deserializer)?;
+    Ok(lenient(raw.as_ref()))
+}
+
+fn lenient_actors<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Actor>, D::Error> {
+    let raw = Option::<Value>::deserialize(deserializer)?;
+    Ok(lenient(raw.as_ref()))
+}
+
+impl PullRequestEntry {
+    /// The key linked threads are found by: `owner/repo#number`, lowercased.
+    #[must_use]
+    pub fn link_key(&self) -> String {
+        pull_request_key(&self.repository, self.number)
+    }
+}
+
+fn pull_request_key(repository: &str, number: u64) -> String {
+    format!("{}#{number}", repository.trim().to_lowercase())
+}
+
+/// A section of the pull request list (`groupPullRequestsByInvolvement`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullRequestGroup {
+    /// Opened by the signed-in account.
+    Authored,
+    /// Waiting on the signed-in account's review.
+    ReviewRequested,
+    /// Everyone else's.
+    Others,
+}
+
+impl PullRequestGroup {
+    /// The sections, in the web's order.
+    pub const ALL: [Self; 3] = [Self::Authored, Self::ReviewRequested, Self::Others];
+
+    /// Its heading.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Authored => "Authored",
+            Self::ReviewRequested => "Review requested",
+            Self::Others => "Others",
+        }
+    }
+}
+
+/// What `pullRequests.list` answered, newest first.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PullRequestList {
+    /// The signed-in login per host.
+    pub viewers: HashMap<String, String>,
+    /// The pull requests.
+    pub entries: Vec<PullRequestEntry>,
+    /// Projects that could not be read.
+    pub errors: Vec<ProjectError>,
+    /// The hosts the workspace has projects on.
+    pub hosts: Vec<HostSummary>,
+    /// Whether more were left unread.
+    pub truncated: bool,
+}
+
+impl PullRequestList {
+    /// The section `entry` belongs in: the viewer's own, asked of them, or the rest.
+    #[must_use]
+    pub fn group_of(&self, entry: &PullRequestEntry) -> PullRequestGroup {
+        let viewer = self
+            .viewers
+            .iter()
+            .find(|(host, _)| host.eq_ignore_ascii_case(&entry.host))
+            .map(|(_, login)| login.as_str());
+        let authored = viewer
+            .zip(entry.author.as_ref())
+            .is_some_and(|(viewer, author)| {
+                viewer.trim().eq_ignore_ascii_case(author.login.trim())
+            });
+        if authored {
+            PullRequestGroup::Authored
+        } else if entry.viewer_review_requested {
+            PullRequestGroup::ReviewRequested
+        } else {
+            PullRequestGroup::Others
+        }
+    }
+
+    /// `entries` in their non-empty sections, each keeping its order.
+    #[must_use]
+    pub fn groups<'a>(
+        &self,
+        entries: &[&'a PullRequestEntry],
+    ) -> Vec<(PullRequestGroup, Vec<&'a PullRequestEntry>)> {
+        PullRequestGroup::ALL
+            .into_iter()
+            .map(|group| {
+                let rows = entries
+                    .iter()
+                    .copied()
+                    .filter(|entry| self.group_of(entry) == group)
+                    .collect::<Vec<_>>();
+                (group, rows)
+            })
+            .filter(|(_, rows)| !rows.is_empty())
+            .collect()
+    }
+}
+
+/// Decodes a `PullRequestListResult`, skipping rows this client cannot read.
+pub fn decode_pull_requests(value: &Value) -> Result<PullRequestList, ClientError> {
+    let value = object("pull requests", value)?;
+    let mut entries: Vec<PullRequestEntry> = lenient(value.get("entries"));
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
+    let viewers = value
+        .get("viewers")
+        .and_then(Value::as_object)
+        .map(|viewers| {
+            viewers
+                .iter()
+                .filter_map(|(host, login)| Some((host.clone(), login.as_str()?.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(PullRequestList {
+        viewers,
+        entries,
+        errors: lenient(value.get("errors")),
+        hosts: lenient(value.get("providers")),
+        truncated: value
+            .get("truncated")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
+}
+
+/// The `pullRequests.list` payload for `state`.
+#[must_use]
+pub fn pull_requests_payload(state: PullRequestStateFilter) -> Value {
+    json!({ "state": state.wire(), "limit": LIST_LIMIT })
+}
+
+/// `pullRequests.list` across every project.
+pub async fn list_pull_requests(
+    client: &T3Client,
+    state: PullRequestStateFilter,
+) -> Fetched<PullRequestList> {
+    let answer = client
+        .connection()
+        .call("pullRequests.list", pull_requests_payload(state))
+        .await;
+    Fetched::from_result(answer.and_then(|value| decode_pull_requests(&value)))
+}
+
+/// Which issues the list asks for (`IssueListState`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum IssueStateFilter {
+    /// Open ones.
+    #[default]
+    Open,
+    /// Closed ones.
+    Closed,
+    /// Both.
+    All,
+}
+
+impl IssueStateFilter {
+    /// Every filter, in the web's order.
+    pub const ALL: [Self; 3] = [Self::Open, Self::Closed, Self::All];
+
+    /// As the wire spells it.
+    #[must_use]
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Closed => "closed",
+            Self::All => "all",
+        }
+    }
+
+    /// As the view labels it.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Open",
+            Self::Closed => "Closed",
+            Self::All => "All",
+        }
+    }
+}
+
+/// The category every tracker's states fall in (`IssueStateCategory`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IssueCategory {
+    /// Open.
+    Open,
+    /// Closed.
+    Closed,
+    /// A category this client does not know, shown as open.
+    #[serde(other)]
+    Unknown,
+}
+
+/// Where an issue stands (`IssueState`): the tracker's own name for it and its category.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueState {
+    /// Open or closed.
+    pub category: IssueCategory,
+    /// The tracker's name for it (`In Review`, `Closed as not planned`).
+    #[serde(default)]
+    pub name: String,
+    /// How a closed state ended: `completed`, or the tracker's word for not done.
+    #[serde(default)]
+    pub close_reason: Option<String>,
+}
+
+impl IssueState {
+    /// Closed some other way than done (`not_planned`, `duplicate`).
+    #[must_use]
+    pub fn closed_undone(&self) -> bool {
+        self.category == IssueCategory::Closed
+            && self
+                .close_reason
+                .as_deref()
+                .is_some_and(|reason| reason != "completed")
+    }
+}
+
+/// One row of `issues.list` (`IssueListEntry`), as much of it as the list shows.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueEntry {
+    /// `github`, `gitlab`, `linear`, `jira`, ...
+    #[serde(default)]
+    pub tracker: String,
+    /// The host it lives on.
+    #[serde(default)]
+    pub host: String,
+    /// The tracker's container: `owner/repo`, a team key.
+    #[serde(default)]
+    pub scope: String,
+    /// Its native id in the scope.
+    pub key: String,
+    /// How people write it: `#123`, `ENG-123`.
+    pub display_key: String,
+    /// Its title.
+    pub title: String,
+    /// Where it lives on the tracker.
+    #[serde(default)]
+    pub url: String,
+    /// Who opened it.
+    #[serde(default)]
+    pub author: Option<Actor>,
+    /// Where it stands.
+    pub state: IssueState,
+    /// When it last changed, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub updated_at: Option<i64>,
+    /// Who it is assigned to.
+    #[serde(default, deserialize_with = "lenient_actors")]
+    pub assignees: Vec<Actor>,
+    /// Its labels.
+    #[serde(default, deserialize_with = "lenient_labels")]
+    pub labels: Vec<Label>,
+    /// How many comments it has.
+    #[serde(default)]
+    pub comment_count: u64,
+    /// The project whose credentials read it.
+    pub project_id: String,
+    /// That project's name.
+    #[serde(default)]
+    pub project_title: String,
+}
+
+impl IssueEntry {
+    /// The key linked threads are found by: `tracker/scope#key`, lowercased.
+    #[must_use]
+    pub fn link_key(&self) -> String {
+        issue_key(&self.tracker, &self.scope, &self.key)
+    }
+}
+
+fn issue_key(tracker: &str, scope: &str, key: &str) -> String {
+    format!(
+        "{}/{}#{}",
+        tracker.trim().to_lowercase(),
+        scope.trim().to_lowercase(),
+        key.trim()
+    )
+}
+
+/// What `issues.list` answered, newest first.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct IssueList {
+    /// The issues.
+    pub entries: Vec<IssueEntry>,
+    /// Projects that could not be read.
+    pub errors: Vec<ProjectError>,
+    /// The trackers the workspace has projects on.
+    pub trackers: Vec<HostSummary>,
+}
+
+/// One tracker account's section of the issue list, rows in the listing's order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct IssueGroup<'a> {
+    /// The tracker account.
+    pub tracker: HostSummary,
+    /// Its issues.
+    pub rows: Vec<&'a IssueEntry>,
+}
+
+impl IssueList {
+    /// `entries` per tracker account (`groupIssues`): every tracker the workspace has, then any a
+    /// row names that the listing did not.
+    #[must_use]
+    pub fn groups<'a>(&self, entries: &[&'a IssueEntry]) -> Vec<IssueGroup<'a>> {
+        let same = |tracker: &HostSummary, entry: &IssueEntry| {
+            tracker.tracker.eq_ignore_ascii_case(&entry.tracker)
+                && tracker.host.eq_ignore_ascii_case(&entry.host)
+        };
+        let mut groups: Vec<IssueGroup<'a>> = self
+            .trackers
+            .iter()
+            .map(|tracker| IssueGroup {
+                tracker: tracker.clone(),
+                rows: Vec::new(),
+            })
+            .collect();
+        for entry in entries {
+            if let Some(group) = groups.iter_mut().find(|group| same(&group.tracker, entry)) {
+                group.rows.push(entry);
+            } else {
+                groups.push(IssueGroup {
+                    tracker: HostSummary {
+                        tracker: entry.tracker.clone(),
+                        host: entry.host.clone(),
+                        project_count: 1,
+                        configured: true,
+                        detail: None,
+                    },
+                    rows: vec![entry],
+                });
+            }
+        }
+        groups
+    }
+}
+
+/// Decodes an `IssueListResult`, skipping rows this client cannot read.
+pub fn decode_issues(value: &Value) -> Result<IssueList, ClientError> {
+    let value = object("issues", value)?;
+    let mut entries: Vec<IssueEntry> = lenient(value.get("entries"));
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
+    Ok(IssueList {
+        entries,
+        errors: lenient(value.get("errors")),
+        trackers: lenient(value.get("trackers")),
+    })
+}
+
+/// The `issues.list` payload for `state`.
+#[must_use]
+pub fn issues_payload(state: IssueStateFilter) -> Value {
+    json!({ "state": state.wire(), "limit": LIST_LIMIT })
+}
+
+/// `issues.list` across every project.
+pub async fn list_issues(client: &T3Client, state: IssueStateFilter) -> Fetched<IssueList> {
+    let answer = client
+        .connection()
+        .call("issues.list", issues_payload(state))
+        .await;
+    Fetched::from_result(answer.and_then(|value| decode_issues(&value)))
+}
+
+/// One usage limit window (`ServerProviderUsageWindow`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitWindow {
+    /// Stable per provider.
+    pub id: String,
+    /// What it is called (`5h limit`, `Weekly`).
+    pub label: String,
+    /// How much is used, 0 to 100.
+    pub used_percent: f64,
+    /// When it resets, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub resets_at: Option<i64>,
+    /// How long the window runs.
+    #[serde(default)]
+    pub window_duration_mins: Option<u64>,
+}
+
+impl LimitWindow {
+    /// How much is left, 0 to 100, rounded as the web rounds it.
+    #[must_use]
+    pub fn remaining_percent(&self) -> u8 {
+        let left = (100.0 - self.used_percent).clamp(0.0, 100.0).round();
+        (0u8..=100)
+            .find(|percent| f64::from(*percent) >= left)
+            .unwrap_or(100)
+    }
+
+    /// `Resets in 2h 5m`, or `None` when the window names no reset (or it passed).
+    #[must_use]
+    pub fn resets_in(&self, now_ms: i64) -> Option<String> {
+        let left = self.resets_at? - now_ms;
+        if left <= 0 {
+            return None;
+        }
+        let minutes = (left + 59_999) / 60_000;
+        let (days, hours, minutes) = (minutes / 1_440, minutes / 60 % 24, minutes % 60);
+        Some(match (days, hours) {
+            (0, 0) => format!("Resets in {minutes}m"),
+            (0, _) if minutes == 0 => format!("Resets in {hours}h"),
+            (0, _) => format!("Resets in {hours}h {minutes}m"),
+            (_, 0) => format!("Resets in {days}d"),
+            _ => format!("Resets in {days}d {hours}h"),
+        })
+    }
+}
+
+/// A provider's limits, as its snapshot carries them (`ServerProvider.usageLimits`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderLimits {
+    /// The provider instance.
+    pub provider: ProviderSummary,
+    /// Its windows, in the provider's order.
+    pub windows: Vec<LimitWindow>,
+    /// Why there are no bars, when there are none to draw.
+    pub note: Option<String>,
+    /// When the limits were read, in Unix milliseconds.
+    pub checked_at: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawUnavailable {
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    message: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawLimits {
+    #[serde(default, deserialize_with = "instant")]
+    checked_at: Option<i64>,
+    #[serde(default)]
+    windows: Value,
+    #[serde(default)]
+    zero_spend_cap: bool,
+    #[serde(default)]
+    needs_usage_access: Option<bool>,
+    #[serde(default)]
+    unavailable: Option<RawUnavailable>,
+}
+
+/// The limits of every enabled provider whose snapshot reports any, in the config's order.
+#[must_use]
+pub fn provider_limits(providers: &[Value]) -> Vec<ProviderLimits> {
+    providers
+        .iter()
+        .filter_map(|snapshot| {
+            let provider: ProviderSummary = serde_json::from_value(snapshot.clone()).ok()?;
+            let raw = RawLimits::deserialize(snapshot.get("usageLimits")?).ok()?;
+            if !provider.enabled {
+                return None;
+            }
+            let windows: Vec<LimitWindow> = lenient(Some(&raw.windows));
+            let note = if raw.needs_usage_access == Some(true) {
+                Some("Allow usage access to read this provider's limits.".to_owned())
+            } else if let Some(unavailable) = raw.unavailable.filter(|_| windows.is_empty()) {
+                Some(unavailable.message.unwrap_or_else(|| {
+                    if unavailable.reason == "unsupported" {
+                        "This provider does not report limits.".to_owned()
+                    } else {
+                        "Could not read the limits.".to_owned()
+                    }
+                }))
+            } else if raw.zero_spend_cap {
+                Some("Monthly spend cap is $0.".to_owned())
+            } else if windows.is_empty() {
+                Some("No limits reported yet.".to_owned())
+            } else {
+                None
+            };
+            Some(ProviderLimits {
+                provider,
+                windows,
+                note,
+                checked_at: raw.checked_at,
+            })
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+struct RawTotals {
+    #[serde(default, rename = "uncachedInputTokens")]
+    uncached_input: u64,
+    #[serde(default, rename = "cachedInputTokens")]
+    cached_input: u64,
+    #[serde(default, rename = "cacheCreationTokens")]
+    cache_creation: u64,
+    #[serde(default, rename = "outputTokens")]
+    output: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawBucket {
+    provider: String,
+    #[serde(default)]
+    totals: RawTotals,
+    #[serde(default)]
+    cost_usd: f64,
+    #[serde(default)]
+    cache_savings_usd: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawSource {
+    #[serde(default)]
+    distinct_sessions: u64,
+    #[serde(default)]
+    refreshing: Option<bool>,
+}
+
+/// One provider's share of the window (`UsageProviderKind`: `claude`, `codex`, ...).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderUsage {
+    /// The usage provider kind.
+    pub provider: String,
+    /// Tokens processed: input (cached, uncached and cache writes) and output.
+    pub tokens: u64,
+    /// The API-priced estimate, in dollars.
+    pub cost_usd: f64,
+}
+
+/// What `server.getUsageSummary` reports for the window, totalled.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UsageTotals {
+    /// Tokens processed.
+    pub tokens: u64,
+    /// Input served from cache.
+    pub cached_input: u64,
+    /// Input read fresh, cache writes included.
+    pub uncached_input: u64,
+    /// Output, reasoning included.
+    pub output: u64,
+    /// The API-priced estimate, in dollars.
+    pub cost_usd: f64,
+    /// What caching saved, in dollars.
+    pub cache_savings_usd: f64,
+    /// Agent sessions across every transcript source.
+    pub sessions: u64,
+    /// Each provider's share, the costliest first.
+    pub providers: Vec<ProviderUsage>,
+    /// Whether the server answered from its last scan while it reads again.
+    pub refreshing: bool,
+    /// Providers whose transcripts T3 has not been allowed to read.
+    pub access_requests: usize,
+}
+
+/// Totals a `UsageSummary`, skipping buckets this client cannot read.
+pub fn decode_usage_summary(value: &Value) -> Result<UsageTotals, ClientError> {
+    let value = object("usage summary", value)?;
+    let buckets: Vec<RawBucket> = lenient(value.get("buckets"));
+    let sources: Vec<RawSource> = lenient(value.get("sources"));
+    let mut totals = UsageTotals {
+        sessions: sources.iter().map(|source| source.distinct_sessions).sum(),
+        refreshing: sources.iter().any(|source| source.refreshing == Some(true)),
+        access_requests: value
+            .get("accessRequests")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len),
+        ..UsageTotals::default()
+    };
+    let mut by_provider: HashMap<String, ProviderUsage> = HashMap::new();
+    for bucket in &buckets {
+        let input = bucket.totals.uncached_input + bucket.totals.cache_creation;
+        let tokens = input + bucket.totals.cached_input + bucket.totals.output;
+        totals.tokens += tokens;
+        totals.cached_input += bucket.totals.cached_input;
+        totals.uncached_input += input;
+        totals.output += bucket.totals.output;
+        totals.cost_usd += bucket.cost_usd;
+        totals.cache_savings_usd += bucket.cache_savings_usd;
+        let share = by_provider
+            .entry(bucket.provider.clone())
+            .or_insert_with(|| ProviderUsage {
+                provider: bucket.provider.clone(),
+                tokens: 0,
+                cost_usd: 0.0,
+            });
+        share.tokens += tokens;
+        share.cost_usd += bucket.cost_usd;
+    }
+    totals.providers = by_provider.into_values().collect();
+    totals.providers.sort_by(|left, right| {
+        right
+            .cost_usd
+            .total_cmp(&left.cost_usd)
+            .then(right.tokens.cmp(&left.tokens))
+            .then(left.provider.cmp(&right.provider))
+    });
+    Ok(totals)
+}
+
+/// The UTC days (`YYYY-MM-DD`) a `days`-day window ending at `now_ms` covers.
+#[must_use]
+pub fn usage_days(now_ms: i64, days: u16) -> (String, String) {
+    let day = |millis: i64| {
+        DateTimeUtc::from_epoch_millis(millis)
+            .map(|instant| instant.to_iso_string()[..10].to_owned())
+            .unwrap_or_default()
+    };
+    let span = i64::from(days.max(1) - 1) * 86_400_000;
+    (day(now_ms - span), day(now_ms))
+}
+
+/// The `server.getUsageSummary` payload for the window; a refresh waits for a fresh scan.
+#[must_use]
+pub fn usage_payload(days: u16, now_ms: i64, refresh: bool) -> Value {
+    let (since, until) = usage_days(now_ms, days);
+    json!({
+        "sinceDay": since,
+        "untilDay": until,
+        "timeZone": "UTC",
+        "provisional": !refresh,
+    })
+}
+
+/// What the Usage view shows from the server.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsageReport {
+    /// The providers' limits.
+    pub limits: Vec<ProviderLimits>,
+    /// The window's totals; older servers have none.
+    pub totals: Fetched<UsageTotals>,
+}
+
+/// The providers' limits and the window's usage; `refresh` probes the limits again first.
+pub async fn load_usage(
+    client: &T3Client,
+    days: u16,
+    now_ms: i64,
+    refresh: bool,
+) -> Fetched<UsageReport> {
+    if refresh
+        && let Err(error) = client
+            .connection()
+            .call("server.refreshProviders", json!({ "limitsOnly": true }))
+            .await
+    {
+        tracing::debug!(%error, "the limits refresh failed; showing the last ones");
+    }
+    let config = match client
+        .connection()
+        .call("server.getConfig", json!({}))
+        .await
+    {
+        Ok(config) => config,
+        Err(error) => return Fetched::from_result(Err(error)),
+    };
+    let providers = config
+        .get("providers")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let summary = client
+        .connection()
+        .call(
+            "server.getUsageSummary",
+            usage_payload(days, now_ms, refresh),
+        )
+        .await;
+    Fetched::Ready(UsageReport {
+        limits: provider_limits(providers),
+        totals: Fetched::from_result(summary.and_then(|value| decode_usage_summary(&value))),
+    })
+}
+
+/// This workspace's activity, counted from the synced shell.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Activity {
+    /// Projects.
+    pub projects: usize,
+    /// Active threads.
+    pub threads: usize,
+    /// Threads running a turn now.
+    pub working: usize,
+    /// Threads that ran at least one turn.
+    pub with_turns: usize,
+    /// Archived threads.
+    pub archived: usize,
+    /// Timeline items across the active threads: messages, tool calls, plans.
+    pub items: u64,
+}
+
+fn working(thread: &OrchestrationV2ThreadShell) -> bool {
+    use OrchestrationV2ShellThreadStatus as Status;
+    matches!(
+        thread.status,
+        Status::Preparing | Status::Queued | Status::Starting | Status::Running
+    )
+}
+
+/// Counts the workspace's projects, threads and turns.
+#[must_use]
+pub fn activity(store: &ClientStore) -> Activity {
+    let threads = store.threads();
+    Activity {
+        projects: store.projects().len(),
+        threads: threads.len(),
+        working: threads.iter().filter(|thread| working(thread)).count(),
+        with_turns: threads
+            .iter()
+            .filter(|thread| thread.latest_run_id.is_some())
+            .count(),
+        archived: store.archived_count(),
+        items: threads
+            .iter()
+            .map(|thread| thread.visible_item_count.get())
+            .sum(),
+    }
+}
+
+/// The threads linked to each pull request and issue, the most recently updated one per link.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThreadLinks {
+    pull_requests: HashMap<String, (i64, String)>,
+    issues: HashMap<String, (i64, String)>,
+}
+
+impl ThreadLinks {
+    /// The thread linked to `entry`.
+    #[must_use]
+    pub fn pull_request(&self, entry: &PullRequestEntry) -> Option<&str> {
+        self.pull_requests
+            .get(&entry.link_key())
+            .map(|(_, thread)| thread.as_str())
+    }
+
+    /// The thread linked to `entry`.
+    #[must_use]
+    pub fn issue(&self, entry: &IssueEntry) -> Option<&str> {
+        self.issues
+            .get(&entry.link_key())
+            .map(|(_, thread)| thread.as_str())
+    }
+}
+
+fn link(links: &mut HashMap<String, (i64, String)>, key: String, updated: i64, thread: &str) {
+    let newer = links.get(&key).is_none_or(|(seen, _)| updated > *seen);
+    if newer {
+        links.insert(key, (updated, thread.to_owned()));
+    }
+}
+
+fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str)
+}
+
+/// Indexes the active threads' linked pull requests (`pullRequests`, `linkedPullRequest`) and
+/// issues.
+#[must_use]
+pub fn thread_links(store: &ClientStore) -> ThreadLinks {
+    let mut links = ThreadLinks::default();
+    for thread in store.threads() {
+        let updated = thread.updated_at.epoch_millis();
+        let id = thread.id.to_string();
+        for pull_request in thread.pull_requests.iter().flatten().flatten() {
+            if let (Some(repository), Some(number)) = (
+                text(pull_request, "repository"),
+                pull_request.get("number").and_then(Value::as_u64),
+            ) {
+                link(
+                    &mut links.pull_requests,
+                    pull_request_key(repository, number),
+                    updated,
+                    &id,
+                );
+            }
+        }
+        if let Some(linked) = thread.linked_pull_request.as_ref().and_then(Option::as_ref)
+            && let (Some(repository), Some(number)) = (
+                linked.get("repository").and_then(Value::as_str),
+                linked.get("number").and_then(Value::as_u64),
+            )
+        {
+            link(
+                &mut links.pull_requests,
+                pull_request_key(repository, number),
+                updated,
+                &id,
+            );
+        }
+        for issue in thread.issues.iter().flatten().flatten() {
+            if let (Some(tracker), Some(scope), Some(key)) = (
+                text(issue, "tracker"),
+                text(issue, "scope"),
+                text(issue, "key"),
+            ) {
+                link(
+                    &mut links.issues,
+                    issue_key(tracker, scope, key),
+                    updated,
+                    &id,
+                );
+            }
+        }
+    }
+    links
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use t3_rpc::codec::{CauseEncoded, ExitEncoded, Message, decode_from_client, encode_message};
+    use tokio_tungstenite::WebSocketStream;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    use super::*;
+    use crate::auth::ServerEndpoint;
+    use crate::rpc::RpcConnection;
+    use crate::test_fixtures::{project_json, snapshot, thread_json};
+    use crate::wire::ShellStreamItem;
+
+    /// `pullRequests.list` as a TS Nightly server answers it for two GitHub repositories and an
+    /// unconfigured GitLab host, with fields this client does not read and one row it cannot.
+    fn nightly_pull_requests() -> Value {
+        json!({
+            "viewers": { "GitHub.com": "T3dotgg" },
+            "providers": [
+                { "host": "github.com", "kind": "github", "searchesOnHost": true,
+                  "actions": ["merge", "close"], "projectCount": 2, "configured": true,
+                  "detail": null },
+                { "host": "gitlab.example.com", "kind": "gitlab", "searchesOnHost": false,
+                  "projectCount": 1, "configured": false, "detail": "glab is not installed" }
+            ],
+            "entries": [
+                { "provider": "github", "host": "github.com", "projectId": "p1",
+                  "projectTitle": "t3code", "repository": "pingdotgg/t3code", "number": 48852,
+                  "title": "fix(web,mobile): show running subagents badge while thread is Working",
+                  "url": "https://github.com/pingdotgg/t3code/pull/48852",
+                  "author": { "login": "juliusmarminge", "name": "Julius", "avatarUrl": null },
+                  "headBranch": "julius/subagents-badge", "baseBranch": "main",
+                  "state": "merged", "isDraft": false, "mergeability": "unknown",
+                  "additions": 120, "deletions": 14,
+                  "createdAt": "2026-12-06T10:00:00.000Z", "updatedAt": "2026-12-07T18:30:00.000Z",
+                  "observedAt": 1_765_132_200_000.0_f64, "viewerReviewRequested": false,
+                  "labels": [{ "name": "web", "color": "1d76db", "description": null }],
+                  "reviewDecision": "approved", "checksState": "passing" },
+                { "provider": "github", "host": "github.com", "projectId": "p1",
+                  "projectTitle": "t3code", "repository": "pingdotgg/t3code", "number": 49701,
+                  "title": "feat(rust): native pull requests view",
+                  "url": "https://github.com/pingdotgg/t3code/pull/49701",
+                  "author": null, "headBranch": "feat/rust-prs", "baseBranch": "main",
+                  "state": "open", "isDraft": true, "mergeability": "conflicting",
+                  "rebaseRequired": true, "additions": 0, "deletions": 0,
+                  "createdAt": "2026-12-08T08:00:00.000Z", "updatedAt": "2026-12-08T09:15:00.000Z",
+                  "viewerReviewRequested": true,
+                  "labels": [{ "name": "bug", "color": "d73a4a" }, { "name": 7 }],
+                  "reviewDecision": "review-required", "checksState": "failing",
+                  "visibility": "private",
+                  "stack": { "number": 49700, "position": 2, "size": 3, "base": "main" } },
+                { "provider": "github", "host": "github.com", "projectId": "p2",
+                  "projectTitle": "docs", "repository": "pingdotgg/docs", "number": 12,
+                  "title": "docs: usage limits", "url": "https://github.com/pingdotgg/docs/pull/12",
+                  "author": { "login": "t3dotgg", "name": null, "avatarUrl": null },
+                  "headBranch": "usage", "baseBranch": "main", "state": "open",
+                  "isDraft": false, "mergeability": "mergeable", "additions": 3, "deletions": 1,
+                  "createdAt": "2026-12-01T10:00:00.000Z", "updatedAt": "2026-12-02T10:00:00.000Z",
+                  "viewerReviewRequested": false, "labels": [], "checksState": "queued" },
+                { "repository": "pingdotgg/t3code", "number": "not a number" }
+            ],
+            "errors": [{ "projectId": "p3", "projectTitle": "mobile",
+                         "message": "gh auth token expired", "reason": "authentication" }],
+            "truncated": true,
+            "nextCursors": { "github.com/pingdotgg/t3code": "Y3Vyc29yOjI=" }
+        })
+    }
+
+    #[test]
+    fn a_nightly_pull_request_listing_decodes_newest_first() {
+        let list = decode_pull_requests(&nightly_pull_requests()).expect("decodes");
+        let numbers: Vec<u64> = list.entries.iter().map(|entry| entry.number).collect();
+        assert_eq!(
+            numbers,
+            [49701, 48852, 12],
+            "newest first, the unreadable row skipped"
+        );
+        let draft = &list.entries[0];
+        assert_eq!(draft.state, PullRequestState::Open);
+        assert!(draft.is_draft && draft.viewer_review_requested);
+        assert_eq!(draft.mergeability, Mergeability::Conflicting);
+        assert_eq!(draft.author, None);
+        assert_eq!(draft.checks_state, Some(ChecksState::Failing));
+        assert_eq!(draft.review_decision, Some(ReviewDecision::ReviewRequired));
+        assert_eq!(
+            draft.labels,
+            [Label {
+                name: "bug".into(),
+                color: Some("d73a4a".into())
+            }],
+            "a label this client cannot read is skipped, not the row"
+        );
+        let merged = &list.entries[1];
+        assert_eq!(merged.state, PullRequestState::Merged);
+        assert_eq!(merged.review_decision, Some(ReviewDecision::Approved));
+        assert_eq!(
+            merged.author.as_ref().map(|author| author.login.as_str()),
+            Some("juliusmarminge")
+        );
+        assert_eq!(
+            merged.updated_at,
+            DateTimeUtc::parse("2026-12-07T18:30:00.000Z")
+                .ok()
+                .map(DateTimeUtc::epoch_millis)
+        );
+        assert_eq!(merged.link_key(), "pingdotgg/t3code#48852");
+        assert_eq!(
+            list.entries[2].checks_state,
+            Some(ChecksState::Unknown),
+            "a future state"
+        );
+        assert!(list.truncated);
+        assert_eq!(list.errors[0].message, "gh auth token expired");
+        assert_eq!(list.hosts.len(), 2);
+        assert!(!list.hosts[1].configured);
+        assert_eq!(
+            list.hosts[1].detail.as_deref(),
+            Some("glab is not installed")
+        );
+        assert_eq!(list.hosts[1].tracker, "gitlab");
+        let rows: Vec<&PullRequestEntry> = list.entries.iter().collect();
+        let groups: Vec<(PullRequestGroup, Vec<u64>)> = list
+            .groups(&rows)
+            .into_iter()
+            .map(|(group, rows)| (group, rows.iter().map(|entry| entry.number).collect()))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (PullRequestGroup::Authored, vec![12]),
+                (PullRequestGroup::ReviewRequested, vec![49701]),
+                (PullRequestGroup::Others, vec![48852]),
+            ],
+            "the viewer matches the host and login whatever their case"
+        );
+    }
+
+    #[test]
+    fn a_nightly_issue_listing_decodes_states_labels_and_assignees() {
+        let list = decode_issues(&json!({
+            "viewers": {},
+            "trackers": [{ "tracker": "github", "host": "github.com", "projectCount": 1,
+                           "capabilities": null, "configured": true, "detail": null }],
+            "entries": [
+                { "tracker": "github", "host": "github.com", "scope": "pingdotgg/t3code",
+                  "key": "4120", "displayKey": "#4120", "title": "Usage view shows stale limits",
+                  "url": "https://github.com/pingdotgg/t3code/issues/4120",
+                  "author": { "login": "octocat", "name": "Mona", "avatarUrl": null },
+                  "state": { "category": "open", "name": "Open" },
+                  "createdAt": "2026-12-01T10:00:00.000Z", "updatedAt": "2026-12-08T07:00:00.000Z",
+                  "closedAt": null,
+                  "assignees": [{ "login": "juliusmarminge", "name": null, "avatarUrl": null }],
+                  "labels": [{ "name": "bug", "color": "d73a4a" }, { "name": "usage", "color": null }],
+                  "commentCount": 4, "projectId": "p1", "projectTitle": "t3code" },
+                { "tracker": "linear", "host": "linear.app", "scope": "ENG", "key": "ENG-88",
+                  "displayKey": "ENG-88", "title": "Ship the native issues list",
+                  "url": "https://linear.app/t3/issue/ENG-88", "author": null,
+                  "state": { "category": "closed", "name": "Done", "closeReason": "completed" },
+                  "createdAt": "2026-11-20T10:00:00.000Z", "updatedAt": "2026-12-05T07:00:00.000Z",
+                  "closedAt": "2026-12-05T07:00:00.000Z", "assignees": [], "labels": [],
+                  "commentCount": 0, "projectId": "p1", "projectTitle": "t3code" },
+                { "tracker": "github", "host": "github.com", "scope": "pingdotgg/t3code",
+                  "key": "3999", "displayKey": "#3999", "title": "Dark mode for the terminal",
+                  "url": "https://github.com/pingdotgg/t3code/issues/3999", "author": null,
+                  "state": { "category": "closed", "name": "Closed as not planned",
+                             "closeReason": "not_planned" },
+                  "createdAt": "2026-10-01T10:00:00.000Z", "updatedAt": "2026-12-06T07:00:00.000Z",
+                  "closedAt": "2026-12-06T07:00:00.000Z", "assignees": [], "labels": [],
+                  "commentCount": 1, "projectId": "p1", "projectTitle": "t3code" },
+                { "title": "missing everything else" }
+            ],
+            "errors": [],
+            "nextCursors": {}
+        }))
+        .expect("decodes");
+        let keys: Vec<&str> = list
+            .entries
+            .iter()
+            .map(|entry| entry.display_key.as_str())
+            .collect();
+        assert_eq!(keys, ["#4120", "#3999", "ENG-88"], "newest first");
+        let open = &list.entries[0];
+        assert_eq!(open.state.category, IssueCategory::Open);
+        assert_eq!(open.labels.len(), 2);
+        assert_eq!(open.assignees[0].login, "juliusmarminge");
+        assert_eq!(open.comment_count, 4);
+        assert_eq!(open.link_key(), "github/pingdotgg/t3code#4120");
+        assert!(
+            list.entries[1].state.closed_undone(),
+            "not planned is not done"
+        );
+        assert!(!list.entries[2].state.closed_undone(), "completed is done");
+        assert_eq!(list.trackers[0].host, "github.com");
+        let rows: Vec<&IssueEntry> = list.entries.iter().collect();
+        let groups = list.groups(&rows);
+        let shape: Vec<(&str, Vec<&str>)> = groups
+            .iter()
+            .map(|group| {
+                let keys = group
+                    .rows
+                    .iter()
+                    .map(|row| row.display_key.as_str())
+                    .collect();
+                (group.tracker.tracker.as_str(), keys)
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                ("github", vec!["#4120", "#3999"]),
+                ("linear", vec!["ENG-88"])
+            ],
+            "a tracker the listing did not name still gets its section"
+        );
+    }
+
+    #[test]
+    fn every_ts_golden_sample_decodes() {
+        let golden = t3_parity_harness::load_golden_json("contracts/generated_schemas.json");
+        let samples = |schema: &str| -> Vec<Value> {
+            golden["schemas"][format!("packages/contracts/src/{schema}")]["valid"]
+                .as_array()
+                .map(|samples| {
+                    samples
+                        .iter()
+                        .filter_map(|sample| sample["out"].as_str())
+                        .map(|out| serde_json::from_str(out).expect("a json sample"))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let pull_requests = samples("pullRequest.ts#PullRequestListResult");
+        let issues = samples("issue.ts#IssueListResult");
+        let usage = samples("usage.ts#UsageSummary");
+        let limits = samples("providerUsageLimits.ts#ServerProviderUsageLimits");
+        assert!(!pull_requests.is_empty() && !issues.is_empty() && !usage.is_empty());
+        for sample in &pull_requests {
+            decode_pull_requests(sample).unwrap_or_else(|error| panic!("{sample}: {error}"));
+        }
+        for sample in &issues {
+            decode_issues(sample).unwrap_or_else(|error| panic!("{sample}: {error}"));
+        }
+        for sample in &usage {
+            decode_usage_summary(sample).unwrap_or_else(|error| panic!("{sample}: {error}"));
+        }
+        for sample in limits {
+            let provider = json!({ "instanceId": "claudeAgent", "driver": "claudeAgent",
+                                   "enabled": true, "usageLimits": sample });
+            assert_eq!(provider_limits(&[provider]).len(), 1, "{sample}");
+        }
+    }
+
+    #[test]
+    fn empty_and_broken_answers_read_as_empty_views_or_one_failure() {
+        assert_eq!(
+            decode_pull_requests(&json!({})).expect("empty"),
+            PullRequestList::default()
+        );
+        assert_eq!(
+            decode_issues(&json!({ "entries": null })).expect("null"),
+            IssueList::default()
+        );
+        assert_eq!(
+            decode_usage_summary(&json!({})).expect("empty"),
+            UsageTotals::default()
+        );
+        assert!(decode_pull_requests(&Value::Null).is_err());
+        assert!(decode_issues(&json!([])).is_err());
+        let unsupported = ClientError::Defect {
+            method: "pullRequests.list".into(),
+            defect: json!("RPC method pullRequests.list is not served by this server yet."),
+        };
+        assert_eq!(
+            Fetched::<()>::from_result(Err(unsupported)),
+            Fetched::Unsupported
+        );
+        let unknown = ClientError::Defect {
+            method: "issues.list".into(),
+            defect: json!("Unknown request tag: issues.list"),
+        };
+        assert_eq!(
+            Fetched::<()>::from_result(Err(unknown)),
+            Fetched::Unsupported
+        );
+        let refused = ClientError::Failed {
+            method: "issues.list".into(),
+            error: json!({ "_tag": "EnvironmentAuthorizationError",
+                           "message": "This session cannot read issues." }),
+        };
+        assert_eq!(
+            Fetched::<()>::from_result(Err(refused)),
+            Fetched::Failed("This session cannot read issues.".into())
+        );
+        assert_eq!(
+            Fetched::<()>::from_result(Err(ClientError::Closed)),
+            Fetched::Failed("the connection closed".into())
+        );
+    }
+
+    fn providers() -> Vec<Value> {
+        json!([
+            { "instanceId": "claudeAgent", "driver": "claudeAgent", "displayName": "Claude",
+              "enabled": true, "installed": true, "status": "ready",
+              "usageLimits": {
+                  "checkedAt": "2026-12-08T10:00:00.000Z",
+                  "windows": [
+                      { "id": "session", "kind": "session", "label": "5h limit",
+                        "usedPercent": 63.4, "resetsAt": "2026-12-08T12:05:00.000Z",
+                        "windowDurationMins": 300 },
+                      { "id": "weekly", "kind": "weekly", "label": "Weekly", "usedPercent": 12,
+                        "resetsAt": "2026-12-11T10:00:00.000Z" },
+                      { "id": "broken", "label": "No percentage" }
+                  ] } },
+            { "instanceId": "codex", "driver": "codex", "enabled": true,
+              "usageLimits": { "checkedAt": "2026-12-08T10:00:00.000Z", "windows": [],
+                               "needsUsageAccess": true } },
+            { "instanceId": "cursor", "driver": "cursor", "enabled": false,
+              "usageLimits": { "checkedAt": "2026-12-08T10:00:00.000Z",
+                               "windows": [{ "id": "m", "label": "Monthly", "usedPercent": 5 }] } },
+            { "instanceId": "opencode", "driver": "opencode", "enabled": true },
+            { "instanceId": "grok", "driver": "grok", "enabled": true,
+              "usageLimits": { "checkedAt": "2026-12-08T10:00:00.000Z", "windows": [],
+                               "unavailable": { "reason": "unsupported" } } }
+        ])
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn provider_limits_keep_enabled_reporting_providers_with_their_windows() {
+        let now = DateTimeUtc::parse("2026-12-08T10:00:00.000Z")
+            .expect("an instant")
+            .epoch_millis();
+        let limits = provider_limits(&providers());
+        let ids: Vec<&str> = limits
+            .iter()
+            .map(|limit| limit.provider.instance_id.as_str())
+            .collect();
+        assert_eq!(ids, ["claudeAgent", "codex", "grok"]);
+        let claude = &limits[0];
+        assert_eq!(claude.note, None);
+        assert_eq!(
+            claude.windows.len(),
+            2,
+            "a window without a percentage is skipped"
+        );
+        assert_eq!(claude.windows[0].remaining_percent(), 37);
+        assert_eq!(
+            claude.windows[0].resets_in(now).as_deref(),
+            Some("Resets in 2h 5m")
+        );
+        assert_eq!(claude.windows[1].remaining_percent(), 88);
+        assert_eq!(
+            claude.windows[1].resets_in(now).as_deref(),
+            Some("Resets in 3d")
+        );
+        assert_eq!(
+            claude.windows[1].resets_in(now + 4 * 86_400_000),
+            None,
+            "passed"
+        );
+        assert_eq!(
+            limits[1].note.as_deref(),
+            Some("Allow usage access to read this provider's limits.")
+        );
+        assert_eq!(
+            limits[2].note.as_deref(),
+            Some("This provider does not report limits.")
+        );
+    }
+
+    #[test]
+    fn a_usage_summary_totals_its_buckets_by_provider() {
+        let totals = decode_usage_summary(&json!({
+            "contractVersion": 6, "readAt": "2026-12-08T10:00:00.000Z", "timeZone": "UTC",
+            "sinceDay": "2026-12-02", "untilDay": "2026-12-08",
+            "buckets": [
+                { "day": "2026-12-07", "provider": "claude", "model": "claude-opus-5-5",
+                  "totals": { "uncachedInputTokens": 1000, "cachedInputTokens": 9000,
+                              "cacheCreationTokens": 500, "outputTokens": 2000,
+                              "reasoningTokens": 800 },
+                  "costUsd": 1.25, "cacheSavingsUsd": 0.5, "costSource": "modelPriced",
+                  "records": 10, "unpricedRecords": 0, "sessions": 2 },
+                { "day": "2026-12-08", "provider": "claude", "model": "claude-sonnet-5-5",
+                  "totals": { "uncachedInputTokens": 100, "cachedInputTokens": 0,
+                              "cacheCreationTokens": 0, "outputTokens": 400,
+                              "reasoningTokens": 0 },
+                  "costUsd": 0.25, "cacheSavingsUsd": 0.0, "costSource": "modelPriced",
+                  "records": 2, "unpricedRecords": 0, "sessions": 1 },
+                { "day": "2026-12-08", "provider": "codex", "model": "gpt-6",
+                  "totals": { "uncachedInputTokens": 50_000, "cachedInputTokens": 0,
+                              "cacheCreationTokens": 0, "outputTokens": 5000,
+                              "reasoningTokens": 0 },
+                  "costUsd": 0.75, "cacheSavingsUsd": 0.0, "costSource": "providerReported",
+                  "records": 4, "unpricedRecords": 0, "sessions": 1 },
+                { "day": "2026-12-08", "provider": "claude" }
+            ],
+            "sources": [
+                { "fingerprint": {}, "status": "ok", "scannedFiles": 4, "skippedFiles": 0,
+                  "malformedRecords": 0, "distinctSessions": 3, "message": null },
+                { "fingerprint": {}, "status": "ok", "scannedFiles": 1, "skippedFiles": 0,
+                  "malformedRecords": 0, "distinctSessions": 1, "message": null,
+                  "refreshing": true }
+            ],
+            "pricing": { "status": "cached", "source": "models.dev", "fetchedAt": null,
+                         "knownModels": 412 },
+            "scanDurationMs": 84,
+            "accessRequests": [{ "instanceId": "cursor", "driver": "cursor",
+                                 "provider": "cursor", "paths": [] }]
+        }))
+        .expect("decodes");
+        assert_eq!(totals.tokens, 12_500 + 500 + 55_000);
+        assert_eq!(totals.cached_input, 9000);
+        assert_eq!(totals.uncached_input, 1500 + 100 + 50_000);
+        assert_eq!(totals.output, 7400);
+        assert!((totals.cost_usd - 2.25).abs() < 1e-9);
+        assert!((totals.cache_savings_usd - 0.5).abs() < 1e-9);
+        assert_eq!(
+            totals.sessions, 4,
+            "distinct sessions come from the sources"
+        );
+        assert!(totals.refreshing);
+        assert_eq!(totals.access_requests, 1);
+        let shares: Vec<(&str, u64)> = totals
+            .providers
+            .iter()
+            .map(|share| (share.provider.as_str(), share.tokens))
+            .collect();
+        assert_eq!(
+            shares,
+            [("claude", 13_000), ("codex", 55_000)],
+            "costliest first"
+        );
+    }
+
+    #[test]
+    fn the_usage_window_counts_utc_days_back_from_today() {
+        let now = DateTimeUtc::parse("2026-12-08T23:59:00.000Z")
+            .expect("an instant")
+            .epoch_millis();
+        assert_eq!(
+            usage_days(now, 1),
+            ("2026-12-08".into(), "2026-12-08".into())
+        );
+        assert_eq!(
+            usage_days(now, 7),
+            ("2026-12-02".into(), "2026-12-08".into())
+        );
+        assert_eq!(
+            usage_payload(30, now, true),
+            json!({ "sinceDay": "2026-11-09", "untilDay": "2026-12-08", "timeZone": "UTC",
+                    "provisional": false })
+        );
+        assert_eq!(
+            pull_requests_payload(PullRequestStateFilter::Merged),
+            json!({ "state": "merged", "limit": 50 })
+        );
+        assert_eq!(
+            issues_payload(IssueStateFilter::All),
+            json!({ "state": "all", "limit": 50 })
+        );
+    }
+
+    #[test]
+    fn a_feed_keeps_only_the_newest_reads_answer_and_wakes_once() {
+        let feed = Feed::<u8>::default();
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let wake: Wake = {
+            let wakes = Arc::clone(&wakes);
+            Arc::new(move || {
+                wakes.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        let old = feed.ask(Some(Arc::clone(&wake)));
+        let new = feed.ask(Some(wake));
+        assert_ne!(old, new);
+        assert!(!old.is_current() && new.is_current());
+        assert!(feed.is_pending());
+        old.answer(Fetched::Ready(1));
+        assert_eq!(feed.take(), None, "a superseded read lands nowhere");
+        assert_eq!(wakes.load(Ordering::SeqCst), 0);
+        assert!(feed.is_pending(), "still waiting on the newest read");
+        new.answer(Fetched::Ready(2));
+        assert!(!feed.is_pending());
+        assert_eq!(feed.take(), Some(Fetched::Ready(2)));
+        assert_eq!(feed.take(), None, "taken once");
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        let offline = UtilityRequest::Issues {
+            state: IssueStateFilter::Open,
+            ticket: Feed::<IssueList>::default().ask(None),
+        };
+        offline.refuse("Not connected.");
+        if let UtilityRequest::Issues { ticket, .. } = offline {
+            assert_eq!(
+                ticket.feed.take(),
+                Some(Fetched::Failed("Not connected.".into()))
+            );
+        }
+    }
+
+    /// A server that answers each request with the next of `exits`, recording what it was asked.
+    async fn fake_server(
+        exits: Vec<ExitEncoded>,
+    ) -> (T3Client, tokio::task::JoinHandle<Vec<(String, Value)>>) {
+        let (client_io, server_io) = tokio::io::duplex(1 << 16);
+        let server = tokio::spawn(async move {
+            let mut socket = WebSocketStream::from_raw_socket(server_io, Role::Server, None).await;
+            let mut asked = Vec::new();
+            for exit in exits {
+                let (id, tag, payload) = loop {
+                    let frame = socket.next().await.expect("a frame").expect("readable");
+                    let Ok(text) = frame.into_text() else {
+                        continue;
+                    };
+                    let messages = decode_from_client(&text).expect("a client frame");
+                    if let Some(Message::Request {
+                        id, tag, payload, ..
+                    }) = messages.into_iter().next()
+                    {
+                        break (id, tag, payload);
+                    }
+                };
+                asked.push((tag, payload));
+                let frame = encode_message(&Message::Exit {
+                    request_id: id,
+                    exit,
+                })
+                .expect("encodes");
+                socket.send(frame.into()).await.expect("sent");
+            }
+            asked
+        });
+        let socket = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        let client = T3Client::from_connection(
+            ServerEndpoint::parse("http://127.0.0.1:1").expect("an endpoint"),
+            RpcConnection::from_socket(socket),
+        );
+        (client, server)
+    }
+
+    #[tokio::test]
+    async fn requests_answer_their_tickets_over_the_wire() {
+        let (client, server) = fake_server(vec![
+            ExitEncoded::Success {
+                value: nightly_pull_requests(),
+            },
+            ExitEncoded::Failure {
+                cause: vec![CauseEncoded::Die {
+                    defect: json!("RPC method issues.list is not served by this server yet."),
+                }],
+            },
+            ExitEncoded::Success {
+                value: json!({ "providers": [] }),
+            },
+            ExitEncoded::Success {
+                value: json!({ "providers": providers() }),
+            },
+            ExitEncoded::Failure {
+                cause: vec![CauseEncoded::Fail {
+                    error: json!({ "_tag": "UsageReadError", "reason": "scanFailed",
+                                   "detail": "Could not read ~/.claude" }),
+                }],
+            },
+        ])
+        .await;
+        let pull_requests = Feed::<PullRequestList>::default();
+        UtilityRequest::PullRequests {
+            state: PullRequestStateFilter::Open,
+            ticket: pull_requests.ask(None),
+        }
+        .run(&client)
+        .await;
+        let Some(Fetched::Ready(list)) = pull_requests.take() else {
+            panic!("pull requests answered");
+        };
+        assert_eq!(list.entries.len(), 3);
+        let issues = Feed::<IssueList>::default();
+        UtilityRequest::Issues {
+            state: IssueStateFilter::Closed,
+            ticket: issues.ask(None),
+        }
+        .run(&client)
+        .await;
+        assert_eq!(
+            issues.take(),
+            Some(Fetched::Unsupported),
+            "an empty state, not an error"
+        );
+        let usage = Feed::<UsageReport>::default();
+        let now = DateTimeUtc::parse("2026-12-08T10:00:00.000Z")
+            .expect("an instant")
+            .epoch_millis();
+        UtilityRequest::Usage {
+            days: 7,
+            now_ms: now,
+            refresh: true,
+            ticket: usage.ask(None),
+        }
+        .run(&client)
+        .await;
+        let Some(Fetched::Ready(report)) = usage.take() else {
+            panic!("usage answered");
+        };
+        assert_eq!(report.limits.len(), 3);
+        assert_eq!(
+            report.totals,
+            Fetched::Failed("Could not read ~/.claude".into()),
+            "the limits still show when the scan fails"
+        );
+        let asked = server.await.expect("the fake server answered");
+        let tags: Vec<&str> = asked.iter().map(|(tag, _)| tag.as_str()).collect();
+        assert_eq!(
+            tags,
+            [
+                "pullRequests.list",
+                "issues.list",
+                "server.refreshProviders",
+                "server.getConfig",
+                "server.getUsageSummary"
+            ]
+        );
+        assert_eq!(asked[1].1, json!({ "state": "closed", "limit": 50 }));
+        assert_eq!(asked[2].1, json!({ "limitsOnly": true }));
+        assert_eq!(asked[4].1["sinceDay"], json!("2026-12-02"));
+    }
+
+    #[test]
+    fn activity_and_links_come_from_the_synced_shell() {
+        let link = json!([{ "host": "github.com", "repository": "PingDotGG/T3Code",
+                            "number": 48852, "url": "https://github.com/pingdotgg/t3code/pull/48852",
+                            "source": "manual", "linkedAt": "2026-12-07T10:00:00.000Z",
+                            "snapshot": null, "stack": null }]);
+        let threads = [
+            thread_json(
+                "t-new",
+                "p1",
+                "Badge fix",
+                &json!({ "status": "running", "latestRunId": "run-1",
+                         "updatedAt": "2026-12-08T10:00:00.000Z", "visibleItemCount": 12,
+                         "pullRequests": link,
+                         "issues": [{ "tracker": "github", "host": "github.com",
+                                      "scope": "pingdotgg/t3code", "key": "4120",
+                                      "projectId": "p1", "url": "https://x", "source": "manual",
+                                      "linkedAt": "2026-12-07T10:00:00.000Z",
+                                      "displayKey": "#4120", "title": "Usage" }] }),
+            ),
+            thread_json(
+                "t-old",
+                "p1",
+                "Older",
+                &json!({ "updatedAt": "2026-12-01T10:00:00.000Z", "visibleItemCount": 3,
+                         "latestRunId": null, "pullRequests": link }),
+            ),
+        ];
+        let mut store = ClientStore::new();
+        store.apply_shell_item(ShellStreamItem::Snapshot(Box::new(snapshot(
+            3,
+            &[project_json("p1", "t3code", "/w/t3code")],
+            &threads,
+        ))));
+        let counts = activity(&store);
+        assert_eq!(counts.projects, 1);
+        assert_eq!(counts.threads, 2);
+        assert_eq!(counts.working, 1);
+        assert_eq!(counts.with_turns, 1);
+        assert_eq!(counts.items, 15);
+        let links = thread_links(&store);
+        let pull_request = decode_pull_requests(&nightly_pull_requests())
+            .expect("decodes")
+            .entries
+            .into_iter()
+            .find(|entry| entry.number == 48852)
+            .expect("the merged pull request");
+        assert_eq!(
+            links.pull_request(&pull_request),
+            Some("t-new"),
+            "the newest thread"
+        );
+        let issue: IssueEntry = serde_json::from_value(json!({
+            "tracker": "github", "scope": "pingdotgg/t3code", "key": "4120", "displayKey": "#4120",
+            "title": "Usage", "state": { "category": "open", "name": "Open" }, "projectId": "p1"
+        }))
+        .expect("an issue");
+        assert_eq!(links.issue(&issue), Some("t-new"));
+    }
+}

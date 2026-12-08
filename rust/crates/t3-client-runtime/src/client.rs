@@ -1,17 +1,27 @@
 //! `T3Client`: the typed RPC surface a native client uses, one method per server RPC.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
-use t3_contracts::orchestration_v2::OrchestrationV2ThreadProjection;
+use t3_contracts::environment::{
+    ORCHESTRATION_PROTOCOL_HEADER, ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+};
+use t3_contracts::orchestration_v2::OrchestrationV2ThreadDetailSnapshot;
 use t3_contracts::server::ServerConfig;
 
-use crate::auth::{AccessToken, ServerEndpoint, exchange_bootstrap_token};
+use crate::auth::{AccessToken, ServerEndpoint, exchange_bootstrap_token, http_get_with_headers};
 use crate::error::ClientError;
 use crate::rpc::{ConnectionState, RpcConnection, RpcStream};
 use crate::wire::{
     ArchivedShellSnapshot, DispatchReceipt, KeybindingsSnapshot, McpGateway, ServerSettings,
     ShellStreamItem, SubscribeShellOptions, TerminalOpenInput, TerminalSnapshot,
-    TerminalStreamEvent, VcsPullResult, VcsRefList, VcsStatusSummary,
+    TerminalStreamEvent, ThreadHistoryPage, VcsPullResult, VcsRefList, VcsStatusSummary,
 };
+
+/// How long a thread snapshot or history page may take (the web client's 6 s).
+const THREAD_READ_TIMEOUT: Duration = Duration::from_secs(6);
+/// The most a thread snapshot or history page may carry: the socket's message cap.
+const THREAD_READ_MAX_BYTES: usize = 64 * 1024 * 1024;
 
 fn decode<T: serde::de::DeserializeOwned>(what: &str, value: Value) -> Result<T, ClientError> {
     serde_json::from_value(value).map_err(|error| ClientError::decode(what, error))
@@ -21,6 +31,7 @@ fn decode<T: serde::de::DeserializeOwned>(what: &str, value: Value) -> Result<T,
 #[derive(Clone)]
 pub struct T3Client {
     endpoint: ServerEndpoint,
+    token: AccessToken,
     connection: RpcConnection,
 }
 
@@ -42,15 +53,21 @@ impl T3Client {
         let connection = RpcConnection::connect(&endpoint, token).await?;
         Ok(Self {
             endpoint,
+            token: token.clone(),
             connection,
         })
     }
 
-    /// A client over an already open connection.
+    /// A client over an already open connection, whose HTTP reads carry the bearer `test-token`.
     #[cfg(test)]
     pub(crate) fn from_connection(endpoint: ServerEndpoint, connection: RpcConnection) -> Self {
         Self {
             endpoint,
+            token: AccessToken {
+                token: "test-token".into(),
+                expires_in: None,
+                scope: String::new(),
+            },
             connection,
         }
     }
@@ -135,19 +152,60 @@ impl T3Client {
         decode("archived shell snapshot", value)
     }
 
-    /// `orchestration.getThreadProjection`.
-    pub async fn get_thread_projection(
+    /// `GET /api/orchestration/threads/:threadId/bounded`: the latest window of a thread's
+    /// history, with the cursor its earlier rows continue from. The socket's
+    /// `orchestration.getThreadProjection` answers the same window without the cursor.
+    pub async fn get_thread_snapshot(
         &self,
         thread_id: &str,
-    ) -> Result<OrchestrationV2ThreadProjection, ClientError> {
-        let value = self
-            .connection
-            .call(
-                "orchestration.getThreadProjection",
-                json!({ "threadId": thread_id }),
-            )
-            .await?;
-        decode("thread projection", value)
+    ) -> Result<OrchestrationV2ThreadDetailSnapshot, ClientError> {
+        let path = thread_read_path(&self.endpoint, thread_id, "bounded", None)?;
+        self.orchestration_get("thread snapshot", &path).await
+    }
+
+    /// `GET /api/orchestration/threads/:threadId/history?cursor=`: the rows before `cursor`.
+    pub async fn get_thread_history_page(
+        &self,
+        thread_id: &str,
+        cursor: &str,
+    ) -> Result<ThreadHistoryPage, ClientError> {
+        let path = thread_read_path(&self.endpoint, thread_id, "history", Some(cursor))?;
+        self.orchestration_get("thread history page", &path).await
+    }
+
+    /// An authorized orchestration HTTP read; a refusal fails with the server's reason.
+    async fn orchestration_get<T: serde::de::DeserializeOwned>(
+        &self,
+        what: &str,
+        path: &str,
+    ) -> Result<T, ClientError> {
+        let bearer = format!("Bearer {}", self.token.token);
+        let headers = [
+            ("authorization", bearer.as_str()),
+            (
+                ORCHESTRATION_PROTOCOL_HEADER,
+                ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+            ),
+        ];
+        let answer = http_get_with_headers(
+            &self.endpoint,
+            path,
+            &headers,
+            THREAD_READ_TIMEOUT,
+            THREAD_READ_MAX_BYTES,
+        )
+        .await?;
+        if answer.status != 200 {
+            let reason = serde_json::from_str::<Value>(&answer.body)
+                .ok()
+                .and_then(|body| body.get("reason")?.as_str().map(str::to_owned))
+                .map_or_else(String::new, |reason| format!(" ({reason})"));
+            return Err(ClientError::Http(format!(
+                "{what} answered {}{reason}",
+                answer.status
+            )));
+        }
+        serde_json::from_str(&answer.body).map_err(|error| ClientError::decode(what, error))
     }
 
     /// `orchestration.dispatchCommand` (see [`crate::commands`] for builders).
@@ -442,6 +500,25 @@ fn search_entries_payload(cwd: &str, query: &str, limit: u32) -> Value {
     })
 }
 
+/// `/api/orchestration/threads/:threadId/<leaf>`, with the cursor query when there is one.
+fn thread_read_path(
+    endpoint: &ServerEndpoint,
+    thread_id: &str,
+    leaf: &str,
+    cursor: Option<&str>,
+) -> Result<String, ClientError> {
+    let mut url = url::Url::parse(endpoint.origin())
+        .map_err(|error| ClientError::InvalidUrl(error.to_string()))?;
+    url.path_segments_mut()
+        .map_err(|()| ClientError::InvalidUrl("the origin takes no path".into()))?
+        .clear()
+        .extend(["api", "orchestration", "threads", thread_id, leaf]);
+    if let Some(cursor) = cursor {
+        url.query_pairs_mut().append_pair("cursor", cursor);
+    }
+    Ok(url[url::Position::BeforePath..].to_owned())
+}
+
 /// A keybinding rule as `server.upsertKeybinding` and `server.removeKeybinding` take it.
 fn rule(key: &str, command: &str, when: Option<&str>) -> Value {
     let mut rule = json!({ "key": key, "command": command });
@@ -569,5 +646,195 @@ mod tests {
             ]
         );
         drop(server.await.expect("the fake server answered"));
+    }
+
+    /// One HTTP request the fake server read: its request target and lower-cased headers.
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<(String, String)>)>>>;
+
+    /// An HTTP server answering each request target from `routes` (status, JSON body) and
+    /// recording what it read; a client over a socket nobody serves.
+    async fn http_fake(routes: Vec<(String, u16, Value)>) -> (T3Client, Seen) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let seen = Seen::default();
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).await.unwrap_or(0) == 1
+                {
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8_lossy(&head).into_owned();
+                let mut lines = head.lines();
+                let target = lines
+                    .next()
+                    .and_then(|line| line.split(' ').nth(1))
+                    .unwrap_or_default()
+                    .to_owned();
+                let headers = lines
+                    .filter_map(|line| line.split_once(": "))
+                    .map(|(name, value)| (name.to_ascii_lowercase(), value.to_owned()))
+                    .collect();
+                log.lock().unwrap().push((target.clone(), headers));
+                let (status, body) = routes.iter().find(|(route, _, _)| *route == target).map_or(
+                    (404, json!({ "reason": "no_route" })),
+                    |(_, status, body)| (*status, body.clone()),
+                );
+                let body = body.to_string();
+                let answer = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+            }
+        });
+        let (client_io, _server_io) = tokio::io::duplex(1 << 10);
+        let socket = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        let client = T3Client::from_connection(
+            ServerEndpoint::parse(&format!("http://127.0.0.1:{port}")).expect("endpoint"),
+            RpcConnection::from_socket(socket),
+        );
+        (client, seen)
+    }
+
+    #[tokio::test]
+    async fn thread_reads_go_over_authorized_http_and_report_the_reason_they_fail() {
+        use crate::store::tests::{bounded_json, page_json};
+        let (client, seen) = http_fake(vec![
+            (
+                "/api/orchestration/threads/t1/bounded".into(),
+                200,
+                bounded_json("t1", &["i5", "i6"], Some("cur-1")),
+            ),
+            (
+                "/api/orchestration/threads/t1/history?cursor=cur%2B1%3D".into(),
+                200,
+                page_json("t1", &["i3", "i4"], "user_message", Some("cur-2")),
+            ),
+            (
+                "/api/orchestration/threads/t1/history?cursor=gone".into(),
+                400,
+                json!({ "_tag": "EnvironmentRequestInvalidError", "reason": "invalid_history_cursor" }),
+            ),
+        ])
+        .await;
+
+        let snapshot = client.get_thread_snapshot("t1").await.expect("snapshot");
+        assert_eq!(snapshot.snapshot_sequence.get(), 30);
+        assert_eq!(snapshot.has_more_history, Some(true));
+        assert_eq!(
+            snapshot
+                .history_cursor
+                .flatten()
+                .map(|cursor| cursor.to_string())
+                .as_deref(),
+            Some("cur-1")
+        );
+        assert_eq!(snapshot.projection.turn_items.len(), 2);
+
+        let page = client
+            .get_thread_history_page("t1", "cur+1=")
+            .await
+            .expect("page");
+        let ids: Vec<&str> = page
+            .items
+            .iter()
+            .map(|row| row.source_item_id.as_str())
+            .collect();
+        assert_eq!(ids, ["i3", "i4"]);
+        assert_eq!(page.next_cursor.as_deref(), Some("cur-2"));
+
+        let refused = client
+            .get_thread_history_page("t1", "gone")
+            .await
+            .expect_err("a stale cursor is refused");
+        assert_eq!(
+            refused.to_string(),
+            "http request failed: thread history page answered 400 (invalid_history_cursor)"
+        );
+
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        for (target, headers) in seen.iter() {
+            let header = |name: &str| {
+                headers
+                    .iter()
+                    .find(|(key, _)| key == name)
+                    .map(|(_, value)| value.as_str())
+            };
+            assert_eq!(
+                header("authorization"),
+                Some("Bearer test-token"),
+                "{target}"
+            );
+            assert_eq!(header("x-t3-orchestration-protocol"), Some("2"), "{target}");
+        }
+    }
+
+    #[tokio::test]
+    async fn load_earlier_history_pages_on_to_a_turn_start_and_merges_each_page() {
+        use crate::store::tests::{bounded_json, item_ids, page_json};
+        use crate::store::{StoreHandle, ThreadHistoryPaging};
+        let (client, seen) = http_fake(vec![
+            (
+                "/api/orchestration/threads/t1/bounded".into(),
+                200,
+                bounded_json("t1", &["i7", "i8"], Some("cur-1")),
+            ),
+            (
+                // Only the agent's reply: no turn starts here, so the load goes on.
+                "/api/orchestration/threads/t1/history?cursor=cur-1".into(),
+                200,
+                page_json("t1", &["i5", "i6"], "assistant_message", Some("cur-2")),
+            ),
+            (
+                "/api/orchestration/threads/t1/history?cursor=cur-2".into(),
+                200,
+                page_json("t1", &["i3", "i4"], "user_message", Some("cur-3")),
+            ),
+        ])
+        .await;
+        let store = StoreHandle::new();
+        crate::sync::load_projection(&client, &store, "t1")
+            .await
+            .expect("window");
+        crate::sync::load_earlier_history(&client, &store, "t1").await;
+        store.read(|state| {
+            assert_eq!(item_ids(state, "t1"), ["i3", "i4", "i5", "i6", "i7", "i8"]);
+            assert_eq!(
+                state.thread_history("t1"),
+                Some(&ThreadHistoryPaging {
+                    cursor: Some("cur-3".into()),
+                    has_more: true,
+                    loading: false,
+                    error: None,
+                })
+            );
+        });
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            3,
+            "it stops at the page with a turn start"
+        );
+
+        crate::sync::load_earlier_history(&client, &store, "t1").await;
+        let failed = store
+            .read(|state| state.thread_history("t1").cloned())
+            .expect("paging");
+        assert!(!failed.loading);
+        assert_eq!(
+            failed.error.as_deref(),
+            Some("http request failed: thread history page answered 404 (no_route)")
+        );
+        assert_eq!(
+            failed.cursor.as_deref(),
+            Some("cur-3"),
+            "a retry loads the same page"
+        );
     }
 }

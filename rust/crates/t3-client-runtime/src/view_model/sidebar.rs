@@ -1,5 +1,5 @@
 //! The sidebar's sections, as the web client's `partitionThreadList` places threads: Pinned, the
-//! inbox, Working and Settled, each in its own order.
+//! inbox, Working, Snoozed and Settled, each in its own order.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 use t3_contracts::DateTimeUtc;
 use t3_contracts::base::WireString as _;
+use t3_contracts::environment::EnvironmentMachineKind;
 use t3_contracts::orchestration_v2::{
     OrchestrationV2ActivityRunStatus as Activity, OrchestrationV2ProviderInteractionMode,
     OrchestrationV2SettledOverride, OrchestrationV2ShellThreadStatus as Status,
@@ -14,8 +15,8 @@ use t3_contracts::orchestration_v2::{
 };
 
 use super::{
-    ProjectBadge, RowStatus, SidebarModel, SidebarRow, UiState, is_subagent, project_title,
-    row_status, status_meta,
+    ProjectBadge, PullRequestState, RowPullRequest, RowStatus, SidebarModel, SidebarRow, UiState,
+    is_subagent, project_title, row_status, status_meta,
 };
 use crate::store::ClientStore;
 use crate::wire::ProviderSummary;
@@ -32,8 +33,15 @@ enum Section {
     Pinned,
     Inbox,
     Working,
+    Snoozed,
     Settled,
 }
+
+/// `INDEFINITE_SNOOZE_UNTIL` (`9999-12-31T23:59:59.000Z`): a wake that never comes.
+const INDEFINITE_SNOOZE_MS: i64 = 253_402_300_799_000;
+
+/// `QUEUED_TURN_START_GRACE_MS`: how long a sent message may wait for its run to start.
+const QUEUED_TURN_START_GRACE_MS: i64 = 2 * 60 * 1_000;
 
 fn ms(value: Option<DateTimeUtc>) -> Option<i64> {
     value.map(DateTimeUtc::epoch_millis)
@@ -186,9 +194,174 @@ fn list_status(thread: &Thread, ask: Option<Ask>) -> (RowStatus, Option<&'static
     }
 }
 
-/// `resolveThreadListSection`: settling outranks pinning, and pinning outranks work.
-fn section(thread: &Thread, ask: Option<Ask>) -> Section {
-    if thread.settled_override == Some(OrchestrationV2SettledOverride::Settled) {
+/// Settled: the user (or the server's auto-settlement) settled it. The web list reads
+/// `settledOverride` alone; every server path that settles writes both fields, so a `settledAt`
+/// left without an override (older or imported data) still settles, as the server's own
+/// `unsettledOnly` read counts it, while an explicit `active` override keeps it out.
+fn is_settled(thread: &Thread) -> bool {
+    match thread.settled_override {
+        Some(OrchestrationV2SettledOverride::Settled) => true,
+        Some(OrchestrationV2SettledOverride::Active) => false,
+        None => thread.settled_at.is_some(),
+    }
+}
+
+fn request_kind(thread: &Thread) -> Option<&str> {
+    thread
+        .pending_runtime_request
+        .as_ref()
+        .and_then(|request| request.get("kind"))
+        .and_then(Value::as_str)
+}
+
+/// When the pending request was raised.
+fn request_at(thread: &Thread) -> Option<i64> {
+    thread
+        .pending_runtime_request
+        .as_ref()
+        .and_then(|request| request.get("createdAt"))
+        .and_then(Value::as_str)
+        .and_then(|raw| DateTimeUtc::parse(raw).ok())
+        .map(DateTimeUtc::epoch_millis)
+}
+
+fn guests_waiting(thread: &Thread) -> bool {
+    thread
+        .pending_guest_message_count
+        .flatten()
+        .is_some_and(|count| count.get() > 0)
+}
+
+/// `failureEdgeAt`: when a failed runtime failed; `Some(None)` when it cannot say.
+fn failure_edge(thread: &Thread) -> Option<Option<i64>> {
+    (runtime_status(thread) == Some(Status::Failed)).then(|| run_completed(thread))
+}
+
+/// `threadRaisedHandWhileSnoozed`: only a request for the user or a fresh failure ends a snooze
+/// early. A question already pending when the user snoozed means "ask me later".
+fn raised_hand_while_snoozed(thread: &Thread, subagent_asks: bool) -> bool {
+    let kind = request_kind(thread);
+    if thread.pending_runtime_request.is_some() && kind != Some("user_input") {
+        return true;
+    }
+    let snoozed_at = ms(thread.snoozed_at.flatten());
+    if kind == Some("user_input") {
+        let earlier =
+            matches!((request_at(thread), snoozed_at), (Some(asked), Some(at)) if asked <= at);
+        if !earlier {
+            return true;
+        }
+    }
+    if subagent_asks || guests_waiting(thread) {
+        return true;
+    }
+    failure_edge(thread).is_some_and(|failed| match (snoozed_at, failed) {
+        (None, _) => true,
+        (Some(at), Some(failed)) => failed > at,
+        (Some(_), None) => false,
+    })
+}
+
+/// `effectiveSnoozed`: snoozed until a wake still ahead, and nothing woke it early.
+fn is_snoozed(thread: &Thread, subagent_asks: bool, now_ms: i64) -> bool {
+    ms(thread.snoozed_until.flatten()).is_some_and(|wake| wake > now_ms)
+        && !raised_hand_while_snoozed(thread, subagent_asks)
+}
+
+/// `hasQueuedTurnStart`: a run is about to start, or a fresh message still waits for one.
+fn queued_turn_start(thread: &Thread, now_ms: i64) -> bool {
+    if matches!(
+        runtime_status(thread),
+        Some(Status::Preparing | Status::Queued | Status::Starting)
+    ) {
+        return true;
+    }
+    let Some(sent) = ms(thread.latest_user_message_at) else {
+        return false;
+    };
+    // Bounded both ways: a sender's clock ahead of this one gives a negative age.
+    if (now_ms - sent).abs() > QUEUED_TURN_START_GRACE_MS {
+        return false;
+    }
+    thread.latest_run_id.is_none()
+        || [
+            run_requested(thread),
+            ms(thread.latest_run_started_at.flatten()),
+            run_completed(thread),
+        ]
+        .into_iter()
+        .flatten()
+        .all(|at| at < sent)
+}
+
+/// `canSnooze`: nothing waits on an answer, and no run is about to start.
+fn can_snooze(thread: &Thread, subagent_asks: bool, now_ms: i64) -> bool {
+    let awaits_answer =
+        thread.pending_runtime_request.is_some() && request_kind(thread) != Some("user_input");
+    !(awaits_answer || subagent_asks || guests_waiting(thread) || queued_turn_start(thread, now_ms))
+}
+
+/// `snoozeWakeLabel`: how long until it wakes, in whole clock minutes, hours or days.
+fn snooze_wake_label(wake_ms: i64, now_ms: i64) -> String {
+    if wake_ms >= INDEFINITE_SNOOZE_MS {
+        return "∞".to_owned();
+    }
+    if wake_ms <= now_ms {
+        return "now".to_owned();
+    }
+    let minutes = (wake_ms.div_euclid(60_000) - now_ms.div_euclid(60_000)).max(1);
+    if minutes < 60 {
+        format!("{minutes}m")
+    } else if minutes < 24 * 60 {
+        format!("{}h", (minutes + 59) / 60)
+    } else {
+        format!("{}d", (minutes + 24 * 60 - 1) / (24 * 60))
+    }
+}
+
+/// One row of the snooze menu: what it reads and the wake it sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnoozePreset {
+    /// Its stable id (`snoozePresetId`), for keys.
+    pub id: &'static str,
+    /// What the menu reads.
+    pub label: &'static str,
+    /// The wake, as `thread.snooze` takes it.
+    pub snoozed_until: String,
+}
+
+/// The snooze menu, soonest first (`resolveSnoozePresets`): the default durations (and a day,
+/// standing in for the local-calendar presets until this client knows the local time zone),
+/// then Indefinitely.
+#[must_use]
+pub fn snooze_presets(now_ms: i64) -> Vec<SnoozePreset> {
+    [
+        ("after:60", "In 1 hour", Some(60)),
+        ("after:180", "In 3 hours", Some(180)),
+        ("after:1440", "In 1 day", Some(24 * 60)),
+        ("indefinite", "Indefinitely", None),
+    ]
+    .into_iter()
+    .filter_map(|(id, label, minutes)| {
+        let wake = minutes.map_or(INDEFINITE_SNOOZE_MS, |minutes: i64| {
+            now_ms + minutes * 60_000
+        });
+        let snoozed_until = DateTimeUtc::from_epoch_millis(wake).ok()?.to_iso_string();
+        Some(SnoozePreset {
+            id,
+            label,
+            snoozed_until,
+        })
+    })
+    .collect()
+}
+
+/// `resolveThreadListSection`: snoozing outranks settling, settling outranks pinning, and
+/// pinning outranks work.
+fn section(thread: &Thread, ask: Option<Ask>, subagent_asks: bool, now_ms: i64) -> Section {
+    if is_snoozed(thread, subagent_asks, now_ms) {
+        Section::Snoozed
+    } else if is_settled(thread) {
         Section::Settled
     } else if thread.pinned_at.flatten().is_some() {
         Section::Pinned
@@ -237,18 +410,12 @@ fn settled_at(thread: &Thread) -> i64 {
 /// `sortInboxThreadsByReturn`: newest of creation, un-settling, the run's request and end, and
 /// the moment it came back asking (the web client observes that; the request's date is it).
 fn returned_at(thread: &Thread) -> i64 {
-    let asked = thread
-        .pending_runtime_request
-        .as_ref()
-        .and_then(|request| request.get("createdAt"))
-        .and_then(Value::as_str)
-        .and_then(|raw| DateTimeUtc::parse(raw).ok());
     [
         Some(thread.created_at.epoch_millis()),
         ms(thread.unsettled_at.flatten()),
         run_requested(thread),
         run_completed(thread),
-        ms(asked),
+        request_at(thread),
     ]
     .into_iter()
     .flatten()
@@ -263,6 +430,11 @@ fn sent_at(thread: &Thread) -> i64 {
         None => run_requested(thread),
     };
     thread.created_at.epoch_millis().max(sent.unwrap_or(0))
+}
+
+/// `sortSnoozedThreads`: the soonest wake first.
+fn sort_snoozed(threads: &mut [&Thread]) {
+    threads.sort_by_key(|thread| ms(thread.snoozed_until.flatten()).unwrap_or(0));
 }
 
 /// `sortPinnedThreadsByOrderKey`: arranged threads by key, then the rest newest first.
@@ -293,7 +465,7 @@ fn newest_first(threads: &mut [&Thread], at: fn(&Thread) -> i64) {
 }
 
 /// The provider a thread runs on: its runtime's once it ran, else the model it will use.
-fn provider_kind(thread: &Thread, providers: &[ProviderSummary]) -> Option<String> {
+fn provider<'a>(thread: &Thread, providers: &'a [ProviderSummary]) -> Option<&'a ProviderSummary> {
     let instance = if runtime_status(thread).is_some() {
         Some(thread.provider_instance_id.as_ref())
     } else {
@@ -306,7 +478,80 @@ fn provider_kind(thread: &Thread, providers: &[ProviderSummary]) -> Option<Strin
     providers
         .iter()
         .find(|provider| provider.instance_id == instance)
-        .map(|provider| provider.driver.clone())
+}
+
+/// `repositoryGroupingDisplayNameOf`: the fork's own name when it has an origin, else the
+/// repository's (`owner/name`).
+fn repository_name(identity: &serde_json::Map<String, Value>) -> Option<String> {
+    let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
+    if let Some(origin) = identity.get("origin").and_then(Value::as_object) {
+        return text(origin.get("displayName")).or_else(|| text(origin.get("canonicalKey")));
+    }
+    text(identity.get("displayName")).or_else(|| {
+        let owner = text(identity.get("owner"))?;
+        let name = text(identity.get("name"))?;
+        Some(format!("{owner}/{name}"))
+    })
+}
+
+/// The project as the list names it: a title the user chose, else its repository, else its
+/// title (`deriveProjectGroupLabel`, for the one project).
+fn repo_slug(store: &ClientStore, project_id: &str) -> String {
+    let Some(project) = store.project(project_id) else {
+        return "No project".to_owned();
+    };
+    let renamed = project.has_custom_title.flatten() == Some(true);
+    project
+        .repository_identity
+        .as_ref()
+        .and_then(Option::as_ref)
+        .filter(|_| !renamed)
+        .and_then(repository_name)
+        .unwrap_or_else(|| project.title.as_str().to_owned())
+}
+
+fn pull_request_state(snapshot: &Value) -> Option<PullRequestState> {
+    if snapshot.get("isDraft").and_then(Value::as_bool) == Some(true) {
+        return Some(PullRequestState::Draft);
+    }
+    match snapshot.get("state").and_then(Value::as_str)? {
+        "open" => Some(PullRequestState::Open),
+        "merged" => Some(PullRequestState::Merged),
+        "closed" => Some(PullRequestState::Closed),
+        _ => None,
+    }
+}
+
+/// The thread's current pull request: its newest listed link (a dismissed stack member is not
+/// one), else the linked or branch pull request.
+fn pull_request(thread: &Thread) -> Option<RowPullRequest> {
+    let linked = thread
+        .pull_requests
+        .as_ref()
+        .and_then(Option::as_ref)
+        .and_then(|links| {
+            links.iter().rev().find(|link| {
+                link.get("source").and_then(Value::as_str) != Some("stack-dismissed")
+                    && link.get("number").and_then(Value::as_u64).is_some()
+            })
+        })
+        .map(|link| RowPullRequest {
+            number: link
+                .get("number")
+                .and_then(Value::as_u64)
+                .unwrap_or_default(),
+            state: link.get("snapshot").and_then(pull_request_state),
+        });
+    linked.or_else(|| {
+        [&thread.linked_pull_request, &thread.branch_pull_request]
+            .into_iter()
+            .find_map(|link| link.as_ref().and_then(Option::as_ref))
+            .and_then(|link| link.get("number").and_then(Value::as_u64))
+            .map(|number| RowPullRequest {
+                number,
+                state: None,
+            })
+    })
 }
 
 struct Rows<'a> {
@@ -314,17 +559,28 @@ struct Rows<'a> {
     ui: &'a UiState,
     providers: &'a [ProviderSummary],
     asks: HashMap<&'a str, Ask>,
+    environment_label: String,
+    environment_machine: Option<EnvironmentMachineKind>,
     now_ms: i64,
 }
 
 impl Rows<'_> {
     fn ask(&self, thread: &Thread) -> Option<Ask> {
-        own_ask(thread).or_else(|| self.asks.get(thread.id.as_str()).copied())
+        own_ask(thread).or_else(|| self.subagent_ask(thread))
+    }
+
+    /// `pendingSubagentRequest`: a subagent (or side chat) of this thread waits on the user.
+    fn subagent_ask(&self, thread: &Thread) -> Option<Ask> {
+        self.asks.get(thread.id.as_str()).copied()
+    }
+
+    fn section(&self, thread: &Thread) -> Section {
+        let subagent_asks = self.subagent_ask(thread).is_some();
+        section(thread, self.ask(thread), subagent_asks, self.now_ms)
     }
 
     fn row(&self, thread: &Thread, section: Option<Section>) -> SidebarRow {
         let thread_id = thread.id.to_string();
-        let project = project_title(self.store, thread.project_id.as_str());
         let ask = self.ask(thread);
         let (status, label) = list_status(thread, ask);
         let dated = if section == Some(Section::Settled) {
@@ -332,21 +588,34 @@ impl Rows<'_> {
         } else {
             activity(thread)
         };
+        let meta = match (section, ms(thread.snoozed_until.flatten())) {
+            (Some(Section::Snoozed), Some(wake)) => snooze_wake_label(wake, self.now_ms),
+            _ => label.map_or_else(|| status_meta(status, dated, self.now_ms), str::to_owned),
+        };
+        let provider = provider(thread, self.providers);
         SidebarRow {
             selected: self.ui.selected_thread.as_deref() == Some(thread_id.as_str()),
-            badge: ProjectBadge::for_name(&project),
-            project_title: project,
+            badge: ProjectBadge::for_name(&project_title(self.store, thread.project_id.as_str())),
+            repo_slug: repo_slug(self.store, thread.project_id.as_str()),
+            workspace_root: self
+                .store
+                .project(thread.project_id.as_str())
+                .map(|project| project.workspace_root.as_str().to_owned()),
             title: if thread.title.trim().is_empty() {
                 "New thread".to_owned()
             } else {
                 thread.title.clone()
             },
-            branch: thread.branch.as_ref().map(ToString::to_string),
-            meta: label.map_or_else(|| status_meta(status, dated, self.now_ms), str::to_owned),
+            environment_label: self.environment_label.clone(),
+            environment_machine: self.environment_machine,
+            meta,
             status,
             is_pinned: thread.pinned_at.flatten().is_some(),
             needs_attention: ask.is_some() || status == RowStatus::Failed,
-            provider_kind: provider_kind(thread, self.providers),
+            can_snooze: can_snooze(thread, self.subagent_ask(thread).is_some(), self.now_ms),
+            provider_kind: provider.map(|provider| provider.driver.clone()),
+            provider_instance: provider.map(|provider| provider.instance_id.clone()),
+            pull_request: pull_request(thread),
             thread_id,
         }
     }
@@ -375,48 +644,43 @@ pub(super) fn sidebar(
     providers: &[ProviderSummary],
     now_ms: i64,
 ) -> SidebarModel {
+    let config = store.config();
     let rows = Rows {
         store,
         ui,
         providers,
         asks: subagent_asks(store.threads()),
+        environment_label: config.map_or_else(
+            || "This computer".to_owned(),
+            |config| config.environment.label.as_str().to_owned(),
+        ),
+        environment_machine: config.and_then(|config| config.environment.platform.machine),
         now_ms,
     };
-    let (mut pinned, mut inbox, mut working, mut settled) = (vec![], vec![], vec![], vec![]);
+    let (mut pinned, mut inbox, mut working) = (vec![], vec![], vec![]);
+    let (mut snoozed, mut settled) = (vec![], vec![]);
     for thread in store
         .threads()
         .iter()
         .filter(|thread| !is_subagent(thread) && thread.deleted_at.is_none())
     {
-        match section(thread, rows.ask(thread)) {
+        match rows.section(thread) {
             Section::Pinned => pinned.push(thread),
             Section::Inbox => inbox.push(thread),
             Section::Working if ui.working_shelf_off => inbox.push(thread),
             Section::Working => working.push(thread),
+            Section::Snoozed => snoozed.push(thread),
             Section::Settled => settled.push(thread),
         }
     }
     sort_pinned(&mut pinned);
     newest_first(&mut inbox, returned_at);
     newest_first(&mut working, sent_at);
+    sort_snoozed(&mut snoozed);
     newest_first(&mut settled, settled_at);
     let pinned = rows.rows(&pinned, Section::Pinned);
     let inbox = rows.rows(&inbox, Section::Inbox);
     let all_working = rows.rows(&working, Section::Working);
-    let archived = store
-        .archived_threads()
-        .filter(|_| ui.archived_open)
-        .map_or_else(Vec::new, |threads| {
-            let mut threads: Vec<&Thread> = threads
-                .iter()
-                .filter(|thread| !is_subagent(thread) && thread.deleted_at.is_none())
-                .collect();
-            threads.sort_by_key(|thread| Reverse(thread.updated_at.epoch_millis()));
-            threads
-                .iter()
-                .map(|thread| rows.row(thread, None))
-                .collect()
-        });
     SidebarModel {
         rows: [pinned.as_slice(), &inbox, &all_working].concat(),
         working_count: working.len(),
@@ -427,11 +691,14 @@ pub(super) fn sidebar(
         },
         pinned,
         inbox,
+        snoozed_count: snoozed.len(),
+        next_snooze_wake: snoozed
+            .iter()
+            .find_map(|thread| ms(thread.snoozed_until.flatten())),
+        snoozed: rows.shelf(&snoozed, Section::Snoozed, ui.snoozed_open),
         settled_count: settled.len(),
         settled: rows.shelf(&settled, Section::Settled, ui.settled_open),
         archived_count: store.archived_count(),
-        archived_loading: ui.archived_open && store.archived_threads().is_none(),
-        archived,
         has_projects: !store.projects().is_empty(),
     }
 }

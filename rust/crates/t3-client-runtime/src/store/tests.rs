@@ -2,6 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::test_fixtures::{project, project_json, projection, snapshot, thread, thread_json};
+use t3_contracts::orchestration_v2::OrchestrationV2ThreadDetailSnapshot;
 
 fn seeded() -> ClientStore {
     let mut store = ClientStore::new();
@@ -549,4 +550,332 @@ fn identity_less_snapshots_and_project_updates_keep_the_resolved_identity() {
         store.project("pa").map(|project| project.title.to_string()),
         Some("renamed".to_owned())
     );
+}
+
+/// A turn item JSON of `kind` (`user_message` or `assistant_message`).
+pub(crate) fn item_json(thread_id: &str, id: &str, ordinal: u64, kind: &str) -> serde_json::Value {
+    let mut item = json!({
+        "id": id,
+        "threadId": thread_id,
+        "runId": null,
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": { "driver": "codex", "nativeId": null, "strength": "none" },
+        "parentItemId": null,
+        "ordinal": ordinal,
+        "status": "completed",
+        "title": null,
+        "startedAt": null,
+        "completedAt": null,
+        "updatedAt": "2026-12-07T10:00:00.000Z",
+        "type": kind,
+        "messageId": format!("message-{id}"),
+        "text": format!("{kind} {id}"),
+    });
+    let extra = if kind == "user_message" {
+        json!({ "createdBy": "user", "creationSource": "web", "inputIntent": "turn_start", "attachments": [] })
+    } else {
+        json!({ "streaming": false })
+    };
+    for (key, value) in extra.as_object().unwrap() {
+        item[key] = value.clone();
+    }
+    item
+}
+
+/// Local timeline rows of `kind` items `ids` (`i<ordinal>`), in order.
+pub(crate) fn rows_json(thread_id: &str, ids: &[&str], kind: &str) -> Vec<serde_json::Value> {
+    ids.iter()
+        .enumerate()
+        .map(|(position, id)| {
+            let ordinal = id.trim_start_matches('i').parse().unwrap_or(0);
+            json!({
+                "position": position,
+                "visibility": "local",
+                "sourceThreadId": thread_id,
+                "sourceItemId": id,
+                "item": item_json(thread_id, id, ordinal, kind),
+            })
+        })
+        .collect()
+}
+
+/// A `/bounded` answer JSON for `thread_id` whose window holds user messages `ids`.
+pub(crate) fn bounded_json(
+    thread_id: &str,
+    ids: &[&str],
+    cursor: Option<&str>,
+) -> serde_json::Value {
+    let mut projection = serde_json::to_value(projection(thread_id)).unwrap();
+    let rows = rows_json(thread_id, ids, "user_message");
+    projection["turnItems"] = rows.iter().map(|row| row["item"].clone()).collect();
+    projection["visibleTurnItems"] = json!(rows);
+    projection["subagents"] = json!([]);
+    projection["runs"] = json!([]);
+    json!({
+        "snapshotSequence": 30,
+        "projection": projection,
+        "historyCursor": cursor,
+        "hasMoreHistory": cursor.is_some(),
+        "latestLocalTurnOrdinal": null,
+    })
+}
+
+/// A `/history` answer JSON: `kind` rows `ids`, and the cursor before them.
+pub(crate) fn page_json(
+    thread_id: &str,
+    ids: &[&str],
+    kind: &str,
+    next: Option<&str>,
+) -> serde_json::Value {
+    json!({
+        "snapshotSequence": 30,
+        "items": rows_json(thread_id, ids, kind),
+        "nextCursor": next,
+        "hasMoreHistory": next.is_some(),
+        "subagents": [{ "id": format!("agent-{}", ids[0]) }],
+    })
+}
+
+fn bounded(
+    thread_id: &str,
+    ids: &[&str],
+    cursor: Option<&str>,
+) -> OrchestrationV2ThreadDetailSnapshot {
+    serde_json::from_value(bounded_json(thread_id, ids, cursor)).unwrap()
+}
+
+fn history_page(thread_id: &str, ids: &[&str], next: Option<&str>) -> ThreadHistoryPage {
+    serde_json::from_value(page_json(thread_id, ids, "user_message", next)).unwrap()
+}
+
+pub(crate) fn item_ids(store: &ClientStore, thread_id: &str) -> Vec<String> {
+    store
+        .projection(thread_id)
+        .unwrap()
+        .turn_items
+        .iter()
+        .map(|item| super::item_id(item).unwrap())
+        .collect()
+}
+
+fn row_ids(store: &ClientStore, thread_id: &str) -> Vec<(String, u64)> {
+    store
+        .projection(thread_id)
+        .unwrap()
+        .visible_turn_items
+        .iter()
+        .map(|row| {
+            (
+                row["sourceItemId"].as_str().unwrap().to_owned(),
+                row["position"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn paging(store: &ClientStore, thread_id: &str) -> ThreadHistoryPaging {
+    store.thread_history(thread_id).cloned().unwrap()
+}
+
+#[test]
+fn a_thread_snapshot_keeps_its_history_cursor_and_decodes_without_one() {
+    let mut store = seeded();
+    store.set_thread_snapshot(bounded("t1", &["i5", "i6"], Some("cur-1")));
+    assert_eq!(
+        paging(&store, "t1"),
+        ThreadHistoryPaging {
+            cursor: Some("cur-1".into()),
+            has_more: true,
+            loading: false,
+            error: None,
+        }
+    );
+    assert!(paging(&store, "t1").shows_control());
+    assert_eq!(item_ids(&store, "t1"), ["i5", "i6"]);
+
+    let mut legacy = serde_json::to_value(bounded("t2", &["i1"], None)).unwrap();
+    let fields = legacy.as_object_mut().unwrap();
+    for key in ["historyCursor", "hasMoreHistory", "latestLocalTurnOrdinal"] {
+        fields.remove(key);
+    }
+    let legacy: OrchestrationV2ThreadDetailSnapshot = serde_json::from_value(legacy).unwrap();
+    store.set_thread_snapshot(legacy);
+    assert_eq!(paging(&store, "t2"), ThreadHistoryPaging::default());
+    assert!(!paging(&store, "t2").shows_control(), "a whole thread");
+}
+
+#[test]
+fn history_pages_prepend_in_order_dedupe_and_chain_their_cursors() {
+    let mut store = seeded();
+    store.set_thread_snapshot(bounded("t1", &["i5", "i6"], Some("cur-1")));
+    let revision = store.projection_revision("t1");
+
+    assert_eq!(store.begin_history_load("t1").as_deref(), Some("cur-1"));
+    assert_eq!(store.begin_history_load("t1"), None, "one load at a time");
+    assert!(paging(&store, "t1").loading);
+
+    // The page overlaps the window by one row, which keeps its newer copy.
+    assert!(store.prepend_history_page(
+        "t1",
+        "cur-1",
+        history_page("t1", &["i3", "i4", "i5"], Some("cur-2")),
+        false
+    ));
+    assert_eq!(item_ids(&store, "t1"), ["i3", "i4", "i5", "i6"]);
+    assert_eq!(
+        row_ids(&store, "t1"),
+        [
+            ("i3".into(), 0),
+            ("i4".into(), 1),
+            ("i5".into(), 2),
+            ("i6".into(), 3)
+        ]
+    );
+    assert_eq!(
+        store.projection_revision("t1"),
+        revision + 1,
+        "the timeline rebuilds"
+    );
+    assert_eq!(
+        paging(&store, "t1"),
+        ThreadHistoryPaging {
+            cursor: Some("cur-2".into()),
+            has_more: true,
+            loading: false,
+            error: None,
+        }
+    );
+
+    assert_eq!(store.begin_history_load("t1").as_deref(), Some("cur-2"));
+    assert!(store.prepend_history_page(
+        "t1",
+        "cur-2",
+        history_page("t1", &["i1", "i2"], None),
+        false
+    ));
+    assert_eq!(item_ids(&store, "t1"), ["i1", "i2", "i3", "i4", "i5", "i6"]);
+    let agents: Vec<&str> = store
+        .projection("t1")
+        .unwrap()
+        .subagents
+        .iter()
+        .map(|agent| agent["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        agents,
+        ["agent-i1", "agent-i3"],
+        "older records go in front"
+    );
+    assert_eq!(
+        paging(&store, "t1"),
+        ThreadHistoryPaging::default(),
+        "the last page ends the history"
+    );
+    assert!(!paging(&store, "t1").shows_control());
+    assert_eq!(
+        store.begin_history_load("t1"),
+        None,
+        "nothing earlier is left"
+    );
+}
+
+#[test]
+fn a_page_for_a_replaced_cursor_is_dropped_and_a_failure_offers_a_retry() {
+    let mut store = seeded();
+    store.set_thread_snapshot(bounded("t1", &["i5", "i6"], Some("cur-1")));
+    assert_eq!(store.begin_history_load("t1").as_deref(), Some("cur-1"));
+    // A window that shares no row with the held one replaces it and its cursor.
+    store.set_thread_snapshot(bounded("t1", &["i8", "i9"], Some("cur-9")));
+    assert_eq!(paging(&store, "t1").cursor.as_deref(), Some("cur-9"));
+    assert!(!paging(&store, "t1").loading);
+    let revision = store.projection_revision("t1");
+    assert!(!store.prepend_history_page(
+        "t1",
+        "cur-1",
+        history_page("t1", &["i3", "i4"], None),
+        false
+    ));
+    assert_eq!(item_ids(&store, "t1"), ["i8", "i9"]);
+    assert_eq!(store.projection_revision("t1"), revision);
+
+    assert_eq!(store.begin_history_load("t1").as_deref(), Some("cur-9"));
+    store.fail_history_load("t1", "cur-9", "thread history page answered 500".into());
+    let failed = paging(&store, "t1");
+    assert!(!failed.loading);
+    assert_eq!(
+        failed.error.as_deref(),
+        Some("thread history page answered 500")
+    );
+    assert!(failed.shows_control());
+    assert_eq!(
+        store.begin_history_load("t1").as_deref(),
+        Some("cur-9"),
+        "retry"
+    );
+    assert_eq!(paging(&store, "t1").error, None);
+}
+
+#[test]
+fn a_fresh_window_keeps_the_older_turns_already_loaded() {
+    let mut store = seeded();
+    store.set_thread_snapshot(bounded("t1", &["i5", "i6"], Some("cur-1")));
+    store.begin_history_load("t1");
+    store.prepend_history_page(
+        "t1",
+        "cur-1",
+        history_page("t1", &["i3", "i4"], Some("cur-2")),
+        false,
+    );
+    // A live delta reloads the window, which slid past i5 as i7 arrived.
+    store.set_thread_snapshot(bounded("t1", &["i6", "i7"], Some("cur-6")));
+    assert_eq!(item_ids(&store, "t1"), ["i3", "i4", "i5", "i6", "i7"]);
+    assert_eq!(
+        row_ids(&store, "t1").last(),
+        Some(&("i7".to_owned(), 4)),
+        "positions follow the merged timeline"
+    );
+    assert_eq!(
+        paging(&store, "t1").cursor.as_deref(),
+        Some("cur-2"),
+        "the cursor still points before the oldest row held"
+    );
+    // The same window again is no change at all.
+    let revision = store.projection_revision("t1");
+    store.set_thread_snapshot(bounded("t1", &["i6", "i7"], Some("cur-6")));
+    assert_eq!(store.projection_revision("t1"), revision);
+
+    // A complete projection ends the paging; leaving the shell drops it.
+    store.set_projection(projection("t1"));
+    assert_eq!(store.thread_history("t1"), None);
+    store.set_thread_snapshot(bounded("t2", &["i5"], Some("cur-1")));
+    store.reset_for_new_server();
+    assert_eq!(store.thread_history("t2"), None);
+}
+
+#[test]
+fn a_hidden_live_item_stays_hidden_when_its_page_arrives() {
+    let mut store = seeded();
+    let mut window = bounded_json("t1", &["i5", "i6"], Some("cur-1"));
+    // The snapshot holds i4 (a live item its window does not show).
+    let hidden = item_json("t1", "i4", 4, "assistant_message");
+    window["projection"]["turnItems"]
+        .as_array_mut()
+        .unwrap()
+        .push(hidden);
+    store.set_thread_snapshot(serde_json::from_value(window).unwrap());
+    store.begin_history_load("t1");
+    store.prepend_history_page(
+        "t1",
+        "cur-1",
+        history_page("t1", &["i3", "i4"], None),
+        false,
+    );
+    assert_eq!(item_ids(&store, "t1"), ["i3", "i5", "i6", "i4"]);
+    let rows: Vec<String> = row_ids(&store, "t1")
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(rows, ["i3", "i5", "i6"]);
 }

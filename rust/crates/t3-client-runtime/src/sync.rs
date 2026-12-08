@@ -3,10 +3,14 @@
 
 use std::time::Duration;
 
+use t3_contracts::orchestration_v2::{
+    OrchestrationV2Actor, OrchestrationV2TurnItem, OrchestrationV2UserMessageInputIntent,
+};
+
 use crate::client::T3Client;
 use crate::error::ClientError;
 use crate::store::{ConnectionStatus, SettingsSave, ShellApply, StoreHandle};
-use crate::wire::{ShellStreamItem, SubscribeShellOptions};
+use crate::wire::{ShellStreamItem, SubscribeShellOptions, ThreadHistoryPage};
 
 /// How a shell stream ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,15 +143,111 @@ pub async fn load_archived(client: &T3Client, store: &StoreHandle) -> Result<(),
     Ok(())
 }
 
-/// Fetches one thread's projection into the store.
+/// Fetches one thread's projection, a window of its latest history, into the store.
 pub async fn load_projection(
     client: &T3Client,
     store: &StoreHandle,
     thread_id: &str,
 ) -> Result<(), ClientError> {
-    let projection = client.get_thread_projection(thread_id).await?;
-    store.update(|store| store.set_projection(projection));
+    let snapshot = client.get_thread_snapshot(thread_id).await?;
+    store.update(|store| store.set_thread_snapshot(snapshot));
     Ok(())
+}
+
+/// "Load earlier turns": merges the page before the thread's history cursor in front of its
+/// timeline. Like the web client, it keeps paging (within [`ContinuationBudget`]) while the
+/// pages hold no turn start. A second call while one runs does nothing; a failure stays on the
+/// store, where the timeline shows it and offers the load again.
+pub async fn load_earlier_history(client: &T3Client, store: &StoreHandle, thread_id: &str) {
+    let Some(mut cursor) = store.update(|store| store.begin_history_load(thread_id)) else {
+        return;
+    };
+    let mut budget = ContinuationBudget::default();
+    loop {
+        let page = match client.get_thread_history_page(thread_id, &cursor).await {
+            Ok(page) => page,
+            Err(error) => {
+                store
+                    .update(|store| store.fail_history_load(thread_id, &cursor, error.to_string()));
+                return;
+            }
+        };
+        let next = budget.next(&page);
+        let next_cursor = page.next_cursor.clone();
+        if next.is_some() && next_cursor.as_ref().is_none_or(|next| *next == cursor) {
+            let error = "History did not advance.".to_owned();
+            store.update(|store| store.fail_history_load(thread_id, &cursor, error));
+            return;
+        }
+        let keep = next.is_some();
+        if !store.update(|store| store.prepend_history_page(thread_id, &cursor, page, keep)) {
+            return;
+        }
+        match (next, next_cursor) {
+            (Some(next), Some(next_cursor)) => {
+                budget = next;
+                cursor = next_cursor;
+            }
+            _ => return,
+        }
+    }
+}
+
+/// `EarlierHistoryContinuationBudget`: how far one "Load earlier turns" press keeps paging.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ContinuationBudget {
+    pages: usize,
+    items: usize,
+    bytes: usize,
+}
+
+impl ContinuationBudget {
+    const MAX_PAGES: usize = 16;
+    const MAX_ITEMS: usize = 4_000;
+    const MAX_BYTES: usize = 8 * 1_048_576;
+
+    /// `nextEarlierHistoryContinuationBudget`: the budget after `page` when another page should
+    /// follow to reach a turn start (a human message, a notification), else `None`.
+    #[must_use]
+    pub fn next(self, page: &ThreadHistoryPage) -> Option<Self> {
+        if page.detached || !page.has_more_history {
+            return None;
+        }
+        let wants_more =
+            page.has_earlier_user_message || !page.items.iter().any(|row| starts_turn(&row.item));
+        if !wants_more {
+            return None;
+        }
+        let pages = self.pages + 1;
+        let items = self.items + page.items.len();
+        if pages >= Self::MAX_PAGES || items >= Self::MAX_ITEMS {
+            return None;
+        }
+        let bytes = self.bytes
+            + serde_json::to_vec(&page.items).map_or(Self::MAX_BYTES, |encoded| encoded.len());
+        (bytes < Self::MAX_BYTES).then_some(Self {
+            pages,
+            items,
+            bytes,
+        })
+    }
+}
+
+/// `startsTurn`, or a human message: steers join a running turn, every other user message and
+/// every notification opens one.
+fn starts_turn(item: &OrchestrationV2TurnItem) -> bool {
+    match item {
+        OrchestrationV2TurnItem::Notification(_) => true,
+        OrchestrationV2TurnItem::UserMessage(message) => {
+            message.created_by == OrchestrationV2Actor::User
+                || !matches!(
+                    message.input_intent,
+                    OrchestrationV2UserMessageInputIntent::Steer
+                        | OrchestrationV2UserMessageInputIntent::PromotedQueuedToSteer
+                )
+        }
+        _ => false,
+    }
 }
 
 /// Fetches a checkout's VCS status into the store.
@@ -205,6 +305,43 @@ pub async fn run_terminal_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_press_pages_on_only_while_no_turn_starts_and_within_its_budget() {
+        use crate::store::tests::page_json;
+        let page = |kind: &str, next: Option<&str>| -> ThreadHistoryPage {
+            serde_json::from_value(page_json("t1", &["i1", "i2"], kind, next)).unwrap()
+        };
+        let work = page("assistant_message", Some("cur-2"));
+        let mut budget = ContinuationBudget::default();
+        let mut pages = 0;
+        while let Some(next) = budget.next(&work) {
+            budget = next;
+            pages += 1;
+        }
+        assert_eq!(
+            pages,
+            ContinuationBudget::MAX_PAGES - 1,
+            "a press fetches at most 16 pages"
+        );
+        let fresh = ContinuationBudget::default();
+        assert_eq!(
+            fresh.next(&page("user_message", Some("cur-2"))),
+            None,
+            "a turn start ends it"
+        );
+        assert_eq!(
+            fresh.next(&page("assistant_message", None)),
+            None,
+            "so does the first turn"
+        );
+        let mut steer = page("user_message", Some("cur-2"));
+        steer.has_earlier_user_message = true;
+        assert!(
+            fresh.next(&steer).is_some(),
+            "an earlier human message is still wanted"
+        );
+    }
 
     #[test]
     fn resubscribes_back_off_exponentially_up_to_a_cap() {

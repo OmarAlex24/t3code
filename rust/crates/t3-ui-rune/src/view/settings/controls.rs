@@ -137,7 +137,7 @@ pub fn section(title: &str, action: Option<El>, body: El, palette: &Palette) -> 
                 .center_y()
                 .child(
                     text(title.to_owned())
-                        .font(type_::HEADING)
+                        .font(palette.ui(type_::HEADING))
                         .color(palette.foreground)
                         .grow(1.0),
                 )
@@ -201,7 +201,7 @@ pub fn row_reset(
         .center_y()
         .child(
             text(title.to_owned())
-                .font(type_::BODY_MEDIUM)
+                .font(palette.ui(type_::BODY_MEDIUM))
                 .color(palette.foreground),
         )
         .children(reset);
@@ -209,7 +209,7 @@ pub fn row_reset(
     if !detail.is_empty() {
         words = words.child(
             text(detail.to_owned())
-                .font(DESCRIPTION)
+                .font(palette.ui(DESCRIPTION))
                 .color(palette.muted)
                 .max_w(672.0)
                 .wrap(),
@@ -417,7 +417,7 @@ pub fn menu_item(key: String, label: &str, selected: bool, palette: &Palette) ->
         .cursor(Cursor::Pointer)
         .child(
             text(label.to_owned())
-                .font(type_::BODY)
+                .font(palette.ui(type_::BODY))
                 .color(palette.foreground)
                 .grow(1.0),
         );
@@ -501,14 +501,18 @@ pub fn icon_action(
                 palette.icon_muted
             },
         ))
-        .child(text(label.to_owned()).font(type_::BODY_MEDIUM).color(ink));
+        .child(
+            text(label.to_owned())
+                .font(palette.ui(type_::BODY_MEDIUM))
+                .color(ink),
+        );
     button_chrome(control, look, palette)
 }
 
 /// A muted value at a row's right (`text-sm text-muted-foreground`), selectable.
 pub fn value_text(words: impl Into<String>, palette: &Palette) -> El {
     text(words.into())
-        .font(type_::BODY)
+        .font(palette.ui(type_::BODY))
         .color(palette.muted)
         .truncate()
         .max_w(360.0)
@@ -522,7 +526,7 @@ pub fn mono_chip(words: impl Into<String>, palette: &Palette) -> El {
         .fill(palette.wash(if palette.dark { 0.06 } else { 0.05 }))
         .child(
             text(words.into())
-                .font(type_::MONO)
+                .font(palette.ui(type_::MONO))
                 .color(palette.foreground)
                 .truncate(),
         )
@@ -539,13 +543,17 @@ pub fn status_pill(words: impl Into<String>, ink: Color, palette: &Palette) -> E
         .radius(metrics::RADIUS_SM)
         .fill(ink.alpha(if palette.dark { 0.16 } else { 0.08 }))
         .child(el().size(6.0, 6.0).radius(3.0).fill(ink))
-        .child(text(words.into()).font(type_::SMALL_MEDIUM).color(ink))
+        .child(
+            text(words.into())
+                .font(palette.ui(type_::SMALL_MEDIUM))
+                .color(ink),
+        )
 }
 
 /// A line of quiet copy inside a group (`text-xs text-muted-foreground`), wrapping.
 pub fn note(words: impl Into<String>, palette: &Palette) -> El {
     text(words.into())
-        .font(DESCRIPTION)
+        .font(palette.ui(DESCRIPTION))
         .color(palette.muted)
         .wrap()
         .px(16.0)
@@ -579,7 +587,7 @@ pub fn server_pending(app: &App, palette: &Palette) -> El {
             } else {
                 "Loading the server's settings…".to_owned()
             })
-            .font(type_::BODY)
+            .font(palette.ui(type_::BODY))
             .color(palette.muted),
         );
     if offline {

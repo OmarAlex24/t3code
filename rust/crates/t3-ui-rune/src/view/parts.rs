@@ -2,12 +2,10 @@
 //! connects a panel to whatever state hosts it, and the pills, banners and fields they draw.
 
 use rune::{
-    Align, Anim, Color, Current, Cursor, El, HasPopup, Icon, Shadow, Spring, TextEdit, col, el,
-    row, text,
+    Align, Color, Cursor, El, HasPopup, Icon, Shadow, Spring, TextEdit, col, el, row, text,
 };
 use rune_kit::TextInput;
 
-use crate::theme::mix_srgb;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::{ButtonLook, button, button_chrome, glyph};
 use crate::{icons, motion};
@@ -194,54 +192,6 @@ pub fn select_trigger(key: &str, label: &str, value: &str, palette: &Palette) ->
         ))
 }
 
-/// A Settings navigation row (`SettingsSidebarNav`'s `SidebarMenuButton`): 32 points, the
-/// sidebar's muted ink at 80% with its icon a step quieter, both turning to the sidebar ink
-/// over the row-hover fill; the open section sits on the selected-row fill in that ink.
-pub fn settings_nav_item(
-    key: &str,
-    glyph_icon: &'static Icon,
-    label: &str,
-    active: bool,
-    palette: &Palette,
-) -> El {
-    let (ink, icon_ink) = if active {
-        (palette.sidebar_foreground, palette.sidebar_foreground)
-    } else {
-        (
-            fade(palette.sidebar_muted, 0.8),
-            mix_srgb(palette.sidebar, palette.sidebar_muted, 0.85),
-        )
-    };
-    let item = row()
-        .key(key.to_owned())
-        .role("button")
-        .label(label.to_owned())
-        .w_full()
-        .h(32.0)
-        .px(10.0)
-        .gap(8.0)
-        .center_y()
-        .radius(metrics::CONTROL_RADIUS)
-        .hover_group_pointer()
-        .hover_motion(Anim::INSTANT, Anim::INSTANT)
-        .press_fill(palette.row_active)
-        .press_motion(Anim::INSTANT, Anim::INSTANT)
-        .child(glyph(glyph_icon, 16.0, icon_ink).group_color(palette.sidebar_foreground))
-        .child(
-            text(label.to_owned())
-                .font(type_::BODY_MEDIUM)
-                .color(ink)
-                .group_color(palette.sidebar_foreground)
-                .truncate()
-                .min_w(0.0),
-        );
-    if active {
-        item.current(Current::Page).fill(palette.row_selected)
-    } else {
-        item.hover_fill(palette.row_hover)
-    }
-}
-
 /// A badge (`ui/badge.tsx`, a tone variant): `ink` on its own tint, `rounded-sm`.
 pub fn pill(key: Option<String>, words: &str, ink: Color) -> El {
     let mut tag = row()
@@ -284,6 +234,34 @@ pub fn tag(words: &str, mono: bool, palette: &Palette) -> El {
                 .truncate()
                 .min_w(0.0),
         )
+}
+
+/// `ui/separator.tsx` across its container: a 1-point rule in `--border`.
+pub fn hairline(palette: &Palette) -> El {
+    el().w_full().h(1.0).fill(palette.border)
+}
+
+/// An outward link (`InlineButton` with a trailing `ExternalLinkIcon`): medium text in the muted
+/// ink, brightening to the foreground with its glyph under the pointer. The caller attaches the
+/// press that opens it.
+pub fn link_chip(key: &str, label: &str, palette: &Palette) -> El {
+    row()
+        .key(key.to_owned())
+        .role("link")
+        .label(label.to_owned())
+        .gap(2.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .hover_group()
+        .child(
+            text(label.to_owned())
+                .font(type_::SMALL_MEDIUM)
+                .color(palette.muted)
+                .group_color(palette.foreground)
+                .truncate()
+                .min_w(0.0),
+        )
+        .child(glyph(&icons::EXTERNAL_LINK, 12.0, palette.muted).group_color(palette.foreground))
 }
 
 /// A 6-point status dot.

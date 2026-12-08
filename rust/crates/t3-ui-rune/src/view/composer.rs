@@ -186,5 +186,5 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
         .w_full()
         .h(0.0)
         .children(composer_mentions::drawer(app, palette));
-    chat_column(col().w_full().child(strip).child(card)).pb(20.0)
+    chat_column(col().w_full().child(strip).child(card), palette).pb(20.0)
 }

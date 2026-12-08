@@ -8,6 +8,7 @@ pub mod autostart;
 pub mod bridge;
 pub mod cli;
 pub mod error;
+pub mod favicons;
 pub mod headless;
 pub mod icons;
 pub mod motion;

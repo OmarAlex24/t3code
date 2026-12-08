@@ -4,6 +4,7 @@ use super::*;
 use crate::store::ClientStore;
 use crate::test_fixtures::{project_json, projection, snapshot, thread_json};
 use crate::wire::ShellStreamItem;
+use t3_contracts::DateTimeUtc;
 
 const NOW: i64 = 1_796_649_600_000; // 2026-12-07T13:20:00Z
 
@@ -181,9 +182,15 @@ fn the_sidebar_splits_the_inbox_from_working_and_keeps_rows_in_list_order() {
     assert_eq!(model.sidebar.settled_count, 1);
     assert!(model.sidebar.settled.is_empty());
     let old = &model.sidebar.rows[1];
-    assert_eq!(old.branch.as_deref(), Some("t3/login"));
     assert_eq!(old.badge.monogram, "PN");
-    assert_eq!(old.project_title, "postplan");
+    assert_eq!(
+        old.repo_slug, "postplan",
+        "no repository: the project's title"
+    );
+    assert_eq!(
+        old.environment_label, "This computer",
+        "the environment's label, not the branch"
+    );
     assert!(model.sidebar.rows[0].selected);
     assert!(!model.sidebar.rows[2].selected);
 }
@@ -638,10 +645,6 @@ fn derivation_reuses_an_unchanged_timeline_and_refreshes_the_terminal_alone() {
         Some(("src/missing.ts".to_owned(), None)),
         "a file this thread never edited has no recorded diff"
     );
-    assert!(
-        second.sidebar.archived_loading,
-        "the archive is fetched on expand"
-    );
 
     let mut model = second;
     assert!(model.terminal.is_none());
@@ -660,4 +663,341 @@ fn derivation_reuses_an_unchanged_timeline_and_refreshes_the_terminal_alone() {
     let drawer = model.terminal.expect("the drawer");
     assert_eq!(drawer.title, "zsh");
     assert_eq!(drawer.lines[0].text(), "ok");
+}
+
+/// One thread per `spec`, each a set of shell overrides, in project `p1`.
+fn store_of(specs: &serde_json::Value) -> ClientStore {
+    let threads: Vec<serde_json::Value> = specs
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|spec| {
+            let id = spec["id"].as_str().unwrap_or_default();
+            // The golden shell sample has a guest message waiting, which wakes any snooze.
+            let mut overrides = json!({ "pendingGuestMessageCount": 0 });
+            for (key, value) in spec.as_object().into_iter().flatten() {
+                overrides[key] = value.clone();
+            }
+            thread_json(id, "p1", id, &overrides)
+        })
+        .collect();
+    let mut store = ClientStore::new();
+    store.apply_shell_item(ShellStreamItem::Snapshot(Box::new(snapshot(
+        5,
+        &[project_json("p1", "postplan", "/w/postplan")],
+        &threads,
+    ))));
+    store
+}
+
+fn ids_in(sidebar: &SidebarModel) -> [Vec<&str>; 4] {
+    [
+        section_ids(&sidebar.inbox),
+        section_ids(&sidebar.working),
+        section_ids(&sidebar.snoozed),
+        section_ids(&sidebar.settled),
+    ]
+}
+
+fn every_shelf_open() -> UiState {
+    UiState {
+        working_open: true,
+        snoozed_open: true,
+        settled_open: true,
+        ..UiState::default()
+    }
+}
+
+#[test]
+fn a_settled_at_settles_unless_the_user_keeps_the_thread_active() {
+    let store = store_of(&json!([
+        { "id": "override", "settledOverride": "settled", "settledAt": "2026-12-06T10:00:00.000Z" },
+        { "id": "dated", "settledAt": "2026-12-06T11:00:00.000Z" },
+        { "id": "kept", "settledOverride": "active", "settledAt": "2026-12-06T12:00:00.000Z" },
+        { "id": "fresh" },
+    ]));
+    let sidebar = AppViewModel::derive(&store, &every_shelf_open(), NOW).sidebar;
+    let [inbox, _, _, settled] = ids_in(&sidebar);
+    assert_eq!(
+        settled,
+        ["dated", "override"],
+        "a settledAt with no override settles too, newest settle first"
+    );
+    assert_eq!(
+        inbox,
+        ["fresh", "kept"],
+        "an `active` override keeps it out"
+    );
+    assert_eq!(sidebar.settled_count, 2);
+}
+
+#[test]
+fn a_snooze_hides_the_thread_until_its_wake_unless_it_raises_its_hand() {
+    let wake = "2026-12-07T14:00:00.000Z";
+    let snoozed_at = "2026-12-07T13:00:00.000Z";
+    let store = store_of(&json!([
+        { "id": "later", "snoozedUntil": "2026-12-07T15:00:00.000Z", "snoozedAt": snoozed_at },
+        { "id": "soon", "snoozedUntil": wake, "snoozedAt": snoozed_at },
+        { "id": "forever", "snoozedUntil": "9999-12-31T23:59:59.000Z", "snoozedAt": snoozed_at },
+        { "id": "past", "snoozedUntil": "2026-12-07T13:10:00.000Z", "snoozedAt": snoozed_at },
+        { "id": "approval", "snoozedUntil": wake, "snoozedAt": snoozed_at,
+          "status": "waiting", "latestRunId": "run",
+          "pendingRuntimeRequest": { "kind": "command", "createdAt": "2026-12-07T13:15:00.000Z" } },
+        { "id": "asked-before", "snoozedUntil": wake, "snoozedAt": snoozed_at,
+          "status": "waiting", "latestRunId": "run",
+          "pendingRuntimeRequest": { "kind": "user_input", "createdAt": "2026-12-07T12:50:00.000Z" } },
+        { "id": "asked-after", "snoozedUntil": wake, "snoozedAt": snoozed_at,
+          "status": "waiting", "latestRunId": "run",
+          "pendingRuntimeRequest": { "kind": "user_input", "createdAt": "2026-12-07T13:05:00.000Z" } },
+        { "id": "failed-after", "snoozedUntil": wake, "snoozedAt": snoozed_at,
+          "status": "failed", "latestRunId": "run",
+          "latestRunCompletedAt": "2026-12-07T13:12:00.000Z" },
+        { "id": "failed-before", "snoozedUntil": wake, "snoozedAt": snoozed_at,
+          "status": "failed", "latestRunId": "run",
+          "latestRunCompletedAt": "2026-12-07T12:40:00.000Z" },
+        { "id": "guest", "snoozedUntil": wake, "snoozedAt": snoozed_at,
+          "pendingGuestMessageCount": 1 },
+    ]));
+    let sidebar = AppViewModel::derive(&store, &every_shelf_open(), NOW).sidebar;
+    let [inbox, _, snoozed, _] = ids_in(&sidebar);
+    assert_eq!(
+        snoozed,
+        ["soon", "asked-before", "failed-before", "later", "forever"],
+        "soonest wake first; a question already pending when snoozed waits too"
+    );
+    for woken in ["past", "approval", "asked-after", "failed-after", "guest"] {
+        assert!(inbox.contains(&woken), "{woken} is back in the inbox");
+    }
+    assert_eq!(sidebar.snoozed_count, 5);
+    assert_eq!(
+        sidebar.next_snooze_wake,
+        Some(DateTimeUtc::parse(wake).unwrap().epoch_millis())
+    );
+    let meta = |id: &str| {
+        sidebar
+            .snoozed
+            .iter()
+            .find(|row| row.thread_id == id)
+            .map(|row| row.meta.clone())
+    };
+    assert_eq!(
+        meta("soon").as_deref(),
+        Some("40m"),
+        "the row says when it wakes"
+    );
+    assert_eq!(meta("later").as_deref(), Some("2h"));
+    assert_eq!(meta("forever").as_deref(), Some("∞"));
+
+    let at_wake = DateTimeUtc::parse(wake).unwrap().epoch_millis();
+    let sidebar = AppViewModel::derive(&store, &every_shelf_open(), at_wake).sidebar;
+    let [inbox, _, snoozed, _] = ids_in(&sidebar);
+    assert!(!snoozed.contains(&"soon"), "the wake has come");
+    assert!(
+        inbox.contains(&"soon"),
+        "and the thread is back in the inbox"
+    );
+    assert_eq!(snoozed, ["later", "forever"]);
+
+    let folded = AppViewModel::derive(&store, &UiState::default(), NOW).sidebar;
+    assert!(folded.snoozed.is_empty(), "Snoozed is folded by default");
+    assert_eq!(folded.snoozed_count, 5);
+}
+
+#[test]
+fn snoozing_outranks_settling_and_pinning() {
+    let store = store_of(&json!([
+        { "id": "both", "snoozedUntil": "2026-12-08T09:00:00.000Z",
+          "settledOverride": "settled", "settledAt": "2026-12-06T10:00:00.000Z",
+          "pinnedAt": "2026-12-07T08:00:00.000Z" },
+    ]));
+    let sidebar = AppViewModel::derive(&store, &every_shelf_open(), NOW).sidebar;
+    assert_eq!(section_ids(&sidebar.snoozed), ["both"]);
+    assert!(sidebar.settled.is_empty() && sidebar.pinned.is_empty());
+}
+
+#[test]
+fn only_a_thread_nobody_waits_on_can_snooze() {
+    let store = store_of(&json!([
+        { "id": "idle" },
+        { "id": "approval", "status": "waiting", "latestRunId": "run",
+          "pendingRuntimeRequest": { "kind": "command", "createdAt": "2026-12-07T13:15:00.000Z" } },
+        { "id": "question", "status": "waiting", "latestRunId": "run",
+          "pendingRuntimeRequest": { "kind": "user_input", "createdAt": "2026-12-07T13:15:00.000Z" } },
+        { "id": "queued", "status": "queued", "latestRunId": "run" },
+        { "id": "just-sent", "latestUserMessageAt": "2026-12-07T13:19:00.000Z" },
+    ]));
+    let sidebar = AppViewModel::derive(&store, &every_shelf_open(), NOW).sidebar;
+    let can = |id: &str| {
+        sidebar
+            .rows
+            .iter()
+            .find(|row| row.thread_id == id)
+            .is_some_and(|row| row.can_snooze)
+    };
+    assert!(can("idle"));
+    assert!(can("question"), "a question can wait");
+    for id in ["approval", "queued", "just-sent"] {
+        assert!(!can(id), "{id} cannot snooze yet");
+    }
+}
+
+#[test]
+fn snooze_presets_wake_after_their_durations_or_never() {
+    let presets = snooze_presets(NOW);
+    let wakes: Vec<(&str, &str)> = presets
+        .iter()
+        .map(|preset| (preset.label, preset.snoozed_until.as_str()))
+        .collect();
+    assert_eq!(
+        wakes,
+        [
+            ("In 1 hour", "2026-12-07T14:20:00.000Z"),
+            ("In 3 hours", "2026-12-07T16:20:00.000Z"),
+            ("In 1 day", "2026-12-08T13:20:00.000Z"),
+            ("Indefinitely", "9999-12-31T23:59:59.000Z"),
+        ]
+    );
+}
+
+#[test]
+fn a_row_names_its_repository_its_environment_and_its_provider() {
+    let mut with_identity = project_json("p1", "t3code", "/w/t3code");
+    with_identity["repositoryIdentity"] = json!({
+        "canonicalKey": "github.com/pingdotgg/t3code",
+        "locator": { "source": "git-remote", "remoteName": "origin",
+                     "remoteUrl": "git@github.com:pingdotgg/t3code.git" },
+        "displayName": "pingdotgg/t3code", "owner": "pingdotgg", "name": "t3code",
+    });
+    let mut fork = project_json("p2", "t3code-fork", "/w/fork");
+    fork["repositoryIdentity"] = json!({
+        "canonicalKey": "github.com/pingdotgg/t3code",
+        "locator": { "source": "git-remote", "remoteName": "upstream",
+                     "remoteUrl": "git@github.com:pingdotgg/t3code.git" },
+        "displayName": "pingdotgg/t3code",
+        "origin": { "canonicalKey": "github.com/omaralex24/t3code",
+                    "remoteUrl": "git@github.com:OmarAlex24/t3code.git",
+                    "displayName": "OmarAlex24/t3code" },
+    });
+    let mut renamed = project_json("p3", "Panel", "/w/panel");
+    renamed["hasCustomTitle"] = json!(true);
+    renamed["repositoryIdentity"] = json!({
+        "canonicalKey": "github.com/omaralex24/webservice_panel",
+        "locator": { "source": "git-remote", "remoteName": "origin",
+                     "remoteUrl": "git@github.com:OmarAlex24/webservice_panel.git" },
+        "displayName": "OmarAlex24/webservice_panel",
+    });
+    let plain = project_json("p4", "scratch", "/w/scratch");
+    let mut store = ClientStore::new();
+    store.apply_shell_item(ShellStreamItem::Snapshot(Box::new(snapshot(
+        5,
+        &[with_identity, fork, renamed, plain],
+        &[
+            thread_json(
+                "a",
+                "p1",
+                "A",
+                &json!({ "modelSelection":
+                { "instanceId": "claudeAgent", "model": "claude-opus-5-5" } }),
+            ),
+            thread_json("b", "p2", "B", &json!({})),
+            thread_json("c", "p3", "C", &json!({})),
+            thread_json("d", "p4", "D", &json!({})),
+            thread_json("e", "gone", "E", &json!({})),
+        ],
+    ))));
+    let golden = t3_parity_harness::load_golden_json("contracts/auth_server.json");
+    let mut config = golden["schemas"]["ServerConfig"]["samples"]
+        .as_array()
+        .and_then(|samples| samples.iter().find(|sample| sample["name"] == "minimal"))
+        .map(|sample| sample["output"].clone())
+        .expect("a server config sample");
+    config["environment"]["label"] = json!("Omar's MacBook Pro");
+    config["environment"]["platform"]["machine"] = json!("laptop");
+    config["providers"] = json!([{
+        "instanceId": "claudeAgent", "driver": "claudeAgent", "displayName": "Claude",
+        "enabled": true, "installed": true, "status": "ready",
+        "auth": { "status": "authenticated" }, "models": []
+    }]);
+    store.set_config(serde_json::from_value(config).expect("a server config"));
+    let sidebar = AppViewModel::derive(&store, &UiState::default(), NOW).sidebar;
+    let row = |id: &str| {
+        sidebar
+            .rows
+            .iter()
+            .find(|row| row.thread_id == id)
+            .unwrap_or_else(|| panic!("{id} is listed"))
+    };
+    assert_eq!(
+        row("a").repo_slug,
+        "pingdotgg/t3code",
+        "owner/name over the folder"
+    );
+    assert_eq!(
+        row("b").repo_slug,
+        "OmarAlex24/t3code",
+        "a fork goes by its origin"
+    );
+    assert_eq!(row("c").repo_slug, "Panel", "a title the user chose wins");
+    assert_eq!(row("d").repo_slug, "scratch", "no repository: the title");
+    assert_eq!(row("e").repo_slug, "No project");
+    assert_eq!(row("d").workspace_root.as_deref(), Some("/w/scratch"));
+    assert_eq!(row("e").workspace_root, None, "no project, no favicon");
+    assert_eq!(
+        row("a").badge.monogram,
+        "T3",
+        "the badge still reads the title"
+    );
+    assert_eq!(row("a").environment_label, "Omar's MacBook Pro");
+    assert_eq!(
+        row("a").environment_machine,
+        Some(EnvironmentMachineKind::Laptop)
+    );
+    assert_eq!(row("a").provider_kind.as_deref(), Some("claudeAgent"));
+    assert_eq!(row("a").provider_instance.as_deref(), Some("claudeAgent"));
+    assert_eq!(
+        row("d").provider_kind,
+        None,
+        "an unlisted provider has no mark"
+    );
+}
+
+#[test]
+fn a_row_carries_its_pull_request_and_its_state() {
+    let store = store_of(&json!([
+        { "id": "synced", "pullRequests": [
+            { "projectId": "p1", "repository": "pingdotgg/t3code", "number": 41,
+              "url": "https://github.com/pingdotgg/t3code/pull/41", "source": "created",
+              "snapshot": { "state": "merged", "isDraft": false } },
+            { "projectId": "p1", "repository": "pingdotgg/t3code", "number": 9,
+              "url": "https://github.com/pingdotgg/t3code/pull/9", "source": "stack-dismissed" },
+        ] },
+        { "id": "branch", "branchPullRequest": { "projectId": "p1",
+            "repository": "pingdotgg/t3code", "number": 7,
+            "url": "https://github.com/pingdotgg/t3code/pull/7" } },
+        { "id": "none" },
+    ]));
+    let sidebar = AppViewModel::derive(&store, &UiState::default(), NOW).sidebar;
+    let pull = |id: &str| {
+        sidebar
+            .rows
+            .iter()
+            .find(|row| row.thread_id == id)
+            .and_then(|row| row.pull_request)
+    };
+    assert_eq!(
+        pull("synced"),
+        Some(RowPullRequest {
+            number: 41,
+            state: Some(PullRequestState::Merged)
+        }),
+        "a dismissed stack member is not the thread's"
+    );
+    assert_eq!(
+        pull("branch"),
+        Some(RowPullRequest {
+            number: 7,
+            state: None
+        })
+    );
+    assert_eq!(pull("none"), None);
 }

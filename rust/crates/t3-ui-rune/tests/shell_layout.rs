@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use t3_client_runtime::StoreHandle;
 use t3_client_runtime::commands::{ApprovalDecision, ModelSelection, RuntimeMode, RuntimeResponse};
 use t3_client_runtime::store::{ConnectionStatus, SettingsSave, VcsOutcome};
+use t3_client_runtime::utility_rpc::UtilityRequest;
 use t3_client_runtime::view_model::keybindings::KeybindingRow;
 use t3_client_runtime::wire::{
     ServerSettings, ShellStreamItem, TerminalStreamEvent, VcsStatusSummary,
@@ -42,6 +43,8 @@ fn thread(id: &str, title: &str, status: &str) -> Value {
         ("settledAt", Value::Null),
         ("archivedAt", Value::Null),
         ("deletedAt", Value::Null),
+        // The golden sample has a guest message waiting, which no snooze can hold back.
+        ("pendingGuestMessageCount", json!(0)),
         ("createdAt", json!("2026-12-07T13:00:00.000Z")),
         ("updatedAt", json!("2026-12-07T13:10:00.000Z")),
     ] {
@@ -98,6 +101,7 @@ fn shell_over(
     let link = Link {
         commands,
         waker: std::sync::Arc::default(),
+        favicons: None,
     };
     let mut runtime = t3_ui_rune::app()
         .init(move || App::new(store, Some(link), NOW))
@@ -155,6 +159,18 @@ fn the_shell_lays_out_like_the_web_client() {
     assert!(
         composer[1] + composer[3] <= 900.0 - 19.0,
         "the composer floats 20pt above the bottom: {composer:?}"
+    );
+    runtime.update(|app, tx| {
+        app.settings_ui
+            .device
+            .set("chatWidth", json!("wide"), &json!("comfortable"));
+        tx.animated();
+    });
+    settle(&mut runtime);
+    let wide = rect(&runtime, "composer");
+    assert!(
+        (wide[2] - (1440.0 - 256.0 - 48.0)).abs() < 1.0,
+        "Appearance → Chat width: Wide (72rem) lets it fill this workspace: {wide:?}"
     );
 }
 
@@ -722,6 +738,7 @@ fn settings_window(home: &std::path::Path) -> (Runtime<App>, mpsc::UnboundedRece
     let link = Link {
         commands,
         waker: std::sync::Arc::default(),
+        favicons: None,
     };
     let state_home = home.to_owned();
     let mut runtime = t3_ui_rune::app()
@@ -749,8 +766,8 @@ fn settings_general_saves_on_this_device_and_restores_its_defaults() {
     let [x, y, width, height] = rect(&runtime, "settings");
     assert_eq!(
         (width, height),
-        (1080.0, 736.0),
-        "min(1080, w - 64) x min(760, h - 64)"
+        (1200.0, 720.0),
+        "AppRouteModal: min(1280, w - 80) x min(960, h - 80)"
     );
     assert!(
         (x + width / 2.0 - 640.0).abs() < 0.5 && (y + height / 2.0 - 400.0).abs() < 0.5,
@@ -1012,10 +1029,29 @@ fn an_archived_thread_opens_its_conversation() {
         });
     });
     let (mut runtime, mut commands) = shell_over(store, (1440.0, 900.0));
-    runtime.click("sidebar/archived");
+    assert!(
+        runtime.presented("sidebar/archived").is_none(),
+        "the sidebar has no Archived shelf: the archive lives in Settings"
+    );
+    runtime.click("sidebar/settings");
     settle(&mut runtime);
+    reveal_and_click(&mut runtime, "settings/nav/archived");
     drain(&mut commands);
-    runtime.click("thread/a1");
+    assert!(
+        runtime.presented("settings/show-archived").is_none(),
+        "no shelf to show it in"
+    );
+    runtime.click("settings/archived/a1/unarchive");
+    runtime.frame(0.016);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::ArchiveThread {
+            thread_id: "a1".into(),
+            archived: false,
+        }],
+        "Unarchive is the way back to the sidebar"
+    );
+    runtime.click("settings/archived/a1/open");
     settle(&mut runtime);
     assert_eq!(
         drain(&mut commands),
@@ -1041,16 +1077,16 @@ fn an_archived_thread_opens_its_conversation() {
 fn offline_archive_and_settings_offer_a_retry_and_keep_the_theme() {
     let store = store_with(ConnectionStatus::Offline("connection refused".into()));
     let (mut runtime, mut commands) = shell_over(store.clone(), (1440.0, 900.0));
-    runtime.click("sidebar/archived");
-    settle(&mut runtime);
-    assert!(runtime.presented("sidebar/archived-loading").is_none());
-    drain(&mut commands);
-    runtime.click("sidebar/archived-offline");
-    runtime.frame(0.016);
-    assert_eq!(drain(&mut commands), [UiCommand::Reconnect]);
-
+    // The way to the archive while offline: Settings → Archive offers the retry.
+    runtime.state.ui.archived_open = true;
     press(&mut runtime, Key::Command(','), ctrl());
     settle(&mut runtime);
+    reveal_and_click(&mut runtime, "settings/nav/archived");
+    drain(&mut commands);
+    runtime.click("settings/retry");
+    runtime.frame(0.016);
+    assert_eq!(drain(&mut commands), [UiCommand::Reconnect]);
+    reveal_and_click(&mut runtime, "settings/nav/general");
     assert!(
         runtime.presented("settings/thread-notifications").is_some(),
         "General is kept on this device"
@@ -1553,7 +1589,14 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
         "turning a server off saves it on the server"
     );
 
-    runtime.click("sidebar/keybindings");
+    assert!(
+        runtime.presented("sidebar/keybindings").is_none()
+            && runtime.presented("sidebar/mcp").is_none(),
+        "MCP and Keybindings live in Settings and the palette, not the sidebar footer"
+    );
+    press(&mut runtime, Key::Command('k'), ctrl());
+    type_text(&mut runtime, "Keyboard shortcuts");
+    press(&mut runtime, Key::Enter, Mods::default());
     settle(&mut runtime);
     assert_eq!(runtime.state.panel, Some(Panel::Keybindings));
     runtime.state.keys.bindings = vec![terminal_toggle_binding()];
@@ -1926,5 +1969,278 @@ fn the_sidebar_edge_drags_its_width_between_its_bounds() {
         edge(&runtime),
         256.0,
         "a double-click puts the default width back"
+    );
+}
+
+/// A store with a snoozed, a settled and the usual idle and running threads, on a server that
+/// names itself and lists one provider; the project knows its repository.
+fn nightly_store() -> StoreHandle {
+    let store = store();
+    let mut snoozed = thread("z1", "Wait for the upstream fix", "idle");
+    // Far ahead of any clock the window reads: polls move it to the host's time.
+    snoozed["snoozedUntil"] = json!("2099-01-01T09:00:00.000Z");
+    snoozed["snoozedAt"] = json!("2026-12-07T13:00:00.000Z");
+    let mut settled = thread("s1", "Old upload flow", "completed");
+    settled["settledAt"] = json!("2026-12-06T10:00:00.000Z");
+    let mut project = sample("OrchestrationProjectShell", "sample0");
+    project["id"] = json!("p1");
+    project["title"] = json!("postplan");
+    project["workspaceRoot"] = json!("/w/postplan");
+    project["createdAt"] = json!("2026-12-07T09:00:00.000Z");
+    project["updatedAt"] = json!("2026-12-07T09:00:00.000Z");
+    project["repositoryIdentity"] = json!({
+        "canonicalKey": "github.com/omaralex24/postplan",
+        "locator": { "source": "git-remote", "remoteName": "origin",
+                     "remoteUrl": "git@github.com:OmarAlex24/postplan.git" },
+        "displayName": "OmarAlex24/postplan", "owner": "OmarAlex24", "name": "postplan",
+    });
+    let golden = t3_parity_harness::load_golden_json("contracts/auth_server.json");
+    let mut config = golden["schemas"]["ServerConfig"]["samples"]
+        .as_array()
+        .and_then(|samples| samples.iter().find(|sample| sample["name"] == "minimal"))
+        .map(|sample| sample["output"].clone())
+        .expect("a server config sample");
+    config["environment"]["label"] = json!("Omar's MacBook Pro");
+    config["environment"]["platform"]["machine"] = json!("laptop");
+    config["providers"] = json!([{
+        "instanceId": "my", "driver": "claudeAgent", "displayName": "Claude",
+        "enabled": true, "installed": true, "status": "ready",
+        "auth": { "status": "authenticated" }, "models": []
+    }]);
+    store.update(|state| {
+        for (sequence, item) in [
+            (4, json!({ "kind": "thread.updated", "sequence": 4, "location": "active", "thread": snoozed })),
+            (5, json!({ "kind": "thread.updated", "sequence": 5, "location": "active", "thread": settled })),
+            (6, json!({ "kind": "project.updated", "sequence": 6, "project": project })),
+        ] {
+            let item = ShellStreamItem::decode(&item).unwrap_or_else(|_| panic!("item {sequence}"));
+            state.apply_shell_item(item);
+        }
+        state.set_config(serde_json::from_value(config).expect("a server config"));
+    });
+    store
+}
+
+fn texts(runtime: &Runtime<App>) -> Vec<String> {
+    runtime
+        .elements()
+        .into_iter()
+        .filter_map(|element| element.text)
+        .collect()
+}
+
+#[test]
+fn the_shelves_run_working_snoozed_settled_with_no_archive() {
+    let (mut runtime, mut commands) = shell_over(nightly_store(), (1440.0, 900.0));
+    settle(&mut runtime);
+    let top = |key: &str| rect(&runtime, key)[1];
+    assert!(
+        top("sidebar/working") < top("sidebar/snoozed")
+            && top("sidebar/snoozed") < top("sidebar/settled"),
+        "Nightly's order: Working, Snoozed, Settled"
+    );
+    assert!(
+        runtime.presented("sidebar/archived").is_none(),
+        "no Archived shelf"
+    );
+    assert!(
+        runtime.presented("thread/z1").is_none() && runtime.presented("thread/s1").is_none(),
+        "snoozed and settled threads stay out of the inbox, folded"
+    );
+    assert_eq!(runtime.state.vm.sidebar.snoozed_count, 1);
+    assert_eq!(
+        runtime.state.vm.sidebar.settled_count, 1,
+        "a settledAt alone settles"
+    );
+
+    runtime.click("sidebar/snoozed");
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("thread/z1").is_some(),
+        "the shelf unfolds"
+    );
+    let wake = runtime.state.vm.sidebar.snoozed[0].meta.clone();
+    assert!(wake.ends_with('d'), "days away: {wake}");
+    assert!(texts(&runtime).contains(&wake), "it says when it wakes");
+    drain(&mut commands);
+    runtime.click("thread/z1/unsnooze");
+    runtime.frame(0.016);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::UnsnoozeThread {
+            thread_id: "z1".into()
+        }]
+    );
+}
+
+#[test]
+fn a_row_reads_repository_title_environment_and_provider() {
+    let (mut runtime, _) = shell_over(nightly_store(), (1440.0, 900.0));
+    settle(&mut runtime);
+    let shown = texts(&runtime);
+    assert!(
+        shown.iter().any(|text| text == "OmarAlex24/postplan"),
+        "the repository, not the folder"
+    );
+    assert!(
+        shown
+            .iter()
+            .any(|text| text == "Add expiring draft share links")
+    );
+    assert!(
+        shown.iter().any(|text| text == "Omar's MacBook Pro"),
+        "the environment's label"
+    );
+    assert!(
+        !shown.iter().any(|text| text == "t3/share-links"),
+        "no raw branch on the row by default"
+    );
+    let [_, top, _, _] = rect(&runtime, "thread/t1");
+    let meta = rect(&runtime, "thread/t1/meta");
+    let provider = rect(&runtime, "thread/t1/provider");
+    assert!(
+        meta[1] > top + 40.0,
+        "the environment sits on the third line"
+    );
+    assert!(
+        (provider[1] + provider[3] / 2.0 - (meta[1] + meta[3] / 2.0)).abs() < 1.0
+            && provider[0] + provider[2] > meta[0] + meta[2] - 1.0,
+        "the provider's mark ends the third line"
+    );
+    let label = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("thread/t1/provider"))
+        .and_then(|element| element.label);
+    assert_eq!(label.as_deref(), Some("Claude"));
+}
+
+#[test]
+fn the_footer_is_settings_pull_requests_issues_and_usage() {
+    let (mut runtime, mut commands) = shell_over(nightly_store(), (1440.0, 900.0));
+    settle(&mut runtime);
+    let left = |key: &str| rect(&runtime, key)[0];
+    let keys = [
+        "sidebar/settings",
+        "sidebar/pull-requests",
+        "sidebar/issues",
+        "sidebar/usage",
+        "sidebar/environment",
+    ];
+    for pair in keys.windows(2) {
+        assert!(
+            left(pair[0]) < left(pair[1]),
+            "{} before {}",
+            pair[0],
+            pair[1]
+        );
+    }
+    for gone in ["sidebar/review", "sidebar/mcp", "sidebar/keybindings"] {
+        assert!(runtime.presented(gone).is_none(), "{gone} left the footer");
+    }
+    drain(&mut commands);
+    runtime.click("sidebar/pull-requests");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, Some(Panel::PullRequests));
+    assert!(
+        matches!(
+            drain(&mut commands).as_slice(),
+            [UiCommand::Utility(UtilityRequest::PullRequests { .. })]
+        ),
+        "Pull requests reads pullRequests.list as it opens"
+    );
+    runtime.click("sidebar/issues");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, Some(Panel::Issues));
+    assert!(matches!(
+        drain(&mut commands).as_slice(),
+        [UiCommand::Utility(UtilityRequest::Issues { .. })]
+    ));
+    runtime.click("sidebar/usage");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::Usage);
+    assert_eq!(
+        rect(&runtime, "usage/modal"),
+        [80.0, 40.0, 1280.0, 820.0],
+        "the route modal Settings opens in, centred in the whole window"
+    );
+    assert!(matches!(
+        drain(&mut commands).as_slice(),
+        [UiCommand::Utility(UtilityRequest::Usage { .. })]
+    ));
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::None, "Escape closes Usage");
+    runtime.click("sidebar/settings");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::Settings);
+
+    runtime.state.settings_ui.device.set(
+        "hiddenNavigationEntries",
+        json!(["issues", "usage"]),
+        &json!([]),
+    );
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("sidebar/issues").is_none()
+            && runtime.presented("sidebar/usage").is_none(),
+        "Settings → Navigation entries hides them"
+    );
+    assert!(runtime.presented("sidebar/pull-requests").is_some());
+}
+
+#[test]
+fn the_thread_menu_snoozes_for_a_preset_or_wakes() {
+    let (mut runtime, mut commands) = shell_over(nightly_store(), (1440.0, 900.0));
+    settle(&mut runtime);
+    runtime.click("thread/t1/menu");
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("thread-menu/snooze:after:60").is_none(),
+        "wakes stay folded"
+    );
+    runtime.click("thread-menu/snooze");
+    settle(&mut runtime);
+    for id in ["after:60", "after:180", "after:1440", "indefinite"] {
+        assert!(
+            runtime
+                .presented(&format!("thread-menu/snooze:{id}"))
+                .is_some(),
+            "{id} is offered"
+        );
+    }
+    drain(&mut commands);
+    let in_an_hour = t3_client_runtime::view_model::snooze_presets(runtime.state.now_ms)
+        .into_iter()
+        .find(|preset| preset.id == "after:60")
+        .expect("an hour")
+        .snoozed_until;
+    runtime.click("thread-menu/snooze:after:60");
+    settle(&mut runtime);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::SnoozeThread {
+            thread_id: "t1".into(),
+            snoozed_until: in_an_hour,
+        }]
+    );
+    assert!(
+        runtime.presented("thread-menu").is_none(),
+        "picking closes the menu"
+    );
+
+    runtime.click("sidebar/snoozed");
+    settle(&mut runtime);
+    runtime.click("thread/z1/menu");
+    settle(&mut runtime);
+    assert!(runtime.presented("thread-menu/snooze").is_none());
+    runtime.click("thread-menu/unsnooze");
+    settle(&mut runtime);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::UnsnoozeThread {
+            thread_id: "z1".into()
+        }]
     );
 }

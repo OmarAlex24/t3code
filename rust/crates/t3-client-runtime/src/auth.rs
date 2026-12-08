@@ -129,6 +129,7 @@ pub async fn http_request(
         method,
         path_and_query,
         content_type,
+        headers: &[],
         body,
         limit: MAX_ANSWER_BYTES,
     };
@@ -146,10 +147,22 @@ pub async fn http_get_capped(
     timeout: Duration,
     limit: usize,
 ) -> Result<HttpAnswer, ClientError> {
+    http_get_with_headers(endpoint, path_and_query, &[], timeout, limit).await
+}
+
+/// [`http_get_capped`] sending `headers` (name, value) too, such as a bearer.
+pub async fn http_get_with_headers(
+    endpoint: &ServerEndpoint,
+    path_and_query: &str,
+    headers: &[(&str, &str)],
+    timeout: Duration,
+    limit: usize,
+) -> Result<HttpAnswer, ClientError> {
     let request = Request {
         method: hyper::Method::GET,
         path_and_query,
         content_type: None,
+        headers,
         body: Vec::new(),
         limit,
     };
@@ -167,6 +180,7 @@ struct Request<'a> {
     method: hyper::Method,
     path_and_query: &'a str,
     content_type: Option<&'a str>,
+    headers: &'a [(&'a str, &'a str)],
     body: Vec<u8>,
     limit: usize,
 }
@@ -179,6 +193,7 @@ async fn exchange(
         method,
         path_and_query,
         content_type,
+        headers,
         body,
         limit,
     } = request;
@@ -197,6 +212,9 @@ async fn exchange(
         .header(header::HOST, authority.as_str());
     if let Some(content_type) = content_type {
         request = request.header(header::CONTENT_TYPE, content_type);
+    }
+    for (name, value) in headers {
+        request = request.header(*name, *value);
     }
     let request = request
         .body(Full::new(Bytes::from(body)))

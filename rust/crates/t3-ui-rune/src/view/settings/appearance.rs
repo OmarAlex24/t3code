@@ -10,11 +10,11 @@ use serde_json::json;
 use super::controls::{
     Control, DESCRIPTION, Setting, grouped, highlighted, mono_chip, page, row_reset, rows, section,
 };
-use super::state::Scope;
+use super::state::{DeviceSettings, Scope};
 use crate::app::{App, ThemeChoice};
 use crate::theme::{
-    AppearanceTuning, EnvironmentTheme, Palette, ThemePreset, metrics, mix_srgb, resolve, srgb,
-    type_,
+    AppearanceTuning, EnvironmentTheme, Palette, ThemePreset, chat_max_width_pt, metrics, mix_srgb,
+    resolve, srgb, type_,
 };
 use crate::view::glyph;
 use crate::view::parts::{MOON, SUN};
@@ -124,7 +124,7 @@ fn wireframe(colors: &Palette, size: (f32, f32)) -> El {
 /// The wireframe's width in a mode tile when the window is `window_width` wide: the dialog less
 /// the navigation and the page's padding, shared by three tiles.
 fn wireframe_width(window_width: f32) -> f32 {
-    let (dialog, _) = super::dialog_size((window_width, f32::MAX));
+    let (dialog, _) = crate::view::dialog_size((window_width, f32::MAX));
     let page = (dialog - super::NAV_WIDTH - 48.0).min(896.0 - 48.0);
     let tile = (page - 2.0 * TILE_GAP) / 3.0;
     (tile - 18.0).max(60.0)
@@ -172,7 +172,7 @@ fn mode_tile(mode: ThemeChoice, app: &App, palette: &Palette, width: f32) -> El 
         )
         .child(
             text(mode.label())
-                .font(type_::SMALL_MEDIUM)
+                .font(palette.ui(type_::SMALL_MEDIUM))
                 .color(if active {
                     palette.foreground
                 } else {
@@ -374,7 +374,7 @@ fn theme_card(
         .child(circles)
         .child(
             text(label.to_owned())
-                .font(type_::BODY_MEDIUM)
+                .font(palette.ui(type_::BODY_MEDIUM))
                 .color(palette.foreground)
                 .truncate()
                 .px(12.0)
@@ -462,13 +462,13 @@ fn themes(app: &App, palette: &Palette, window_width: f32) -> El {
                         .center_y()
                         .child(
                             text("Themes")
-                                .font(type_::SMALL_MEDIUM)
+                                .font(palette.ui(type_::SMALL_MEDIUM))
                                 .color(palette.muted)
                                 .grow(1.0),
                         )
                         .child(
                             text(sources.join(" · "))
-                                .font(type_::SMALL)
+                                .font(palette.ui(type_::SMALL))
                                 .color(palette.muted),
                         ),
                 )
@@ -498,26 +498,45 @@ pub struct SliderSetting {
 }
 
 impl SliderSetting {
-    /// Its value on this device, its default until one is set.
+    /// Its value in `device`'s preferences, its default until one is set.
     #[must_use]
-    pub fn value(&self, app: &App) -> f32 {
+    pub fn value_in(&self, device: &DeviceSettings) -> f32 {
         #[allow(clippy::cast_possible_truncation)] // reason: settings values are small integers.
-        app.setting(self.key, Scope::Device, &json!(self.default))
+        device
+            .get(self.key, &json!(self.default))
             .as_f64()
             .map_or(self.default, |value| value as f32)
     }
+
+    /// Its value on this device.
+    #[must_use]
+    pub fn value(&self, app: &App) -> f32 {
+        self.value_in(&app.settings_ui.device)
+    }
 }
 
-/// The device's contrast and type sizes as the palette and type scale apply them.
+impl AppearanceTuning {
+    /// What `device`'s Appearance settings set: contrast, the three type sizes and chat width.
+    #[must_use]
+    pub fn from_device(device: &DeviceSettings) -> Self {
+        let [interface, code, terminal] = &FONT_SIZES;
+        let width = device.get(CHAT_WIDTH, &serde_json::Value::Null);
+        Self {
+            chat_max_width_pt: chat_max_width_pt(width.as_str().unwrap_or_default()),
+            ..Self::from_settings(
+                CONTRAST.value_in(device),
+                interface.value_in(device),
+                code.value_in(device),
+                terminal.value_in(device),
+            )
+        }
+    }
+}
+
+/// The device's Appearance tuning, which the palette and Settings' type apply.
 #[must_use]
 pub fn tuning(app: &App) -> AppearanceTuning {
-    let [interface, code, terminal] = &FONT_SIZES;
-    AppearanceTuning::from_settings(
-        CONTRAST.value(app),
-        interface.value(app),
-        code.value(app),
-        terminal.value(app),
-    )
+    AppearanceTuning::from_device(&app.settings_ui.device)
 }
 
 /// `Contrast`.
@@ -622,11 +641,14 @@ fn slider_row(app: &App, setting: &'static SliderSetting, palette: &Palette) -> 
     )
 }
 
+/// `chatWidth`'s key.
+const CHAT_WIDTH: &str = "chatWidth";
+
 /// Appearance's dropdowns and switches.
 pub static SETTINGS: [Setting; 4] = [
     Setting {
         id: "chat-width",
-        key: "chatWidth",
+        key: CHAT_WIDTH,
         title: "Chat width",
         description: "Set how wide messages and the composer can grow on large screens.",
         scope: Scope::Device,
@@ -702,7 +724,7 @@ pub fn appearance(app: &App, palette: &Palette, window_width: f32) -> El {
             palette,
         ),
         text("Sizes and contrast are kept on this device.")
-            .font(DESCRIPTION)
+            .font(palette.ui(DESCRIPTION))
             .color(palette.muted)
             .px(16.0),
     ])

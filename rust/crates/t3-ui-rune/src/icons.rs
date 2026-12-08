@@ -507,6 +507,102 @@ lucide!(
     r#"<path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3-3-3 3"/><path d="m15 5-3 3-3-3"/>"#
 );
 
+lucide!(
+    CIRCLE_ARROW_UP,
+    "circle-arrow-up",
+    r#"<circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/>"#
+);
+lucide!(
+    ALARM_CLOCK,
+    "alarm-clock",
+    r#"<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M6.38 18.7 4 21"/><path d="M17.64 18.67 20 21"/>"#
+);
+lucide!(
+    ALARM_CLOCK_OFF,
+    "alarm-clock-off",
+    r#"<path d="M6.87 6.87a8 8 0 1 0 11.26 11.26"/><path d="M19.9 14.25a8 8 0 0 0-9.15-9.15"/><path d="m22 6-3-3"/><path d="M6.26 18.67 4 21"/><path d="m2 2 20 20"/><path d="M4 4 2 6"/>"#
+);
+lucide!(
+    SQUARE_DASHED,
+    "square-dashed",
+    r#"<path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/>"#
+);
+lucide!(
+    GIT_PULL_REQUEST_CLOSED,
+    "git-pull-request-closed",
+    r#"<circle cx="6" cy="6" r="3"/><path d="M6 9v12"/><path d="m21 3-6 6"/><path d="m21 9-6-6"/><path d="M18 11.5V15"/><circle cx="18" cy="18" r="3"/>"#
+);
+lucide!(
+    GIT_PULL_REQUEST_DRAFT,
+    "git-pull-request-draft",
+    r#"<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M18 6V5"/><path d="M18 11v-1"/><line x1="6" x2="6" y1="9" y2="21"/>"#
+);
+lucide!(
+    GIT_MERGE,
+    "git-merge",
+    r#"<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>"#
+);
+lucide!(
+    EXTERNAL_LINK,
+    "external-link",
+    r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#
+);
+
+lucide!(
+    GIT_PULL_REQUEST_ARROW,
+    "git-pull-request-arrow",
+    r#"<circle cx="5" cy="6" r="3"/><path d="M5 9v12"/><circle cx="19" cy="18" r="3"/><path d="m15 9-3-3 3-3"/><path d="M12 6h5a2 2 0 0 1 2 2v7"/>"#
+);
+lucide!(
+    MONITOR,
+    "monitor",
+    r#"<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>"#
+);
+lucide!(
+    CLOUD,
+    "cloud",
+    r#"<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>"#
+);
+lucide!(
+    CIRCLE_SLASH,
+    "circle-slash",
+    r#"<circle cx="12" cy="12" r="10"/><line x1="9" x2="15" y1="15" y2="9"/>"#
+);
+lucide!(
+    USER_CHECK,
+    "user-check",
+    r#"<path d="m16 11 2 2 4-4"/><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>"#
+);
+lucide!(
+    USER_ROUND,
+    "user-round",
+    r#"<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>"#
+);
+lucide!(
+    USER_ROUND_X,
+    "user-round-x",
+    r#"<path d="M2 21a8 8 0 0 1 11.873-7"/><circle cx="10" cy="8" r="5"/><path d="m17 17 5 5"/><path d="m22 17-5 5"/>"#
+);
+lucide!(
+    USERS,
+    "users",
+    r#"<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>"#
+);
+
+/// `EnvironmentMachineIcon.tsx`'s own Lucide-like Mac mini mark, at its 1.75 stroke.
+pub static MAC_MINI: Icon = Icon {
+    name: "t3-mac-mini",
+    view: 24.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="12" x="3" y="6" rx="2.5"/><circle cx="7.5" cy="12" r="1" fill="currentColor" stroke="none"/></g>"#,
+};
+
+/// `EnvironmentMachineIcon.tsx`'s own Lucide-like Mac Studio mark, at its 1.75 stroke.
+pub static MAC_STUDIO: Icon = Icon {
+    name: "t3-mac-studio",
+    view: 24.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h.01M11 15h.01M15 15h.01"/></g>"#,
+};
+
 /// Lucide `star` with `fill-current`, as the model picker's Favorites and starred rows draw it.
 pub static STAR_FILLED: Icon = Icon {
     name: "t3-star-filled",
@@ -528,5 +624,58 @@ lucide!(
     r#"<path d="M8 3H6a3 3 0 0 0-3 3v2M16 3h2a3 3 0 0 1 3 3v2M21 16v2a3 3 0 0 1-3 3h-2M8 21H6a3 3 0 0 1-3-3v-2"/><rect width="10" height="8" x="7" y="8" rx="2"/><circle cx="12" cy="12" r="1.5"/>"#
 );
 
+pub use self::CHART as CHART_NO_AXES_COLUMN;
 pub use self::MESSAGE as MESSAGE_SQUARE;
 pub use self::REPLAY as ROTATE_CCW;
+pub use self::SLIDERS as SLIDERS_HORIZONTAL;
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rune::{Icon, ImageCache};
+
+    /// What Nightly's footer, snooze shelf and menu, draft rows and PR / issue states draw.
+    const NIGHTLY: [&Icon; 13] = [
+        &super::CIRCLE_DOT,
+        &super::CHART_NO_AXES_COLUMN,
+        &super::CIRCLE_ARROW_UP,
+        &super::ALARM_CLOCK,
+        &super::ALARM_CLOCK_OFF,
+        &super::SQUARE_DASHED,
+        &super::GIT_PULL_REQUEST_CLOSED,
+        &super::GIT_PULL_REQUEST_DRAFT,
+        &super::GIT_MERGE,
+        &super::CIRCLE_CHECK,
+        &super::CIRCLE_X,
+        &super::SLIDERS_HORIZONTAL,
+        &super::EXTERNAL_LINK,
+    ];
+
+    #[test]
+    fn nightly_glyphs_rasterize_to_ink_on_the_lucide_grid() {
+        let cache = ImageCache::new(Arc::new(|| {}));
+        for glyph in NIGHTLY {
+            assert_eq!(
+                glyph.view_box(),
+                Some([0.0, 0.0, 24.0, 24.0]),
+                "{}",
+                glyph.name
+            );
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" color="#000">{}</svg>"##,
+                glyph.body
+            );
+            let image = cache.svg(svg.into_bytes(), 24.0, 1.0);
+            assert!(image.wait().is_ok(), "{} rasterizes", glyph.name);
+            let (_, _, rgba) = image.pixels().to_rgba().expect(glyph.name);
+            let inked = rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|px| px[3] > 0)
+                .count();
+            assert!(inked > 24, "{} draws only {inked} pixels", glyph.name);
+        }
+    }
+}

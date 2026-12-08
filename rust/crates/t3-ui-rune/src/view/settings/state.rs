@@ -243,6 +243,10 @@ pub enum Scope {
 /// The file this device's preferences live in, beside `appearance.json`.
 pub const DEVICE_SETTINGS_FILE: &str = "device-settings.json";
 
+/// The optional sidebar links a device hides (`t3code.hiddenNavigationEntries`), by
+/// `OPTIONAL_NAVIGATION_ENTRIES` id; every link shows by default.
+pub const HIDDEN_NAVIGATION_ENTRIES: &str = "hiddenNavigationEntries";
+
 /// This device's preferences: only the keys that differ from their defaults.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DeviceSettings {
@@ -300,6 +304,47 @@ impl DeviceSettings {
         } else {
             self.values.insert(key.to_owned(), value);
         }
+    }
+
+    /// The ids of the sidebar links this device hides.
+    #[must_use]
+    pub fn hidden_navigation_entries(&self) -> Vec<String> {
+        self.values
+            .get(HIDDEN_NAVIGATION_ENTRIES)
+            .and_then(Value::as_array)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn shows_navigation_entry(&self, entry: &str) -> bool {
+        !self
+            .hidden_navigation_entries()
+            .iter()
+            .any(|hidden| hidden == entry)
+    }
+
+    /// Whether the sidebar shows its Pull requests link.
+    #[must_use]
+    pub fn nav_pull_requests(&self) -> bool {
+        self.shows_navigation_entry("pullRequests")
+    }
+
+    /// Whether the sidebar shows its Issues link.
+    #[must_use]
+    pub fn nav_issues(&self) -> bool {
+        self.shows_navigation_entry("issues")
+    }
+
+    /// Whether the sidebar shows its Usage link.
+    #[must_use]
+    pub fn nav_usage(&self) -> bool {
+        self.shows_navigation_entry("usage")
     }
 
     /// Whether every preference is at its default.
@@ -416,7 +461,10 @@ impl App {
         ui.highlight = None;
         match section {
             SettingsSection::Environments => self.send(UiCommand::DiscoverLive),
-            SettingsSection::Archive => self.send(UiCommand::LoadArchived),
+            SettingsSection::Archive => {
+                self.ui.archived_open = true;
+                self.send(UiCommand::LoadArchived);
+            }
             SettingsSection::Tools => self.send(UiCommand::LoadMcp),
             _ => {}
         }
@@ -672,6 +720,16 @@ mod tests {
         let mut restored = loaded;
         restored.set("confirmThreadDelete", json!(true), &json!(true));
         assert!(restored.is_default(), "a default value is forgotten");
+    }
+
+    #[test]
+    fn navigation_entries_all_show_until_one_is_hidden() {
+        let mut device = DeviceSettings::default();
+        assert!(device.nav_pull_requests() && device.nav_issues() && device.nav_usage());
+        device.set(HIDDEN_NAVIGATION_ENTRIES, json!(["usage"]), &json!([]));
+        assert!(device.nav_pull_requests() && device.nav_issues());
+        assert!(!device.nav_usage());
+        assert_eq!(device.hidden_navigation_entries(), ["usage"]);
     }
 
     #[test]

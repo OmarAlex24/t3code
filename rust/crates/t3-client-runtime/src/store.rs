@@ -5,9 +5,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use serde_json::Value;
 use t3_contracts::orchestration_v2::{
-    OrchestrationProjectShell, OrchestrationV2ShellSnapshot, OrchestrationV2ThreadProjection,
-    OrchestrationV2ThreadShell,
+    OrchestrationProjectShell, OrchestrationV2RunStatus, OrchestrationV2ShellSnapshot,
+    OrchestrationV2ThreadDetailSnapshot, OrchestrationV2ThreadProjection,
+    OrchestrationV2ThreadShell, OrchestrationV2TurnItem,
 };
 use t3_contracts::server::ServerConfig;
 use tokio::sync::watch;
@@ -16,8 +18,9 @@ use crate::ansi::{StyledLine, TerminalScreen};
 use crate::local_server::LiveT3Server;
 use crate::paired_session::SavedPairing;
 use crate::wire::{
-    ArchivedShellSnapshot, KeybindingsSnapshot, McpGateway, ServerSettings, ShellLocation,
-    ShellStreamItem, TerminalSnapshot, TerminalStreamEvent, VcsRefList, VcsStatusSummary,
+    ArchivedShellSnapshot, KeybindingsSnapshot, McpGateway, ProjectedTurnRow, ServerSettings,
+    ShellLocation, ShellStreamItem, TerminalSnapshot, TerminalStreamEvent, ThreadHistoryPage,
+    VcsRefList, VcsStatusSummary,
 };
 
 /// The most terminal scrollback a client keeps per session, in bytes.
@@ -200,6 +203,236 @@ pub enum ServerLinkKind {
     Paired,
 }
 
+/// Where "Load earlier turns" stands for one thread whose projection is a bounded window of a
+/// longer history (`ThreadHistoryMeta`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThreadHistoryPaging {
+    /// Where the page before the oldest row held starts, while there is one.
+    pub cursor: Option<String>,
+    /// Whether rows older than the oldest one held exist.
+    pub has_more: bool,
+    /// Whether a page is in flight.
+    pub loading: bool,
+    /// Why the last page failed to load.
+    pub error: Option<String>,
+}
+
+impl ThreadHistoryPaging {
+    /// `shouldShowLoadEarlierControl`.
+    #[must_use]
+    pub fn shows_control(&self) -> bool {
+        self.has_more || self.error.is_some()
+    }
+
+    fn from_snapshot(snapshot: &OrchestrationV2ThreadDetailSnapshot) -> Self {
+        let has_more = snapshot.has_more_history.unwrap_or(false);
+        Self {
+            cursor: snapshot
+                .history_cursor
+                .clone()
+                .flatten()
+                .filter(|_| has_more)
+                .map(|cursor| cursor.to_string()),
+            has_more,
+            loading: false,
+            error: None,
+        }
+    }
+}
+
+/// A visible row's identity across windows and pages (`projectedItemKey`).
+fn row_key(row: &Value) -> Option<(&str, &str)> {
+    Some((
+        row.get("sourceThreadId")?.as_str()?,
+        row.get("sourceItemId")?.as_str()?,
+    ))
+}
+
+fn item_id(item: &OrchestrationV2TurnItem) -> Option<String> {
+    let value = serde_json::to_value(item).ok()?;
+    value.get("id")?.as_str().map(str::to_owned)
+}
+
+/// `mergeOlderHistoryIntoProjection` (a contiguous page, `interleavePage`) and
+/// `mergeOlderSubagentsIntoProjection`: puts `older` rows (oldest first) in front of the
+/// timeline. A row the timeline holds keeps its newer copy, a hidden live item stays hidden, and
+/// a rolled-back run's rows stay out. The web renders its visible rows; this client renders the
+/// turn items, so the older local items go in front of them in row order. True when it changed.
+fn merge_older_rows(
+    projection: &mut OrchestrationV2ThreadProjection,
+    older: Vec<ProjectedTurnRow>,
+    subagents: &[Value],
+) -> bool {
+    let thread_id = projection.thread.id.to_string();
+    let current: HashMap<(String, String), usize> = projection
+        .visible_turn_items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            row_key(row).map(|(thread, item)| ((thread.to_owned(), item.to_owned()), index))
+        })
+        .collect();
+    let rolled_back: HashSet<String> = projection
+        .runs
+        .iter()
+        .filter(|run| run.status == OrchestrationV2RunStatus::RolledBack)
+        .map(|run| run.id.to_string())
+        .collect();
+    let held_items: HashMap<String, usize> = projection
+        .turn_items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| item_id(item).map(|id| (id, index)))
+        .collect();
+    let mut page_keys: HashSet<(String, String)> = HashSet::new();
+    let mut page: Vec<Value> = Vec::new();
+    let mut older_items: Vec<OrchestrationV2TurnItem> = Vec::new();
+    let mut moved: HashSet<usize> = HashSet::new();
+    for mut row in older {
+        let key = (row.source_thread_id.clone(), row.source_item_id.clone());
+        if page_keys.contains(&key) {
+            continue;
+        }
+        if let Some(&index) = current.get(&key) {
+            page_keys.insert(key);
+            page.push(projection.visible_turn_items[index].clone());
+            continue;
+        }
+        let Ok(raw) = serde_json::to_value(&row.item) else {
+            continue;
+        };
+        let local = row.is_local_to(&thread_id);
+        if local {
+            let held = raw
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| held_items.get(id).copied());
+            if let Some(at) = held {
+                // Snapshots retain request cards outside the window; other held items are hidden.
+                let card = matches!(
+                    raw.get("type").and_then(Value::as_str),
+                    Some("run_interrupt_request" | "approval_request" | "user_input_request")
+                );
+                if !card {
+                    continue;
+                }
+                row.item = projection.turn_items[at].clone();
+                moved.insert(at);
+            }
+            if raw
+                .get("runId")
+                .and_then(Value::as_str)
+                .is_some_and(|run| rolled_back.contains(run))
+            {
+                continue;
+            }
+            older_items.push(row.item.clone());
+        }
+        let Ok(value) = serde_json::to_value(&row) else {
+            continue;
+        };
+        page_keys.insert(key);
+        page.push(value);
+    }
+    let mut changed = merge_older_subagents(projection, subagents);
+    let visible = interleave_page(&projection.visible_turn_items, page, &page_keys);
+    let same = visible.len() == projection.visible_turn_items.len()
+        && visible
+            .iter()
+            .zip(&projection.visible_turn_items)
+            .all(|(left, right)| row_key(left) == row_key(right));
+    if !same {
+        let mut items = older_items;
+        items.extend(
+            std::mem::take(&mut projection.turn_items)
+                .into_iter()
+                .enumerate()
+                .filter(|(index, _)| !moved.contains(index))
+                .map(|(_, item)| item),
+        );
+        projection.turn_items = items;
+        projection.visible_turn_items = visible;
+        for (position, row) in projection.visible_turn_items.iter_mut().enumerate() {
+            if let Some(row) = row.as_object_mut() {
+                row.insert("position".into(), Value::from(position));
+            }
+        }
+        changed = true;
+    }
+    changed
+}
+
+/// `interleavePage`: a page is a contiguous range, so its new rows sit just before the next row
+/// both lists share, and before every current row when they share none.
+fn interleave_page(
+    current: &[Value],
+    page: Vec<Value>,
+    page_keys: &HashSet<(String, String)>,
+) -> Vec<Value> {
+    let in_page = |row: &Value| {
+        row_key(row)
+            .is_some_and(|(thread, item)| page_keys.contains(&(thread.to_owned(), item.to_owned())))
+    };
+    let index: HashMap<(&str, &str), usize> = current
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| row_key(row).map(|key| (key, at)))
+        .collect();
+    let mut merged = Vec::with_capacity(current.len() + page.len());
+    let mut pending = Vec::new();
+    let mut next = 0;
+    for row in page {
+        let Some(&at) = row_key(&row).and_then(|key| index.get(&key)) else {
+            pending.push(row);
+            continue;
+        };
+        for held in &current[next..=at] {
+            if !in_page(held) {
+                merged.push(held.clone());
+            }
+        }
+        next = at + 1;
+        merged.append(&mut pending);
+        merged.push(row);
+    }
+    merged.append(&mut pending);
+    for held in &current[next..] {
+        if !in_page(held) {
+            merged.push(held.clone());
+        }
+    }
+    merged
+}
+
+/// `mergeOlderSubagentsIntoProjection`: a record already held is newer and stays.
+fn merge_older_subagents(
+    projection: &mut OrchestrationV2ThreadProjection,
+    older: &[Value],
+) -> bool {
+    let held: HashSet<&str> = projection
+        .subagents
+        .iter()
+        .filter_map(|agent| agent.get("id")?.as_str())
+        .collect();
+    let added: Vec<Value> = older
+        .iter()
+        .filter(|agent| {
+            agent
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| !held.contains(id))
+        })
+        .cloned()
+        .collect();
+    if added.is_empty() {
+        return false;
+    }
+    let rest = std::mem::take(&mut projection.subagents);
+    projection.subagents = added;
+    projection.subagents.extend(rest);
+    true
+}
+
 /// How a git command the window asked for ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VcsOutcome {
@@ -256,6 +489,7 @@ pub struct ClientStore {
     sequence: u64,
     synchronized: bool,
     projections: HashMap<String, OrchestrationV2ThreadProjection>,
+    history: HashMap<String, ThreadHistoryPaging>,
     terminals: HashMap<(String, String), TerminalBuffer>,
     vcs: HashMap<String, VcsStatusSummary>,
     vcs_refs: HashMap<String, VcsRefList>,
@@ -532,6 +766,7 @@ impl ClientStore {
         self.threads
             .retain(|thread| thread.id.to_string() != thread_id);
         self.thread_sequences.remove(thread_id);
+        self.history.remove(thread_id);
         if self.projections.remove(thread_id).is_some() {
             *self
                 .projection_revisions
@@ -601,6 +836,8 @@ impl ClientStore {
             }
             keep
         });
+        self.history
+            .retain(|thread_id, _| active.contains(thread_id));
         self.archived = snapshot
             .archived_threads
             .iter()
@@ -733,15 +970,124 @@ impl ClientStore {
         ShellApply::Applied
     }
 
-    /// Records a thread's projection.
+    /// Records a thread's complete projection: no earlier history to load.
     pub fn set_projection(&mut self, projection: OrchestrationV2ThreadProjection) {
         let thread_id = projection.thread.id.to_string();
-        if self.projections.get(&thread_id) != Some(&projection) {
+        let paging = self.history.remove(&thread_id).is_some();
+        if !self.put_projection(projection) && paging {
+            self.changed();
+        }
+    }
+
+    fn put_projection(&mut self, projection: OrchestrationV2ThreadProjection) -> bool {
+        let thread_id = projection.thread.id.to_string();
+        if self.projections.get(&thread_id) == Some(&projection) {
+            return false;
+        }
+        *self
+            .projection_revisions
+            .entry(thread_id.clone())
+            .or_default() += 1;
+        self.projections.insert(thread_id, projection);
+        self.changed();
+        true
+    }
+
+    /// Where "Load earlier turns" stands for a thread, once its projection arrived.
+    #[must_use]
+    pub fn thread_history(&self, thread_id: &str) -> Option<&ThreadHistoryPaging> {
+        self.history.get(thread_id)
+    }
+
+    /// Records a thread's bounded snapshot: its projection is the latest window of the history,
+    /// and its cursor says where earlier rows continue. Rows already held from before the new
+    /// window's first row stay in front of it with the cursor they came with (the web client
+    /// keeps them as live events grow its window); a window that shares no row with them
+    /// replaces them, and the snapshot's cursor takes over.
+    pub fn set_thread_snapshot(&mut self, snapshot: OrchestrationV2ThreadDetailSnapshot) {
+        let thread_id = snapshot.projection.thread.id.to_string();
+        let mut paging = ThreadHistoryPaging::from_snapshot(&snapshot);
+        let mut projection = snapshot.projection;
+        if paging.has_more
+            && let Some(previous) = self.projections.get(&thread_id)
+            && let Some(first) = projection.visible_turn_items.first().and_then(row_key)
+            && let Some(at) = previous
+                .visible_turn_items
+                .iter()
+                .position(|row| row_key(row) == Some(first))
+        {
+            let held: Vec<ProjectedTurnRow> = previous.visible_turn_items[..at]
+                .iter()
+                .filter_map(|row| serde_json::from_value(row.clone()).ok())
+                .collect();
+            let subagents = previous.subagents.clone();
+            merge_older_rows(&mut projection, held, &subagents);
+            if let Some(held) = self.history.get(&thread_id) {
+                paging = held.clone();
+            }
+        }
+        let changed_paging = self.history.get(&thread_id) != Some(&paging);
+        self.history.insert(thread_id, paging);
+        if !self.put_projection(projection) && changed_paging {
+            self.changed();
+        }
+    }
+
+    /// Marks a thread's earlier history as loading and answers the cursor to load it from, or
+    /// `None` while a page is in flight or nothing earlier is left.
+    pub fn begin_history_load(&mut self, thread_id: &str) -> Option<String> {
+        let paging = self.history.get_mut(thread_id)?;
+        if paging.loading || !paging.has_more {
+            return None;
+        }
+        let cursor = paging.cursor.clone()?;
+        paging.loading = true;
+        paging.error = None;
+        self.changed();
+        Some(cursor)
+    }
+
+    /// Merges a page loaded from `cursor` in front of the thread's timeline and moves the cursor
+    /// to the page before it; `keep_loading` while another page follows. False (nothing
+    /// applied) when a fresh window replaced the cursor since the request.
+    pub fn prepend_history_page(
+        &mut self,
+        thread_id: &str,
+        cursor: &str,
+        page: ThreadHistoryPage,
+        keep_loading: bool,
+    ) -> bool {
+        let Some(paging) = self.history.get_mut(thread_id) else {
+            return false;
+        };
+        if paging.cursor.as_deref() != Some(cursor) {
+            return false;
+        }
+        *paging = ThreadHistoryPaging {
+            cursor: page.next_cursor.filter(|_| page.has_more_history),
+            has_more: page.has_more_history,
+            loading: keep_loading,
+            error: None,
+        };
+        if let Some(projection) = self.projections.get_mut(thread_id)
+            && merge_older_rows(projection, page.items, &page.subagents)
+        {
             *self
                 .projection_revisions
-                .entry(thread_id.clone())
+                .entry(thread_id.to_owned())
                 .or_default() += 1;
-            self.projections.insert(thread_id, projection);
+        }
+        self.changed();
+        true
+    }
+
+    /// Records why loading the page from `cursor` failed; the control offers it again.
+    pub fn fail_history_load(&mut self, thread_id: &str, cursor: &str, error: String) {
+        if let Some(paging) = self.history.get_mut(thread_id)
+            && paging.cursor.as_deref() == Some(cursor)
+        {
+            paging.loading = false;
+            paging.error = Some(error);
             self.changed();
         }
     }
@@ -1003,4 +1349,4 @@ impl StoreHandle {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

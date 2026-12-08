@@ -5,20 +5,23 @@ pub mod composer_mentions;
 pub mod diff;
 pub mod git_panel;
 pub mod inspector;
+pub mod issues_panel;
 pub mod keybindings_panel;
 pub mod mcp_panel;
 pub mod model_picker;
 pub mod onboarding;
 pub mod overlays;
 pub mod parts;
+pub mod pull_requests_panel;
 pub mod settings;
 pub mod sidebar;
 pub mod syntax;
 pub mod terminal;
 pub mod timeline;
+pub mod usage_modal;
 pub mod workspace;
 
-use rune::{Anim, Color, Cursor, Cx, Edge, El, Icon, Shadow, el, icon, row, text};
+use rune::{Anim, Color, Cursor, Cx, Edge, El, Icon, Shadow, col, el, icon, row, text};
 use t3_client_runtime::view_model::{ProjectBadge, RowStatus};
 
 use crate::app::{App, Overlay};
@@ -69,6 +72,7 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         Overlay::ModelPicker => layers.push(model_picker::model_picker(app, &palette)),
         Overlay::RuntimeMode => layers.push(model_picker::mode_menu(app, &palette)),
         Overlay::AddProject => layers.push(overlays::add_project(app, &palette)),
+        Overlay::Usage => layers.extend(usage_modal::modal(app, &palette, (width, height))),
     }
     if let Some(toast) = overlays::notice(app, &palette) {
         layers.push(toast);
@@ -81,6 +85,76 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         .motion(motion::SPRING)
         .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
         .children(layers)
+}
+
+/// `AppRouteModal`'s largest size (`sm:max-w-[80rem] sm:max-h-[60rem]`).
+const ROUTE_MODAL_MAX: (f32, f32) = (1280.0, 960.0);
+
+/// The space `AppRouteModal`'s viewport keeps around the dialog in a window `width` points wide:
+/// `lg:p-10`, `sm:p-6`, and none below `sm`, where the dialog fills the window.
+#[must_use]
+pub fn dialog_inset(width: f32) -> f32 {
+    if width >= 1024.0 {
+        40.0
+    } else if width >= 640.0 {
+        24.0
+    } else {
+        0.0
+    }
+}
+
+/// The route modal's size in a window `window` points large: what the inset and the size caps
+/// leave.
+#[must_use]
+pub fn dialog_size(window: (f32, f32)) -> (f32, f32) {
+    let inset = 2.0 * dialog_inset(window.0);
+    (
+        ROUTE_MODAL_MAX.0.min(window.0 - inset).max(0.0),
+        ROUTE_MODAL_MAX.1.min(window.1 - inset).max(0.0),
+    )
+}
+
+/// `AppRouteModal`, the Settings and Usage routes' large modal: `dialog` (keyed `key`) on the
+/// background, centred in the whole window over its dimmed backdrop inside [`dialog_inset`], so
+/// it is [`dialog_size`] large, with 16-point corners; below `sm` it fills the window, square.
+/// Escape or a press outside closes it. Returns the backdrop, then the layer.
+pub fn route_modal(key: &str, dialog: El, palette: &Palette, window_width: f32) -> [El; 2] {
+    let inset = dialog_inset(window_width);
+    let mut dialog = dialog
+        .role("dialog")
+        .w_full()
+        .max_w(ROUTE_MODAL_MAX.0)
+        .h_full()
+        .max_h(ROUTE_MODAL_MAX.1)
+        .fill(palette.background);
+    if inset > 0.0 {
+        dialog = dialog
+            .radius(metrics::RADIUS_DIALOG)
+            .clip_rounded(metrics::RADIUS_DIALOG)
+            .padding(1.0)
+            .border(1.0, palette.border)
+            // `shadow-2xl/40`.
+            .box_shadow(Shadow {
+                y: 25.0,
+                blur: 50.0,
+                spread: -12.0,
+                color: Color::BLACK.alpha(if palette.dark { 0.6 } else { 0.4 }),
+                ..Shadow::default()
+            });
+    }
+    [
+        motion::dialog_backdrop(palette.backdrop(&format!("{key}/scrim"))),
+        motion::route_modal_surface(
+            col()
+                .key(format!("{key}/layer"))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .center()
+                .padding(inset)
+                .child(dialog.modal(true, App::close_overlay)),
+        ),
+    ]
 }
 
 /// The web's cursors on every view: the pointing hand over anything pressable (`cursor-pointer`

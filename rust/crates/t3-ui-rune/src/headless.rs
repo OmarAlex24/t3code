@@ -8,6 +8,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Duration;
 
 use rune::TextEdit;
@@ -15,11 +16,14 @@ use serde_json::{Value, json};
 use t3_client_runtime::commands::{self, ModelSelection, RuntimeMode};
 use t3_client_runtime::local_server::{LocalServer, LocalServerOptions};
 use t3_client_runtime::store::{ClientStore, ConnectionStatus, ServerLink, ServerLinkKind};
+use t3_client_runtime::utility_rpc::{Feed, Fetched, IssueList, PullRequestList, UsageReport};
 use t3_client_runtime::wire::TerminalOpenInput;
 use t3_client_runtime::{ClientError, StoreHandle, T3Client, sync};
 
 use crate::app::{self, App, DRAWER_TERMINAL_ID, Overlay, Panel};
 use crate::error::UiError;
+use crate::favicons::{self, FaviconCache};
+use crate::view::{issues_panel::IssuesPanel, pull_requests_panel::PullRequestsPanel};
 
 const WAIT: Duration = Duration::from_secs(60);
 
@@ -42,9 +46,8 @@ pub struct Variant {
     pub sidebar: Option<bool>,
     /// The open overlay.
     pub overlay: Overlay,
-    /// The details panel open on the seeded diff, with Settled and Archived expanded; the
-    /// conversation then holds a pending approval and a recorded edit (see
-    /// [`overlay_agent_requests`]).
+    /// The details panel open on the seeded diff, with Settled expanded; the conversation then
+    /// holds a pending approval and a recorded edit (see [`overlay_agent_requests`]).
     pub details: bool,
     /// The panel shown in the workspace's place.
     pub panel: Option<Panel>,
@@ -92,9 +95,12 @@ const GIT: &[&str] = &["panel", "git", "git/header", "git/unstaged", "git/branch
 const MCP: &[&str] = &["panel", "mcp", "mcp/summary", "mcp/server/linear"];
 const KEYS: &[&str] = &["panel", "keys", "keys/list"];
 const ENV: &[&str] = &["panel", "env", "env/local"];
+const PRS: &[&str] = &["panel", "prs", "prs/toolbar"];
+const ISSUES: &[&str] = &["panel", "issues", "issues/toolbar"];
+const DESKTOP: (u32, u32) = (1440, 900);
 
 /// The variants a snapshot run renders.
-pub const VARIANTS: [Variant; 26] = [
+pub const VARIANTS: [Variant; 30] = [
     Variant {
         name: "dark-1440x900",
         width: 1440,
@@ -170,7 +176,7 @@ pub const VARIANTS: [Variant; 26] = [
             "inspector",
             "inspector/diff",
             "approval/req-seeded-approval",
-            "sidebar/archived",
+            "sidebar/settled",
         ],
         ..SHELL
     },
@@ -186,6 +192,35 @@ pub const VARIANTS: [Variant; 26] = [
         expect: &["settings", "settings/nav", "settings/thread-notifications"],
         ..SHELL
     },
+    Variant {
+        name: "light-settings-1728x1080",
+        width: 1728,
+        height: 1080,
+        dark: false,
+        overlay: Overlay::Settings,
+        expect: &["settings", "settings/nav", "settings/thread-notifications"],
+        ..SHELL
+    },
+    Variant {
+        name: "dark-usage-1440x900",
+        overlay: Overlay::Usage,
+        expect: &["usage/modal", "usage", "usage/toolbar"],
+        ..SHELL
+    },
+    panel_variant(
+        "dark-pull-requests-1440x900",
+        Panel::PullRequests,
+        true,
+        DESKTOP,
+        PRS,
+    ),
+    panel_variant(
+        "light-issues-1440x900",
+        Panel::Issues,
+        false,
+        DESKTOP,
+        ISSUES,
+    ),
     panel_variant("dark-git-1280x820", Panel::Git, true, WIDE, GIT),
     panel_variant("light-git-1280x820", Panel::Git, false, WIDE, GIT),
     panel_variant("dark-git-640x480", Panel::Git, true, SMALL, GIT),
@@ -253,7 +288,7 @@ pub const VARIANTS: [Variant; 26] = [
 ];
 
 /// The keys a duplicate counts for in the shell: its own and the panels'.
-const AUDITED_KEYS: [&str; 11] = [
+const AUDITED_KEYS: [&str; 14] = [
     "root",
     "shell",
     "sidebar",
@@ -265,6 +300,9 @@ const AUDITED_KEYS: [&str; 11] = [
     "keys",
     "env",
     "pair",
+    "prs",
+    "issues",
+    "usage",
 ];
 
 /// One seeded thread: where it lives, what it is called and what was asked on it.
@@ -278,10 +316,14 @@ struct SeedThread {
     archived: bool,
 }
 
-const PROJECTS: [(&str, &str); 3] = [
-    ("postplan", "t3/share-links"),
-    ("t3code", "t3/screenshot-cropping"),
-    ("harbor-api", "feat/search-rate-limit"),
+/// T3 Code's own icon, which the seeded `t3code` project serves as its favicon.
+const T3_FAVICON: &[u8] = include_bytes!("../../../../apps/web/public/favicon.ico");
+
+/// Each project's name, the branch its threads start on, and the favicon it serves.
+const PROJECTS: [(&str, &str, Option<&[u8]>); 3] = [
+    ("postplan", "t3/share-links", None),
+    ("t3code", "t3/screenshot-cropping", Some(T3_FAVICON)),
+    ("harbor-api", "feat/search-rate-limit", None),
 ];
 
 const THREADS: [SeedThread; 7] = [
@@ -373,27 +415,37 @@ fn git(repo: &Path, args: &[&str]) -> Result<(), UiError> {
 }
 
 /// A repository on `branch` with one edited and one new file, so the VCS line has something.
-fn seed_repository(root: &Path, name: &str, branch: &str) -> Result<String, UiError> {
+fn seed_repository(
+    root: &Path,
+    name: &str,
+    branch: &str,
+    favicon: Option<&[u8]>,
+) -> Result<String, UiError> {
     let repo = root.join(name);
-    let write = |path: &str, body: &str| {
+    let write = |path: &str, body: &[u8]| {
         std::fs::write(repo.join(path), body).map_err(|error| UiError::Seed(error.to_string()))
     };
     std::fs::create_dir_all(repo.join("src")).map_err(|error| UiError::Seed(error.to_string()))?;
+    if let Some(icon) = favicon {
+        std::fs::create_dir_all(repo.join("public"))
+            .map_err(|error| UiError::Seed(error.to_string()))?;
+        write("public/favicon.ico", icon)?;
+    }
     git(&repo, &["init", "-q", "-b", "main"])?;
     git(&repo, &["config", "user.email", "snapshots@t3.invalid"])?;
     git(&repo, &["config", "user.name", "T3 Snapshots"])?;
-    write("README.md", &format!("# {name}\n"))?;
-    write("src/links.ts", "export const ttlDays = 30;\n")?;
+    write("README.md", format!("# {name}\n").as_bytes())?;
+    write("src/links.ts", b"export const ttlDays = 30;\n")?;
     git(&repo, &["add", "."])?;
     git(&repo, &["commit", "-q", "-m", "Initial commit"])?;
     git(&repo, &["checkout", "-q", "-b", branch])?;
     write(
         "src/links.ts",
-        "export const ttlDays = 7;\nexport const expiresAt = (from: Date) =>\n  new Date(from.getTime() + ttlDays * 86_400_000);\n",
+        b"export const ttlDays = 7;\nexport const expiresAt = (from: Date) =>\n  new Date(from.getTime() + ttlDays * 86_400_000);\n",
     )?;
     write(
         "src/links.test.ts",
-        "import { expiresAt } from \"./links\";\n",
+        b"import { expiresAt } from \"./links\";\n",
     )?;
     Ok(repo.display().to_string())
 }
@@ -480,8 +532,8 @@ async fn seed(
         options: None,
     };
     let mut projects = Vec::new();
-    for (name, branch) in PROJECTS {
-        let repo = seed_repository(root, name, branch)?;
+    for (name, branch, favicon) in PROJECTS {
+        let repo = seed_repository(root, name, branch, favicon)?;
         let project_id = id("project")?;
         client
             .mutate_project(commands::project_create(
@@ -648,6 +700,43 @@ async fn seed_tools(client: &T3Client) -> Result<(), UiError> {
     Ok(())
 }
 
+/// What the live server answered the Pull requests, Issues and Usage views' first reads.
+struct Utility {
+    pull_requests: Option<Fetched<PullRequestList>>,
+    issues: Option<Fetched<IssueList>>,
+    usage: Option<Fetched<UsageReport>>,
+}
+
+impl Utility {
+    /// Asks the server each view's first read, as opening the view does.
+    async fn read(client: &T3Client) -> Self {
+        let mut pull_requests = PullRequestsPanel::default();
+        pull_requests.request(None).run(client).await;
+        let mut issues = IssuesPanel::default();
+        issues.request(None).run(client).await;
+        let mut usage = crate::view::usage_modal::UsageView::default();
+        usage.request(app::now_ms(), false, None).run(client).await;
+        Self {
+            pull_requests: pull_requests.feed.take(),
+            issues: issues.feed.take(),
+            usage: usage.feed.take(),
+        }
+    }
+
+    /// Lands the answers in `app`'s views, as the runtime thread does.
+    fn land(&self, app: &mut App) {
+        fn answer<T: Clone>(feed: &Feed<T>, fetched: Option<&Fetched<T>>) {
+            if let Some(fetched) = fetched {
+                feed.ask(None).answer(fetched.clone());
+            }
+        }
+        answer(&app.pull_requests.feed, self.pull_requests.as_ref());
+        answer(&app.issues.feed, self.issues.as_ref());
+        answer(&app.usage.feed, self.usage.as_ref());
+        crate::view::workspace::take_utility_answers(app);
+    }
+}
+
 /// The live server a snapshot run seeded, kept running while the variants render.
 struct Live {
     store: StoreHandle,
@@ -655,6 +744,27 @@ struct Live {
     repo: String,
     client: T3Client,
     server: LocalServer,
+    utility: Arc<Utility>,
+    favicons: Arc<FaviconCache>,
+}
+
+/// The project icons `client` serves, with the icon of the project at `root` decoded before any
+/// variant renders, so every snapshot draws it.
+async fn warm_favicons(client: &T3Client, root: &Path) -> Result<FaviconCache, UiError> {
+    let cache = FaviconCache::new(
+        favicons::server_source(client.clone(), tokio::runtime::Handle::current()),
+        Arc::new(|| {}),
+    );
+    let root = root.display().to_string();
+    let loaded = async {
+        while cache.image(&root).is_none() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(WAIT, loaded)
+        .await
+        .map_err(|_| UiError::Seed(format!("the favicon of {root} never loaded")))?;
+    Ok(cache)
 }
 
 impl Live {
@@ -699,6 +809,8 @@ async fn live_store(server_bin: PathBuf, scratch: &Path) -> Result<Live, UiError
     sync::load_settings(&client, &store).await?;
     sync::load_archived(&client, &store).await?;
     sync::load_mcp(&client, &store).await?;
+    let utility = Utility::read(&client).await;
+    let favicons = warm_favicons(&client, &scratch.join("workspaces").join("t3code")).await?;
     store.update(|state| {
         state.set_server_link(ServerLink {
             origin: server.endpoint().origin().trim_end_matches('/').to_owned(),
@@ -716,6 +828,8 @@ async fn live_store(server_bin: PathBuf, scratch: &Path) -> Result<Live, UiError
         repo,
         client,
         server,
+        utility: Arc::new(utility),
+        favicons: Arc::new(favicons),
     })
 }
 
@@ -823,17 +937,16 @@ fn overlay_agent_requests(store: &StoreHandle, thread_id: &str, repo: &str) -> R
     Ok(())
 }
 
-/// The window a variant shows, over `store`.
-fn window(
-    variant: Variant,
-    store: &StoreHandle,
-    thread_id: &str,
-) -> impl FnOnce() -> App + 'static {
-    let store = store.clone();
-    let thread_id = thread_id.to_owned();
+/// The window a variant shows, over the live store.
+fn window(variant: Variant, live: &Live) -> impl FnOnce() -> App + 'static {
+    let store = live.store.clone();
+    let thread_id = live.thread_id.clone();
+    let utility = Arc::clone(&live.utility);
+    let favicons = Arc::clone(&live.favicons);
     let now = app::now_ms();
     move || {
         let mut app = App::new(store, None, now);
+        app.favicons = Some(favicons);
         app.ui.selected_thread = Some(thread_id);
         app.ui.terminal_open = variant.terminal_open;
         app.sidebar_choice = variant.sidebar;
@@ -841,7 +954,6 @@ fn window(
             app.ui.inspector_open = true;
             app.ui.inspector_file = Some("src/links.ts".to_owned());
             app.ui.settled_open = true;
-            app.ui.archived_open = true;
         }
         app.refresh();
         if variant.overlay != Overlay::None {
@@ -855,32 +967,29 @@ fn window(
         if let Some(panel) = variant.panel {
             app.open_panel(panel);
         }
+        utility.land(&mut app);
         app
     }
 }
 
 /// Lays `variant` out headless and audits its geometry.
-fn audit(variant: Variant, store: &StoreHandle, thread_id: &str) -> (usize, Vec<String>) {
+fn audit(variant: Variant, live: &Live) -> (usize, Vec<String>) {
     let points = |value: u32| f32::from(u16::try_from(value).unwrap_or(u16::MAX));
     let size = (points(variant.width), points(variant.height));
     let mut runtime = crate::app()
-        .init(window(variant, store, thread_id))
+        .init(window(variant, live))
         .headless_runtime(size, rune::Env::new(variant.dark, 2.0));
     for _ in 0..90 {
         runtime.frame(1.0 / 60.0);
     }
-    crate::audit::audit(&runtime, size, &AUDITED_KEYS)
+    let layer = (variant.overlay == Overlay::Usage).then_some("usage/modal/layer");
+    crate::audit::audit_within(&runtime, size, &AUDITED_KEYS, layer)
 }
 
-fn render(
-    variant: Variant,
-    store: &StoreHandle,
-    thread_id: &str,
-    out_dir: &Path,
-) -> Result<PathBuf, UiError> {
+fn render(variant: Variant, live: &Live, out_dir: &Path) -> Result<PathBuf, UiError> {
     let png = out_dir.join(format!("{}.png", variant.name));
     let tree = out_dir.join(format!("{}.json", variant.name));
-    let state = window(variant, store, thread_id);
+    let state = window(variant, live);
     let argv = vec![
         "--snap".to_owned(),
         png.display().to_string(),
@@ -916,8 +1025,9 @@ pub fn run(out_dir: &Path, server_bin: PathBuf) -> Result<Vec<PathBuf>, UiError>
     let mut overlaid = false;
     let mut report = String::new();
     let mut failed = Vec::new();
-    for variant in VARIANTS.iter().filter(|variant| variant.panel.is_some()) {
-        let (elements, problems) = audit(*variant, &live.store, &live.thread_id);
+    let audited = |variant: &&Variant| variant.panel.is_some() || variant.overlay == Overlay::Usage;
+    for variant in VARIANTS.iter().filter(audited) {
+        let (elements, problems) = audit(*variant, &live);
         let _ = writeln!(
             report,
             "{}: {elements} elements, {} problems",
@@ -946,7 +1056,7 @@ pub fn run(out_dir: &Path, server_bin: PathBuf) -> Result<Vec<PathBuf>, UiError>
                     state.set_connection(ConnectionStatus::Offline(reason.to_owned()));
                 });
             }
-            let png = render(*variant, &live.store, &live.thread_id, out_dir);
+            let png = render(*variant, &live, out_dir);
             live.store.update(|state| state.set_connection(live_status));
             png
         })

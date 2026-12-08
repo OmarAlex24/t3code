@@ -10,39 +10,36 @@ pub mod search;
 pub mod sections;
 pub mod state;
 
-use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Shadow, Spring, Tx, col, el, row, text};
+use rune::{Anim, Current, Cursor, El, Key, KeyEvent, ScrollSpec, Spring, Tx, col, el, row, text};
 use rune_kit::TextInput;
 
 pub use state::{SettingsModalState, SettingsSection};
 
 use crate::app::App;
 use crate::motion;
-use crate::theme::{Palette, type_};
-use crate::view::parts::settings_nav_item;
+use crate::theme::{Palette, metrics, mix_srgb, type_};
 use crate::view::{glyph, kbd};
+use rune::tok::TextStyle;
 use search::SearchItem;
 use state::NAV_GROUPS;
 
-/// The dialog's largest size (the web caps it at `max-w-[80rem]`, `max-h-[60rem]`).
-const MAX_SIZE: (f32, f32) = (1080.0, 760.0);
-/// The space kept between the dialog and the window's edges.
-const MARGIN: f32 = 32.0;
-/// The dialog's corner radius.
-const RADIUS: f32 = 14.0;
 /// The navigation's width.
 const NAV_WIDTH: f32 = 232.0;
 /// The header's height.
 const HEADER_HEIGHT: f32 = 52.0;
-
-/// The dialog's size in a window `window` points large: what the layer's margin and the size
-/// caps leave.
-#[must_use]
-pub fn dialog_size(window: (f32, f32)) -> (f32, f32) {
-    (
-        MAX_SIZE.0.min(window.0 - 2.0 * MARGIN),
-        MAX_SIZE.1.min(window.1 - 2.0 * MARGIN),
-    )
-}
+/// A navigation row's and the search field's height. Denser than the web's `h-8` so all 22
+/// sections, the search and the footer fit the dialog of a 1440×900 window unscrolled.
+const NAV_ROW: f32 = 28.0;
+/// The space between navigation groups (the web's `gap-4`, tightened with the rows).
+const NAV_GROUP_GAP: f32 = 12.0;
+/// A navigation row's icon.
+const NAV_ICON: f32 = 15.0;
+/// A navigation row's label.
+const NAV_LABEL: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0);
+/// A navigation group's heading (Agents, Code, Connections).
+const NAV_HEADING: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0);
+/// The footer's environment monogram.
+const AVATAR: f32 = 28.0;
 
 /// The settings the navigation's search finds now.
 #[must_use]
@@ -59,7 +56,7 @@ fn search_field(app: &App, palette: &Palette) -> El {
         .label("Search settings")
         .plain()
         .width(None)
-        .height(28.0)
+        .height(NAV_ROW)
         .on_edit(|app: &mut App| &mut app.settings_ui.search)
         .on_change(|app: &mut App, _: &mut Tx| app.settings_ui.result = 0)
         .on_key(|app: &mut App, event: &KeyEvent, tx: &mut Tx| search_key(app, event, tx))
@@ -90,15 +87,15 @@ fn search_field(app: &App, palette: &Palette) -> El {
     let field = row()
         .key("settings/search")
         .w_full()
-        .h(32.0)
+        .h(NAV_ROW)
         .px(8.0)
         .gap(8.0)
         .center_y()
-        .radius(crate::theme::metrics::CONTROL_RADIUS)
+        .radius(metrics::CONTROL_RADIUS)
         .cursor(Cursor::Text)
         .child(glyph(
             &crate::icons::SEARCH,
-            16.0,
+            NAV_ICON,
             palette.sidebar_muted.alpha(0.8),
         ))
         .child(el().grow(1.0).min_w(0.0).child(input))
@@ -143,7 +140,7 @@ fn result_rows(app: &App, palette: &Palette) -> El {
         return text("No settings found")
             .key("settings/search/none")
             .role("status")
-            .font(type_::SMALL)
+            .font(palette.ui(type_::SMALL))
             .color(palette.sidebar_muted)
             .w_full()
             .align(rune::Align::Center)
@@ -168,23 +165,23 @@ fn result_rows(app: &App, palette: &Palette) -> El {
                 .py(4.0)
                 .gap(8.0)
                 .center_y()
-                .radius(crate::theme::metrics::CONTROL_RADIUS)
+                .radius(metrics::CONTROL_RADIUS)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |app: &mut App, tx: &mut Tx| reveal(app, item, tx))
-                .child(glyph(item.section.glyph(), 16.0, palette.sidebar_muted))
+                .child(glyph(item.section.glyph(), NAV_ICON, palette.sidebar_muted))
                 .child(
                     col()
                         .grow(1.0)
                         .min_w(0.0)
                         .child(
                             text(item.title)
-                                .font(type_::BODY_MEDIUM)
+                                .font(palette.ui(type_::BODY_MEDIUM))
                                 .color(palette.sidebar_foreground)
                                 .truncate(),
                         )
                         .child(
                             text(item.section.label())
-                                .font(type_::MICRO)
+                                .font(palette.ui(type_::MICRO))
                                 .color(palette.sidebar_muted.alpha(0.75))
                                 .truncate(),
                         ),
@@ -197,8 +194,116 @@ fn result_rows(app: &App, palette: &Palette) -> El {
         }))
 }
 
-/// `SettingsSidebarNav`: search, then the sections in their groups. The selected row and the
-/// highlighted result move at once, as the web's rows (no colour transition) do.
+/// A section's row (`SidebarMenuButton`): its icon and label in the sidebar's muted ink, the
+/// selected one filled and in the foreground.
+fn nav_row(section: SettingsSection, active: bool, palette: &Palette) -> El {
+    let (ink, icon_ink) = if active {
+        (palette.sidebar_foreground, palette.sidebar_foreground)
+    } else {
+        (
+            palette.sidebar_muted.alpha(palette.sidebar_muted.a * 0.8),
+            mix_srgb(palette.sidebar, palette.sidebar_muted, 0.85),
+        )
+    };
+    let item = row()
+        .key(format!("settings/nav/{}", section.slug()))
+        .role("button")
+        .label(section.label())
+        .w_full()
+        .h(NAV_ROW)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(metrics::CONTROL_RADIUS)
+        .hover_group_pointer()
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .press_fill(palette.row_active)
+        .press_motion(Anim::INSTANT, Anim::INSTANT)
+        .on_press(move |app: &mut App| app.open_settings_section(section))
+        .child(glyph(section.glyph(), NAV_ICON, icon_ink).group_color(palette.sidebar_foreground))
+        .child(
+            text(section.label())
+                .font(palette.ui(NAV_LABEL))
+                .color(ink)
+                .group_color(palette.sidebar_foreground)
+                .truncate()
+                .min_w(0.0),
+        );
+    if active {
+        item.current(Current::Page).fill(palette.row_selected)
+    } else {
+        item.hover_fill(palette.row_hover)
+    }
+}
+
+/// The navigation's foot, where the web's T3 Connect avatar sits: the window's environment as a
+/// monogram over its name and host, a press away from Environments.
+fn nav_footer(app: &App, palette: &Palette) -> Option<El> {
+    let environment = app
+        .environments
+        .environments
+        .iter()
+        .find(|environment| environment.current)?;
+    let initial: String = environment
+        .name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default();
+    let avatar = el()
+        .size(AVATAR, AVATAR)
+        .radius(AVATAR / 2.0)
+        .fill(palette.primary.alpha(0.14))
+        .center()
+        .child(
+            text(initial)
+                .font(palette.ui(TextStyle::new(12.0, 600.0).lh(16.0)))
+                .color(palette.primary),
+        );
+    let trigger = row()
+        .key("settings/nav/footer")
+        .role("button")
+        .label(format!(
+            "{}, {}: Environments",
+            environment.name, environment.host
+        ))
+        .w_full()
+        .min_h(AVATAR + 8.0)
+        .padding(4.0)
+        .gap(8.0)
+        .center_y()
+        .radius(metrics::CONTROL_RADIUS)
+        .cursor(Cursor::Pointer)
+        .on_press(|app: &mut App| app.open_settings_section(SettingsSection::Environments))
+        .child(avatar)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(environment.name.clone())
+                        .font(palette.ui(type_::SMALL_MEDIUM))
+                        .color(palette.sidebar_foreground)
+                        .truncate(),
+                )
+                .child(
+                    text(environment.host.clone())
+                        .font(palette.ui(type_::MICRO))
+                        .color(palette.sidebar_muted)
+                        .truncate(),
+                ),
+        );
+    Some(
+        el().w_full()
+            .px(8.0)
+            .pt(4.0)
+            .pb(8.0)
+            .child(motion::hover_surface(trigger, palette.row_hover)),
+    )
+}
+
+/// `SettingsSidebarNav`: search, then the sections in their groups, and the environment at its
+/// foot. The selected row and the highlighted result move at once, as the web's rows do.
 fn nav(app: &App, palette: &Palette) -> El {
     let searching = !app.settings_ui.search.text.trim().is_empty();
     let mut column = col()
@@ -212,29 +317,22 @@ fn nav(app: &App, palette: &Palette) -> El {
     if searching {
         column = column.child(result_rows(app, palette));
     } else {
-        let groups = NAV_GROUPS.iter().map(|(heading, pages)| {
-            col()
-                .w_full()
-                .gap(4.0)
-                .children(heading.map(|heading| {
-                    text(heading)
-                        .font(type_::SMALL_MEDIUM)
-                        .color(palette.sidebar_muted.alpha(0.8))
-                        .px(8.0)
-                        .pt(2.0)
-                }))
-                .children(pages.iter().map(|&section| {
-                    settings_nav_item(
-                        &format!("settings/nav/{}", section.slug()),
-                        section.glyph(),
-                        section.label(),
-                        app.settings_ui.section == section,
-                        palette,
-                    )
-                    .on_press(move |app: &mut App| app.open_settings_section(section))
-                }))
-        });
-        column = column.child(col().w_full().gap(16.0).children(groups));
+        let groups =
+            NAV_GROUPS.iter().map(|(heading, pages)| {
+                col()
+                    .w_full()
+                    .children(heading.map(|heading| {
+                        text(heading)
+                            .font(palette.ui(NAV_HEADING))
+                            .color(palette.sidebar_muted.alpha(0.8))
+                            .px(8.0)
+                            .pb(2.0)
+                    }))
+                    .children(pages.iter().map(|&section| {
+                        nav_row(section, app.settings_ui.section == section, palette)
+                    }))
+            });
+        column = column.child(col().w_full().gap(NAV_GROUP_GAP).children(groups));
     }
     col()
         .w(NAV_WIDTH)
@@ -251,6 +349,7 @@ fn nav(app: &App, palette: &Palette) -> El {
                 .scroll(ScrollSpec::default())
                 .child(column),
         )
+        .children(nav_footer(app, palette))
 }
 
 /// The header: `Settings / <Section>`, Restore device defaults on General, and Close.
@@ -262,7 +361,7 @@ fn header(app: &App, palette: &Palette) -> El {
             text(problem)
                 .key("settings/status")
                 .role("status")
-                .font(type_::SMALL)
+                .font(palette.ui(type_::SMALL))
                 .color(palette.error)
                 .truncate()
                 .max_w(320.0),
@@ -301,14 +400,18 @@ fn header(app: &App, palette: &Palette) -> El {
                 .center_y()
                 .child(
                     text("Settings")
-                        .font(type_::BODY_MEDIUM)
+                        .font(palette.ui(type_::BODY_MEDIUM))
                         .color(palette.muted),
                 )
-                .child(text("/").font(type_::BODY).color(palette.icon_muted))
+                .child(
+                    text("/")
+                        .font(palette.ui(type_::BODY))
+                        .color(palette.icon_muted),
+                )
                 .child(
                     text(section.label())
                         .key("settings/breadcrumb/current")
-                        .font(type_::BODY_MEDIUM)
+                        .font(palette.ui(type_::BODY_MEDIUM))
                         .color(palette.foreground)
                         .truncate(),
                 ),
@@ -391,32 +494,13 @@ fn dialog_key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// The dialog, its backdrop and any open dropdown, for a window `window_width` points wide. The
-/// layer centres it and keeps [`MARGIN`] around it, so it is [`dialog_size`] large.
+/// The dialog in its route modal ([`crate::view::route_modal`]) and any open dropdown, for a
+/// window `window_width` points wide. Its type follows the device's interface font size.
 pub fn settings(app: &App, palette: &Palette, window_width: f32) -> Vec<El> {
-    let panel = col()
+    let dialog = col()
         .key("settings")
-        .role("dialog")
         .label("Settings")
-        .w_full()
-        .max_w(MAX_SIZE.0)
-        .h_full()
-        .max_h(MAX_SIZE.1)
-        .radius(RADIUS)
-        .clip_rounded(RADIUS)
-        .padding(1.0)
-        .fill(palette.background)
-        .border(1.0, palette.border)
-        // `shadow-2xl/40`.
-        .box_shadow(Shadow {
-            y: 25.0,
-            blur: 50.0,
-            spread: -12.0,
-            color: Color::BLACK.alpha(if palette.dark { 0.6 } else { 0.4 }),
-            ..Shadow::default()
-        })
         .on_key(dialog_key)
-        .modal(true, App::close_overlay)
         .child(
             row().w_full().h_full().child(nav(app, palette)).child(
                 col()
@@ -441,19 +525,57 @@ pub fn settings(app: &App, palette: &Palette, window_width: f32) -> Vec<El> {
                     ),
             ),
         );
-    let mut layers = vec![
-        motion::dialog_backdrop(palette.backdrop("settings/scrim")),
-        motion::route_modal_surface(
-            col()
-                .key("settings/layer")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .center()
-                .padding(MARGIN)
-                .child(panel),
-        ),
-    ];
+    let mut layers = crate::view::route_modal("settings", dialog, palette, window_width).to_vec();
     layers.extend(open_menu(app, palette));
     layers
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::Env;
+
+    use super::SettingsSection;
+    use crate::app::{App, Overlay};
+    use crate::view::dialog_size;
+
+    #[test]
+    fn every_section_shows_unscrolled_in_the_dialog_of_a_1440_by_900_window() {
+        assert_eq!(dialog_size((1728.0, 1117.0)), (1280.0, 960.0), "the caps");
+        assert_eq!(dialog_size((800.0, 600.0)), (752.0, 552.0), "sm:p-6");
+        assert_eq!(dialog_size((500.0, 700.0)), (500.0, 700.0), "the window");
+        let mut runtime = crate::app()
+            .init(App::default)
+            .headless_runtime((1440.0, 900.0), Env::new(true, 2.0));
+        runtime.update(|app, _| {
+            app.refresh();
+            app.open_overlay(Overlay::Settings);
+        });
+        for _ in 0..60 {
+            runtime.frame(1.0 / 60.0);
+        }
+        let rect = |key: &str| runtime.presented(key).expect(key).0;
+        assert_eq!(
+            rect("settings"),
+            [80.0, 40.0, 1280.0, 820.0],
+            "lg:p-10, centred"
+        );
+        let viewport = rect("settings/nav/scroll");
+        let bottom = viewport[1] + viewport[3];
+        let keys = SettingsSection::ALL
+            .iter()
+            .map(|section| format!("settings/nav/{}", section.slug()))
+            .chain(["settings/search".to_owned()]);
+        for key in keys {
+            let row = rect(&key);
+            assert!(
+                row[1] >= viewport[1] && row[1] + row[3] <= bottom,
+                "{key} shows unscrolled: {row:?} in {viewport:?}"
+            );
+        }
+        let footer = rect("settings/nav/footer");
+        assert!(
+            footer[1] >= bottom && footer[1] + footer[3] <= 860.0,
+            "{footer:?}"
+        );
+    }
 }

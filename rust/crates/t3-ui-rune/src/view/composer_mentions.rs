@@ -303,6 +303,8 @@ fn command_icon(name: &str, action: CommandAction) -> &'static Icon {
         (CommandAction::Panel(Panel::Mcp), _) => &icons::PLUG,
         (CommandAction::Panel(Panel::Keybindings), _) => &icons::KEYBOARD,
         (CommandAction::Panel(Panel::Environments), _) => &icons::SERVER,
+        (CommandAction::Panel(Panel::PullRequests), _) => &icons::GIT_PULL_REQUEST,
+        (CommandAction::Panel(Panel::Issues), _) => &icons::CIRCLE_DOT,
         (CommandAction::Terminal, _) => &icons::TERMINAL,
         (CommandAction::Prompt, "clear") => &icons::ERASER,
         (CommandAction::Prompt, "plan") => &icons::LIST_TODO,

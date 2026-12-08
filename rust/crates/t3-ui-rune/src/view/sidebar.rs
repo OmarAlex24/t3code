@@ -1,5 +1,5 @@
 //! The left sidebar (`Sidebar.tsx`): wordmark, search, the pinned threads, the inbox, the Working,
-//! Settled and Archived shelves, and the footer.
+//! Snoozed and Settled shelves, and the footer. Archived threads live in Settings → Archive.
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -10,13 +10,17 @@ use rune::{
 };
 use rune_kit::TextInput;
 use t3_client_runtime::store::{ConnectionStatus, NoticeTone};
-use t3_client_runtime::view_model::{RowStatus, SidebarModel, SidebarRow};
+use t3_client_runtime::view_model::{
+    EnvironmentMachineKind, ProjectColor, PullRequestState, RowPullRequest, RowStatus,
+    SidebarModel, SidebarRow, SnoozePreset, snooze_presets,
+};
 
 use crate::app::{App, Overlay, Panel, UiCommand};
 use crate::icons;
 use crate::motion::TRANSITION;
+use crate::provider_icons::provider_mark;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::parts::{GLOBE, KEYBOARD, LAPTOP, PLUG, dot};
+use crate::view::parts::{GLOBE, LAPTOP, SERVER, dot};
 use crate::view::settings::general::CONFIRMATIONS;
 use crate::view::{ButtonLook, button, control_feel, glyph, kbd, monogram, status_style};
 
@@ -96,6 +100,8 @@ pub struct ThreadMenu {
     /// Where a right-click opened it, in the row's own points; `None` opens it under the row's
     /// `⋯` trigger.
     pub at: Option<(f32, f32)>,
+    /// Whether its Snooze item shows the wakes to pick from.
+    pub snooze_open: bool,
 }
 
 /// A thread being renamed in place.
@@ -118,6 +124,10 @@ pub enum ThreadAction {
     Settle,
     /// `thread.unsettle`.
     Unsettle,
+    /// Shows the snooze wakes (`thread.snooze`).
+    Snooze,
+    /// `thread.unsnooze`.
+    Wake,
     /// The inline title editor.
     Rename,
     /// The thread id onto the clipboard.
@@ -139,6 +149,8 @@ impl ThreadAction {
             Self::Unpin => "unpin",
             Self::Settle => "settle",
             Self::Unsettle => "unsettle",
+            Self::Snooze => "snooze",
+            Self::Wake => "unsnooze",
             Self::Rename => "rename",
             Self::CopyId => "copy-thread-id",
             Self::Archive => "archive",
@@ -153,6 +165,8 @@ impl ThreadAction {
             Self::Unpin => "Unpin thread",
             Self::Settle => "Settle thread",
             Self::Unsettle => "Un-settle thread",
+            Self::Snooze => "Snooze",
+            Self::Wake => "Wake thread",
             Self::Rename => "Rename thread",
             Self::CopyId => "Copy thread ID",
             Self::Archive => "Archive thread",
@@ -166,6 +180,7 @@ impl ThreadAction {
             Self::Pin => &icons::PIN,
             Self::Unpin => &icons::PIN_OFF,
             Self::Settle | Self::Unsettle => &icons::CIRCLE_CHECK,
+            Self::Snooze | Self::Wake => &icons::CLOCK,
             Self::Rename => &icons::PENCIL,
             Self::CopyId => &icons::HASH,
             Self::Archive => &icons::ARCHIVE,
@@ -241,6 +256,30 @@ impl App {
         self.sidebar_ui.menu = Some(ThreadMenu {
             thread_id: thread_id.to_owned(),
             at,
+            snooze_open: false,
+        });
+    }
+
+    /// Expands or collapses the Snoozed section.
+    pub fn toggle_snoozed(&mut self) {
+        self.ui.snoozed_open = !self.ui.snoozed_open;
+        self.refresh();
+    }
+
+    /// Snoozes a thread until `snoozed_until` (an ISO instant).
+    pub fn snooze_thread(&mut self, thread_id: &str, snoozed_until: &str) {
+        self.sidebar_ui.menu = None;
+        self.send(UiCommand::SnoozeThread {
+            thread_id: thread_id.to_owned(),
+            snoozed_until: snoozed_until.to_owned(),
+        });
+    }
+
+    /// Wakes a snoozed thread now.
+    pub fn wake_thread(&mut self, thread_id: &str) {
+        self.sidebar_ui.menu = None;
+        self.send(UiCommand::UnsnoozeThread {
+            thread_id: thread_id.to_owned(),
         });
     }
 
@@ -265,6 +304,12 @@ impl App {
         action: ThreadAction,
         tx: &mut Tx,
     ) {
+        if action == ThreadAction::Snooze {
+            if let Some(menu) = &mut self.sidebar_ui.menu {
+                menu.snooze_open = !menu.snooze_open;
+            }
+            return;
+        }
         self.sidebar_ui.menu = None;
         if self.asks_before(action) {
             self.sidebar_ui.confirm = Some(PendingConfirm {
@@ -298,7 +343,8 @@ impl App {
                 archived: action == ThreadAction::Archive,
             },
             ThreadAction::Delete => UiCommand::DeleteThread { thread_id },
-            ThreadAction::Rename | ThreadAction::CopyId => return,
+            ThreadAction::Wake => UiCommand::UnsnoozeThread { thread_id },
+            ThreadAction::Rename | ThreadAction::CopyId | ThreadAction::Snooze => return,
         };
         self.send(command);
     }
@@ -488,14 +534,27 @@ fn search(palette: &Palette) -> El {
 enum Shelf {
     /// Pinned, the inbox and Working: hover offers Settle.
     Active,
+    /// Snoozed: quiet, its wake in the corner; hover offers Wake.
+    Snoozed,
     /// Settled: quiet until hovered, which offers Un-settle.
     Settled,
-    /// Archived: quiet, and nothing to offer.
-    Archived,
 }
 
-/// The card's status slot at rest: a coloured glyph and word, or the quiet age.
-fn status_slot(status: RowStatus, meta: &str, palette: &Palette) -> El {
+/// The card's status slot at rest: a coloured glyph and word, the quiet age, or on the Snoozed
+/// shelf an alarm clock and when it wakes.
+fn status_slot(status: RowStatus, meta: &str, shelf: Shelf, palette: &Palette) -> El {
+    if shelf == Shelf::Snoozed {
+        return row()
+            .h(20.0)
+            .gap(4.0)
+            .center_y()
+            .child(glyph(&icons::ALARM_CLOCK, 12.0, palette.secondary))
+            .child(
+                text(meta.to_owned())
+                    .font(type_::SMALL)
+                    .color(palette.secondary),
+            );
+    }
     match status_style(status, palette) {
         Some((glyph_icon, ink)) => row()
             .h(20.0)
@@ -531,59 +590,55 @@ fn menu_trigger(item: &SidebarRow, open: bool, palette: &Palette) -> El {
 }
 
 /// The controls that take the status slot's place while the row is hovered or its menu is open
-/// (`SidebarThreadRow`'s Settle and Un-settle, then the `⋯` menu trigger), over a backing of the
-/// row's own surface so the age they cover does not show through. Pinned out of flow, they
+/// (`SidebarThreadRow`'s Settle, Un-settle or Wake, then the `⋯` menu trigger), over a backing of
+/// the row's own surface so the age they cover does not show through. Pinned out of flow, they
 /// fade in without moving anything.
 fn hover_action(item: &SidebarRow, shelf: Shelf, menu_open: bool, palette: &Palette) -> El {
     let ink = palette.muted;
-    let mut group = row().h_full().pl(8.0).gap(2.0).center_y();
-    if shelf != Shelf::Archived {
-        let settle = shelf == Shelf::Active;
-        let thread_id = item.thread_id.clone();
-        let mut button = snappy(
-            row()
-                .key(format!(
-                    "thread/{}/{}",
-                    item.thread_id,
-                    if settle { "settle" } else { "unsettle" }
-                ))
-                .role("button")
-                .label(if settle {
-                    "Settle thread"
-                } else {
-                    "Un-settle thread"
-                })
-                .h(20.0)
-                .px(6.0)
-                .gap(4.0)
-                .center_y()
-                .radius(RADIUS)
-                .hover_group()
-                .on_press(move |app: &mut App| app.set_settled(&thread_id, settle))
-                .child(
-                    glyph(
-                        if settle {
-                            &icons::CHECK
-                        } else {
-                            &icons::UNDO_2
-                        },
-                        14.0,
-                        ink,
-                    )
-                    .group_color(palette.foreground),
-                ),
+    let (id, label, glyph_icon, word) = match shelf {
+        Shelf::Active => ("settle", "Settle thread", &icons::CHECK, Some("Settle")),
+        Shelf::Settled => ("unsettle", "Un-settle thread", &icons::UNDO_2, None),
+        Shelf::Snoozed => (
+            "unsnooze",
+            "Wake thread now",
+            &icons::ALARM_CLOCK_OFF,
+            Some("Wake"),
+        ),
+    };
+    let thread_id = item.thread_id.clone();
+    let mut button = snappy(
+        row()
+            .key(format!("thread/{}/{id}", item.thread_id))
+            .role("button")
+            .label(label)
+            .h(20.0)
+            .px(6.0)
+            .gap(4.0)
+            .center_y()
+            .radius(RADIUS)
+            .hover_group()
+            .on_press(move |app: &mut App| match shelf {
+                Shelf::Active => app.set_settled(&thread_id, true),
+                Shelf::Settled => app.set_settled(&thread_id, false),
+                Shelf::Snoozed => app.wake_thread(&thread_id),
+            })
+            .child(glyph(glyph_icon, 14.0, ink).group_color(palette.foreground)),
+    );
+    if let Some(word) = word {
+        button = button.child(
+            text(word)
+                .font(type_::SMALL)
+                .color(ink)
+                .group_color(palette.foreground),
         );
-        if settle {
-            button = button.child(
-                text("Settle")
-                    .font(type_::SMALL)
-                    .color(ink)
-                    .group_color(palette.foreground),
-            );
-        }
-        group = group.child(button);
     }
-    group = group.child(menu_trigger(item, menu_open, palette));
+    let group = row()
+        .h_full()
+        .pl(8.0)
+        .gap(2.0)
+        .center_y()
+        .child(button)
+        .child(menu_trigger(item, menu_open, palette));
     let surface = if item.selected {
         palette.row_active
     } else {
@@ -640,15 +695,28 @@ fn rename_field(app: &App, palette: &Palette) -> El {
         .child(field)
 }
 
-/// The card's top line: the project's monogram and name, the pin, then the status slot.
-fn row_top(item: &SidebarRow, palette: &Palette) -> El {
+/// A row's project mark (`ProjectFavicon`): the project's own icon once the server has served
+/// it, its monogram until then, and a dashed square for a thread whose project is gone.
+fn project_mark(app: &App, item: &SidebarRow, palette: &Palette) -> El {
+    match (item.workspace_root.as_deref(), app.favicons.as_deref()) {
+        (Some(root), Some(cache)) => {
+            crate::favicons::project_icon(cache, root, &item.badge, palette)
+        }
+        (Some(_), None) => monogram(&item.badge, palette),
+        (None, _) => crate::favicons::no_project_icon(palette),
+    }
+}
+
+/// The card's top line: the project's icon and how the list names it (its repository), the
+/// pin, then the status slot.
+fn row_top(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
     let mut top = row()
         .h(20.0)
         .gap(6.0)
         .center_y()
-        .child(monogram(&item.badge, palette))
+        .child(project_mark(app, item, palette))
         .child(
-            text(item.project_title.clone())
+            text(item.repo_slug.clone())
                 .font(type_::SMALL)
                 .color(palette.secondary)
                 .truncate()
@@ -664,7 +732,7 @@ fn row_top(item: &SidebarRow, palette: &Palette) -> El {
         );
     }
     top.child(el().grow(1.0).h(1.0))
-        .child(status_slot(item.status, &item.meta, palette))
+        .child(status_slot(item.status, &item.meta, shelf, palette))
 }
 
 /// The card's title: lighter while the row recedes, quietest on a settled shelf.
@@ -688,27 +756,101 @@ fn row_title(title: &str, quiet: bool, recede: bool, palette: &Palette) -> El {
         .min_w(0.0)
 }
 
-/// The card's branch line.
-fn branch_line(branch: &str, palette: &Palette) -> El {
+/// `EnvironmentMachineIcon`: the machine the environment says it is; a server by default.
+fn machine_icon(kind: Option<EnvironmentMachineKind>) -> &'static Icon {
+    match kind {
+        Some(EnvironmentMachineKind::Laptop) => &LAPTOP,
+        Some(EnvironmentMachineKind::Desktop) => &icons::MONITOR,
+        Some(EnvironmentMachineKind::Cloud) => &icons::CLOUD,
+        Some(EnvironmentMachineKind::MacMini) => &icons::MAC_MINI,
+        Some(EnvironmentMachineKind::MacStudio) => &icons::MAC_STUDIO,
+        Some(EnvironmentMachineKind::Server | EnvironmentMachineKind::Linux) | None => &SERVER,
+    }
+}
+
+/// The pull request badge: its state's glyph and tone (`pullRequestIcons.tsx`), and its number.
+fn pull_request_badge(thread_id: &str, pull: RowPullRequest, palette: &Palette) -> El {
+    let (glyph_icon, ink, state) = match pull.state {
+        Some(PullRequestState::Open) => (
+            &icons::GIT_PULL_REQUEST_ARROW,
+            palette.project_ink(ProjectColor::Emerald),
+            "open",
+        ),
+        Some(PullRequestState::Draft) => (&icons::GIT_PULL_REQUEST_DRAFT, palette.muted, "draft"),
+        Some(PullRequestState::Merged) => (
+            &icons::GIT_MERGE,
+            palette.project_ink(ProjectColor::Violet),
+            "merged",
+        ),
+        Some(PullRequestState::Closed) => (
+            &icons::GIT_PULL_REQUEST_CLOSED,
+            palette.project_ink(ProjectColor::Red),
+            "closed",
+        ),
+        None => (&icons::GIT_PULL_REQUEST_ARROW, palette.secondary, "linked"),
+    };
     row()
+        .key(format!("thread/{thread_id}/pull-request"))
+        .label(format!("Pull request #{}, {state}", pull.number))
         .h(16.0)
-        .mt(4.0)
-        .gap(6.0)
+        .gap(2.0)
         .center_y()
-        .child(glyph(&icons::GIT_BRANCH, 12.0, icon_ink(palette)))
+        .child(glyph(glyph_icon, 12.0, ink))
         .child(
-            text(branch.to_owned())
+            text(format!("#{}", pull.number))
                 .font(type_::SMALL)
-                .color(palette.secondary)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
+                .color(ink),
         )
 }
 
-/// A thread card (`SidebarThreadRow`, card layout): project and status on top, the title, then
-/// the branch when it has one. A row with nothing new for the user recedes to a lighter title
-/// that comes back on hover; a working row also dims, and settled rows rest quietest.
+/// The card's bottom line (`environment:wide`, a spacer, `pullRequest`, `agents`): the machine and
+/// its label, then the pull request and the provider's mark at the end.
+fn meta_line(app: &App, item: &SidebarRow, palette: &Palette) -> El {
+    let mut line = row()
+        .key(format!("thread/{}/meta", item.thread_id))
+        .h(16.0)
+        .mt(2.0)
+        .gap(6.0)
+        .center_y()
+        .child(glyph(
+            machine_icon(item.environment_machine),
+            14.0,
+            icon_ink(palette),
+        ))
+        .child(
+            text(item.environment_label.clone())
+                .font(type_::SMALL)
+                .color(palette.secondary)
+                .truncate()
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(el().grow(1.0).h(1.0));
+    if let Some(pull) = item.pull_request {
+        line = line.child(pull_request_badge(&item.thread_id, pull, palette));
+    }
+    let provider = item.provider_instance.as_deref().and_then(|instance| {
+        app.vm
+            .settings
+            .providers
+            .iter()
+            .find(|provider| provider.instance_id == instance)
+    });
+    if let Some(provider) = provider {
+        line = line.child(
+            el().key(format!("thread/{}/provider", item.thread_id))
+                .label(provider.label().to_owned())
+                .opacity(0.6)
+                .child(provider_mark(provider, 14.0, palette)),
+        );
+    }
+    line
+}
+
+/// A thread card (`SidebarThreadRow`, the default card layout): the project and the time, the
+/// title, then the environment and the provider. A row with nothing new for the user recedes to
+/// a lighter title that comes back on hover; a working row also dims, and parked rows rest
+/// quietest.
 /// Right-click or the hover `⋯` opens its menu; a double-click renames it in place.
 fn thread_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
     let thread_id = item.thread_id.clone();
@@ -735,7 +877,7 @@ fn thread_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> 
                 item.status,
                 RowStatus::Working | RowStatus::Waiting | RowStatus::Idle
             ));
-    let mut top = row_top(item, palette);
+    let mut top = row_top(app, item, shelf, palette);
     if !renaming {
         top = top.child(hover_action(item, shelf, menu.is_some(), palette));
     }
@@ -748,10 +890,8 @@ fn thread_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> 
         .px(ROW_INSET)
         .py(INSET)
         .child(top)
-        .child(row().h(20.0).mt(4.0).center_y().child(title));
-    if let Some(branch) = &item.branch {
-        card = card.child(branch_line(branch, palette));
-    }
+        .child(row().h(20.0).mt(4.0).center_y().child(title))
+        .child(meta_line(app, item, palette));
     if recede && item.status == RowStatus::Working {
         card = card.group_opacity(0.7, 1.0);
     }
@@ -810,17 +950,28 @@ fn find_row<'a>(model: &'a SidebarModel, thread_id: &str) -> Option<(&'a Sidebar
         .chain(&model.inbox)
         .chain(&model.working)
         .map(|item| (item, Shelf::Active));
+    let snoozed = model.snoozed.iter().map(|item| (item, Shelf::Snoozed));
     let settled = model.settled.iter().map(|item| (item, Shelf::Settled));
-    let archived = model.archived.iter().map(|item| (item, Shelf::Archived));
     active
+        .chain(snoozed)
         .chain(settled)
-        .chain(archived)
         .find(|(item, _)| item.thread_id == thread_id)
 }
 
 /// One menu item (`contextMenuFallback`'s row): a muted icon and the label, accent on hover; a
 /// destructive item in the error ink, tinted on hover; a disabled one dimmed.
 fn menu_item(item: &SidebarRow, action: ThreadAction, disabled: bool, palette: &Palette) -> El {
+    menu_entry(item, action, disabled, None, palette)
+}
+
+/// [`menu_item`], with the Snooze item's disclosure state.
+fn menu_entry(
+    item: &SidebarRow,
+    action: ThreadAction,
+    disabled: bool,
+    snooze_open: Option<bool>,
+    palette: &Palette,
+) -> El {
     let destructive = action == ThreadAction::Delete;
     let (ink, icon_ink) = if destructive {
         (palette.error, palette.error)
@@ -843,6 +994,17 @@ fn menu_item(item: &SidebarRow, action: ThreadAction, disabled: bool, palette: &
         .child(glyph(action.icon(), 16.0, icon_ink))
         // At its natural width: the menu is as wide as its longest label (`max-content`).
         .child(text(action.label()).font(type_::BODY).color(ink));
+    if let Some(open) = snooze_open.filter(|_| action == ThreadAction::Snooze) {
+        entry = entry
+            .has_popup(HasPopup::Menu)
+            .expanded(open)
+            .child(el().grow(1.0).h(1.0))
+            .child(
+                glyph(&icons::CHEVRON_RIGHT, 14.0, palette.muted)
+                    .rotate(if open { FRAC_PI_2 } else { 0.0 })
+                    .rotate_motion(TRANSITION),
+            );
+    }
     if disabled {
         return entry.opacity(0.64);
     }
@@ -860,6 +1022,32 @@ fn menu_item(item: &SidebarRow, action: ThreadAction, disabled: bool, palette: &
     entry
 }
 
+/// A wake under the open Snooze item (`snooze:<id>`), indented under its label.
+fn snooze_item(item: &SidebarRow, preset: SnoozePreset, palette: &Palette) -> El {
+    let thread_id = item.thread_id.clone();
+    let until = preset.snoozed_until;
+    row()
+        .key(format!("thread-menu/snooze:{}", preset.id))
+        .role("menuitem")
+        .label(preset.label)
+        .w_full()
+        .min_h(28.0)
+        .pl(32.0)
+        .pr(8.0)
+        .py(4.0)
+        .center_y()
+        .radius(metrics::RADIUS_SM)
+        .cursor(Cursor::Pointer)
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .hover_fill(palette.accent)
+        .on_press(move |app: &mut App| app.snooze_thread(&thread_id, &until))
+        .child(
+            text(preset.label)
+                .font(type_::BODY)
+                .color(palette.foreground),
+        )
+}
+
 /// `contextMenuFallback`'s hairline between groups.
 fn menu_separator(palette: &Palette) -> El {
     el().h(1.0)
@@ -870,9 +1058,15 @@ fn menu_separator(palette: &Palette) -> El {
 }
 
 /// The thread menu (`buildThreadActionMenuItems`, the actions this client models): Pin, Settle,
-/// Rename, Copy thread ID, then Archive and Delete. Archived rows offer Unarchive in Archive's
-/// place. It grows out of where it opened over 130 ms and fades back the same way.
-fn thread_menu(menu: &ThreadMenu, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
+/// Snooze (its wakes unfold under it) or Wake, Rename, Copy thread ID, then Archive and Delete.
+/// It grows out of where it opened over 130 ms and fades back the same way.
+fn thread_menu(
+    app: &App,
+    menu: &ThreadMenu,
+    item: &SidebarRow,
+    shelf: Shelf,
+    palette: &Palette,
+) -> El {
     let running = matches!(
         item.status,
         RowStatus::Working | RowStatus::Waiting | RowStatus::Approval
@@ -909,41 +1103,51 @@ fn thread_menu(menu: &ThreadMenu, item: &SidebarRow, shelf: Shelf, palette: &Pal
             )
             .origin(1.0, 0.0),
     };
-    if shelf != Shelf::Archived {
-        panel = panel
-            .child(menu_item(
-                item,
-                if item.is_pinned {
-                    ThreadAction::Unpin
-                } else {
-                    ThreadAction::Pin
-                },
-                false,
-                palette,
-            ))
-            .child(menu_item(
-                item,
-                if shelf == Shelf::Settled {
-                    ThreadAction::Unsettle
-                } else {
-                    ThreadAction::Settle
-                },
-                false,
-                palette,
-            ))
-            .child(menu_separator(palette));
+    panel = panel
+        .child(menu_item(
+            item,
+            if item.is_pinned {
+                ThreadAction::Unpin
+            } else {
+                ThreadAction::Pin
+            },
+            false,
+            palette,
+        ))
+        .child(menu_item(
+            item,
+            if shelf == Shelf::Settled {
+                ThreadAction::Unsettle
+            } else {
+                ThreadAction::Settle
+            },
+            false,
+            palette,
+        ));
+    if shelf == Shelf::Snoozed {
+        panel = panel.child(menu_item(item, ThreadAction::Wake, false, palette));
+    } else {
+        panel = panel.child(menu_entry(
+            item,
+            ThreadAction::Snooze,
+            !item.can_snooze,
+            Some(menu.snooze_open),
+            palette,
+        ));
+        if menu.snooze_open && item.can_snooze {
+            for preset in snooze_presets(app.now_ms) {
+                panel = panel.child(snooze_item(item, preset, palette));
+            }
+        }
     }
     panel
+        .child(menu_separator(palette))
         .child(menu_item(item, ThreadAction::Rename, false, palette))
         .child(menu_separator(palette))
         .child(menu_item(item, ThreadAction::CopyId, false, palette))
         .child(menu_separator(palette))
-        .child(if shelf == Shelf::Archived {
-            menu_item(item, ThreadAction::Unarchive, false, palette)
-        } else {
-            // Archive rejects a thread whose provider is attached.
-            menu_item(item, ThreadAction::Archive, running, palette)
-        })
+        // Archive rejects a thread whose provider is attached.
+        .child(menu_item(item, ThreadAction::Archive, running, palette))
         .child(menu_item(item, ThreadAction::Delete, false, palette))
 }
 
@@ -1131,63 +1335,40 @@ fn pinned_label(count: usize, palette: &Palette) -> El {
         )
 }
 
-fn quiet_line(key: &str, words: &str, palette: &Palette) -> El {
-    row()
-        .key(key.to_owned())
-        .ml(SHELF_INSET)
-        .mr(SHELF_INSET - EDGE)
-        .px(8.0)
-        .py(6.0)
-        .child(
-            text(words.to_owned())
-                .font(type_::SMALL)
-                .color(palette.secondary)
-                .wrap(),
-        )
-}
-
-/// A footer button that opens `panel`, lit while it is open.
-fn panel_button(
-    app: &App,
+/// A footer utility button (`SidebarUtilityItem`): `SidebarMenuButton size="icon"`, lit while
+/// what it opens is open.
+fn utility_button(
     key: &str,
     label: &str,
     glyph_icon: &'static Icon,
-    panel: Panel,
+    open: bool,
     palette: &Palette,
 ) -> El {
-    let open = app.panel == Some(panel);
-    let mut button = snappy(
+    let ink = if open {
+        palette.foreground
+    } else {
+        icon_ink(palette)
+    };
+    let button = snappy(
         el().key(key.to_owned())
             .role("button")
             .label(label.to_owned())
-            .checked(open)
             .size(32.0, 32.0)
             .radius(RADIUS)
             .center()
+            .checked(open)
             .hover_group()
-            .on_press(move |app: &mut App| app.toggle_panel(panel))
-            .child(
-                glyph(
-                    glyph_icon,
-                    16.0,
-                    if open {
-                        palette.foreground
-                    } else {
-                        icon_ink(palette)
-                    },
-                )
-                .group_color(palette.sidebar_foreground),
-            ),
+            .child(glyph(glyph_icon, 16.0, ink).group_color(palette.sidebar_foreground)),
     );
     if open {
-        button = button.fill(palette.row_active);
+        button.fill(palette.row_active)
     } else {
-        button = button.hover_fill(palette.row_hover);
+        button.hover_fill(palette.row_hover)
     }
-    button
 }
 
-/// `SidebarChromeFooter`: the quiet utility buttons, then where this window is connected.
+/// `SidebarChromeFooter`: Settings, then the Pull requests, Issues and Usage entries this device
+/// left on (`SidebarUtilityMenu`), then where this window is connected.
 fn footer(app: &App, palette: &Palette) -> El {
     let remote = app.store.read(|state| {
         state
@@ -1226,7 +1407,8 @@ fn footer(app: &App, palette: &Palette) -> El {
                 .group_color(palette.sidebar_foreground),
             ),
     );
-    row()
+    let device = &app.settings_ui.device;
+    let mut footer = row()
         .key("sidebar/footer")
         .pl(INSET)
         .pr(INSET - EDGE)
@@ -1235,41 +1417,52 @@ fn footer(app: &App, palette: &Palette) -> El {
         .gap(4.0)
         .center_y()
         .child(
-            sidebar_button(
+            utility_button(
                 "sidebar/settings",
                 "Settings",
                 &icons::SETTINGS,
-                32.0,
+                app.overlay == Overlay::Settings,
                 palette,
             )
             .on_press(|app: &mut App| app.open_overlay(Overlay::Settings)),
-        )
-        .child(panel_button(
-            app,
-            "sidebar/review",
-            "Source control",
-            &icons::GIT_COMPARE,
-            Panel::Git,
-            palette,
-        ))
-        .child(panel_button(
-            app,
-            "sidebar/mcp",
-            "MCP servers",
-            &PLUG,
-            Panel::Mcp,
-            palette,
-        ))
-        .child(panel_button(
-            app,
-            "sidebar/keybindings",
-            "Keyboard shortcuts",
-            &KEYBOARD,
-            Panel::Keybindings,
-            palette,
-        ))
-        .child(row().grow(1.0).h(1.0))
-        .child(environment)
+        );
+    if device.nav_pull_requests() {
+        footer = footer.child(
+            utility_button(
+                "sidebar/pull-requests",
+                "Pull requests",
+                &icons::GIT_PULL_REQUEST_ARROW,
+                app.panel == Some(Panel::PullRequests),
+                palette,
+            )
+            .on_press(|app: &mut App| app.open_panel(Panel::PullRequests)),
+        );
+    }
+    if device.nav_issues() {
+        footer = footer.child(
+            utility_button(
+                "sidebar/issues",
+                "Issues",
+                &icons::CIRCLE_DOT,
+                app.panel == Some(Panel::Issues),
+                palette,
+            )
+            .on_press(|app: &mut App| app.open_panel(Panel::Issues)),
+        );
+    }
+    if device.nav_usage() {
+        footer = footer.child(
+            utility_button(
+                "sidebar/usage",
+                "Usage",
+                &icons::CHART_NO_AXES_COLUMN,
+                app.overlay == Overlay::Usage,
+                palette,
+            )
+            .on_press(|app: &mut App| app.open_overlay(Overlay::Usage)),
+        );
+    }
+    footer.child(row().grow(1.0).h(1.0)).child(environment)
 }
 
 /// The list's empty state: one quiet centred line, and the way to a first project.
@@ -1315,57 +1508,14 @@ fn empty(has_projects: bool, palette: &Palette) -> El {
     block
 }
 
-/// The Archived shelf: its header, then its rows or why there are none to show.
-fn archived(app: &App, palette: &Palette, mut list: El) -> El {
-    let model = &app.vm.sidebar;
-    list = list.child(
-        section(
-            "sidebar/archived",
-            "Archived",
-            model.archived_count,
-            app.ui.archived_open,
-            palette,
-        )
-        .on_press(App::toggle_archived),
-    );
-    if model.archived_loading && app.vm.connection.can_reconnect() {
-        list = list.child(snappy(
-            quiet_line(
-                "sidebar/archived-offline",
-                "Offline. Retry to load archived threads.",
-                palette,
-            )
-            .role("button")
-            .label("Offline. Retry the connection to load archived threads")
-            .radius(RADIUS)
-            .hover_fill(palette.row_hover)
-            .on_press(App::reconnect),
-        ));
-    } else if model.archived_loading {
-        list = list.child(quiet_line(
-            "sidebar/archived-loading",
-            "Loading archived threads…",
-            palette,
-        ));
-    } else if app.ui.archived_open && model.archived.is_empty() {
-        list = list.child(quiet_line(
-            "sidebar/archived-empty",
-            "No archived threads.",
-            palette,
-        ));
-    }
-    model.archived.iter().fold(list, |list, item| {
-        list.child(thread_row(app, item, Shelf::Archived, palette))
-    })
-}
-
 /// The sidebar column. The list runs as the web client's: pinned threads, the inbox, then the
-/// shelves (Working, Settled, Archived) held to the bottom while the list is short.
+/// shelves (Working, Snoozed, Settled) held to the bottom while the list is short.
 pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
     let model = &app.vm.sidebar;
     let mut list = col().key("sidebar/threads").gap(1.0).pb(INSET);
     // Before the shell is live an empty list means "not loaded", which the banner says.
     if model.rows.is_empty()
+        && model.snoozed_count == 0
         && model.settled_count == 0
         && app.vm.connection == ConnectionStatus::Live
     {
@@ -1400,6 +1550,21 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
             list = list.child(thread_row(app, item, Shelf::Active, palette));
         }
     }
+    if model.snoozed_count > 0 {
+        list = list.child(
+            section(
+                "sidebar/snoozed",
+                "Snoozed",
+                model.snoozed_count,
+                app.ui.snoozed_open,
+                palette,
+            )
+            .on_press(App::toggle_snoozed),
+        );
+        for item in &model.snoozed {
+            list = list.child(thread_row(app, item, Shelf::Snoozed, palette));
+        }
+    }
     if model.settled_count > 0 {
         list = list.child(
             section(
@@ -1415,7 +1580,6 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
             list = list.child(thread_row(app, item, Shelf::Settled, palette));
         }
     }
-    list = archived(app, palette, list);
     let width = app.sidebar_width();
     let body = col()
         .key("sidebar/body")
@@ -1439,7 +1603,7 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
     if let Some(menu) = &app.sidebar_ui.menu
         && let Some((item, shelf)) = find_row(model, &menu.thread_id)
     {
-        column = column.child(thread_menu(menu, item, shelf, palette));
+        column = column.child(thread_menu(app, menu, item, shelf, palette));
     }
     if let Some(pending) = &app.sidebar_ui.confirm {
         column = column.child(confirm_card(pending, width, palette));

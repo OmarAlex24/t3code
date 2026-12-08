@@ -1901,6 +1901,9 @@ pub fn trigger(app: &App, enabled: bool, palette: &Palette) -> El {
         control = control.child(crate::provider_icons::provider_mark(
             provider, 16.0, palette,
         ));
+    } else {
+        // With no provider yet, a dashed mark holds its slot so "Choose model" reads as a control.
+        control = control.child(glyph(&icons::CIRCLE_DASHED, 16.0, palette.muted));
     }
     control = control.child(
         text(name)
@@ -2522,6 +2525,7 @@ pub(crate) mod tests {
             let link = Link {
                 commands,
                 waker: std::sync::Arc::default(),
+                favicons: None,
             };
             let mut runtime = crate::app()
                 .init(move || App::new(store, Some(link), NOW))

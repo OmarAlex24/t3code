@@ -3,8 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use t3_contracts::forward_compat::TaggedUnion;
 use t3_contracts::orchestration_v2::{
     OrchestrationProjectShell, OrchestrationV2ShellSnapshot, OrchestrationV2ThreadShell,
+    OrchestrationV2TurnItem,
 };
 
 use crate::error::ClientError;
@@ -197,6 +199,71 @@ pub struct ArchivedShellSnapshot {
     pub projects: Vec<OrchestrationProjectShell>,
     /// The archived thread shells.
     pub threads: Vec<OrchestrationV2ThreadShell>,
+}
+
+/// One timeline row (`OrchestrationV2ProjectedTurnItem`): a turn item where the thread shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectedTurnRow {
+    /// Its place in the timeline it came with.
+    pub position: u64,
+    /// `local`, `inherited` or `synthetic`.
+    pub visibility: String,
+    /// The thread that holds the item.
+    pub source_thread_id: String,
+    /// The item's id in that thread.
+    pub source_item_id: String,
+    /// The item.
+    pub item: OrchestrationV2TurnItem,
+}
+
+impl ProjectedTurnRow {
+    /// Whether the item is one of `thread_id`'s own, which its projection's turn items carry.
+    #[must_use]
+    pub fn is_local_to(&self, thread_id: &str) -> bool {
+        self.visibility == "local" || self.source_thread_id == thread_id
+    }
+}
+
+/// `projectedTurnItemArray`: rows whose item type this build does not know are dropped.
+fn known_rows<'de, D>(deserializer: D) -> Result<Vec<ProjectedTurnRow>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let rows = Vec::<Value>::deserialize(deserializer)?;
+    rows.into_iter()
+        .filter(|row| {
+            row.pointer("/item/type")
+                .and_then(Value::as_str)
+                .is_none_or(OrchestrationV2TurnItem::is_known_tag)
+        })
+        .map(|row| serde_json::from_value(row).map_err(serde::de::Error::custom))
+        .collect()
+}
+
+/// `GET /api/orchestration/threads/:threadId/history` (`OrchestrationV2ThreadHistoryPage`): the
+/// rows just before a history cursor, oldest first.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadHistoryPage {
+    /// The sequence the page was read at.
+    pub snapshot_sequence: u64,
+    /// The rows.
+    #[serde(deserialize_with = "known_rows")]
+    pub items: Vec<ProjectedTurnRow>,
+    /// Where the page before this one starts.
+    pub next_cursor: Option<String>,
+    /// Whether rows older than this page exist.
+    pub has_more_history: bool,
+    /// The records of the page's subagents, which a bounded snapshot can omit.
+    #[serde(default)]
+    pub subagents: Vec<Value>,
+    /// The page ends before the requested cursor (only for `throughEntryId` requests).
+    #[serde(default)]
+    pub detached: bool,
+    /// The page has no human turn, and an earlier human message exists before `next_cursor`.
+    #[serde(default)]
+    pub has_earlier_user_message: bool,
 }
 
 /// `OrchestrationV2DispatchCommandResult`.
@@ -1246,6 +1313,41 @@ mod tests {
         assert_eq!(
             serde_json::to_value(input).unwrap(),
             json!({"threadId": "t", "terminalId": "x", "cwd": "/w", "cols": 100})
+        );
+    }
+
+    #[test]
+    fn a_history_page_decodes_and_drops_rows_of_unknown_item_types() {
+        use crate::store::tests::{page_json, rows_json};
+        let mut page = page_json("t1", &["i1", "i2"], "user_message", Some("cur-2"));
+        let mut future = rows_json("t1", &["i9"], "user_message").remove(0);
+        future["item"]["type"] = json!("hologram");
+        page["items"].as_array_mut().unwrap().insert(1, future);
+        page["hasEarlierUserMessage"] = json!(true);
+        let page: ThreadHistoryPage = serde_json::from_value(page).unwrap();
+        let ids: Vec<&str> = page
+            .items
+            .iter()
+            .map(|row| row.source_item_id.as_str())
+            .collect();
+        assert_eq!(ids, ["i1", "i2"], "a newer server's row type is skipped");
+        assert!(page.items.iter().all(|row| row.is_local_to("t1")));
+        assert_eq!(page.next_cursor.as_deref(), Some("cur-2"));
+        assert!(page.has_more_history && page.has_earlier_user_message && !page.detached);
+        assert_eq!(page.subagents, [json!({ "id": "agent-i1" })]);
+
+        let last: ThreadHistoryPage = serde_json::from_value(json!({
+            "snapshotSequence": 3, "items": [], "nextCursor": null, "hasMoreHistory": false,
+        }))
+        .unwrap();
+        assert!(last.items.is_empty() && last.next_cursor.is_none() && !last.has_more_history);
+        assert!(last.subagents.is_empty(), "optional keys default");
+
+        let mut broken = page_json("t1", &["i1"], "user_message", None);
+        broken["items"][0]["item"]["ordinal"] = json!("first");
+        assert!(
+            serde_json::from_value::<ThreadHistoryPage>(broken).is_err(),
+            "a known row must decode in full"
         );
     }
 }

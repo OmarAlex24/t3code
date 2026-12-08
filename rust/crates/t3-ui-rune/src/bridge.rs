@@ -26,6 +26,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::app::{DRAWER_TERMINAL_ID, GitOp, Link, UiCommand};
 use crate::autostart::{self, AutoStart, ManagedServer, Plan};
+use crate::favicons::{self, FaviconCache, Source};
 use crate::view::composer_mentions::{self, SearchTarget};
 
 /// Where the window's server is.
@@ -158,15 +159,58 @@ impl Drop for BridgeGuard {
     }
 }
 
+/// The window's project icons and the server they are read from: the cache reads through the
+/// connected client, and each connect (another server's, or the same one's again) asks anew.
+#[derive(Clone)]
+struct Favicons {
+    cache: Arc<FaviconCache>,
+    source: Arc<Mutex<Option<Arc<Source>>>>,
+}
+
+impl Favicons {
+    fn new(waker: &WakerSlot) -> Self {
+        let source: Arc<Mutex<Option<Arc<Source>>>> = Arc::default();
+        let current = Arc::clone(&source);
+        let read: Arc<Source> = Arc::new(move |root: &str| {
+            let source = current
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()?;
+            source(root)
+        });
+        let waker = Arc::clone(waker);
+        let cache = FaviconCache::new(read, Arc::new(move || wake(&waker)));
+        Self {
+            cache: Arc::new(cache),
+            source,
+        }
+    }
+
+    /// Reads icons through `client` from now on (nothing while disconnected); a new client
+    /// forgets every icon, so a server's projects never show another's.
+    fn follow(&self, client: Option<&T3Client>) {
+        let source = client.map(|client| {
+            favicons::server_source(client.clone(), tokio::runtime::Handle::current())
+        });
+        let connected = source.is_some();
+        *self.source.lock().unwrap_or_else(PoisonError::into_inner) = source;
+        if connected {
+            self.cache.clear();
+        }
+    }
+}
+
 /// Starts the runtime thread; returns the link the window sends commands through and the guard
 /// that stops it.
 #[must_use]
 pub fn start(target: Target, store: &StoreHandle, waker: WakerSlot) -> (Link, BridgeGuard) {
     let (commands, received) = mpsc::unbounded_channel();
     let (shutdown, shutdown_rx) = oneshot::channel();
+    let favicons = Favicons::new(&waker);
     let link = Link {
         commands,
         waker: Arc::clone(&waker),
+        favicons: Some(Arc::clone(&favicons.cache)),
     };
     let thread_store = store.clone();
     let spawned = std::thread::Builder::new()
@@ -182,6 +226,7 @@ pub fn start(target: Target, store: &StoreHandle, waker: WakerSlot) -> (Link, Br
                     thread_store,
                     received,
                     waker,
+                    favicons,
                     shutdown_rx,
                 )),
                 Err(error) => thread_store.update(|state| {
@@ -282,6 +327,7 @@ async fn run_until_shutdown(
     store: StoreHandle,
     mut commands_rx: mpsc::UnboundedReceiver<UiCommand>,
     waker: WakerSlot,
+    favicons: Favicons,
     mut shutdown: oneshot::Receiver<()>,
 ) {
     tokio::spawn({
@@ -303,12 +349,13 @@ async fn run_until_shutdown(
     discover_live(&store);
     loop {
         let next = tokio::select! {
-            next = run(&target, &store, &mut commands_rx, &mut servers) => next,
+            next = run(&target, &store, &mut commands_rx, &mut servers, &favicons) => next,
             _ = &mut shutdown => None,
         };
         let Some(next) = next else { break };
         if next != target {
             store.update(ClientStore::reset_for_new_server);
+            favicons.cache.clear();
         }
         target = next;
     }
@@ -382,6 +429,7 @@ async fn run(
     store: &StoreHandle,
     commands_rx: &mut mpsc::UnboundedReceiver<UiCommand>,
     servers: &mut Servers,
+    favicons: &Favicons,
 ) -> Option<Target> {
     store.update(|state| state.set_connection(ConnectionStatus::Connecting));
     let (connector, link) = match connector(target, servers).await {
@@ -422,7 +470,7 @@ async fn run(
     let handle = session.handle();
     let switch = tokio::select! {
         () = session.run(store, || connector.connect()) => return None,
-        next = serve(&handle, store, commands_rx, &saved, local.is_some()) => next?,
+        next = serve(&handle, store, commands_rx, &saved, favicons, local.is_some()) => next?,
         () = watch_local(store, servers, local.as_ref(), &link) => Switch::Restart,
     };
     match switch {
@@ -556,6 +604,11 @@ fn refuse_offline(store: &StoreHandle, command: &UiCommand) {
         ticket.answer(target, Err(ClientError::Closed));
         return;
     }
+    // The view says it inline, with its own Retry.
+    if let UiCommand::Utility(read) = command {
+        read.refuse("Not connected to the server yet; try again once it is live.");
+        return;
+    }
     store.update(|state| {
         state.push_notice(
             NoticeTone::Error,
@@ -616,6 +669,7 @@ async fn serve(
     store: &StoreHandle,
     commands_rx: &mut mpsc::UnboundedReceiver<UiCommand>,
     saved: &SavedHome,
+    favicons: &Favicons,
     local: bool,
 ) -> Option<Switch> {
     let mut clients = handle.subscribe();
@@ -657,6 +711,7 @@ async fn serve(
                     observer.abort();
                 }
                 open.loaded_sequence = None;
+                favicons.follow(handle.client().as_ref());
                 if let Some(client) = handle.client() {
                     // A pairing saves its session as it connects; a followed server moved it.
                     saved.show(store);
@@ -788,9 +843,17 @@ async fn command_step(
             open.size = Some((cols, rows));
             request(&client, store, command_id, command);
         }
+        UiCommand::LoadEarlierHistory { thread_id } => {
+            let store = store.clone();
+            tokio::spawn(async move {
+                sync::load_earlier_history(&client, &store, &thread_id).await;
+            });
+        }
         UiCommand::Send { .. }
         | UiCommand::Interrupt { .. }
         | UiCommand::SetSettled { .. }
+        | UiCommand::SnoozeThread { .. }
+        | UiCommand::UnsnoozeThread { .. }
         | UiCommand::SetPinned { .. }
         | UiCommand::RenameThread { .. }
         | UiCommand::ArchiveThread { .. }
@@ -798,6 +861,9 @@ async fn command_step(
         | UiCommand::SetRuntimeMode { .. }
         | UiCommand::RespondRuntimeRequest { .. } => {
             dispatch_command(&client, store, &command_id, command);
+        }
+        UiCommand::Utility(read) => {
+            tokio::spawn(async move { read.run(&client).await });
         }
         command => request(&client, store, command_id, command),
     }
@@ -816,6 +882,17 @@ fn thread_action(
             } else {
                 commands::thread_unsettle(command_id, &thread_id)
             },
+        ),
+        UiCommand::SnoozeThread {
+            thread_id,
+            snoozed_until,
+        } => (
+            "Could not snooze the thread",
+            commands::thread_snooze(command_id, &thread_id, &snoozed_until),
+        ),
+        UiCommand::UnsnoozeThread { thread_id } => (
+            "Could not wake the thread",
+            commands::thread_unsnooze(command_id, &thread_id),
         ),
         UiCommand::SetPinned { thread_id, pinned } => (
             if pinned {
@@ -883,6 +960,8 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
             commands::run_interrupt(command_id, &thread_id, &run_id),
         ),
         UiCommand::SetSettled { .. }
+        | UiCommand::SnoozeThread { .. }
+        | UiCommand::UnsnoozeThread { .. }
         | UiCommand::SetPinned { .. }
         | UiCommand::RenameThread { .. }
         | UiCommand::ArchiveThread { .. }

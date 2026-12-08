@@ -2,12 +2,12 @@
 //! the time format, every one kept on this device and saved the moment it changes.
 
 use rune::{Cursor, El, row, text};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::controls::{
     Control, Setting, grouped, menu, page, row_with, rows, setting_row, trigger,
 };
-use super::state::Scope;
+use super::state::{HIDDEN_NAVIGATION_ENTRIES, Scope};
 use crate::app::App;
 use crate::icons;
 use crate::theme::{Palette, type_};
@@ -150,38 +150,29 @@ pub const NAVIGATION_ENTRIES: [(&str, &str, &rune::Icon); 3] = [
     ("issues", "Issues", &icons::CIRCLE_DOT),
     ("usage", "Usage", &icons::CHART),
 ];
-const HIDDEN_ENTRIES: &str = "hiddenNavigationEntries";
 /// The navigation entries dropdown's id.
 pub const NAVIGATION_MENU: &str = "navigation-entries";
 const GROUPING: &str = "sidebarProjectGroupingMode";
 
-fn hidden_entries(app: &App) -> Vec<String> {
-    app.setting(HIDDEN_ENTRIES, Scope::Device, &json!([]))
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 fn toggle_entry(app: &mut App, entry: &str) {
-    let mut hidden = hidden_entries(app);
+    let mut hidden = app.settings_ui.device.hidden_navigation_entries();
     if let Some(at) = hidden.iter().position(|hidden| hidden == entry) {
         hidden.remove(at);
     } else {
         hidden.push(entry.to_owned());
     }
-    app.set_setting(HIDDEN_ENTRIES, Scope::Device, json!(hidden), &json!([]));
+    app.set_setting(
+        HIDDEN_NAVIGATION_ENTRIES,
+        Scope::Device,
+        json!(hidden),
+        &json!([]),
+    );
     app.settings_ui.menu = Some(NAVIGATION_MENU);
 }
 
 /// `SidebarNavigationSettings`: which optional links the sidebar shows, as a checkbox menu.
 fn navigation_entries(app: &App, palette: &Palette) -> El {
-    let hidden = hidden_entries(app);
+    let hidden = app.settings_ui.device.hidden_navigation_entries();
     let total = NAVIGATION_ENTRIES.len();
     let on = NAVIGATION_ENTRIES
         .iter()
@@ -214,7 +205,7 @@ fn navigation_entries(app: &App, palette: &Palette) -> El {
 
 /// The navigation entries menu: each entry's icon and label, a check at its end while it shows.
 pub fn navigation_menu(app: &App, palette: &Palette) -> El {
-    let hidden = hidden_entries(app);
+    let hidden = app.settings_ui.device.hidden_navigation_entries();
     let items = NAVIGATION_ENTRIES
         .iter()
         .map(|&(entry, label, icon)| {
@@ -237,7 +228,7 @@ pub fn navigation_menu(app: &App, palette: &Palette) -> El {
                 .child(glyph(icon, 14.0, palette.muted))
                 .child(
                     text(label)
-                        .font(type_::BODY)
+                        .font(palette.ui(type_::BODY))
                         .color(palette.foreground)
                         .grow(1.0),
                 )
@@ -324,7 +315,7 @@ pub fn restore_button(app: &App, palette: &Palette) -> El {
         .child(glyph(&icons::ROTATE_CCW, 14.0, ink))
         .child(
             text("Restore device defaults")
-                .font(type_::SMALL_MEDIUM)
+                .font(palette.ui(type_::SMALL_MEDIUM))
                 .color(ink),
         );
     if changed {

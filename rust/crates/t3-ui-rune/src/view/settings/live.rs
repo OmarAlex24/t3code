@@ -9,7 +9,7 @@ use super::controls::{
     status_pill, value_text,
 };
 use super::sections::{ACCESS, PROVIDER_UPDATES, server_rows};
-use crate::app::{App, Overlay, Panel, env_dispatch, mcp_dispatch};
+use crate::app::{App, Overlay, Panel, UiCommand, env_dispatch, mcp_dispatch};
 use crate::icons;
 use crate::provider_icons::provider_mark;
 use crate::theme::{Palette, metrics, type_};
@@ -65,13 +65,13 @@ fn item_led(
                 .gap(2.0)
                 .child(
                     text(title.to_owned())
-                        .font(type_::BODY_MEDIUM)
+                        .font(palette.ui(type_::BODY_MEDIUM))
                         .color(palette.foreground)
                         .truncate(),
                 )
                 .child(
                     text(detail.to_owned())
-                        .font(type_::SMALL)
+                        .font(palette.ui(type_::SMALL))
                         .color(palette.muted)
                         .truncate(),
                 ),
@@ -625,7 +625,7 @@ pub fn about(app: &App, palette: &Palette) -> El {
     ])
 }
 
-/// Settings → Archive: the archived threads, opened from here.
+/// Settings → Archive: the archived threads, each opened or unarchived from here.
 pub fn archive(app: &App, palette: &Palette) -> El {
     let (count, threads) = app.store.read(|state| {
         (
@@ -638,18 +638,6 @@ pub fn archive(app: &App, palette: &Palette) -> El {
             }),
         )
     });
-    let show = action(
-        "settings/show-archived",
-        "Show in sidebar",
-        ButtonLook::Outline,
-        palette,
-    )
-    .on_press(|app: &mut App| {
-        app.close_overlay();
-        if !app.ui.archived_open {
-            app.toggle_archived();
-        }
-    });
     let body = match threads {
         None if app.vm.connection.can_reconnect() => server_pending(app, palette),
         None => group(vec![note("Loading the archive…", palette)], palette),
@@ -660,7 +648,7 @@ pub fn archive(app: &App, palette: &Palette) -> El {
             threads
                 .into_iter()
                 .map(|(id, title)| {
-                    let thread = id.clone();
+                    let (open, unarchive) = (id.clone(), id.clone());
                     item(
                         format!("settings/archived/{id}"),
                         &icons::ARCHIVE,
@@ -675,7 +663,19 @@ pub fn archive(app: &App, palette: &Palette) -> El {
                             )
                             .on_press(move |app: &mut App| {
                                 app.close_overlay();
-                                app.select_thread(&thread);
+                                app.select_thread(&open);
+                            }),
+                            action(
+                                &format!("settings/archived/{id}/unarchive"),
+                                "Unarchive",
+                                ButtonLook::Outline,
+                                palette,
+                            )
+                            .on_press(move |app: &mut App| {
+                                app.send(UiCommand::ArchiveThread {
+                                    thread_id: unarchive.clone(),
+                                    archived: false,
+                                });
                             }),
                         ],
                         palette,
@@ -687,7 +687,7 @@ pub fn archive(app: &App, palette: &Palette) -> El {
     };
     page(vec![section(
         &format!("Archived threads · {count}"),
-        Some(show),
+        None,
         body,
         palette,
     )])
@@ -734,13 +734,13 @@ pub fn keybindings(app: &App, palette: &Palette) -> El {
                                 .min_w(0.0)
                                 .child(
                                     text(binding.title.clone())
-                                        .font(type_::BODY)
+                                        .font(palette.ui(type_::BODY))
                                         .color(palette.foreground)
                                         .truncate(),
                                 )
                                 .child(
                                     text(binding.command.clone())
-                                        .font(type_::SMALL)
+                                        .font(palette.ui(type_::SMALL))
                                         .color(palette.muted)
                                         .truncate(),
                                 ),
@@ -765,7 +765,7 @@ pub fn scheduled_tasks(app: &App, palette: &Palette) -> El {
         .child(glyph(&icons::CALENDAR_CLOCK, 20.0, palette.icon_muted))
         .child(
             text("No scheduled tasks")
-                .font(type_::BODY_MEDIUM)
+                .font(palette.ui(type_::BODY_MEDIUM))
                 .color(palette.foreground),
         )
         .child(
@@ -774,7 +774,7 @@ pub fn scheduled_tasks(app: &App, palette: &Palette) -> El {
                  prompt, and it runs here on time.",
                 app.vm.environment_label
             ))
-            .font(super::controls::DESCRIPTION)
+            .font(palette.ui(super::controls::DESCRIPTION))
             .color(palette.muted)
             .align(rune::Align::Center)
             .max_w(420.0)

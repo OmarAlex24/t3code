@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use t3_contracts::base::WireString as _;
+pub use t3_contracts::environment::EnvironmentMachineKind;
 use t3_contracts::orchestration_v2::{
     OrchestrationV2ShellThreadStatus, OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell,
 };
@@ -24,6 +25,7 @@ mod sidebar;
 
 use diff::{DiffModel, parse_unified_diff, replacement_diff};
 use requests::{ApprovalCard, UserInputCard};
+pub use sidebar::{SnoozePreset, snooze_presets};
 
 /// The composer's placeholder, the web client's `DEFAULT_COMPOSER_PLACEHOLDER`.
 pub const COMPOSER_PLACEHOLDER: &str = "Ask anything. @ files, $ skills, / commands";
@@ -55,10 +57,12 @@ pub struct UiState {
     pub settled_open: bool,
     /// Whether the sidebar's Working section is expanded.
     pub working_open: bool,
+    /// Whether the sidebar's Snoozed section is expanded.
+    pub snoozed_open: bool,
     /// Whether this device turned the Working section off (`sidebarWorkingShelfEnabled`), so
     /// working threads stay in the inbox.
     pub working_shelf_off: bool,
-    /// Whether the sidebar's Archived section is expanded.
+    /// Whether the archived threads were asked for (Settings → Archive); a reconnect asks again.
     pub archived_open: bool,
     /// Whether the thread details panel is open.
     pub inspector_open: bool,
@@ -268,22 +272,30 @@ pub enum RowStatus {
     Idle,
 }
 
-/// One sidebar thread row.
+/// One sidebar thread row, in the web client's default card layout (`DEFAULT_STORED_LAYOUT`):
+/// the project and the time, the title, then the environment and the provider.
+// reason: each flag is an independent fact about the row the view reads on its own.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidebarRow {
     /// The thread id.
     pub thread_id: String,
-    /// The project's title.
-    pub project_title: String,
+    /// The project as the list names it: its repository (`owner/name`) unless the user renamed
+    /// it, else its title, else "No project".
+    pub repo_slug: String,
     /// The project's badge.
     pub badge: ProjectBadge,
+    /// The project's workspace root, which keys its favicon; `None` when the project is gone.
+    pub workspace_root: Option<String>,
     /// The thread title.
     pub title: String,
-    /// The branch, when the thread has one.
-    pub branch: Option<String>,
+    /// The server the thread runs on, by its label ("Omar's MacBook Pro").
+    pub environment_label: String,
+    /// The kind of machine that server says it is; `None` reads as a server.
+    pub environment_machine: Option<EnvironmentMachineKind>,
     /// The status slot.
     pub status: RowStatus,
-    /// The status text, or the age when idle ("7m", "2h").
+    /// The status text, or the age when idle ("7m", "2h"); on the Snoozed shelf, when it wakes.
     pub meta: String,
     /// Whether this is the open thread.
     pub selected: bool,
@@ -292,35 +304,67 @@ pub struct SidebarRow {
     /// Whether the agent waits on the user: an approval or a question (its own or a subagent's),
     /// or a failure. Such a thread stays in the inbox rather than folding into Working.
     pub needs_attention: bool,
+    /// Whether the thread can be snoozed now (`canSnooze`): nobody waits on an answer and no run
+    /// is about to start.
+    pub can_snooze: bool,
     /// The driver of the provider running the thread (`codex`, `claudeAgent`, ...), when the
     /// server lists that provider.
     pub provider_kind: Option<String>,
+    /// That provider's instance, for its mark.
+    pub provider_instance: Option<String>,
+    /// The thread's pull request, when it has one.
+    pub pull_request: Option<RowPullRequest>,
 }
 
-/// The sidebar, in the web client's sections (`partitionThreadList`): Pinned, the inbox,
-/// Working, Settled. Snoozing is not modelled yet.
+/// A row's pull request badge: its number, and its state once the server synced it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowPullRequest {
+    /// The number.
+    pub number: u64,
+    /// `None` until a snapshot says.
+    pub state: Option<PullRequestState>,
+}
+
+/// A pull request's state, as its snapshot reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullRequestState {
+    /// Open and ready.
+    Open,
+    /// Open as a draft.
+    Draft,
+    /// Merged.
+    Merged,
+    /// Closed without merging.
+    Closed,
+}
+
+/// The sidebar, in the web client's sections (`partitionThreadList`): Pinned, the inbox, then the
+/// Working, Snoozed and Settled shelves. Archived threads live in Settings → Archive.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SidebarModel {
-    /// Every unsettled root thread in list order: pinned, the inbox, then all of Working.
+    /// Every unsettled, awake root thread in list order: pinned, the inbox, then all of Working.
     pub rows: Vec<SidebarRow>,
     /// Pinned threads, in the user's order.
     pub pinned: Vec<SidebarRow>,
-    /// Threads neither pinned, settled nor working, the most recently returned first.
+    /// Threads neither pinned, snoozed, settled nor working, the most recently returned first.
     pub inbox: Vec<SidebarRow>,
     /// Threads an agent is working on without waiting on the user.
     pub working_count: usize,
     /// The working rows while the section is expanded; folded, only the open thread.
     pub working: Vec<SidebarRow>,
+    /// Threads snoozed until later (`effectiveSnoozed`).
+    pub snoozed_count: usize,
+    /// The snoozed rows, soonest to wake first, while the section is expanded; folded, only the
+    /// open thread.
+    pub snoozed: Vec<SidebarRow>,
+    /// The soonest snooze to end (`nextSnoozeWakeAt`), in epoch ms: the list re-sorts then.
+    pub next_snooze_wake: Option<i64>,
     /// Settled threads.
     pub settled_count: usize,
     /// The settled rows while the section is expanded; folded, only the open thread.
     pub settled: Vec<SidebarRow>,
-    /// Archived threads.
+    /// Archived threads, for Settings → Archive.
     pub archived_count: usize,
-    /// The archived rows, while the section is expanded and the archive arrived.
-    pub archived: Vec<SidebarRow>,
-    /// Whether the Archived section is expanded but its threads are still loading.
-    pub archived_loading: bool,
     /// Whether the server has any project, for the empty state.
     pub has_projects: bool,
 }

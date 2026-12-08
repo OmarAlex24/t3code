@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use rune::tok::TextStyle;
 use rune::{
-    Color, Cursor, Curve, Easing, Edge, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row,
-    text,
+    Align, Color, Cursor, Curve, Easing, Edge, El, ScrollSpec, TextEdit, Transition, Tx, col, el,
+    row, text,
 };
 use rune_kit::{CodeFrame, Kit, Markdown, MarkdownStyle, TextInput};
 use t3_client_runtime::commands::ApprovalDecision;
@@ -19,7 +19,7 @@ use t3_client_runtime::view_model::{
     TimelineEntry, Tone, ToolCard, ToolKind, ToolState, card_diff,
 };
 
-use crate::app::App;
+use crate::app::{App, UiCommand};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::diff::diff_block;
@@ -60,6 +60,17 @@ pub struct TimelineUiState {
     scrolled_up: bool,
     /// Whether "Scroll to end" shows: `scrolled_up` as of the last poll.
     scroll_pill: bool,
+    /// The row that holds its place while "Load earlier turns" lands older turns above it.
+    history_anchor: Option<HistoryAnchor>,
+}
+
+/// The row "Load earlier turns" was pressed above, and what the thread's projection was then.
+#[derive(Debug, Clone, PartialEq)]
+struct HistoryAnchor {
+    thread_id: String,
+    key: String,
+    revision: u64,
+    began: bool,
 }
 
 impl TimelineUiState {
@@ -102,6 +113,10 @@ impl TimelineUiState {
     pub fn set_scrolled_up(&mut self, up: bool) -> bool {
         let changed = self.scrolled_up != up;
         self.scrolled_up = up;
+        if !up {
+            // Back at the end, the timeline follows new turns again.
+            self.history_anchor = None;
+        }
         changed
     }
 
@@ -476,7 +491,7 @@ fn user_turn(app: &App, id: &str, body: &str, kit: &Kit, palette: &Palette) -> E
     col().key(format!("turn/{id}")).w_full().items_end().child(
         col()
             .key(format!("turn/{id}/bubble"))
-            .max_w(metrics::CHAT_MAX_WIDTH * 0.8)
+            .max_w(palette.tuning.chat_max_width_pt * 0.8)
             .min_w(0.0)
             .padding(12.0)
             .radius(16.0)
@@ -1266,8 +1281,117 @@ pub fn turn_folds(entries: &[TimelineEntry]) -> Vec<Option<usize>> {
     folded
 }
 
-/// The timeline's rows: every entry, less the work folded under a closed "Worked for …" row.
-/// An open fold's work comes in one group per unbroken run, so it opens and shuts as one.
+/// `AppSpec::poll`'s part while "Load earlier turns" runs: each commit that brings the open
+/// thread's older turns keeps the row the press was above where it shows, so they land above
+/// it instead of pushing it down. It lets go once the load settled or failed.
+pub fn hold_history_anchor(app: &mut App, tx: &mut Tx) {
+    let Some(anchor) = &mut app.timeline_ui.history_anchor else {
+        return;
+    };
+    let (revision, paging) = app.store.read(|state| {
+        (
+            state.projection_revision(&anchor.thread_id),
+            state.thread_history(&anchor.thread_id).cloned(),
+        )
+    });
+    if revision != anchor.revision {
+        tx.keep_on_screen(anchor.key.clone());
+        anchor.revision = revision;
+    }
+    let loading = paging.as_ref().is_some_and(|paging| paging.loading);
+    anchor.began |= loading;
+    let open = app
+        .vm
+        .conversation
+        .as_ref()
+        .is_some_and(|conversation| conversation.thread_id == anchor.thread_id);
+    let failed = paging.is_none_or(|paging| paging.error.is_some());
+    if !open || failed || (anchor.began && !loading) {
+        app.timeline_ui.history_anchor = None;
+    }
+}
+
+/// `TimelineHistoryControl`: above the oldest turn of a thread whose timeline is a window of a
+/// longer history, the muted "Load earlier turns" divider (`TimelineHistoryDivider`), its text
+/// brightening on hover, idle while a page loads; why the last page failed, under it.
+fn history_control(app: &App, anchor: Option<&str>, palette: &Palette) -> Option<El> {
+    let thread_id = app.vm.conversation.as_ref()?.thread_id.clone();
+    let paging = app
+        .store
+        .read(|state| state.thread_history(&thread_id).cloned())?;
+    if !paging.shows_control() {
+        return None;
+    }
+    let mut lane = col().key("timeline/history").w_full().gap(6.0).pb(8.0);
+    if paging.has_more {
+        let label = if paging.loading {
+            "Loading earlier turns…"
+        } else {
+            "Load earlier turns"
+        };
+        let rule = |side: &str| {
+            el().key(format!("timeline/history/rule/{side}"))
+                .h(1.0)
+                .grow(1.0)
+                .fill(palette.hairline(0.7))
+        };
+        let mut divider = row()
+            .key("timeline/history/load")
+            .role("button")
+            .label("Load earlier turns")
+            .w_full()
+            .py(6.0)
+            .gap(12.0)
+            .center_y()
+            .child(rule("start"))
+            .child(
+                text(label)
+                    .font(type_::SMALL)
+                    .color(palette.muted)
+                    .group_color(palette.foreground),
+            )
+            .child(rule("end"));
+        if paging.loading {
+            divider = divider.disabled(true).busy(true);
+        } else {
+            let anchor = anchor.map(str::to_owned);
+            divider = pointer(divider.hover_group().on_press(move |app: &mut App| {
+                load_earlier(app, &thread_id, anchor.clone());
+            }));
+        }
+        lane = lane.child(divider);
+    }
+    if let Some(error) = paging.error {
+        lane = lane.child(
+            text(error)
+                .key("timeline/history/error")
+                .role("status")
+                .font(type_::SMALL)
+                .color(palette.muted)
+                .align(Align::Center)
+                .wrap_anywhere()
+                .w_full(),
+        );
+    }
+    Some(lane)
+}
+
+/// The press: remembers the row under the control to hold, then asks for the older turns.
+fn load_earlier(app: &mut App, thread_id: &str, anchor: Option<String>) {
+    app.timeline_ui.history_anchor = anchor.map(|key| HistoryAnchor {
+        thread_id: thread_id.to_owned(),
+        key,
+        revision: app.store.read(|state| state.projection_revision(thread_id)),
+        began: false,
+    });
+    app.send(UiCommand::LoadEarlierHistory {
+        thread_id: thread_id.to_owned(),
+    });
+}
+
+/// The timeline's rows: "Load earlier turns" while older turns exist, then every entry, less
+/// the work folded under a closed "Worked for …" row. An open fold's work comes in one group per
+/// unbroken run, so it opens and shuts as one.
 pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) -> Vec<El> {
     let folded = turn_folds(entries);
     let entry_id = |index: usize| match &entries[index] {
@@ -1312,6 +1436,10 @@ pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) 
         }
     }
     close(&mut rows, &mut run);
+    let anchor = rows.first().and_then(El::key_ref);
+    if let Some(control) = history_control(app, anchor, palette) {
+        rows.insert(0, control);
+    }
     rows
 }
 
@@ -1773,5 +1901,229 @@ mod tests {
         assert!(ui.tick(0.0, &mut Tx::default()), "the poll redraws");
         assert!(ui.shows_scroll_to_end());
         assert!(!ui.tick(0.0, &mut Tx::default()), "once");
+    }
+
+    mod history {
+        use rune::{Cursor, Env, Runtime};
+        use serde_json::{Value, json};
+        use t3_client_runtime::StoreHandle;
+        use t3_client_runtime::wire::{ShellStreamItem, ThreadHistoryPage};
+        use tokio::sync::mpsc;
+
+        use crate::app::{App, Link, UiCommand};
+
+        fn sample(schema: &str, name: &str) -> Value {
+            let golden = t3_parity_harness::load_golden_json("contracts/orchestration_v2.json");
+            golden["schemas"][schema]["samples"]
+                .as_array()
+                .and_then(|samples| samples.iter().find(|sample| sample["name"] == name))
+                .map(|sample| sample["output"].clone())
+                .expect("a golden sample")
+        }
+
+        fn rows(ids: &[String]) -> Vec<Value> {
+            ids.iter()
+                .enumerate()
+                .map(|(position, id)| {
+                    json!({
+                        "position": position,
+                        "visibility": "local",
+                        "sourceThreadId": "t1",
+                        "sourceItemId": id,
+                        "item": {
+                            "id": id, "threadId": "t1", "runId": null, "nodeId": null,
+                            "providerThreadId": null, "providerTurnId": null,
+                            "nativeItemRef": { "driver": "codex", "nativeId": null, "strength": "none" },
+                            "parentItemId": null,
+                            "ordinal": id.trim_start_matches('i').parse::<u64>().unwrap_or(0),
+                            "status": "completed", "title": null, "startedAt": null,
+                            "completedAt": null, "updatedAt": "2026-12-07T10:00:00.000Z",
+                            "createdBy": "user", "creationSource": "web", "type": "user_message",
+                            "messageId": format!("message-{id}"), "inputIntent": "turn_start",
+                            "text": format!("Prompt {id}"), "attachments": [],
+                        },
+                    })
+                })
+                .collect()
+        }
+
+        fn ids(range: std::ops::RangeInclusive<u32>) -> Vec<String> {
+            range.map(|ordinal| format!("i{ordinal}")).collect()
+        }
+
+        /// A live shell holding thread `t1`, whose bounded window is prompts 20 to 31 with
+        /// earlier turns before `cur-1`.
+        fn store() -> StoreHandle {
+            let mut thread = sample("OrchestrationV2ThreadShell", "composedA");
+            for (key, value) in [
+                ("id", json!("t1")),
+                ("projectId", json!("p1")),
+                ("title", json!("Long thread")),
+                ("status", json!("idle")),
+                (
+                    "lineage",
+                    json!({ "parentThreadId": null, "rootThreadId": "t1" }),
+                ),
+                ("worktreePath", Value::Null),
+                ("settledOverride", Value::Null),
+                ("settledAt", Value::Null),
+                ("archivedAt", Value::Null),
+                ("deletedAt", Value::Null),
+            ] {
+                thread[key] = value;
+            }
+            let mut project = sample("OrchestrationProjectShell", "sample0");
+            project["id"] = json!("p1");
+            project["workspaceRoot"] = json!("/w/long");
+            let shell = ShellStreamItem::decode(&json!({
+                "kind": "snapshot",
+                "snapshot": {
+                    "schemaVersion": 1, "snapshotSequence": 3, "threads": [thread],
+                    "archivedThreads": [], "projects": [project],
+                }
+            }))
+            .expect("a shell snapshot");
+            let mut projection = sample("OrchestrationV2ThreadProjection", "withTurnItems");
+            projection["thread"]["id"] = json!("t1");
+            let window = rows(&ids(20..=31));
+            projection["turnItems"] = window.iter().map(|row| row["item"].clone()).collect();
+            projection["visibleTurnItems"] = json!(window);
+            projection["runs"] = json!([]);
+            projection["runtimeRequests"] = json!([]);
+            let snapshot = serde_json::from_value(json!({
+                "snapshotSequence": 3, "projection": projection,
+                "historyCursor": "cur-1", "hasMoreHistory": true,
+            }))
+            .expect("a bounded snapshot");
+            let store = StoreHandle::new();
+            store.update(|state| {
+                state.apply_shell_item(shell);
+                state.set_connection(t3_client_runtime::store::ConnectionStatus::Live);
+                state.set_thread_snapshot(snapshot);
+            });
+            store
+        }
+
+        fn page(range: std::ops::RangeInclusive<u32>, next: Option<&str>) -> ThreadHistoryPage {
+            serde_json::from_value(json!({
+                "snapshotSequence": 3, "items": rows(&ids(range)),
+                "nextCursor": next, "hasMoreHistory": next.is_some(),
+            }))
+            .expect("a history page")
+        }
+
+        fn settle(runtime: &mut Runtime<App>) {
+            for _ in 0..60 {
+                runtime.frame(1.0 / 60.0);
+            }
+        }
+
+        fn top(runtime: &Runtime<App>, key: &str) -> f32 {
+            runtime
+                .presented(key)
+                .unwrap_or_else(|| panic!("{key} is on screen"))
+                .0[1]
+        }
+
+        /// Points at `key` where it shows and presses it (`Runtime::click` aims at its unscrolled
+        /// layout box).
+        fn press(runtime: &mut Runtime<App>, key: &str) {
+            let [x, y, w, h] = runtime
+                .presented(key)
+                .unwrap_or_else(|| panic!("{key} is on screen"))
+                .0;
+            let (x, y) = (x + w / 2.0, y + h / 2.0);
+            runtime.pointer_move(x, y);
+            runtime.frame(1.0 / 60.0);
+            runtime.pointer_down(x, y);
+            runtime.frame(1.0 / 60.0);
+            runtime.pointer_up(x, y);
+            runtime.frame(1.0 / 60.0);
+        }
+
+        fn shows(runtime: &Runtime<App>, wanted: &str) -> bool {
+            runtime
+                .elements()
+                .into_iter()
+                .any(|element| element.opacity > 0.01 && element.text.as_deref() == Some(wanted))
+        }
+
+        #[test]
+        fn load_earlier_turns_sits_atop_the_timeline_and_prepends_older_turns_in_place() {
+            let store = store();
+            let (commands, mut sent) = mpsc::unbounded_channel();
+            let link = Link {
+                commands,
+                waker: std::sync::Arc::default(),
+                favicons: None,
+            };
+            let app_store = store.clone();
+            let mut runtime = crate::app()
+                .init(move || App::new(app_store, Some(link), 1_796_649_600_000))
+                .headless_runtime((1200.0, 700.0), Env::new(true, 1.0));
+            runtime.frame(0.0);
+            runtime.click("thread/t1");
+            settle(&mut runtime);
+            while sent.try_recv().is_ok() {}
+
+            // The window opens at its end; the control waits above its oldest turn.
+            assert!(
+                top(&runtime, "timeline/history/load") < top(&runtime, "timeline"),
+                "scrolled away at first"
+            );
+            for _ in 0..40 {
+                runtime.wheel(700.0, 300.0, 600.0);
+                runtime.frame(1.0 / 60.0);
+            }
+            settle(&mut runtime);
+            assert!(shows(&runtime, "Load earlier turns"));
+            assert!(
+                top(&runtime, "timeline/history/load") < top(&runtime, "turn/i20"),
+                "above the oldest turn"
+            );
+            press(&mut runtime, "timeline/history/load");
+            assert_eq!(runtime.cursor(), Cursor::Pointer);
+            assert_eq!(
+                sent.try_recv().expect("a command"),
+                UiCommand::LoadEarlierHistory {
+                    thread_id: "t1".into()
+                }
+            );
+            // The runtime thread takes the cursor; the control waits for the page.
+            assert_eq!(
+                store
+                    .update(|state| state.begin_history_load("t1"))
+                    .as_deref(),
+                Some("cur-1")
+            );
+            settle(&mut runtime);
+            assert!(shows(&runtime, "Loading earlier turns…"));
+            press(&mut runtime, "timeline/history/load");
+            assert!(sent.try_recv().is_err(), "no second load while one runs");
+
+            let anchored = top(&runtime, "turn/i20");
+            store.update(|state| {
+                state.prepend_history_page("t1", "cur-1", page(10..=19, None), false)
+            });
+            settle(&mut runtime);
+            assert!(
+                runtime.presented("turn/i10").is_some() && runtime.presented("turn/i19").is_some(),
+                "the older turns render"
+            );
+            assert!(
+                top(&runtime, "turn/i19") < top(&runtime, "turn/i20"),
+                "above the turns that were there"
+            );
+            assert!(
+                (top(&runtime, "turn/i20") - anchored).abs() < 1.0,
+                "the turn that was first holds its place: {} vs {anchored}",
+                top(&runtime, "turn/i20")
+            );
+            assert!(
+                runtime.presented("timeline/history/load").is_none(),
+                "the whole thread is loaded"
+            );
+            assert!(!shows(&runtime, "Load earlier turns"));
+        }
     }
 }

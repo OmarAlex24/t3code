@@ -16,6 +16,7 @@ pub mod store;
 pub mod sync;
 #[cfg(test)]
 pub(crate) mod test_fixtures;
+pub mod utility_rpc;
 pub mod view_model;
 pub mod wire;
 

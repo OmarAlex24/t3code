@@ -1186,7 +1186,7 @@ fn worktrees_directory(app: &App, palette: &Palette) -> El {
             rune::text(error.message.clone())
                 .key("settings/worktrees-error")
                 .role("alert")
-                .font(super::controls::DESCRIPTION)
+                .font(palette.ui(super::controls::DESCRIPTION))
                 .color(palette.error)
                 .px(16.0)
                 .pb(12.0),

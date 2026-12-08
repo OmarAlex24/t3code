@@ -945,8 +945,8 @@ impl AppearancePrefs {
     }
 }
 
-/// What a device sets beside its theme in Settings → Appearance: the contrast slider and the
-/// interface, code and terminal type sizes, each relative to the stock look.
+/// What a device sets beside its theme in Settings → Appearance: the contrast slider, the
+/// interface, code and terminal type sizes (each relative to the stock look) and the chat width.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AppearanceTuning {
     /// `appearanceContrast` (50–200%) less 100%, as a fraction: `0.0` is the stock look, `1.0`
@@ -958,6 +958,8 @@ pub struct AppearanceTuning {
     pub code_font_scale: f32,
     /// `fontSizeTerminal` over its 12 px default.
     pub terminal_font_scale: f32,
+    /// `chatWidth`'s cap on the chat column ([`chat_max_width_pt`]).
+    pub chat_max_width_pt: f32,
 }
 
 impl Default for AppearanceTuning {
@@ -967,7 +969,30 @@ impl Default for AppearanceTuning {
             ui_font_scale: 1.0,
             code_font_scale: 1.0,
             terminal_font_scale: 1.0,
+            chat_max_width_pt: metrics::CHAT_MAX_WIDTH,
         }
+    }
+}
+
+/// The chat column's widest for a `chatWidth` setting (`index.css`'s `data-chat-width`):
+/// `comfortable` keeps `--chat-content-max-width` (46rem), `wide` is 72rem and `full` has no cap
+/// (infinite, so `available.min(cap)` is the column). Anything else reads as `comfortable`.
+#[must_use]
+pub fn chat_max_width_pt(setting: &str) -> f32 {
+    match setting {
+        "wide" => 1152.0,
+        "full" => f32::INFINITY,
+        _ => metrics::CHAT_MAX_WIDTH,
+    }
+}
+
+/// `style` at `scale` times its size and line height, as a root font size scales `rem` type.
+#[must_use]
+pub fn scaled_text_style(style: TextStyle, scale: f32) -> TextStyle {
+    TextStyle {
+        size: style.size * scale,
+        line_height: style.line_height * scale,
+        ..style
     }
 }
 
@@ -989,16 +1014,7 @@ impl AppearanceTuning {
             ui_font_scale: held(interface, (12.0, 20.0), 16.0) / 16.0,
             code_font_scale: held(code, (10.0, 18.0), 13.0) / 13.0,
             terminal_font_scale: held(terminal, (8.0, 20.0), 12.0) / 12.0,
-        }
-    }
-
-    /// `style` at `scale` times its size and line height (one of this tuning's scales).
-    #[must_use]
-    pub fn scaled(style: TextStyle, scale: f32) -> TextStyle {
-        TextStyle {
-            size: style.size * scale,
-            line_height: style.line_height * scale,
-            ..style
+            ..Self::default()
         }
     }
 }
@@ -1134,6 +1150,9 @@ pub struct Palette {
     pub scrim: Color,
     /// The 16 standard terminal colours (`ThreadTerminalDrawer.tsx`'s `TERMINAL_PALETTES`).
     pub ansi: [(u8, u8, u8); 16],
+    /// The device's type sizes and chat width; [`Palette::ui`] applies the interface size. Its
+    /// contrast is applied by [`Palette::with_contrast`], not by setting this.
+    pub tuning: AppearanceTuning,
 }
 
 /// `TERMINAL_PALETTES.light`.
@@ -1234,7 +1253,14 @@ impl Palette {
             },
             scrim: colors.canvas.alpha(if dark { 0.64 } else { 0.6 }),
             ansi: rgb_triples(if dark { ANSI_DARK } else { ANSI_LIGHT }),
+            tuning: AppearanceTuning::default(),
         }
+    }
+
+    /// Interface type (`style`) at the device's interface font size.
+    #[must_use]
+    pub fn ui(&self, style: TextStyle) -> TextStyle {
+        scaled_text_style(style, self.tuning.ui_font_scale)
     }
 
     /// This palette at a contrast `boost` ([`AppearanceTuning::contrast_boost`], held to
@@ -2023,8 +2049,26 @@ mod tests {
             AppearanceTuning::from_settings(100.0, 16.0, 13.0, 12.0),
             AppearanceTuning::default()
         );
-        let body = AppearanceTuning::scaled(super::type_::BODY, 1.25);
+        let body = super::scaled_text_style(super::type_::BODY, 1.25);
         assert_eq!((body.size, body.line_height), (17.5, 26.25));
+        let mut palette = super::Palette::light();
+        assert_eq!(palette.ui(super::type_::SMALL), super::type_::SMALL);
+        palette.tuning = AppearanceTuning::from_settings(100.0, 20.0, 13.0, 12.0);
+        assert_eq!(
+            palette.ui(super::type_::SMALL).size,
+            15.0,
+            "20 px over 16 px"
+        );
+    }
+
+    #[test]
+    fn chat_width_caps_the_column_as_the_web_does() {
+        use super::chat_max_width_pt;
+        assert_eq!(chat_max_width_pt("comfortable"), 736.0, "46rem");
+        assert_eq!(chat_max_width_pt("wide"), 1152.0, "72rem");
+        assert_eq!(1600.0_f32.min(chat_max_width_pt("full")), 1600.0, "100%");
+        assert_eq!(chat_max_width_pt("bogus"), 736.0);
+        assert_eq!(AppearanceTuning::default().chat_max_width_pt, 736.0);
     }
 
     #[test]
