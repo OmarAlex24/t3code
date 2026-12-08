@@ -98,9 +98,9 @@ impl ServerEffectExecutor {
         }
     }
 
-    /// Aborts every turn task the provider half spawned.
-    pub fn shutdown(&self) {
-        self.provider.shutdown();
+    /// Aborts every turn task the provider half spawned and waits until each has stopped.
+    pub async fn shutdown(&self) {
+        self.provider.shutdown().await;
     }
 
     /// Delays the replay driver's chunks, so an interrupt test lands mid-stream.
@@ -157,8 +157,7 @@ impl EffectExecutor for ServerEffectExecutor {
 pub fn start(ctx: &Arc<ServerContext>) -> EffectWorkers {
     let executor = ServerEffectExecutor::new(Arc::clone(ctx));
     let provider = Arc::clone(&executor.provider);
-    let shutdown: Box<dyn FnOnce() + Send> = Box::new(move || provider.shutdown());
-    EffectWorkers::spawn(ctx, &executor, EFFECT_WORKER_COUNT).with_shutdown_hook(shutdown)
+    EffectWorkers::spawn(ctx, &executor, EFFECT_WORKER_COUNT).with_provider(provider)
 }
 
 /// The provider executor whose events commit through [`ServerEventSink`].
@@ -214,7 +213,7 @@ fn configured_acp_instance(
 pub struct EffectWorkers {
     stop: watch::Sender<bool>,
     tasks: JoinSet<()>,
-    shutdown_hook: Option<Box<dyn FnOnce() + Send>>,
+    provider: Option<Arc<ProviderEffectExecutor<ServerEventSink>>>,
 }
 
 impl EffectWorkers {
@@ -242,21 +241,21 @@ impl EffectWorkers {
         Self {
             stop,
             tasks,
-            shutdown_hook: None,
+            provider: None,
         }
     }
 
-    /// Adds the hook `shutdown` runs first, so spawned turn tasks die with the server.
-    fn with_shutdown_hook(mut self, hook: Box<dyn FnOnce() + Send>) -> Self {
-        self.shutdown_hook = Some(hook);
+    /// The provider executor `shutdown` drains first, so spawned turn tasks die with the server.
+    fn with_provider(mut self, provider: Arc<ProviderEffectExecutor<ServerEventSink>>) -> Self {
+        self.provider = Some(provider);
         self
     }
 
     /// Aborts every spawned turn task, then signals every loop to stop after its current effect
     /// and waits up to `grace`, then aborts the loops.
     pub async fn shutdown(mut self, grace: Duration) {
-        if let Some(hook) = self.shutdown_hook.take() {
-            hook();
+        if let Some(provider) = self.provider.take() {
+            provider.shutdown().await;
         }
         let _ = self.stop.send(true);
         let joined = tokio::time::timeout(grace, async {

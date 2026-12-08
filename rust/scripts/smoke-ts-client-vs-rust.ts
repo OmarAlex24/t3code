@@ -3698,6 +3698,40 @@ try {
       NodeFS.readFileSync(settingsPath, "utf8") === diskBeforeInvalid,
     `providers=${JSON.stringify(badProviders?.exit).slice(0, 140)} boolean=${JSON.stringify(badBoolean?.exit).slice(0, 140)} null=${JSON.stringify(nullMutation?.exit).slice(0, 140)}`,
   );
+  // --- Review 3C P0-1: a client never reads a saved secret, and echoing the redaction keeps it.
+  const REDACTED = "\u2022".repeat(6);
+  NodeFS.writeFileSync(
+    settingsPath,
+    `${JSON.stringify({
+      ...readDisk(),
+      textGenerators: {
+        smoke: { kind: "openaiCompatible", baseUrl: "http://127.0.0.1:9/v1", apiKey: "sk-smoke-secret", enabled: true },
+      },
+      mcpServers: {
+        smoke: { transport: { type: "stdio", command: "true", env: [{ name: "TOKEN", value: "mcp-smoke-secret", sensitive: true }] } },
+      },
+    })}\n`,
+  );
+  const redactedSettings = (await settingsCall("r1", "server.getSettings", {}))?.exit?.value;
+  const redactedConfig = (await settingsCall("r2", "server.getConfig", {}))?.exit?.value?.settings;
+  const echoed = await settingsCall("r3", "server.updateSettings", {
+    patch: { textGenerators: redactedSettings?.textGenerators ?? {} },
+  });
+  const echoDisk = readDisk();
+  const leaks = JSON.stringify([redactedSettings, redactedConfig, echoed?.exit?.value]).match(/sk-smoke-secret|mcp-smoke-secret/g);
+  record(
+    "R3C P0-1 settings secrets are redacted for clients and an echoed redaction keeps them",
+    "getSettings, getConfig.settings and the updateSettings answer show the apiKey as \u2022x6 and the sensitive MCP env as {value:\"\",valueRedacted:true}; echoing the redacted textGenerators leaves the real key in settings.json",
+    leaks === null &&
+      redactedSettings?.textGenerators?.smoke?.apiKey === REDACTED &&
+      redactedConfig?.textGenerators?.smoke?.apiKey === REDACTED &&
+      redactedSettings?.mcpServers?.smoke?.transport?.env?.[0]?.valueRedacted === true &&
+      redactedSettings?.mcpServers?.smoke?.transport?.env?.[0]?.value === "" &&
+      succeeded(echoed) &&
+      echoDisk.textGenerators?.smoke?.apiKey === "sk-smoke-secret" &&
+      echoDisk.mcpServers?.smoke?.transport?.env?.[0]?.value === "mcp-smoke-secret",
+    `leaks=${JSON.stringify(leaks)} apiKey=${JSON.stringify(redactedSettings?.textGenerators?.smoke?.apiKey)} config=${JSON.stringify(redactedConfig?.textGenerators?.smoke?.apiKey)} mcp=${JSON.stringify(redactedSettings?.mcpServers?.smoke?.transport?.env)} disk=${echoDisk.textGenerators?.smoke?.apiKey === "sk-smoke-secret"}`,
+  );
   const concurrentKeys = [
     "fastWorktreeCheckout",
     "enableProviderUpdateChecks",
