@@ -82,27 +82,186 @@ impl Keybinding {
     }
 }
 
-/// Whether two `when` contexts can hold at once: everywhere overlaps everything, and two
-/// contexts overlap unless one is the other's negation.
-#[must_use]
-pub fn contexts_overlap(left: Option<&str>, right: Option<&str>) -> bool {
-    match (left, right) {
-        (Some(left), Some(right)) => {
-            let (left, right) = (left.trim(), right.trim());
-            left.strip_prefix('!').map(str::trim) != Some(right)
-                && right.strip_prefix('!').map(str::trim) != Some(left)
+/// A parsed `when` clause: context keys under `!`, `&&`, `||` and parentheses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum When {
+    Key(usize),
+    Not(Box<When>),
+    And(Box<When>, Box<When>),
+    Or(Box<When>, Box<When>),
+}
+
+impl When {
+    fn holds(&self, truth: u32) -> bool {
+        match self {
+            Self::Key(key) => truth >> key & 1 == 1,
+            Self::Not(inner) => !inner.holds(truth),
+            Self::And(left, right) => left.holds(truth) && right.holds(truth),
+            Self::Or(left, right) => left.holds(truth) || right.holds(truth),
         }
-        _ => true,
     }
 }
 
-/// Commands bound to the same chord where their contexts overlap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Token {
+    Key(String),
+    Not,
+    And,
+    Or,
+    Open,
+    Close,
+}
+
+fn tokens(source: &str) -> Option<Vec<Token>> {
+    let mut tokens = Vec::new();
+    let mut rest = source.trim_start();
+    while let Some(next) = rest.chars().next() {
+        let (token, length) = match next {
+            '!' => (Token::Not, 1),
+            '(' => (Token::Open, 1),
+            ')' => (Token::Close, 1),
+            '&' if rest.starts_with("&&") => (Token::And, 2),
+            '|' if rest.starts_with("||") => (Token::Or, 2),
+            '&' | '|' => return None,
+            _ => {
+                let length = rest
+                    .find(|c: char| c.is_whitespace() || "!&|()".contains(c))
+                    .unwrap_or(rest.len());
+                (Token::Key(rest[..length].to_owned()), length)
+            }
+        };
+        tokens.push(token);
+        rest = rest[length..].trim_start();
+    }
+    Some(tokens)
+}
+
+/// A recursive-descent parse that numbers context keys in `keys` as it meets them.
+struct Parser<'a> {
+    tokens: &'a [Token],
+    at: usize,
+    keys: &'a mut Vec<String>,
+}
+
+impl Parser<'_> {
+    fn eat(&mut self, token: &Token) -> bool {
+        let found = self.tokens.get(self.at) == Some(token);
+        self.at += usize::from(found);
+        found
+    }
+
+    fn or(&mut self) -> Option<When> {
+        let mut left = self.and()?;
+        while self.eat(&Token::Or) {
+            left = When::Or(Box::new(left), Box::new(self.and()?));
+        }
+        Some(left)
+    }
+
+    fn and(&mut self) -> Option<When> {
+        let mut left = self.not()?;
+        while self.eat(&Token::And) {
+            left = When::And(Box::new(left), Box::new(self.not()?));
+        }
+        Some(left)
+    }
+
+    fn not(&mut self) -> Option<When> {
+        if self.eat(&Token::Not) {
+            return Some(When::Not(Box::new(self.not()?)));
+        }
+        if self.eat(&Token::Open) {
+            let inner = self.or()?;
+            return self.eat(&Token::Close).then_some(inner);
+        }
+        let Some(Token::Key(key)) = self.tokens.get(self.at) else {
+            return None;
+        };
+        self.at += 1;
+        let index = self.keys.iter().position(|known| known == key);
+        Some(When::Key(index.unwrap_or_else(|| {
+            self.keys.push(key.clone());
+            self.keys.len() - 1
+        })))
+    }
+}
+
+fn parse_when(source: &str, keys: &mut Vec<String>) -> Option<When> {
+    let tokens = tokens(source)?;
+    let mut parser = Parser {
+        tokens: &tokens,
+        at: 0,
+        keys,
+    };
+    let when = parser.or()?;
+    (parser.at == tokens.len()).then_some(when)
+}
+
+/// The most context keys checked exhaustively; past it (or past a clause that does not parse)
+/// two contexts are taken to overlap, the safe answer for a conflict warning.
+const MAX_CONTEXT_KEYS: usize = 16;
+
+/// Whether two `when` contexts can hold at once: everywhere overlaps everything, and two clauses
+/// overlap when some truth of their context keys satisfies both (`a` and `b && !a` never do).
+#[must_use]
+pub fn contexts_overlap(left: Option<&str>, right: Option<&str>) -> bool {
+    let (Some(left), Some(right)) = (left, right) else {
+        return true;
+    };
+    let mut keys = Vec::new();
+    let (Some(left), Some(right)) = (parse_when(left, &mut keys), parse_when(right, &mut keys))
+    else {
+        return true;
+    };
+    if keys.len() > MAX_CONTEXT_KEYS {
+        return true;
+    }
+    (0..1_u32 << keys.len()).any(|truth| left.holds(truth) && right.holds(truth))
+}
+
+/// A chord in one spelling: modifiers in a fixed order, keys lowercased, blank keys dropped
+/// (`["K", "⌘", "⇧"]` and `["shift", "cmd", "k"]` are the same chord).
+#[must_use]
+pub fn normalize_chord(keys: &[String]) -> Vec<String> {
+    const MODIFIERS: [(&str, &[&str]); 4] = [
+        ("ctrl", &["⌃", "ctrl", "control"]),
+        ("alt", &["⌥", "alt", "option", "opt"]),
+        ("shift", &["⇧", "shift"]),
+        ("cmd", &["⌘", "cmd", "command", "meta", "super"]),
+    ];
+    let mut held = [false; MODIFIERS.len()];
+    let mut rest = Vec::new();
+    for key in keys {
+        let key = key.trim().to_lowercase();
+        if key.is_empty() {
+            continue;
+        }
+        match MODIFIERS
+            .iter()
+            .position(|(_, spellings)| spellings.contains(&key.as_str()))
+        {
+            Some(modifier) => held[modifier] = true,
+            None => rest.push(key),
+        }
+    }
+    MODIFIERS
+        .iter()
+        .zip(held)
+        .filter(|(_, held)| *held)
+        .map(|((name, _), _)| (*name).to_owned())
+        .chain(rest)
+        .collect()
+}
+
+/// Bindings on the same chord where their contexts overlap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conflict {
-    /// The shared chord.
+    /// The shared chord, as the first of them spells it.
     pub chord: String,
-    /// The commands that share it.
+    /// The commands that share it, each once.
     pub commands: Vec<String>,
+    /// The indexes of the bindings that share it, in [`KeybindingsPanel::bindings`].
+    pub bindings: Vec<usize>,
 }
 
 /// A chord being recorded for a command.
@@ -162,47 +321,61 @@ impl KeybindingsPanel {
     /// Every conflict, chords in the order they first appear.
     #[must_use]
     pub fn conflicts(&self) -> Vec<Conflict> {
-        let mut conflicts: Vec<Conflict> = Vec::new();
+        let chords: Vec<Vec<String>> = self
+            .bindings
+            .iter()
+            .map(|binding| normalize_chord(&binding.keys))
+            .collect();
+        let mut found: Vec<(&[String], Conflict)> = Vec::new();
         for (index, binding) in self.bindings.iter().enumerate() {
-            if binding.keys.is_empty() {
+            if chords[index].is_empty() {
                 continue;
             }
-            for other in &self.bindings[index + 1..] {
-                if other.keys != binding.keys
+            for (other_index, other) in self.bindings.iter().enumerate().skip(index + 1) {
+                if chords[other_index] != chords[index]
                     || !contexts_overlap(binding.when.as_deref(), other.when.as_deref())
                 {
                     continue;
                 }
-                let chord = binding.chord();
-                let at = conflicts
+                let at = found
                     .iter()
-                    .position(|found| found.chord == chord)
+                    .position(|(chord, _)| *chord == chords[index].as_slice())
                     .unwrap_or_else(|| {
-                        conflicts.push(Conflict {
-                            chord,
-                            commands: Vec::new(),
-                        });
-                        conflicts.len() - 1
+                        found.push((
+                            &chords[index],
+                            Conflict {
+                                chord: binding.chord(),
+                                commands: Vec::new(),
+                                bindings: Vec::new(),
+                            },
+                        ));
+                        found.len() - 1
                     });
-                let conflict = &mut conflicts[at];
-                for command in [&binding.command, &other.command] {
+                let conflict = &mut found[at].1;
+                for (at, command) in [(index, &binding.command), (other_index, &other.command)] {
+                    if !conflict.bindings.contains(&at) {
+                        conflict.bindings.push(at);
+                    }
                     if !conflict.commands.contains(command) {
                         conflict.commands.push(command.clone());
                     }
                 }
             }
         }
-        conflicts
+        found.into_iter().map(|(_, conflict)| conflict).collect()
     }
 
-    /// The bindings the search and category leave.
+    /// The bindings the search and category leave, with their indexes in [`Self::bindings`].
     #[must_use]
-    pub fn visible(&self) -> Vec<&Keybinding> {
+    pub fn visible(&self) -> Vec<(usize, &Keybinding)> {
         let needle = parts::query(&self.filter);
         self.bindings
             .iter()
-            .filter(|binding| self.category == Category::All || binding.category == self.category)
-            .filter(|binding| {
+            .enumerate()
+            .filter(|(_, binding)| {
+                self.category == Category::All || binding.category == self.category
+            })
+            .filter(|(_, binding)| {
                 parts::matches(
                     &needle,
                     &[&binding.title, &binding.command, &binding.chord()],
@@ -272,7 +445,14 @@ pub fn key_cap(key: &str, palette: &Palette) -> El {
 }
 
 fn chord(key: String, keys: &[String], palette: &Palette) -> El {
-    let mut caps = row().key(key).gap(3.0).center_y();
+    let mut caps = row()
+        .key(key)
+        .min_w(0.0)
+        .shrink()
+        .flex_wrap()
+        .gaps(3.0, 3.0)
+        .center_y()
+        .clip_rounded(0.0);
     if keys.is_empty() {
         return caps.child(text("Unbound").font(type_::SMALL).color(palette.secondary));
     }
@@ -393,13 +573,14 @@ fn recording_card<S: 'static>(
 }
 
 fn binding_row<S: 'static>(
+    index: usize,
     binding: &Keybinding,
     conflicted: bool,
     recording: bool,
     bind: Bind<S, KeybindingsPanel, KeybindingAction>,
     palette: &Palette,
 ) -> El {
-    let key = format!("keys/row/{}", binding.command);
+    let key = format!("keys/row/{index}/{}", binding.command);
     let modified = binding.is_modified();
     let mut state = row().w(16.0).h(16.0).center();
     if modified {
@@ -449,16 +630,18 @@ fn binding_row<S: 'static>(
                 ),
         )
         .child(
-            row().w(150.0).child(match &binding.when {
+            row().w(150.0).min_w(0.0).child(match &binding.when {
                 Some(when) => tag(when, true, palette).key(format!("{key}/when")),
                 None => text("Everywhere")
                     .font(type_::SMALL)
-                    .color(palette.secondary),
+                    .color(palette.secondary)
+                    .truncate(),
             }),
         )
         .child(
             row()
                 .w(132.0)
+                .min_w(0.0)
                 .gap(6.0)
                 .center_y()
                 .child(chord(format!("{key}/chord"), &binding.keys, palette))
@@ -535,15 +718,17 @@ fn table<S: 'static>(
                 .padding(14.0),
         );
     }
-    for binding in shown {
+    for (index, binding) in shown {
         let conflicted = conflicts
             .iter()
-            .any(|conflict| conflict.commands.contains(&binding.command));
+            .any(|conflict| conflict.bindings.contains(&index));
         let recording = model
             .recording
             .as_ref()
             .is_some_and(|recording| recording.command == binding.command);
-        table = table.child(binding_row(binding, conflicted, recording, bind, palette));
+        table = table.child(binding_row(
+            index, binding, conflicted, recording, bind, palette,
+        ));
     }
     table
 }

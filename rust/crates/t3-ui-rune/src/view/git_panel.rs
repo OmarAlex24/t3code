@@ -287,11 +287,13 @@ fn file_row<S: 'static>(
             row()
                 .grow(1.0)
                 .min_w(0.0)
+                .clip_rounded(0.0)
                 .child(
                     text(name)
                         .font(type_::SMALL_MEDIUM)
                         .color(palette.foreground)
-                        .shrink(),
+                        .truncate()
+                        .min_w(0.0),
                 )
                 .child(
                     text(folder)
@@ -335,7 +337,7 @@ fn changes<S: 'static>(
     let mut list = col().key(key.to_owned()).w_full().gap(2.0).child(
         row()
             .w_full()
-            .h(28.0)
+            .min_h(28.0)
             .gap(8.0)
             .center_y()
             .child(section(title, Some(files.len()), palette).grow(1.0))
@@ -416,7 +418,17 @@ fn pull_request<S: 'static>(
             format!("Checks {}/{}", pr.passed, pr.total),
             palette.success,
         ),
-        Checks::Failing => (format!("{} failing", pr.total - pr.passed), palette.error),
+        Checks::Failing => {
+            let failing = pr.total.saturating_sub(pr.passed);
+            (
+                if failing == 0 {
+                    "Failing".to_owned()
+                } else {
+                    format!("{failing} failing")
+                },
+                palette.error,
+            )
+        }
     };
     let (merge, merge_ink) = match pr.mergeable {
         Mergeable::Clean => ("Mergeable", palette.success),
@@ -534,7 +546,8 @@ fn branches<S: 'static>(
     }
     let mut side = col()
         .key("git/side")
-        .w(300.0)
+        .w_frac(0.4)
+        .max_w(300.0)
         .h_full()
         .px(16.0)
         .py(16.0)
@@ -564,7 +577,11 @@ fn summary(repo: &Repo, palette: &Palette) -> Vec<El> {
     let mut badges = vec![
         row()
             .key("git/branch")
+            .label(branch.clone())
             .h(24.0)
+            .max_w(220.0)
+            .min_w(0.0)
+            .shrink()
             .px(8.0)
             .gap(6.0)
             .center_y()
@@ -574,7 +591,9 @@ fn summary(repo: &Repo, palette: &Palette) -> Vec<El> {
             .child(
                 text(branch)
                     .font(type_::MONO_SMALL)
-                    .color(palette.foreground),
+                    .color(palette.foreground)
+                    .truncate()
+                    .min_w(0.0),
             ),
     ];
     if repo.upstream.is_some() {
@@ -617,6 +636,7 @@ fn summary(repo: &Repo, palette: &Palette) -> Vec<El> {
 
 fn remote_buttons<S: 'static>(
     model: &GitPanel,
+    narrow: bool,
     bind: Bind<S, GitPanel, GitAction>,
     palette: &Palette,
 ) -> Vec<El> {
@@ -628,7 +648,11 @@ fn remote_buttons<S: 'static>(
     .into_iter()
     .map(|(op, label, glyph_icon)| {
         let key = format!("git/{}", label.to_lowercase());
-        let control = glyph_button(&key, label, glyph_icon, palette);
+        let control = if narrow {
+            crate::view::icon_button(&key, label, glyph_icon, palette)
+        } else {
+            glyph_button(&key, label, glyph_icon, palette)
+        };
         match model.busy {
             Some(running) if running == op => control.busy(true).disabled(true).opacity(0.6),
             Some(_) => control.disabled(true).opacity(0.5),
@@ -638,10 +662,14 @@ fn remote_buttons<S: 'static>(
     .collect()
 }
 
-/// The panel, filling its parent.
+/// Below this width the header drops the upstream subtitle and the remote buttons' words.
+pub const NARROW: f32 = 768.0;
+
+/// The panel, filling its parent, `width` points wide.
 pub fn render<S: 'static>(
     model: &GitPanel,
     palette: &Palette,
+    width: f32,
     bind: Bind<S, GitPanel, GitAction>,
 ) -> El {
     let panel = col()
@@ -654,15 +682,17 @@ pub fn render<S: 'static>(
     let Some(repo) = &model.repo else {
         return not_a_repository(panel, model, bind, palette);
     };
+    let narrow = width < NARROW;
     let mut trailing = summary(repo, palette);
     trailing.push(row().w(8.0).h(1.0));
-    trailing.extend(remote_buttons(model, bind, palette));
+    trailing.extend(remote_buttons(model, narrow, bind, palette));
+    let upstream = repo.upstream.as_deref().unwrap_or("No upstream");
     panel
         .child(parts::header(
             "git/header",
             &icons::GIT_BRANCH,
             "Source control",
-            repo.upstream.as_deref().unwrap_or("No upstream"),
+            if narrow { "" } else { upstream },
             trailing,
             palette,
         ))
@@ -699,11 +729,10 @@ fn not_a_repository<S: 'static>(
         palette,
     ));
     if let Some(error) = &model.error {
-        panel = panel.child(col().w_full().px(20.0).pt(16.0).child(banner(
-            "git/error",
-            Tone::Error,
+        panel = panel.child(col().w_full().px(20.0).pt(16.0).child(error_banner(
             "Git could not read this folder",
             error,
+            bind,
             palette,
         )));
     }
@@ -724,6 +753,26 @@ fn not_a_repository<S: 'static>(
     ))
 }
 
+fn error_banner<S: 'static>(
+    title: &str,
+    error: &str,
+    bind: Bind<S, GitPanel, GitAction>,
+    palette: &Palette,
+) -> El {
+    row()
+        .w_full()
+        .gap(8.0)
+        .child(
+            banner("git/error", Tone::Error, title, error, palette)
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(
+            crate::view::icon_button("git/error/dismiss", "Dismiss", &icons::X, palette)
+                .on_press(bind.send(GitAction::DismissError)),
+        )
+}
+
 fn working_tree<S: 'static>(
     model: &GitPanel,
     repo: &Repo,
@@ -732,26 +781,12 @@ fn working_tree<S: 'static>(
 ) -> El {
     let mut main = col().key("git/main").w_full().px(20.0).py(16.0).gap(16.0);
     if let Some(error) = &model.error {
-        main = main.child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .child(
-                    banner(
-                        "git/error",
-                        Tone::Error,
-                        "The last git command failed",
-                        error,
-                        palette,
-                    )
-                    .grow(1.0)
-                    .min_w(0.0),
-                )
-                .child(
-                    crate::view::icon_button("git/error/dismiss", "Dismiss", &icons::X, palette)
-                        .on_press(bind.send(GitAction::DismissError)),
-                ),
-        );
+        main = main.child(error_banner(
+            "The last git command failed",
+            error,
+            bind,
+            palette,
+        ));
     }
     main = main.child(composer(model, bind, palette));
     main = main.child(changes(

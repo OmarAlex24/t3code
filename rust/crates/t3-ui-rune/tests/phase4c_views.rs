@@ -101,9 +101,9 @@ impl Scene {
                 "keys/search",
                 "keys/categories",
                 "keys/recording",
-                "keys/row/palette.toggle/conflict",
-                "keys/row/terminal.toggle/modified",
-                "keys/row/terminal.clear/when",
+                "keys/row/0/palette.toggle/conflict",
+                "keys/row/6/terminal.toggle/modified",
+                "keys/row/7/terminal.clear/when",
             ],
             Self::Environments => &[
                 "env/mac",
@@ -177,6 +177,7 @@ fn view(host: &Host, cx: &mut Cx<Host>) -> El {
         Scene::Git | Scene::GitEmpty => git::render(
             &host.git,
             &palette,
+            cx.window_size().0,
             Bind {
                 model: git_model,
                 dispatch: git_dispatch,
@@ -343,6 +344,7 @@ fn mcp_fixture() -> McpPanel {
             },
         ],
         expanded: ["github".to_owned()].into(),
+        collapsed: std::collections::BTreeSet::new(),
         filter: TextEdit::default(),
     }
 }
@@ -846,6 +848,7 @@ fn keybinding_conflicts_share_a_chord_in_an_overlapping_context() {
         [keys::Conflict {
             chord: "⌘ K".to_owned(),
             commands: vec!["palette.toggle".to_owned(), "terminal.clear".to_owned()],
+            bindings: vec![0, 7],
         }]
     );
     model.bindings[7].when = None;
@@ -892,7 +895,7 @@ fn keybindings_filter_by_category_query_and_chord() {
         model
             .visible()
             .iter()
-            .map(|binding| binding.command.clone())
+            .map(|(_, binding)| binding.command.clone())
             .collect::<Vec<_>>()
     };
     assert_eq!(commands(&model), ["terminal.toggle", "terminal.clear"]);
@@ -920,13 +923,13 @@ fn keybinding_rows_record_save_and_reset() {
     let mut runtime = runtime(Scene::Keys, true);
     click(&mut runtime, "keys/category/Terminal");
     assert_eq!(runtime.state.keys.category, Category::Terminal);
-    assert!(runtime.presented("keys/row/palette.toggle").is_none());
+    assert!(runtime.presented("keys/row/0/palette.toggle").is_none());
 
     click(&mut runtime, "keys/recording/cancel");
     assert!(runtime.state.keys.recording.is_none());
     assert!(runtime.presented("keys/recording").is_none());
 
-    click(&mut runtime, "keys/row/terminal.clear/edit");
+    click(&mut runtime, "keys/row/7/terminal.clear/edit");
     assert_eq!(
         runtime.state.keys.recording,
         Some(Recording {
@@ -944,8 +947,8 @@ fn keybinding_rows_record_save_and_reset() {
     click(&mut runtime, "keys/recording/save");
     assert!(runtime.state.keys.recording.is_none());
 
-    click(&mut runtime, "keys/row/terminal.clear/reset");
-    click(&mut runtime, "keys/row/terminal.toggle/reset");
+    click(&mut runtime, "keys/row/7/terminal.clear/reset");
+    click(&mut runtime, "keys/row/6/terminal.toggle/reset");
     click(&mut runtime, "keys/open-config");
     assert_eq!(
         sent(&mut runtime),
@@ -965,10 +968,10 @@ fn keybinding_rows_record_save_and_reset() {
 fn a_broken_keybindings_file_keeps_the_defaults_listed() {
     let runtime = runtime(Scene::Keys, false);
     assert!(runtime.presented("keys/config-error").is_some());
-    for binding in &keys_fixture().bindings[..4] {
+    for (index, binding) in keys_fixture().bindings[..4].iter().enumerate() {
         assert!(
             runtime
-                .presented(&format!("keys/row/{}", binding.command))
+                .presented(&format!("keys/row/{index}/{}", binding.command))
                 .is_some(),
             "{} still listed",
             binding.command
@@ -1113,9 +1116,9 @@ fn first_run_welcomes_and_blocks_connect_until_the_form_is_valid() {
 // ---------------------------------------------------------------------------------------------
 // Layout audit and renders
 
-/// Problems with a laid-out scene: overlapping siblings, collapsed boxes, boxes off the window.
-fn audit<S>(runtime: &Runtime<S>) -> (usize, Vec<String>) {
-    let (width, height) = SIZE;
+/// Problems with a laid-out scene: overlapping siblings, collapsed boxes, boxes off the window,
+/// boxes spilling out of their parent, and keys used twice.
+fn audit<S>(runtime: &Runtime<S>, (width, height): (f32, f32)) -> (usize, Vec<String>) {
     let elements = runtime.elements();
     let area = |rect: [f32; 4]| rect[2] > 0.01 && rect[3] > 0.01;
     let name = |index: usize| {
@@ -1155,7 +1158,35 @@ fn audit<S>(runtime: &Runtime<S>) -> (usize, Vec<String>) {
         {
             problems.push(format!("{} leaves the window: {visible:?}", name(index)));
         }
+        if let Some(parent) = element.parent
+            && area(parent_visible)
+            && (visible[0] < parent_visible[0] - 0.5
+                || visible[1] < parent_visible[1] - 0.5
+                || visible[0] + visible[2] > parent_visible[0] + parent_visible[2] + 0.5
+                || visible[1] + visible[3] > parent_visible[1] + parent_visible[3] + 0.5)
+        {
+            problems.push(format!(
+                "{} spills out of {}: {visible:?} in {parent_visible:?}",
+                name(index),
+                name(parent)
+            ));
+        }
         siblings.entry(element.parent).or_default().push(index);
+    }
+    // Only the panels' own keys: kit controls key their parts (`input`, `value`) per control.
+    let owned = ["root", "broken", "git", "mcp", "keys", "env", "pair"];
+    let mut keys: BTreeMap<&str, usize> = BTreeMap::new();
+    for element in &elements {
+        if let Some(key) = &element.key
+            && owned.contains(&key.split('/').next().unwrap_or_default())
+        {
+            *keys.entry(key.as_str()).or_default() += 1;
+        }
+    }
+    for (key, count) in keys {
+        if count > 1 {
+            problems.push(format!("{key} is keyed {count} times"));
+        }
     }
     for group in siblings.values() {
         for (at, &left) in group.iter().enumerate() {
@@ -1193,6 +1224,22 @@ fn broken_view(_: &(), _: &mut Cx<()>) -> El {
                 .absolute(1200.0, 10.0)
                 .size(200.0, 40.0),
         )
+        .child(
+            el().key("broken/box")
+                .absolute(500.0, 500.0)
+                .size(40.0, 40.0)
+                .child(el().key("broken/spill").w(120.0).h(10.0)),
+        )
+        .child(
+            el().absolute(700.0, 500.0)
+                .size(10.0, 10.0)
+                .child(el().key("broken/twice").size(10.0, 10.0)),
+        )
+        .child(
+            el().absolute(720.0, 500.0)
+                .size(10.0, 10.0)
+                .child(el().key("broken/twice").size(10.0, 10.0)),
+        )
 }
 
 #[test]
@@ -1200,11 +1247,16 @@ fn the_audit_flags_overlap_collapse_and_overflow() {
     let mut runtime = rune::App::new(AppSpec::new("broken", SIZE, || (), broken_view))
         .headless_runtime(SIZE, Env::new(true, 2.0));
     settle_any(&mut runtime);
-    let (_, problems) = audit(&runtime);
+    let (_, problems) = audit(&runtime, SIZE);
     let found = |needle: &str| problems.iter().any(|problem| problem.contains(needle));
     assert!(found("broken/a overlaps broken/b"), "{problems:?}");
     assert!(found("broken/flat has no size"), "{problems:?}");
     assert!(found("broken/off leaves the window"), "{problems:?}");
+    assert!(
+        found("broken/spill spills out of broken/box"),
+        "{problems:?}"
+    );
+    assert!(found("broken/twice is keyed 2 times"), "{problems:?}");
 }
 
 fn settle_any<S>(runtime: &mut Runtime<S>) {
@@ -1521,7 +1573,7 @@ fn every_scene_lays_out_cleanly_and_renders_in_both_appearances() {
         for dark in [true, false] {
             let appearance = if dark { "dark" } else { "light" };
             let runtime = runtime(scene, dark);
-            let (elements, problems) = audit(&runtime);
+            let (elements, problems) = audit(&runtime, SIZE);
             writeln!(
                 report,
                 "{}-{appearance}: {elements} elements, {} problems",
@@ -1597,5 +1649,647 @@ fn every_scene_lays_out_cleanly_and_renders_in_both_appearances() {
     assert!(
         failures.is_empty(),
         "layout problems in {failures:?}:\n{report}"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Review hardening: panics, secrets, contexts, and layout at the smallest window
+
+/// `AppSpec::min_size` for the desktop shell.
+const MIN_SIZE: (f32, f32) = (640.0, 480.0);
+
+/// The fixtures with every string as long as a real one gets: branch and file names, titles,
+/// endpoints, compound `when` clauses, five-key chords and long hosts.
+fn extreme(host: &mut Host) {
+    let long = "a-very-long-name-that-keeps-going-well-past-any-sensible-width-for-this-column";
+    if let Some(repo) = host.git.repo.as_mut() {
+        repo.branch = Some(format!("feature/{long}/{long}"));
+        repo.upstream = Some(format!("origin/feature/{long}"));
+        repo.branches
+            .push(branch(&format!("feature/{long}/{long}")));
+        repo.staged.push(file(
+            &format!("src/{long}/{long}/{long}.generated.ts"),
+            FileStatus::Added,
+            123_456,
+            0,
+        ));
+        repo.unstaged.push(file(
+            &format!("{long}{long}.md"),
+            FileStatus::Modified,
+            1,
+            98_765,
+        ));
+        if let Some(pr) = repo.pull_request.as_mut() {
+            pr.title = format!("{long} {long} {long}");
+        }
+    }
+    host.git.error = Some(format!("git push: {long} {long} {long} {long}"));
+    for server in &mut host.mcp.servers {
+        server.name = format!("{} {long}", server.name);
+        server.endpoint = format!("{} --flag={long}{long}", server.endpoint);
+        for tool in &mut server.tools {
+            tool.name = format!("{}_{long}", tool.name);
+            tool.description = format!("{} {long} {long}", tool.description);
+        }
+    }
+    for binding in &mut host.keys.bindings {
+        binding.title = format!("{} {long}", binding.title);
+    }
+    host.keys.bindings[7].when =
+        Some("terminalFocus && !composerFocus && (sidebarOpen || inspectorOpen)".to_owned());
+    host.keys.bindings[9].keys = ["⌃", "⌥", "⇧", "⌘", "PageDown"].map(str::to_owned).to_vec();
+    for environment in &mut host.env.environments {
+        environment.name = format!("{} {long}", environment.name);
+        environment.host = format!("{long}.{long}.ts.net:3773");
+        environment.projects = 1_234;
+        environment.active_threads = 567;
+        environment.latency_ms = environment.latency_ms.map(|_| 12_345);
+    }
+}
+
+fn runtime_at(scene: Scene, dark: bool, size: (f32, f32), long: bool) -> Runtime<Host> {
+    let mut runtime = rune::App::new(spec())
+        .init(move || {
+            let mut state = host(scene);
+            if long {
+                extreme(&mut state);
+            }
+            state
+        })
+        .headless_runtime(size, Env::new(dark, 2.0));
+    settle(&mut runtime);
+    runtime
+}
+
+fn presented_text(runtime: &Runtime<Host>, needle: &str) -> bool {
+    runtime
+        .elements()
+        .iter()
+        .any(|element| element.text.as_deref() == Some(needle))
+}
+
+#[test]
+fn every_scene_lays_out_cleanly_at_the_smallest_window_and_with_extreme_text() {
+    let mut report = String::new();
+    let mut failures = Vec::new();
+    let mut audits = 0;
+    for size in [SIZE, MIN_SIZE] {
+        for long in [false, true] {
+            for scene in Scene::ALL {
+                let runtime = runtime_at(scene, true, size, long);
+                let (elements, problems) = audit(&runtime, size);
+                let name = format!(
+                    "{}-{}x{}{}",
+                    scene.name(),
+                    size.0,
+                    size.1,
+                    if long { "-extreme" } else { "" }
+                );
+                writeln!(
+                    report,
+                    "{name}: {elements} elements, {} problems",
+                    problems.len()
+                )
+                .expect("a String takes writes");
+                for problem in &problems {
+                    writeln!(report, "  {problem}").expect("a String takes writes");
+                }
+                if !problems.is_empty() {
+                    failures.push(name);
+                }
+                audits += 1;
+            }
+        }
+    }
+    println!("{report}");
+    assert_eq!(audits, Scene::ALL.len() * 4);
+    assert!(
+        failures.is_empty(),
+        "layout problems in {failures:?}:\n{report}"
+    );
+}
+
+#[test]
+fn controls_stay_on_screen_and_reachable_at_the_smallest_window() {
+    let inside = |runtime: &Runtime<Host>, key: &str| {
+        let elements = runtime.elements();
+        let element = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("{key} is laid out"));
+        let [x, y, w, h] = element.visible;
+        assert!(
+            w > 1.0
+                && h > 1.0
+                && x >= 0.0
+                && x + w <= MIN_SIZE.0 + 0.5
+                && y + h <= MIN_SIZE.1 + 0.5,
+            "{key} is fully visible at 640x480: {:?}",
+            element.visible
+        );
+    };
+    let mut git = runtime_at(Scene::Git, true, MIN_SIZE, true);
+    for key in [
+        "git/branch",
+        "git/fetch",
+        "git/pull",
+        "git/push",
+        "git/error/dismiss",
+    ] {
+        inside(&git, key);
+    }
+    let branch = git.presented("git/branch").expect("the branch pill").0;
+    assert!(
+        branch[2] <= 220.5,
+        "a long branch is cut, not grown: {branch:?}"
+    );
+    click(&mut git, "git/push");
+    assert_eq!(
+        sent(&mut git),
+        [Sent::Git(GitAction::Remote(RemoteOp::Push))]
+    );
+
+    let mut environments = runtime_at(Scene::Environments, true, MIN_SIZE, true);
+    let cards = environments.presented("env/list").expect("the cards").0;
+    let pairing = environments
+        .presented("env/pairing")
+        .expect("the pairing column")
+        .0;
+    assert!(
+        pairing[1] >= cards[1] + cards[3] - 0.5,
+        "pairing stacks under the cards when narrow: {cards:?} {pairing:?}"
+    );
+    assert!(
+        (pairing[2] - cards[2]).abs() < 0.5,
+        "both fill the width when stacked"
+    );
+    for key in ["env/boat/unlink", "env/boat/switch"] {
+        inside(&environments, key);
+    }
+    click(&mut environments, "env/boat/unlink");
+    click(&mut environments, "env/boat/switch");
+    assert_eq!(
+        sent(&mut environments),
+        [
+            Sent::Env(EnvironmentAction::Unlink("boat".to_owned())),
+            Sent::Env(EnvironmentAction::Switch("boat".to_owned())),
+        ]
+    );
+
+    let wide = runtime_at(Scene::Environments, true, SIZE, false);
+    let cards = wide.presented("env/list").expect("the cards").0;
+    let pairing = wide.presented("env/pairing").expect("the pairing column").0;
+    assert!(
+        (pairing[1] - cards[1]).abs() < 0.5,
+        "side by side when wide"
+    );
+    assert!(
+        (pairing[2] - 380.0).abs() < 0.5,
+        "the pairing column keeps 380: {pairing:?}"
+    );
+}
+
+#[test]
+fn a_failing_pull_request_never_underflows_its_count() {
+    for (passed, total, shown) in [(9, 8, "Failing"), (8, 8, "Failing"), (5, 8, "3 failing")] {
+        let mut runtime = runtime(Scene::Git, true);
+        runtime.update(move |host, _| {
+            let pr = host
+                .git
+                .repo
+                .as_mut()
+                .and_then(|repo| repo.pull_request.as_mut())
+                .expect("a pull request");
+            pr.checks = Checks::Failing;
+            pr.passed = passed;
+            pr.total = total;
+        });
+        settle(&mut runtime);
+        assert!(runtime.presented("git/pr/checks").is_some());
+        assert!(
+            presented_text(&runtime, shown),
+            "{passed}/{total} shows {shown:?}"
+        );
+    }
+}
+
+#[test]
+fn git_errors_outside_a_repository_dismiss_too() {
+    let mut runtime = runtime(Scene::GitEmpty, true);
+    runtime.update(|host, _| host.git.error = Some("fatal: not a git repository".to_owned()));
+    settle(&mut runtime);
+    click(&mut runtime, "git/error/dismiss");
+    assert!(runtime.state.git.error.is_none());
+    assert!(runtime.presented("git/error").is_none());
+    assert!(sent(&mut runtime).is_empty());
+}
+
+#[test]
+fn mcp_redaction_covers_every_review_vector() {
+    let cases = [
+        // A pathless URL with a query secret.
+        ("https://mcp.dev?token=abc", "https://mcp.dev?token=••••", 1),
+        // A fragment secret.
+        (
+            "https://mcp.dev/sse#token=abc&x=1",
+            "https://mcp.dev/sse#token=••••&x=1",
+            1,
+        ),
+        // `@` and `/` in the query are not credentials or a path.
+        (
+            "https://mcp.dev?next=a/b@c&api_key=k@1/2",
+            "https://mcp.dev?next=a/b@c&api_key=••••",
+            1,
+        ),
+        // Credentials and a query secret together, and a URL inside a pair.
+        (
+            "DATABASE_URL=postgres://u:p@db/app?password=x",
+            "DATABASE_URL=postgres://••••@db/app?password=••••",
+            2,
+        ),
+        // Authorization headers, quoted or bare, any case.
+        (
+            r#"curl -H "Authorization: Bearer sk-1""#,
+            r#"curl -H "Authorization: Bearer ••••""#,
+            1,
+        ),
+        (
+            "mcp-remote --header AUTHORIZATION: bearer sk-1 --debug",
+            "mcp-remote --header AUTHORIZATION: bearer •••• --debug",
+            1,
+        ),
+        (
+            r#"--header "X-Api-Key: k1""#,
+            r#"--header "X-Api-Key: ••••""#,
+            1,
+        ),
+        // Single-dash flags.
+        (
+            "server -token abc -api-key def -v",
+            "server -token •••• -api-key •••• -v",
+            2,
+        ),
+        // Quoted multi-word values, after a flag and in a pair.
+        (
+            r#"run --secret "two words" API_KEY="a b c" LOG="x y""#,
+            r#"run --secret •••• API_KEY=•••• LOG="x y""#,
+            2,
+        ),
+        // A dash-led secret value.
+        (
+            "server --token -abc123 --headless",
+            "server --token •••• --headless",
+            1,
+        ),
+        // `pass` and `pwd` keys.
+        (
+            "db --pass hunter2 PWD=x DB_PASSWORD=y",
+            "db --pass •••• PWD=•••• DB_PASSWORD=••••",
+            3,
+        ),
+        // Non-ASCII never splits a character.
+        (
+            "ñandú --tökén-secret=ü€ https://ü:é@hôst.dev/π?clé=✓&token=日本",
+            "ñandú --tökén-secret=•••• https://••••@hôst.dev/π?clé=✓&token=••••",
+            3,
+        ),
+        // Nothing secret stays as it was.
+        (
+            "uvx mcp-server-time --port 3000",
+            "uvx mcp-server-time --port 3000",
+            0,
+        ),
+    ];
+    for (endpoint, shown, count) in cases {
+        assert_eq!(
+            mcp::redact(endpoint),
+            (shown.to_owned(), count),
+            "{endpoint}"
+        );
+    }
+}
+
+#[test]
+fn mcp_search_shows_tool_less_servers_by_name_and_respects_a_collapse() {
+    let mut model = mcp_fixture();
+    model.servers.push(McpServer {
+        id: "empty".to_owned(),
+        name: "Sentry".to_owned(),
+        transport: Transport::Http,
+        endpoint: "https://mcp.sentry.dev".to_owned(),
+        project_override: false,
+        health: Health::Connected,
+        tools: Vec::new(),
+    });
+    model.filter = TextEdit::new("sentry");
+    let shown: Vec<&str> = model
+        .visible_servers()
+        .iter()
+        .map(|server| server.id.as_str())
+        .collect();
+    assert_eq!(shown, ["empty"], "a name match with no tools still shows");
+
+    model.filter = TextEdit::new("issue");
+    let linear = model.servers[2].clone();
+    assert!(model.is_expanded(&linear));
+    assert!(!model.reduce(&McpAction::Toggle("linear".to_owned())));
+    assert!(
+        !model.is_expanded(&linear),
+        "a search does not reopen a closed card"
+    );
+    model.reduce(&McpAction::Toggle("linear".to_owned()));
+    assert!(model.is_expanded(&linear));
+
+    let mut runtime = runtime(Scene::Mcp, true);
+    runtime.update(|host, _| {
+        host.mcp.servers[3].tools.truncate(1);
+        host.mcp.filter = TextEdit::new("issue");
+    });
+    settle(&mut runtime);
+    assert!(runtime.presented("mcp/server/linear/tools").is_some());
+    click(&mut runtime, "mcp/server/linear/toggle");
+    assert!(runtime.presented("mcp/server/linear/tools").is_none());
+    runtime.update(|host, _| host.mcp.filter = TextEdit::default());
+    settle(&mut runtime);
+    assert!(presented_text(&runtime, "1 tool"), "one tool is singular");
+    assert!(presented_text(&runtime, "4 tools"));
+}
+
+#[test]
+fn keybinding_contexts_check_compound_clauses_exactly() {
+    let overlap = |left: &str, right: &str| keys::contexts_overlap(Some(left), Some(right));
+    assert!(overlap("!a || b", "a || b"), "b holds both");
+    assert!(!overlap("a", "b && !a"));
+    assert!(!overlap("a && b", "!a || !b"));
+    assert!(overlap("a && (b || c)", "!b && c"));
+    assert!(!overlap("(a || b) && !c", "c"));
+    assert!(overlap("a", "b"), "unrelated keys can both hold");
+    assert!(!overlap("!!a", "!a"));
+    assert!(
+        overlap("a &&", "!a"),
+        "an unreadable clause is taken to overlap"
+    );
+    assert!(
+        overlap("a == b", "!a"),
+        "comparisons are not parsed, so they overlap"
+    );
+}
+
+#[test]
+fn keybinding_conflicts_normalize_chords_and_tell_duplicate_commands_apart() {
+    let chord = |keys: &[&str]| {
+        keys::normalize_chord(&keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>())
+    };
+    assert_eq!(
+        chord(&["⌘", "K"]),
+        chord(&["cmd", "k"]),
+        "case and spelling"
+    );
+    assert_eq!(
+        chord(&["⇧", "⌘", "M"]),
+        chord(&["⌘", "⇧", "m"]),
+        "modifier order"
+    );
+    assert_eq!(
+        chord(&["⌘", " ", "", "K"]),
+        chord(&["⌘", "K"]),
+        "blank keys"
+    );
+    assert!(chord(&["", "  "]).is_empty());
+
+    let model = KeybindingsPanel {
+        bindings: vec![
+            binding(
+                "palette.toggle",
+                "Palette",
+                Category::Navigation,
+                &["⌘", "K"],
+                &[],
+                None,
+            ),
+            binding(
+                "palette.toggle",
+                "Palette",
+                Category::Navigation,
+                &["cmd", "k"],
+                &[],
+                None,
+            ),
+            binding(
+                "thread.new",
+                "New",
+                Category::Threads,
+                &["⇧", "⌘", "N"],
+                &[],
+                Some("a"),
+            ),
+            binding(
+                "thread.fork",
+                "Fork",
+                Category::Threads,
+                &["⌘", "⇧", "n"],
+                &[],
+                Some("b && !a"),
+            ),
+            binding("blank", "Blank", Category::Custom, &[" ", ""], &[], None),
+            binding("blank.too", "Blank", Category::Custom, &[""], &[], None),
+            binding("other", "Other", Category::Custom, &["⌘", "J"], &[], None),
+        ],
+        ..KeybindingsPanel::default()
+    };
+    assert_eq!(
+        model.conflicts(),
+        [keys::Conflict {
+            chord: "⌘ K".to_owned(),
+            commands: vec!["palette.toggle".to_owned()],
+            bindings: vec![0, 1],
+        }],
+        "a duplicate command conflicts with itself; exclusive contexts and blank keys don't"
+    );
+
+    let mut runtime = runtime(Scene::Keys, true);
+    runtime.update(move |host, _| {
+        host.keys.recording = None;
+        host.keys.bindings = model.bindings.clone();
+    });
+    settle(&mut runtime);
+    let (_, problems) = audit(&runtime, SIZE);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(
+        runtime
+            .presented("keys/row/0/palette.toggle/conflict")
+            .is_some()
+    );
+    assert!(
+        runtime
+            .presented("keys/row/1/palette.toggle/conflict")
+            .is_some()
+    );
+    assert!(
+        runtime
+            .presented("keys/row/2/thread.new/conflict")
+            .is_none()
+    );
+    assert!(runtime.presented("keys/row/6/other/conflict").is_none());
+}
+
+#[test]
+fn pairing_reads_every_t3_link_shape() {
+    let target = |url: &str, token: &str| {
+        Ok(PairingTarget {
+            url: url.to_owned(),
+            token: token.to_owned(),
+        })
+    };
+    let cases = [
+        (
+            "",
+            "https://boat.ts.net/pair#token=abc",
+            target("https://boat.ts.net", "abc"),
+        ),
+        (
+            "",
+            "https://boat.ts.net/pair/#token=abc",
+            target("https://boat.ts.net", "abc"),
+        ),
+        (
+            "",
+            "HTTPS://Boat.TS.net:8443/pair#token=abc",
+            target("https://boat.ts.net:8443", "abc"),
+        ),
+        (
+            "",
+            "https://boat.ts.net/pair#a=1&token=abc&b=2",
+            target("https://boat.ts.net", "abc"),
+        ),
+        (
+            "",
+            "https://boat.ts.net/pair?token=abc",
+            target("https://boat.ts.net", "abc"),
+        ),
+        (
+            "",
+            "https://app.t3.codes/pair?host=boat.ts.net%3A3773#token=abc",
+            target("https://boat.ts.net:3773", "abc"),
+        ),
+        (
+            "https://app.t3.codes/pair?host=http%3A%2F%2F10.0.0.2%3A3773#token=abc",
+            "",
+            target("http://10.0.0.2:3773", "abc"),
+        ),
+        (
+            "wss://boat.ts.net/ws?x=1#y",
+            "t3p_1",
+            target("wss://boat.ts.net", "t3p_1"),
+        ),
+        (
+            "https://boat.ts.net/pair",
+            "t3p_1",
+            target("https://boat.ts.net", "t3p_1"),
+        ),
+        (
+            "http://[::1]:3773",
+            "t3p_1",
+            target("http://[::1]:3773", "t3p_1"),
+        ),
+    ];
+    for (url, token, expected) in cases {
+        assert_eq!(
+            env::parse_pairing(url, token),
+            expected,
+            "{url:?} {token:?}"
+        );
+    }
+}
+
+#[test]
+fn pairing_rejects_malformed_and_injectable_input() {
+    let cases = [
+        (
+            "https://boat.ts.net\r\nX-Evil: 1",
+            "t3p_1",
+            PairingError::InvalidUrl,
+        ),
+        (
+            "https://boat.ts.net/\tpair",
+            "t3p_1",
+            PairingError::InvalidUrl,
+        ),
+        (
+            "https://user:pass@boat.ts.net",
+            "t3p_1",
+            PairingError::InvalidUrl,
+        ),
+        (
+            "https://user@boat.ts.net",
+            "t3p_1",
+            PairingError::InvalidUrl,
+        ),
+        (
+            "https://boat.ts.net:99999",
+            "t3p_1",
+            PairingError::InvalidUrl,
+        ),
+        (
+            "https://boat.ts.net:port",
+            "t3p_1",
+            PairingError::InvalidUrl,
+        ),
+        ("file:///etc/passwd", "t3p_1", PairingError::InvalidUrl),
+        ("javascript:alert(1)", "t3p_1", PairingError::InvalidUrl),
+        ("https://", "t3p_1", PairingError::InvalidUrl),
+        ("https://boat.ts.net", "t3p 1", PairingError::InvalidToken),
+        (
+            "https://boat.ts.net",
+            "t3p_1\r\nX: y",
+            PairingError::InvalidToken,
+        ),
+        (
+            "",
+            "https://boat.ts.net/pair#token=a%0D%0Ab",
+            PairingError::InvalidToken,
+        ),
+        (
+            "",
+            "https://boat.ts.net/pair#token=",
+            PairingError::MissingToken,
+        ),
+        ("", "https://boat.ts.net/pair", PairingError::MissingToken),
+        (
+            "",
+            "https://u:p@boat.ts.net/pair#token=abc",
+            PairingError::InvalidUrl,
+        ),
+        (
+            "",
+            "https://app.t3.codes/pair?host=ftp%3A%2F%2Fx#token=abc",
+            PairingError::InvalidUrl,
+        ),
+        (
+            "",
+            "https://boat.ts.net/pair\n#token=abc",
+            PairingError::InvalidUrl,
+        ),
+    ];
+    for (url, token, error) in cases {
+        assert_eq!(
+            env::parse_pairing(url, token),
+            Err(error),
+            "{url:?} {token:?}"
+        );
+    }
+}
+
+#[test]
+fn the_pairing_token_is_masked() {
+    let runtime = runtime(Scene::Environments, true);
+    let shown = runtime
+        .elements()
+        .iter()
+        .filter_map(|element| element.text.as_deref())
+        .any(|text| text.contains("t3p_9f2c41d7e0"));
+    assert!(
+        !shown,
+        "the token's characters are never laid out or exposed"
     );
 }

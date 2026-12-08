@@ -192,6 +192,8 @@ pub fn pill(key: Option<String>, words: &str, ink: Color) -> El {
 pub fn tag(words: &str, mono: bool, palette: &Palette) -> El {
     row()
         .h(20.0)
+        .min_w(0.0)
+        .shrink()
         .px(6.0)
         .center()
         .radius(5.0)
@@ -205,7 +207,7 @@ pub fn tag(words: &str, mono: bool, palette: &Palette) -> El {
                 })
                 .color(palette.muted)
                 .truncate()
-                .shrink(),
+                .min_w(0.0),
         )
 }
 
@@ -293,6 +295,21 @@ pub fn header(
     trailing: Vec<El>,
     palette: &Palette,
 ) -> El {
+    let title = text(title.to_owned())
+        .font(type_::BODY_MEDIUM)
+        .color(palette.foreground);
+    // Without a subtitle the title takes the free space, so nothing collapses to zero width.
+    let (title, subtitle) = if subtitle.is_empty() {
+        (title.grow(1.0), None)
+    } else {
+        let subtitle = text(subtitle.to_owned())
+            .font(type_::SMALL)
+            .color(palette.secondary)
+            .truncate()
+            .grow(1.0)
+            .shrink();
+        (title, Some(subtitle))
+    };
     row()
         .key(key.to_owned())
         .w_full()
@@ -302,19 +319,8 @@ pub fn header(
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
         .child(glyph(glyph_icon, 16.0, palette.muted))
-        .child(
-            text(title.to_owned())
-                .font(type_::BODY_MEDIUM)
-                .color(palette.foreground),
-        )
-        .child(
-            text(subtitle.to_owned())
-                .font(type_::SMALL)
-                .color(palette.secondary)
-                .truncate()
-                .grow(1.0)
-                .shrink(),
-        )
+        .child(title)
+        .children(subtitle)
         .children(trailing)
 }
 

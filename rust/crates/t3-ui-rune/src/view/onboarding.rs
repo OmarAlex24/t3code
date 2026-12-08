@@ -3,6 +3,7 @@
 //! first-run welcome when there is none.
 
 use rune::{El, ScrollSpec, TextEdit, col, row, text};
+use url::Url;
 
 use crate::icons;
 use crate::theme::{Palette, type_};
@@ -110,6 +111,8 @@ pub enum PairingError {
     InvalidUrl,
     /// No token.
     MissingToken,
+    /// A token with spaces or control characters in it.
+    InvalidToken,
 }
 
 impl PairingError {
@@ -120,50 +123,108 @@ impl PairingError {
             Self::MissingUrl => "Enter the server's URL, or paste a pairing link.",
             Self::InvalidUrl => "Use an http:// or https:// address with a host.",
             Self::MissingToken => "Paste the one-time pairing token.",
+            Self::InvalidToken => "The pairing token has spaces or control characters in it.",
         }
     }
 }
 
-fn base_url(url: &str) -> Result<String, PairingError> {
-    let url = url.trim();
-    if url.is_empty() {
+fn clean(value: &str) -> bool {
+    !value.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// A strictly parsed `http(s)://` or `ws(s)://` URL with a host and no userinfo.
+fn server_url(raw: &str) -> Result<Url, PairingError> {
+    let raw = raw.trim();
+    if raw.is_empty() {
         return Err(PairingError::MissingUrl);
     }
-    let rest = ["https://", "http://", "wss://", "ws://"]
-        .iter()
-        .find_map(|scheme| url.strip_prefix(scheme))
-        .ok_or(PairingError::InvalidUrl)?;
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if host.is_empty() || host.contains(char::is_whitespace) {
+    // `Url::parse` drops tabs and newlines silently; a pasted value with them is not a URL.
+    if !clean(raw) {
         return Err(PairingError::InvalidUrl);
     }
-    Ok(url.trim_end_matches('/').to_owned())
+    let url = Url::parse(raw).map_err(|_| PairingError::InvalidUrl)?;
+    let supported = matches!(url.scheme(), "http" | "https" | "ws" | "wss");
+    let has_host = url.host_str().is_some_and(|host| !host.is_empty());
+    if !supported || !has_host || !url.username().is_empty() || url.password().is_some() {
+        return Err(PairingError::InvalidUrl);
+    }
+    Ok(url)
 }
 
-/// The server and token the form names: a pasted `…/pair#token=…` link in either field fills
-/// both, otherwise the URL field and the token field.
-pub fn parse_pairing(url: &str, token: &str) -> Result<PairingTarget, PairingError> {
-    for field in [token.trim(), url.trim()] {
-        if let Some((link, fragment)) = field.split_once("#token=") {
-            let token = fragment.split('&').next().unwrap_or_default().trim();
-            if token.is_empty() {
-                return Err(PairingError::MissingToken);
-            }
-            let link = link.strip_suffix("/pair").unwrap_or(link);
-            return Ok(PairingTarget {
-                url: base_url(link)?,
-                token: token.to_owned(),
-            });
-        }
+/// The server's origin: scheme, host and port, without path, query or fragment.
+fn base_url(url: &Url) -> String {
+    url.origin().ascii_serialization()
+}
+
+/// A hosted pairing link's `host` parameter; a bare host means `https://`, as on the web.
+fn hosted_url(host: &str) -> Result<Url, PairingError> {
+    let host = host.trim().trim_start_matches('/');
+    if host.contains("://") {
+        server_url(host)
+    } else {
+        server_url(&format!("https://{host}"))
     }
-    let url = base_url(url)?;
+}
+
+fn param(pairs: Option<&str>, name: &str) -> Option<String> {
+    url::form_urlencoded::parse(pairs?.as_bytes())
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.into_owned())
+}
+
+/// The server and token a pairing link names: the token from the fragment, else the query;
+/// the server from a hosted link's `host` parameter, else the link's own origin. `None` when
+/// `link` is not a pairing link at all.
+fn pairing_link(link: &str) -> Option<Result<PairingTarget, PairingError>> {
+    let url = match server_url(link) {
+        Ok(url) => url,
+        Err(error) => return link.contains("://").then_some(Err(error)),
+    };
+    let token = param(url.fragment(), "token").or_else(|| param(url.query(), "token"));
+    let pair_path = matches!(url.path(), "/pair" | "/pair/");
+    if token.is_none() && !pair_path {
+        return None;
+    }
+    let server = match param(url.query(), "host").filter(|host| !host.trim().is_empty()) {
+        Some(host) => hosted_url(&host),
+        None => Ok(url),
+    };
+    Some(server.and_then(|server| {
+        let token = token.unwrap_or_default();
+        Ok(PairingTarget {
+            url: base_url(&server),
+            token: checked_token(&token)?,
+        })
+    }))
+}
+
+fn checked_token(token: &str) -> Result<String, PairingError> {
     let token = token.trim();
     if token.is_empty() {
         return Err(PairingError::MissingToken);
     }
+    if !clean(token) {
+        return Err(PairingError::InvalidToken);
+    }
+    Ok(token.to_owned())
+}
+
+/// The server and token the form names: a pasted pairing link (`…/pair#token=…`,
+/// `…/pair?host=…#token=…`, `…?token=…`) in either field fills both, otherwise the URL field
+/// and the token field.
+pub fn parse_pairing(url: &str, token: &str) -> Result<PairingTarget, PairingError> {
+    if token.contains("://") {
+        return pairing_link(token.trim()).unwrap_or(Err(PairingError::MissingToken));
+    }
+    if let Some(target) = pairing_link(url.trim())
+        && (token.trim().is_empty() || target != Err(PairingError::MissingToken))
+    {
+        return target;
+    }
+    let url = base_url(&server_url(url)?);
     Ok(PairingTarget {
         url,
-        token: token.to_owned(),
+        token: checked_token(token)?,
     })
 }
 
@@ -308,8 +369,7 @@ fn environment_footer<S: 'static>(
         (Connection::Live, Some(ms)) => format!("{ms} ms"),
         _ => "—".to_owned(),
     };
-    let mut facts = row()
-        .w_full()
+    let facts = row()
         .gap(14.0)
         .center_y()
         .child(fact(latency, "latency", palette))
@@ -326,10 +386,10 @@ fn environment_footer<S: 'static>(
             environment.active_threads.to_string(),
             "running",
             palette,
-        ))
-        .child(row().grow(1.0).h(1.0));
+        ));
+    let mut actions = row().grow(1.0).gap(8.0).center_y().justify_end();
     if !environment.local {
-        facts = facts.child(pill(
+        actions = actions.child(pill(
             Some(format!("{key}/access")),
             environment.access.label(),
             if environment.access == Access::Full {
@@ -338,7 +398,7 @@ fn environment_footer<S: 'static>(
                 palette.muted
             },
         ));
-        facts = facts.child(action_button(
+        actions = actions.child(action_button(
             &format!("{key}/unlink"),
             "Unlink",
             ButtonLook::Ghost,
@@ -347,8 +407,8 @@ fn environment_footer<S: 'static>(
             palette,
         ));
     }
-    if environment.connection == Connection::Offline {
-        facts.child(action_button(
+    let actions = if environment.connection == Connection::Offline {
+        actions.child(action_button(
             &format!("{key}/reconnect"),
             "Reconnect",
             ButtonLook::Outline,
@@ -357,7 +417,7 @@ fn environment_footer<S: 'static>(
             palette,
         ))
     } else {
-        facts.child(action_button(
+        actions.child(action_button(
             &format!("{key}/switch"),
             if environment.current {
                 "Current"
@@ -373,7 +433,15 @@ fn environment_footer<S: 'static>(
             bind.send(EnvironmentAction::Switch(environment.id.clone())),
             palette,
         ))
-    }
+    };
+    // Wraps the actions under the facts when the card is too narrow for both on one line.
+    row()
+        .w_full()
+        .flex_wrap()
+        .gaps(10.0, 14.0)
+        .center_y()
+        .child(facts)
+        .child(actions)
 }
 
 fn environment_card<S: 'static>(
@@ -432,7 +500,11 @@ fn pairing_fields<S: 'static>(
             "Pairing token",
         )
         .leading_icon(&LINK)
-        .invalid(validation == Some(PairingError::MissingToken))
+        .secure()
+        .invalid(matches!(
+            validation,
+            Some(PairingError::MissingToken | PairingError::InvalidToken)
+        ))
         .build(&kit);
     [
         labelled("Server URL", "pair/url", url, palette),
@@ -629,10 +701,12 @@ pub fn render<S: 'static>(
         .iter()
         .filter(|environment| environment.connection == Connection::Live)
         .count();
+    // The 1000:1 grow keeps the pairing column at its 380-point minimum beside the cards, and
+    // lets it fill the line once the wrap stacks it under them (below about 860 points).
     let mut cards = col()
         .key("env/list")
-        .grow(1.0)
-        .min_w(0.0)
+        .grow(1000.0)
+        .min_w(420.0)
         .gap(12.0)
         .child(parts::section(
             "Environments",
@@ -663,11 +737,14 @@ pub fn render<S: 'static>(
                         .w_full()
                         .padding(20.0)
                         .gap(20.0)
+                        .flex_wrap()
                         .items_start()
                         .child(cards)
                         .child(
                             col()
-                                .w(380.0)
+                                .key("env/pairing")
+                                .grow(1.0)
+                                .min_w(380.0)
                                 .gap(12.0)
                                 .child(parts::section("Add an environment", None, palette))
                                 .child(pairing_panel(model, bind, palette)),

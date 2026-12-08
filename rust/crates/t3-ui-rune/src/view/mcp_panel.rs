@@ -99,6 +99,8 @@ pub struct McpPanel {
     pub servers: Vec<McpServer>,
     /// Servers whose tool catalog is open.
     pub expanded: BTreeSet<String>,
+    /// Servers the user closed, which a search leaves closed.
+    pub collapsed: BTreeSet<String>,
     /// The tool search.
     pub filter: TextEdit,
 }
@@ -116,66 +118,218 @@ pub enum McpAction {
     AddServer,
 }
 
-const SECRET_WORDS: [&str; 6] = ["token", "key", "secret", "password", "auth", "bearer"];
+const SECRET_WORDS: [&str; 9] = [
+    "token",
+    "key",
+    "secret",
+    "pass",
+    "pwd",
+    "auth",
+    "bearer",
+    "credential",
+    "cookie",
+];
+/// `Authorization` schemes whose next word is the credential.
+const AUTH_SCHEMES: [&str; 4] = ["bearer", "basic", "token", "digest"];
+const MASK: &str = "••••";
 
 fn secret_name(name: &str) -> bool {
     let name = name.trim_start_matches('-').to_lowercase();
     SECRET_WORDS.iter().any(|word| name.contains(word))
 }
 
-fn redact_pairs(pairs: &str, separator: char, redacted: &mut usize) -> String {
+fn auth_scheme(word: &str) -> bool {
+    AUTH_SCHEMES
+        .iter()
+        .any(|scheme| word.eq_ignore_ascii_case(scheme))
+}
+
+/// The endpoint split into shell words, quotes kept, so `"a b"` and `KEY='a b'` stay one word.
+fn shell_words(endpoint: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut start = None;
+    let mut quote = None;
+    for (at, character) in endpoint.char_indices() {
+        match quote {
+            Some(open) if character == open => quote = None,
+            Some(_) => {}
+            None if character == '"' || character == '\'' => {
+                quote = Some(character);
+                start.get_or_insert(at);
+            }
+            None if character.is_whitespace() => {
+                if let Some(from) = start.take() {
+                    words.push(&endpoint[from..at]);
+                }
+            }
+            None => {
+                start.get_or_insert(at);
+            }
+        }
+    }
+    if let Some(from) = start {
+        words.push(&endpoint[from..]);
+    }
+    words
+}
+
+/// `word` without the quotes around it, and the quote (`""` when bare).
+fn unquote(word: &str) -> (&str, &str) {
+    for quote in ["\"", "'"] {
+        if word.len() >= 2 && word.starts_with(quote) && word.ends_with(quote) {
+            return (quote, &word[1..word.len() - 1]);
+        }
+    }
+    ("", word)
+}
+
+fn redact_pairs(pairs: &str, redacted: &mut usize) -> String {
     pairs
-        .split(separator)
+        .split('&')
         .map(|pair| match pair.split_once('=') {
             Some((name, value)) if !value.is_empty() && secret_name(name) => {
                 *redacted += 1;
-                format!("{name}=••••")
+                format!("{name}={MASK}")
             }
             _ => pair.to_owned(),
         })
         .collect::<Vec<_>>()
-        .join(&separator.to_string())
+        .join("&")
 }
 
-/// `endpoint` with secret-looking values (`API_KEY=…`, `--token=…`, `?access_token=…`, a
-/// value after `--token`, URL credentials) masked, and how many were.
+/// A URL with its userinfo and secret query and fragment pairs masked. The authority ends at
+/// the first `/`, `?` or `#`, so an `@` or `/` in the query is never taken for credentials.
+fn redact_url(url: &str, redacted: &mut usize) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let (authority, tail) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let mut shown = format!("{scheme}://");
+    match authority.rsplit_once('@') {
+        Some((_, host)) => {
+            *redacted += 1;
+            shown.push_str(MASK);
+            shown.push('@');
+            shown.push_str(host);
+        }
+        None => shown.push_str(authority),
+    }
+    let (tail, fragment) = match tail.split_once('#') {
+        Some((tail, fragment)) => (tail, Some(fragment)),
+        None => (tail, None),
+    };
+    match tail.split_once('?') {
+        Some((path, query)) => {
+            shown.push_str(path);
+            shown.push('?');
+            shown.push_str(&redact_pairs(query, redacted));
+        }
+        None => shown.push_str(tail),
+    }
+    if let Some(fragment) = fragment {
+        shown.push('#');
+        shown.push_str(&redact_pairs(fragment, redacted));
+    }
+    Some(shown)
+}
+
+/// A quoted header such as `Authorization: Bearer x`, `X-Api-Key: x` or `Bearer x`, masked.
+fn redact_header(inner: &str, redacted: &mut usize) -> Option<String> {
+    let (first, rest) = inner.split_once(char::is_whitespace)?;
+    let rest = rest.trim_start();
+    if rest.is_empty() {
+        return None;
+    }
+    let named = first.len() > 1 && first.ends_with(':') && secret_name(&first[..first.len() - 1]);
+    if named {
+        *redacted += 1;
+        return Some(match rest.split_once(char::is_whitespace) {
+            Some((scheme, _)) if auth_scheme(scheme) => format!("{first} {scheme} {MASK}"),
+            _ => format!("{first} {MASK}"),
+        });
+    }
+    if auth_scheme(first) {
+        *redacted += 1;
+        return Some(format!("{first} {MASK}"));
+    }
+    None
+}
+
+fn redact_word(word: &str, redacted: &mut usize) -> String {
+    let (quote, inner) = unquote(word);
+    if let Some(shown) = redact_header(inner, redacted) {
+        return format!("{quote}{shown}{quote}");
+    }
+    if let Some((name, value)) = inner.split_once('=')
+        && !name.is_empty()
+        && !name.contains("://")
+        && !name.contains(char::is_whitespace)
+    {
+        if secret_name(name) && !unquote(value).1.is_empty() {
+            *redacted += 1;
+            return format!("{quote}{name}={MASK}{quote}");
+        }
+        return format!("{quote}{name}={}{quote}", redact_word(value, redacted));
+    }
+    match redact_url(inner, redacted) {
+        Some(shown) => format!("{quote}{shown}{quote}"),
+        None => word.to_owned(),
+    }
+}
+
+/// What the previous word says about this one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Expect {
+    Anything,
+    /// A secret: after `--token`, `-api-key` or `Bearer`.
+    Secret,
+    /// A header value: after `Authorization:`.
+    HeaderValue,
+}
+
+/// `endpoint` with secret-looking values masked, and how many were: `NAME=…` and `--name=…`
+/// pairs, the value after a secret flag (`--token x`, `-api-key x`, even a dash-led one),
+/// `Authorization: Bearer …` headers bare or quoted, URL userinfo, and secret query and
+/// fragment pairs.
 #[must_use]
 pub fn redact(endpoint: &str) -> (String, usize) {
     let mut redacted = 0;
-    let mut previous_named_secret = false;
-    let words: Vec<String> = endpoint
-        .split_whitespace()
-        .map(|word| {
-            if std::mem::take(&mut previous_named_secret) && !word.starts_with('-') {
+    let mut expect = Expect::Anything;
+    let mut shown = Vec::new();
+    for word in shell_words(endpoint) {
+        let inner = unquote(word).1;
+        match std::mem::replace(&mut expect, Expect::Anything) {
+            Expect::Secret if !inner.starts_with("--") => {
                 redacted += 1;
-                return "••••".to_owned();
+                shown.push(MASK.to_owned());
+                continue;
             }
-            if let Some((scheme, rest)) = word.split_once("://") {
-                let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
-                let authority = match authority.rsplit_once('@') {
-                    Some((_, host)) => {
-                        redacted += 1;
-                        format!("••••@{host}")
-                    }
-                    None => authority.to_owned(),
-                };
-                let path = match path.split_once('?') {
-                    Some((path, query)) => {
-                        format!("{path}?{}", redact_pairs(query, '&', &mut redacted))
-                    }
-                    None => path.to_owned(),
-                };
-                let slash = if rest.contains('/') { "/" } else { "" };
-                return format!("{scheme}://{authority}{slash}{path}");
+            Expect::HeaderValue if auth_scheme(inner) => {
+                expect = Expect::Secret;
+                shown.push(word.to_owned());
+                continue;
             }
-            if word.starts_with("--") && !word.contains('=') && secret_name(word) {
-                previous_named_secret = true;
-                return word.to_owned();
+            Expect::HeaderValue => {
+                redacted += 1;
+                shown.push(MASK.to_owned());
+                continue;
             }
-            redact_pairs(word, '\u{0}', &mut redacted)
-        })
-        .collect();
-    (words.join(" "), redacted)
+            _ => {}
+        }
+        let flag = inner.len() > 1 && inner.starts_with('-') && !inner.contains('=');
+        if (flag && secret_name(inner)) || inner.eq_ignore_ascii_case("bearer") {
+            expect = Expect::Secret;
+            shown.push(word.to_owned());
+        } else if inner.len() > 1
+            && inner.ends_with(':')
+            && !inner.contains(char::is_whitespace)
+            && secret_name(&inner[..inner.len() - 1])
+        {
+            expect = Expect::HeaderValue;
+            shown.push(word.to_owned());
+        } else {
+            shown.push(redact_word(word, &mut redacted));
+        }
+    }
+    (shown.join(" "), redacted)
 }
 
 impl McpPanel {
@@ -219,21 +373,34 @@ impl McpPanel {
         let needle = parts::query(&self.filter);
         self.servers
             .iter()
-            .filter(|server| needle.is_empty() || !self.visible_tools(server).is_empty())
+            .filter(|server| {
+                needle.is_empty()
+                    || parts::matches(&needle, &[&server.name])
+                    || !self.visible_tools(server).is_empty()
+            })
             .collect()
     }
 
-    /// Whether a server's catalog shows: opened, or opened by a search that found its tools.
+    /// Whether a server's catalog shows: opened, or opened by a search, unless the user closed it.
     #[must_use]
     pub fn is_expanded(&self, server: &McpServer) -> bool {
-        self.expanded.contains(&server.id) || !parts::query(&self.filter).is_empty()
+        self.is_open(&server.id)
+    }
+
+    fn is_open(&self, id: &str) -> bool {
+        !self.collapsed.contains(id)
+            && (self.expanded.contains(id) || !parts::query(&self.filter).is_empty())
     }
 
     /// Applies what the panel handles itself; returns whether the host has work to do.
     pub fn reduce(&mut self, action: &McpAction) -> bool {
         match action {
             McpAction::Toggle(id) => {
-                if !self.expanded.remove(id) {
+                if self.is_open(id) {
+                    self.expanded.remove(id);
+                    self.collapsed.insert(id.clone());
+                } else {
+                    self.collapsed.remove(id);
                     self.expanded.insert(id.clone());
                 }
                 false
@@ -386,8 +553,9 @@ fn card_title<S: 'static>(
     palette: &Palette,
 ) -> El {
     let enabled = server.health != Health::Disabled;
-    let mut title = row()
-        .w_full()
+    let mut name = row()
+        .grow(1.0)
+        .min_w(0.0)
         .gap(8.0)
         .center_y()
         .child(glyph(&SERVER, 15.0, palette.muted))
@@ -396,18 +564,21 @@ fn card_title<S: 'static>(
                 .font(type_::BODY_MEDIUM)
                 .color(palette.foreground)
                 .truncate()
-                .shrink(),
+                .min_w(0.0),
         )
-        .child(tag(server.transport.label(), true, palette));
+        .child(tag(server.transport.label(), true, palette).shrink_by(0.0));
     if server.project_override {
-        title = title.child(pill(
+        name = name.child(pill(
             Some(format!("mcp/server/{}/override", server.id)),
             "Project override",
             palette.info,
         ));
     }
-    title = title
-        .child(row().grow(1.0).h(1.0))
+    row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(name)
         .child(health_pill(server, palette))
         .child(
             icon_button(
@@ -425,8 +596,7 @@ fn card_title<S: 'static>(
             true,
             bind.send(McpAction::SetEnabled(server.id.clone(), !enabled)),
             palette,
-        ));
-    title
+        ))
 }
 
 fn catalog(server: &McpServer, tools: &[&McpTool], palette: &Palette) -> El {
@@ -499,10 +669,14 @@ fn server_card<S: 'static>(
                     palette.muted,
                 ))
                 .child(
-                    text(if tools.len() == server.tools.len() {
-                        format!("{} tools", server.tools.len())
-                    } else {
-                        format!("{} of {} tools", tools.len(), server.tools.len())
+                    text({
+                        let total = server.tools.len();
+                        let noun = if total == 1 { "tool" } else { "tools" };
+                        if tools.len() == total {
+                            format!("{total} {noun}")
+                        } else {
+                            format!("{} of {total} {noun}", tools.len())
+                        }
                     })
                     .font(type_::SMALL_MEDIUM)
                     .color(palette.muted),
