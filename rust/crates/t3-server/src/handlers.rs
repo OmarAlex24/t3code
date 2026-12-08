@@ -58,6 +58,10 @@ pub struct ServerContext {
     pub preview_state: Arc<crate::handlers_preview::PreviewState>,
     /// Device host/session state behind `device.*`.
     pub device_state: Arc<crate::handlers_device::DeviceState>,
+    /// The guest-share signing key, loaded or created once for this server.
+    pub guest_signing_key: Arc<std::sync::OnceLock<[u8; 32]>>,
+    /// The one TLS-capable client every peer-link request reuses.
+    pub peer_http: Arc<crate::handlers_peer_links::PeerHttp>,
     /// The built web app `--web-dist` names; `None` serves no static files.
     pub web_dist: Option<std::path::PathBuf>,
 }
@@ -1908,6 +1912,8 @@ mod tests {
             web_dist: None,
             preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
             device_state: Arc::new(crate::handlers_device::DeviceState::default()),
+            guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+            peer_http: Arc::new(crate::handlers_peer_links::PeerHttp::default()),
         });
         (dir, ctx)
     }
@@ -2390,6 +2396,8 @@ mod shell_tests {
             web_dist: None,
             preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
             device_state: Arc::new(crate::handlers_device::DeviceState::default()),
+            guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+            peer_http: Arc::new(crate::handlers_peer_links::PeerHttp::default()),
         });
         (dir, ctx)
     }
@@ -2690,6 +2698,8 @@ mod dispatch_tests {
             web_dist: None,
             preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
             device_state: Arc::new(crate::handlers_device::DeviceState::default()),
+            guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+            peer_http: Arc::new(crate::handlers_peer_links::PeerHttp::default()),
         });
         (dir, ctx)
     }

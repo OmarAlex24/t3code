@@ -2,8 +2,8 @@
 
 #![allow(clippy::unused_async)]
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde_json::{Map, Value, json};
 use t3_rpc::server::{RpcFailure, RpcRouter};
@@ -83,9 +83,10 @@ fn required_string(input: &Value, key: &str, max: usize) -> Result<String, RpcFa
     Ok(value.to_owned())
 }
 
+/// `Schema.optional(..)`: the key may be absent, never `null`.
 fn optional_string(input: &Value, key: &str, max: usize) -> Result<Option<String>, RpcFailure> {
     match object(input)?.get(key) {
-        None | Some(Value::Null) => Ok(None),
+        None => Ok(None),
         Some(Value::String(value)) => {
             if value.is_empty()
                 || t3_contracts::js::js_trim(value) != value
@@ -115,31 +116,98 @@ fn invalid_url(input: &str, reason: &str, protocol: Option<&str>) -> RpcFailure 
     fail(Value::Object(error))
 }
 
-/// TS `normalizePreviewUrl`: schemeless hosts become `http://`; credentials and control
-/// characters never make a URL that a browser navigation or a request can be tricked by.
+/// TS `KNOWN_NON_WEB_SCHEMES`, plus `vbscript:`; never a preview, however it is written.
+const KNOWN_NON_WEB_SCHEMES: [&str; 15] = [
+    "about:",
+    "blob:",
+    "chrome:",
+    "data:",
+    "file:",
+    "ftp:",
+    "javascript:",
+    "mailto:",
+    "sms:",
+    "ssh:",
+    "tel:",
+    "vbscript:",
+    "view-source:",
+    "ws:",
+    "wss:",
+];
+
+fn pattern(source: &str) -> regex::Regex {
+    regex::Regex::new(source).expect("the preview URL pattern compiles")
+}
+static PROTOCOL: LazyLock<regex::Regex> = LazyLock::new(|| pattern(r"^([A-Za-z][A-Za-z\d+.-]*):"));
+static LOOPBACK_PREFIX: LazyLock<regex::Regex> =
+    LazyLock::new(|| pattern(r"(?i)^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::|/|$)"));
+static BARE_HOST_PORT: LazyLock<regex::Regex> =
+    LazyLock::new(|| pattern(r"^[^/?#:@]+:\d+(?:[/?#]|$)"));
+static SCHEME_WITH_AUTHORITY: LazyLock<regex::Regex> =
+    LazyLock::new(|| pattern(r"(?i)^(?:[a-z][a-z\d+.-]*://|https?:/)"));
+
+/// TS `previewUrlProtocol`: the lowercased scheme with its colon.
+fn url_protocol(raw: &str) -> Option<String> {
+    PROTOCOL
+        .captures(raw)
+        .and_then(|captures| captures.get(1))
+        .map(|scheme| format!("{}:", scheme.as_str().to_ascii_lowercase()))
+}
+
+/// RFC 6761 keeps every `*.localhost` name on loopback; wildcards serve what loopback reaches.
+fn previews_on_loopback(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(name)) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            name == "localhost" || name.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(address)) => address.is_loopback() || address.is_unspecified(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback() || address.is_unspecified(),
+        None => false,
+    }
+}
+
+/// TS `normalizePreviewUrl`: a schemeless host becomes `https://`, except loopback, wildcard
+/// and `*.localhost` hosts, which become `http://`. Non-web schemes, credentials and control
+/// characters never make a URL a browser navigation or a request can be tricked by.
 fn normalize_url(raw: &str) -> Result<String, RpcFailure> {
-    if raw.is_empty() {
+    let trimmed = t3_contracts::js::js_trim(raw);
+    if trimmed.is_empty() {
         return Err(invalid_url(raw, "empty", None));
     }
-    if raw.chars().count() > MAX_URL_LEN || raw.chars().any(char::is_control) {
+    if trimmed.chars().count() > MAX_URL_LEN || trimmed.chars().any(char::is_control) {
         return Err(invalid_url(raw, "parse", None));
     }
-    let candidate = if raw.contains("://") {
-        raw.to_owned()
+    let explicit = url_protocol(trimmed);
+    if let Some(protocol) = explicit
+        .as_deref()
+        .filter(|protocol| KNOWN_NON_WEB_SCHEMES.contains(protocol))
+    {
+        return Err(invalid_url(raw, "unsupported-protocol", Some(protocol)));
+    }
+    let use_http = LOOPBACK_PREFIX.is_match(trimmed);
+    let has_explicit_scheme = SCHEME_WITH_AUTHORITY.is_match(trimmed)
+        || (matches!(explicit.as_deref(), Some("http:" | "https:"))
+            && !BARE_HOST_PORT.is_match(trimmed));
+    let candidate = if has_explicit_scheme {
+        trimmed.to_owned()
     } else {
-        format!("http://{raw}")
+        format!("{}://{trimmed}", if use_http { "http" } else { "https" })
     };
     let parsed = url::Url::parse(&candidate)
-        .map_err(|_| invalid_url(raw, "parse", candidate.split(':').next()))?;
-    if parsed.username() != "" || parsed.password().is_some() {
-        return Err(invalid_url(raw, "parse", Some(parsed.scheme())));
-    }
+        .map_err(|_| invalid_url(raw, "parse", url_protocol(&candidate).as_deref()))?;
+    let protocol = format!("{}:", parsed.scheme());
     if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        return Err(invalid_url(
-            raw,
-            "unsupported-protocol",
-            Some(parsed.scheme()),
-        ));
+        return Err(invalid_url(raw, "unsupported-protocol", Some(&protocol)));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(invalid_url(raw, "parse", Some(&protocol)));
+    }
+    if !has_explicit_scheme && !use_http && previews_on_loopback(&parsed) {
+        // Re-parsed rather than re-schemed, so an explicit :443 survives as an HTTP port.
+        return url::Url::parse(&format!("http://{trimmed}"))
+            .map(|url| url.to_string())
+            .map_err(|_| invalid_url(raw, "parse", Some("http:")));
     }
     Ok(parsed.to_string())
 }
@@ -427,59 +495,200 @@ async fn clear_profile(ctx: Arc<ServerContext>, input: Value) -> Result<Value, R
     Ok(Value::Null)
 }
 
-/// The PID listening on `port`, parsed from `ss`; no shell interpolation is involved.
-fn pid_for_port(port: i64) -> Option<i32> {
-    let output = std::process::Command::new("ss")
-        .args(["-H", "-ltnp"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let stdout = String::from_utf8(output.stdout).ok()?;
-    let needle = format!(":{port} ");
-    stdout.lines().find_map(|line| {
-        if !line.contains(&needle) {
-            return None;
+const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+const STOP_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// The PIDs `ss -H -ltnp` reports listening on TCP `port`. The port comes from the local-address
+/// column (the text after its last `:`), so `:80` never matches `:8080` or a peer column.
+fn listening_pids(ss_output: &str, port: i64) -> Vec<i32> {
+    let mut pids = Vec::new();
+    for line in ss_output.lines() {
+        let columns: Vec<&str> = line.split_whitespace().collect();
+        let Some(local) = columns.get(3) else {
+            continue;
+        };
+        let local_port = local.rsplit_once(':').map(|(_, port)| port);
+        if local_port.and_then(|text| text.parse::<i64>().ok()) != Some(port) {
+            continue;
         }
-        let pid_position = line.find("pid=")? + 4;
-        line[pid_position..]
-            .split(|character: char| !character.is_ascii_digit())
-            .next()?
-            .parse::<i32>()
-            .ok()
-    })
+        for process in columns.iter().skip(5) {
+            for part in process.split("pid=").skip(1) {
+                let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+                if let Ok(pid) = digits.parse::<i32>() {
+                    pids.push(pid);
+                }
+            }
+        }
+    }
+    pids
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ProcessRow {
+    ppid: i32,
+    pgid: i32,
+}
+
+/// TS `parseProcessTable` over `ps -A -o pid=,ppid=,pgid=`.
+fn parse_process_table(raw: &str) -> HashMap<i32, ProcessRow> {
+    raw.lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace().map(str::parse::<i32>);
+            let (Some(Ok(process)), Some(Ok(parent)), Some(Ok(group))) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                return None;
+            };
+            Some((
+                process,
+                ProcessRow {
+                    ppid: parent,
+                    pgid: group,
+                },
+            ))
+        })
+        .collect()
+}
+
+fn command_stdout(program: &str, args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8(output.stdout).ok())
+        .flatten()
+}
+
+fn read_process_table() -> Option<HashMap<i32, ProcessRow>> {
+    command_stdout("ps", &["-A", "-o", "pid=,ppid=,pgid="]).map(|raw| parse_process_table(&raw))
+}
+
+/// The ancestors of `pid`, nearest first, bounded so a cyclic table cannot loop.
+fn ancestors(table: &HashMap<i32, ProcessRow>, pid: i32) -> Vec<i32> {
+    let mut chain = Vec::new();
+    let mut current = table.get(&pid).map(|row| row.ppid);
+    while let Some(parent) = current.filter(|parent| *parent > 1 && !chain.contains(parent)) {
+        chain.push(parent);
+        if chain.len() > table.len() {
+            break;
+        }
+        current = table.get(&parent).map(|row| row.ppid);
+    }
+    chain
+}
+
+/// Whether this server owns `pid`: one of its own descendants (a terminal shell's or an agent's
+/// job), never this server itself. A client-supplied pid outside that tree is never signaled.
+fn owned_by_server(table: &HashMap<i32, ProcessRow>, pid: i32, server_pid: i32) -> bool {
+    pid != server_pid && ancestors(table, pid).contains(&server_pid)
+}
+
+/// TS `stoppableProcessGroup`: the group stopping `pid` signals, or `None` when that group also
+/// holds this server, one of its ancestors, or a process it spawned directly (terminal shells
+/// and agent CLIs), so signaling it would take those down too.
+fn stoppable_group(table: &HashMap<i32, ProcessRow>, pid: i32, server_pid: i32) -> Option<i32> {
+    let group = table.get(&pid)?.pgid;
+    if group <= 1 {
+        return None;
+    }
+    let mut guarded: HashSet<i32> = ancestors(table, server_pid).into_iter().collect();
+    guarded.insert(server_pid);
+    let shared = table.iter().any(|(member, row)| {
+        row.pgid == group && (guarded.contains(member) || row.ppid == server_pid)
+    });
+    (!shared).then_some(group)
+}
+
+fn stop_error(reason: &str) -> RpcFailure {
+    fail(json!({ "_tag": "PreviewStopLocalServerError", "reason": reason }))
+}
+
+fn positive_int(input: &Value, key: &str, max: i64) -> Result<i64, RpcFailure> {
+    object(input)?
+        .get(key)
+        .and_then(Value::as_i64)
+        .filter(|value| (1..=max).contains(value))
+        .ok_or_else(|| defect(format!("stopLocalServer requires a valid {key}")))
+}
+
+/// TS `signalUntilStopped`: only a server this server owns, listening on the named port, is
+/// stopped, by signaling its own process group: SIGTERM, then SIGKILL past the grace period
+/// while one of the group's original members is still in it.
+#[cfg(unix)]
 async fn stop_local_server(input: Value) -> Result<Value, RpcFailure> {
-    let pid = input.get("pid").and_then(Value::as_i64).unwrap_or(0);
-    let port = input.get("port").and_then(Value::as_i64).unwrap_or(0);
-    let error = |reason: &str| {
-        fail(json!({
-            "_tag": "PreviewStopLocalServerError",
-            "reason": reason,
-        }))
+    use nix::sys::signal::{Signal, killpg};
+    use nix::unistd::Pid;
+
+    let pid = positive_int(&input, "pid", i64::from(i32::MAX))?;
+    let port = positive_int(&input, "port", 65_535)?;
+    let pid = i32::try_from(pid).map_err(|_| stop_error("not-found"))?;
+    let server_pid = i32::try_from(std::process::id()).map_err(|_| stop_error("signal-failed"))?;
+    if pid == server_pid {
+        return Err(stop_error("shared-group"));
+    }
+    let listening = tokio::task::spawn_blocking(move || {
+        command_stdout("ss", &["-H", "-ltnp"]).map(|raw| listening_pids(&raw, port))
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(|| stop_error("signal-failed"))?;
+    if !listening.contains(&pid) {
+        return Err(stop_error("not-found"));
+    }
+    let table = tokio::task::spawn_blocking(read_process_table)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| stop_error("signal-failed"))?;
+    // It exited after the scan, so there is nothing left to stop.
+    if !table.contains_key(&pid) {
+        return Ok(Value::Null);
+    }
+    if !owned_by_server(&table, pid, server_pid) {
+        return Err(stop_error("not-found"));
+    }
+    let group =
+        stoppable_group(&table, pid, server_pid).ok_or_else(|| stop_error("shared-group"))?;
+    let signal = |signal: Signal| match killpg(Pid::from_raw(group), signal) {
+        Ok(()) => Ok(true),
+        Err(nix::errno::Errno::ESRCH) => Ok(false),
+        Err(_) => Err(stop_error("signal-failed")),
     };
-    if pid <= 0 || pid > i64::from(i32::MAX) || !(1..65536).contains(&port) {
-        return Err(defect("stopLocalServer requires positive pid and port"));
+    if !signal(Signal::SIGTERM)? {
+        return Ok(Value::Null);
     }
-    let Ok(pid_i32) = i32::try_from(pid) else {
-        return Err(error("not-found"));
-    };
-    if pid_for_port(port) != Some(pid_i32) {
-        return Err(error("not-found"));
+    let members: Vec<i32> = table
+        .iter()
+        .filter(|(_, row)| row.pgid == group)
+        .map(|(member, _)| *member)
+        .collect();
+    let deadline = tokio::time::Instant::now() + STOP_GRACE;
+    while tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(STOP_POLL_INTERVAL).await;
+        let running = tokio::task::spawn_blocking(read_process_table)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|current| {
+                members
+                    .iter()
+                    .any(|member| current.get(member).is_some_and(|row| row.pgid == group))
+            });
+        if !running {
+            return Ok(Value::Null);
+        }
     }
-    #[cfg(unix)]
-    {
-        nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid_i32),
-            nix::sys::signal::Signal::SIGTERM,
-        )
-        .map_err(|_| error("signal-failed"))?;
-        Ok(Value::Null)
-    }
-    #[cfg(not(unix))]
-    Err(error("unsupported"))
+    signal(Signal::SIGKILL)?;
+    Ok(Value::Null)
+}
+
+#[cfg(not(unix))]
+async fn stop_local_server(_input: Value) -> Result<Value, RpcFailure> {
+    Err(stop_error("unsupported"))
 }
 
 /// Adds the nine `preview.*` methods to `router`.
@@ -522,4 +731,90 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             PREVIEW_STOP_LOCAL_SERVER,
             move |_context, input: Value| async move { stop_local_server(input).await },
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SS: &str = "LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:((\"node\",pid=41,fd=20))\nLISTEN 0 128 [::]:80 [::]:* users:((\"nginx\",pid=7,fd=6),(\"nginx\",pid=8,fd=6))\nESTAB 0 0 127.0.0.1:5000 127.0.0.1:80 users:((\"curl\",pid=99,fd=3))\n";
+
+    #[test]
+    fn listening_pids_read_the_local_address_column() {
+        assert_eq!(listening_pids(SS, 8080), vec![41]);
+        assert_eq!(
+            listening_pids(SS, 80),
+            vec![7, 8],
+            "the peer column matched"
+        );
+        assert!(listening_pids(SS, 808).is_empty(), "a port prefix matched");
+        assert!(listening_pids(SS, 5000).iter().all(|pid| *pid == 99));
+    }
+
+    fn table(rows: &[(i32, i32, i32)]) -> HashMap<i32, ProcessRow> {
+        rows.iter()
+            .map(|&(pid, ppid, pgid)| (pid, ProcessRow { ppid, pgid }))
+            .collect()
+    }
+
+    #[test]
+    fn only_owned_jobs_in_their_own_group_are_stoppable() {
+        // init(1) → launcher(10) → server(100) → shell(200) → job(300, own group)
+        //                                          shell(200) → inline(400, shell's group)
+        // init(1) → stranger(500)
+        let processes = table(&[
+            (10, 1, 10),
+            (100, 10, 10),
+            (200, 100, 200),
+            (300, 200, 300),
+            (400, 200, 200),
+            (500, 1, 500),
+        ]);
+        assert!(owned_by_server(&processes, 300, 100));
+        assert!(
+            !owned_by_server(&processes, 500, 100),
+            "a stranger was owned"
+        );
+        assert!(
+            !owned_by_server(&processes, 100, 100),
+            "the server owned itself"
+        );
+        assert_eq!(stoppable_group(&processes, 300, 100), Some(300));
+        assert_eq!(
+            stoppable_group(&processes, 400, 100),
+            None,
+            "a terminal shell's group was stoppable"
+        );
+        assert_eq!(stoppable_group(&processes, 100, 100), None);
+        assert_eq!(
+            parse_process_table("  1 0 1\n 42 1 42\nbad line\n"),
+            table(&[(1, 0, 1), (42, 1, 42)])
+        );
+    }
+
+    #[test]
+    fn preview_urls_follow_the_ts_normalizer() {
+        for (input, expected) in [
+            ("example.com", "https://example.com/"),
+            ("localhost", "http://localhost/"),
+            ("[::1]:3000", "http://[::1]:3000/"),
+            ("foo.localhost:443", "http://foo.localhost:443/"),
+            ("https:/example.com", "https://example.com/"),
+        ] {
+            assert_eq!(
+                normalize_url(input).ok().as_deref(),
+                Some(expected),
+                "{input}"
+            );
+        }
+        for input in [
+            "javascript:123",
+            "data:80/foo",
+            "vbscript:x",
+            "file:///etc",
+            "ws://a",
+        ] {
+            assert!(normalize_url(input).is_err(), "{input} accepted");
+        }
+    }
 }

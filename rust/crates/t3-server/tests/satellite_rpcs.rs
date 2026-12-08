@@ -204,6 +204,8 @@ async fn start() -> Server {
         asset_signing_key: Arc::new(std::sync::OnceLock::new()),
         preview_state: Arc::new(t3_server::handlers_preview::PreviewState::default()),
         device_state: Arc::new(t3_server::handlers_device::DeviceState::default()),
+        guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+        peer_http: Arc::new(t3_server::handlers_peer_links::PeerHttp::default()),
         web_dist: None,
     });
     let rpc = RpcState {
