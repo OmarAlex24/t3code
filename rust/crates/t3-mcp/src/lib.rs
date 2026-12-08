@@ -5,9 +5,13 @@
 //! `http.rs`, `session.rs` and `tools.rs`.
 
 pub mod http;
+pub mod schedule;
 pub mod session;
 pub mod tools;
+pub mod tools_extended;
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use t3_sqlite::pool::SqlitePool;
@@ -38,6 +42,23 @@ pub trait McpAuthenticator: Send + Sync {
     fn authenticate(&self, bearer_token: &str) -> Option<McpPrincipal>;
 }
 
+/// A boxed future returned by the object-safe orchestration bridge.
+pub type OrchestratorFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<serde_json::Value, String>> + Send + 'a>>;
+
+/// The live orchestration operations the write tools need. `t3-mcp` owns no event-sink types, so
+/// the server injects this small bridge rather than the tools duplicating orchestration writes.
+pub trait McpOrchestrator: Send + Sync {
+    /// Launch one thread with the same input `orchestration.launchThread` accepts.
+    fn launch_thread(&self, input: serde_json::Value) -> OrchestratorFuture<'_>;
+
+    /// Dispatch one orchestration command.
+    fn dispatch_command(&self, command: serde_json::Value) -> OrchestratorFuture<'_>;
+
+    /// Interrupt the active run of `thread_id`.
+    fn interrupt_thread<'a>(&'a self, thread_id: &'a str) -> OrchestratorFuture<'a>;
+}
+
 /// What the `/mcp` routes share.
 #[derive(Clone)]
 pub struct McpState {
@@ -49,6 +70,8 @@ pub struct McpState {
     pub sessions: Arc<session::McpSessionRegistry>,
     /// The `serverInfo.version` `initialize` reports.
     pub server_version: String,
+    /// Live orchestration, absent only in read-only transport tests.
+    pub orchestrator: Option<Arc<dyn McpOrchestrator>>,
 }
 
 impl McpState {
@@ -64,6 +87,14 @@ impl McpState {
             auth,
             sessions: Arc::new(session::McpSessionRegistry::new()),
             server_version: server_version.into(),
+            orchestrator: None,
         }
+    }
+
+    /// Returns this state with the live orchestration bridge installed.
+    #[must_use]
+    pub fn with_orchestrator(mut self, orchestrator: Arc<dyn McpOrchestrator>) -> Self {
+        self.orchestrator = Some(orchestrator);
+        self
     }
 }

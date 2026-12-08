@@ -330,6 +330,9 @@ pub fn app(ctx: Arc<ServerContext>, rpc: t3_rpc::ws::RpcState) -> axum::Router {
             Arc::clone(&state.ctx),
             rpc.clone(),
         ))
+        .merge(crate::handlers_scheduled_tasks::routes(Arc::clone(
+            &state.ctx,
+        )))
         .merge(t3_mcp::router(mcp_state(&state)))
         .merge(t3_rpc::ws::rpc_routes(rpc))
         .fallback_service(
@@ -361,12 +364,74 @@ impl t3_mcp::McpAuthenticator for ServerMcpAuth {
     }
 }
 
+/// The live orchestration bridge `/mcp` uses. It deliberately reuses the same launch and dispatch
+/// paths as websocket clients instead of writing projection rows itself.
+struct ServerMcpOrchestrator(Arc<ServerContext>);
+
+fn orchestration_error(error: &t3_rpc::server::RpcFailure) -> String {
+    match error {
+        t3_rpc::server::RpcFailure::Fail(value) | t3_rpc::server::RpcFailure::Die(value) => value
+            .get("message")
+            .and_then(Value::as_str)
+            .map_or_else(|| value.to_string(), str::to_owned),
+    }
+}
+
+impl t3_mcp::McpOrchestrator for ServerMcpOrchestrator {
+    fn launch_thread(&self, input: Value) -> t3_mcp::OrchestratorFuture<'_> {
+        Box::pin(async move {
+            crate::handlers_launch::launch_thread(Arc::clone(&self.0), input)
+                .await
+                .map_err(|error| orchestration_error(&error))
+        })
+    }
+
+    fn dispatch_command(&self, command: Value) -> t3_mcp::OrchestratorFuture<'_> {
+        Box::pin(async move {
+            crate::handlers::dispatch_command(&self.0, &command)
+                .await
+                .map_err(|error| orchestration_error(&error))
+        })
+    }
+
+    fn interrupt_thread<'a>(&'a self, thread_id: &'a str) -> t3_mcp::OrchestratorFuture<'a> {
+        Box::pin(async move {
+            let projection = crate::handlers::load_projection(&self.0, thread_id)
+                .await
+                .map_err(|error| orchestration_error(&error))?;
+            let run_id = projection
+                .get("runs")
+                .and_then(Value::as_array)
+                .and_then(|runs| {
+                    runs.iter().rev().find(|run| {
+                        matches!(
+                            run.get("status").and_then(Value::as_str),
+                            Some("preparing" | "queued" | "starting" | "running" | "waiting")
+                        )
+                    })
+                })
+                .and_then(|run| run.get("id").and_then(Value::as_str))
+                .ok_or_else(|| format!("Thread {thread_id} has no active run to interrupt."))?;
+            let command = json!({
+                "type": "run.interrupt",
+                "commandId": crate::bootstrap::uuid_v4().map_err(|error| error.to_string())?,
+                "threadId": thread_id,
+                "runId": run_id,
+            });
+            crate::handlers::dispatch_command(&self.0, &command)
+                .await
+                .map_err(|error| orchestration_error(&error))
+        })
+    }
+}
+
 fn mcp_state(state: &AppState) -> t3_mcp::McpState {
     t3_mcp::McpState::new(
         Arc::clone(&state.ctx.pool),
         Arc::new(ServerMcpAuth(Arc::clone(&state.rpc.auth))),
         env!("T3_SERVER_VERSION"),
     )
+    .with_orchestrator(Arc::new(ServerMcpOrchestrator(Arc::clone(&state.ctx))))
 }
 
 /// `layerDesktopReadinessProofRoute`: the proof only for a launch that was handed a secret.

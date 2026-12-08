@@ -40,6 +40,7 @@ base64.workspace = true
 hex.workspace = true
 hmac.workspace = true
 sha2.workspace = true
+subtle.workspace = true
 url.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
