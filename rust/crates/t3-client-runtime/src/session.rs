@@ -16,7 +16,8 @@ use crate::auth::{AccessToken, ServerEndpoint, exchange_bootstrap_token};
 use crate::client::T3Client;
 use crate::error::ClientError;
 use crate::local_server::{
-    PROBE_TIMEOUT, discover_running_server, is_loopback, live_t3_home, probe_environment,
+    PROBE_TIMEOUT, discover_live_t3_server, discover_running_server, is_loopback, live_t3_home,
+    probe_environment,
 };
 use crate::paired_session::{self, PairedSession};
 use crate::store::{ClientStore, ConnectionStatus, StoreHandle};
@@ -111,8 +112,15 @@ impl BootstrapConnector {
         *self.bearer.lock().unwrap_or_else(PoisonError::into_inner) = Some(bearer.clone());
         let client = T3Client::connect(self.endpoint.clone(), &bearer).await?;
         if let (Some(home), Some(environment)) = (&self.remember_in, environment) {
+            let mut remembered = self.endpoint.clone();
+            if !is_loopback(&self.endpoint)
+                && let Some(live) = discover_live_t3_server().await
+                && live.environment_id == environment.environment_id
+            {
+                remembered = live.endpoint;
+            }
             let session = PairedSession::new(
-                &self.endpoint,
+                &remembered,
                 &environment.environment_id,
                 &environment.label,
                 &bearer,
@@ -133,8 +141,9 @@ fn forget(state_home: &std::path::Path, access_token: &str) {
 
 /// Reconnects with a saved [`PairedSession`]'s bearer, without any exchange. The bearer only goes
 /// to a server that first answers as the session's environment: a port another process took
-/// never sees it. A loopback server that moved to another port is followed through the live
-/// `~/.t3`'s runtime record, and the session remembers where it went.
+/// never sees it. A server that moved is followed through the live `~/.t3`'s runtime record,
+/// which only ever names a loopback address of the same environment, and the session remembers
+/// where it went.
 pub struct BearerConnector {
     state_home: PathBuf,
     session: Mutex<PairedSession>,
@@ -152,7 +161,7 @@ impl BearerConnector {
         }
     }
 
-    /// Follows a moved loopback server through the runtime record of `live_home` instead.
+    /// Follows a moved server through the runtime record of `live_home` instead.
     #[must_use]
     pub fn following(mut self, live_home: Option<PathBuf>) -> Self {
         self.live_home = live_home;
@@ -198,11 +207,8 @@ not sent to it",
         }
     }
 
-    /// The saved environment's new loopback address, read from the live `~/.t3`.
+    /// The saved environment's verified loopback address, read from the live `~/.t3`.
     async fn follow(&self, saved: &PairedSession, from: &ServerEndpoint) -> Option<ServerEndpoint> {
-        if !is_loopback(from) {
-            return None;
-        }
         let live = discover_running_server(self.live_home.as_deref()?).await?;
         if live.environment_id != saved.environment_id || &live.endpoint == from {
             return None;
@@ -578,18 +584,63 @@ connection: close\r\n\r\n"
     const BEARER: &str = "saved-bearer-secret";
 
     fn saved(endpoint: &ServerEndpoint, state_home: &std::path::Path) -> PairedSession {
+        paired(endpoint, state_home, "env-saved", BEARER)
+    }
+
+    fn paired(
+        endpoint: &ServerEndpoint,
+        state_home: &std::path::Path,
+        environment_id: &str,
+        bearer: &str,
+    ) -> PairedSession {
         let session = PairedSession::new(
             endpoint,
-            "env-saved",
+            environment_id,
             "Nightly",
             &AccessToken {
-                token: BEARER.into(),
+                token: bearer.into(),
                 expires_in: None,
                 scope: String::new(),
             },
         );
         paired_session::save(state_home, &session).unwrap();
         session
+    }
+
+    fn write_live_home(
+        live_home: &std::path::Path,
+        endpoint: &ServerEndpoint,
+        environment_id: &str,
+    ) {
+        std::fs::create_dir_all(live_home.join("userdata")).unwrap();
+        std::fs::write(
+            live_home.join("userdata/server-runtime.json"),
+            serde_json::json!({ "version": 1, "origin": endpoint.origin() }).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            live_home.join("userdata/environment-id"),
+            format!("{environment_id}\n"),
+        )
+        .unwrap();
+    }
+
+    fn closed_non_loopback() -> ServerEndpoint {
+        let local = std::net::UdpSocket::bind("0.0.0.0:0")
+            .and_then(|socket| {
+                socket.connect("192.0.2.1:80")?;
+                socket.local_addr()
+            })
+            .ok()
+            .map(|address| address.ip())
+            .filter(|ip| ip.is_ipv4() && !ip.is_loopback() && !ip.is_unspecified());
+        if let Some(ip) = local
+            && let Ok(listener) = std::net::TcpListener::bind((ip, 0))
+        {
+            let port = listener.local_addr().unwrap().port();
+            return ServerEndpoint::parse(&format!("http://{ip}:{port}")).unwrap();
+        }
+        ServerEndpoint::parse("http://192.0.2.1:3773").unwrap()
     }
 
     fn carries_bearer(heads: &[String]) -> bool {
@@ -652,13 +703,7 @@ connection: close\r\n\r\n"
         };
         let moved = Mock::start("env-saved", 503).await;
         let live = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(live.path().join("userdata")).unwrap();
-        std::fs::write(
-            live.path().join("userdata/server-runtime.json"),
-            serde_json::json!({ "version": 1, "origin": moved.endpoint.origin() }).to_string(),
-        )
-        .unwrap();
-        std::fs::write(live.path().join("userdata/environment-id"), "env-saved\n").unwrap();
+        write_live_home(live.path(), &moved.endpoint, "env-saved");
         let state = tempfile::tempdir().unwrap();
         let session = saved(&gone, state.path());
         let connector = BearerConnector::new(state.path().to_path_buf(), session)
@@ -682,6 +727,65 @@ connection: close\r\n\r\n"
             paired_session::load(state.path()).map(|saved| saved.origin),
             Some(origin),
             "the new origin is saved"
+        );
+    }
+
+    /// A saved LAN origin whose server is unreachable is followed back to the same environment's
+    /// verified loopback server; a live server of another environment is never followed.
+    #[tokio::test]
+    async fn a_lan_origin_is_followed_to_loopback_only_for_the_same_environment() {
+        let lan = closed_non_loopback();
+        assert!(!is_loopback(&lan), "the test premise is non-loopback");
+        let server = Mock::start("env-saved", 503).await;
+        let live = tempfile::tempdir().unwrap();
+        write_live_home(live.path(), &server.endpoint, "env-saved");
+
+        let state = tempfile::tempdir().unwrap();
+        let session = saved(&lan, state.path());
+        let connector = BearerConnector::new(state.path().to_path_buf(), session)
+            .following(Some(live.path().to_path_buf()));
+        let answered = connector
+            .connect()
+            .await
+            .err()
+            .expect("the mock refuses the upgrade");
+        assert!(
+            matches!(answered, ClientError::Auth { status: 503, .. }),
+            "{answered:?}"
+        );
+        assert!(
+            carries_bearer(&server.heads()),
+            "sent to the followed loopback server"
+        );
+        let origin = server.endpoint.origin().trim_end_matches('/').to_owned();
+        assert_eq!(connector.session().origin, origin);
+        assert_eq!(
+            paired_session::load(state.path()).map(|saved| saved.origin),
+            Some(origin),
+            "the loopback origin is saved"
+        );
+
+        let other_state = tempfile::tempdir().unwrap();
+        let other = paired(&lan, other_state.path(), "env-other", "other-bearer-secret");
+        let connector = BearerConnector::new(other_state.path().to_path_buf(), other.clone())
+            .following(Some(live.path().to_path_buf()));
+        let refused = connector.connect().await.err().expect("not followed");
+        assert!(
+            matches!(refused, ClientError::Http(_) | ClientError::Timeout(_)),
+            "the original probe failure is kept: {refused:?}"
+        );
+        assert_eq!(connector.session(), other, "the session is unmoved");
+        assert_eq!(
+            paired_session::load(other_state.path()),
+            Some(other),
+            "the saved LAN origin is kept"
+        );
+        assert!(
+            !server
+                .heads()
+                .iter()
+                .any(|head| head.contains("other-bearer-secret")),
+            "the mismatched environment never gets the bearer"
         );
     }
 
