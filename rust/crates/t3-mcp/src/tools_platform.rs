@@ -121,6 +121,22 @@ hint from the user's words.";
 
 /// The stored history cap of `send_to_user`.
 const MESSAGE_HISTORY_CAP: usize = 100;
+/// The stored history cap of `t3_feedback`.
+const FEEDBACK_HISTORY_CAP: usize = 100;
+/// Most threads one per-thread map (PR links, watches, issue links) tracks.
+const MAX_TRACKED_THREADS: usize = 256;
+/// Most links or watches one thread holds.
+const MAX_LINKS_PER_THREAD: usize = 200;
+/// Most stored pull request guides.
+const MAX_GUIDES: usize = 256;
+/// Most published themes.
+const MAX_PUBLISHED_THEMES: usize = 64;
+/// Most configured MCP servers.
+const MAX_MCP_SERVERS: usize = 128;
+/// Most pending uploads; each also expires after [`UPLOAD_TTL_MS`].
+const MAX_PENDING_UPLOADS: usize = 256;
+/// How long a prepared upload stays claimable.
+const UPLOAD_TTL_MS: u128 = 3_600_000;
 
 /// The descriptors of the owned tools, in [`OWNED`] order, without the `toolkit` key.
 static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
@@ -174,7 +190,34 @@ pub struct PlatformState {
     theme_appearance: Mutex<Option<String>>,
     published_themes: Mutex<Vec<Value>>,
     mcp_servers: Mutex<Map<String, Value>>,
-    pending_uploads: Mutex<HashMap<String, String>>,
+    /// Attachment id to (file name, expiry in Unix milliseconds).
+    pending_uploads: Mutex<HashMap<String, (String, u128)>>,
+}
+
+/// The entry of `key`, refusing a new key once `cap` keys are held instead of evicting another
+/// caller's state.
+fn bounded_entry<'a, V: Default>(
+    map: &'a mut HashMap<String, V>,
+    key: String,
+    cap: usize,
+    what: &str,
+) -> Result<&'a mut V, ToolError> {
+    if !map.contains_key(&key) && map.len() >= cap {
+        return Err(invalid(format!(
+            "This server already holds {cap} {what}; remove one first."
+        )));
+    }
+    Ok(map.entry(key).or_default())
+}
+
+/// Refuses one more entry in a thread's list once it holds [`MAX_LINKS_PER_THREAD`].
+fn ensure_room<T>(entries: &[T]) -> Result<(), ToolError> {
+    if entries.len() >= MAX_LINKS_PER_THREAD {
+        return Err(invalid(format!(
+            "This thread already holds {MAX_LINKS_PER_THREAD} links; remove one first."
+        )));
+    }
+    Ok(())
 }
 
 /// The `tools/list` descriptors of the platform tools, in toolkit order.
@@ -200,15 +243,6 @@ fn descriptor_for(name: &str) -> Option<&'static Value> {
         .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
 }
 
-/// Whether the descriptor marks the tool read-only (`annotations.readOnlyHint`).
-fn is_read_only(descriptor: &Value) -> bool {
-    descriptor
-        .get("annotations")
-        .and_then(|annotations| annotations.get("readOnlyHint"))
-        .and_then(Value::as_bool)
-        == Some(true)
-}
-
 /// Authorizes, validates and security-checks, then runs one owned tool.
 async fn run(
     ctx: &ToolContext<'_>,
@@ -216,9 +250,7 @@ async fn run(
     arguments: &Value,
     descriptor: &Value,
 ) -> Result<Value, ToolError> {
-    if !is_read_only(descriptor) {
-        ctx.access.require_write(name)?;
-    }
+    ctx.access.authorize(name, arguments)?;
     if !arguments.is_object() {
         return Err(invalid("arguments must be a JSON object."));
     }
@@ -528,7 +560,8 @@ fn security_check(arguments: &Value) -> Result<(), ToolError> {
     match arguments {
         Value::Object(map) => {
             for (key, value) in map {
-                if key.to_lowercase().ends_with("url") {
+                let lowered = key.to_lowercase();
+                if lowered.ends_with("url") || lowered.ends_with("urls") {
                     match value {
                         Value::String(text) => checked_url(key, text)?,
                         Value::Array(items) => {
@@ -567,43 +600,28 @@ fn is_path_field(key: &str) -> bool {
     ) || key.ends_with("Path")
 }
 
-/// Refuses a URL that is not `https://` (or `http://` on localhost), or that carries control
-/// characters, whitespace, or a dangerous scheme.
+/// Refuses a URL that is not `https://` (or `http://` on a loopback host), that carries
+/// credentials, or that holds any control or whitespace character.
 fn checked_url(field: &str, value: &str) -> Result<(), ToolError> {
     let refused = || invalid(format!("arguments.{field} must be an http(s) URL."));
     if value
         .chars()
-        .any(|character| character.is_ascii_whitespace() || character.is_ascii_control())
+        .any(|character| character.is_control() || character.is_whitespace())
     {
         return Err(refused());
     }
-    let trimmed = t3_contracts::js::js_trim(value);
-    let lowered = trimmed.to_lowercase();
-    if ["javascript:", "data:", "file:", "vbscript:"]
-        .iter()
-        .any(|scheme| lowered.starts_with(scheme))
-    {
+    let url = url::Url::parse(value).map_err(|_| refused())?;
+    if !url.username().is_empty() || url.password().is_some() {
         return Err(refused());
     }
-    let Some((scheme, rest)) = lowered.split_once("://") else {
-        return Err(refused());
+    let allowed = match (url.scheme(), url.host()) {
+        ("https", Some(_)) => true,
+        ("http", Some(url::Host::Domain(host))) => host == "localhost",
+        ("http", Some(url::Host::Ipv4(ip))) => ip == std::net::Ipv4Addr::LOCALHOST,
+        ("http", Some(url::Host::Ipv6(ip))) => ip == std::net::Ipv6Addr::LOCALHOST,
+        _ => false,
     };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if host.is_empty() || host.contains('@') {
-        return Err(refused());
-    }
-    match scheme {
-        "https" => Ok(()),
-        "http" => {
-            let host_name = host.split(':').next().unwrap_or_default();
-            if matches!(host_name, "localhost" | "127.0.0.1") || host.starts_with("[::1]") {
-                Ok(())
-            } else {
-                Err(refused())
-            }
-        }
-        _ => Err(refused()),
-    }
+    if allowed { Ok(()) } else { Err(refused()) }
 }
 
 /// Refuses an empty path, control characters, or a `..` component.
@@ -663,7 +681,12 @@ fn t3_feedback(platform: &PlatformState, arguments: &Value) -> Result<Value, Too
         "sent": false,
         "trace": null,
     });
-    lock(&platform.feedback_reports)?.push(report.clone());
+    let mut reports = lock(&platform.feedback_reports)?;
+    reports.push(report.clone());
+    let excess = reports.len().saturating_sub(FEEDBACK_HISTORY_CAP);
+    if excess > 0 {
+        reports.drain(0..excess);
+    }
     Ok(report)
 }
 
@@ -755,6 +778,11 @@ fn t3_theme_set(platform: &PlatformState, arguments: &Value) -> Result<Value, To
             map.insert("id".to_owned(), json!(theme_id));
         }
         published.retain(|old| old.get("id").and_then(Value::as_str) != Some(theme_id));
+        if published.len() >= MAX_PUBLISHED_THEMES {
+            return Err(invalid(format!(
+                "This server already holds {MAX_PUBLISHED_THEMES} published themes."
+            )));
+        }
         published.push(entry);
     }
     let mut result = Map::new();
@@ -781,15 +809,12 @@ fn thread_key(arguments: &Value) -> String {
         .to_owned()
 }
 
-/// The host part of a URL, without userinfo, port or path.
+/// The host of a URL, without userinfo, port or path; empty when it does not parse.
 fn url_host(url: &str) -> String {
-    url.split_once("://").map_or_else(String::new, |(_, rest)| {
-        rest.split(['/', '?', '#'])
-            .next()
-            .unwrap_or_default()
-            .rsplit_once('@')
-            .map_or_else(|| rest.to_owned(), |(_, host)| host.to_owned())
-    })
+    url::Url::parse(url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// The PR number in a URL's path (GitHub-style `/pull/<n>` or `/<n>`), when present.
@@ -816,10 +841,17 @@ fn link_pull_request(platform: &PlatformState, arguments: &Value) -> Result<Valu
         .get("host")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    checked_url("url", url)?;
     let mut links = lock(&platform.thread_pull_requests)?;
-    let entries = links.entry(thread_key(arguments)).or_default();
+    let entries = bounded_entry(
+        &mut links,
+        thread_key(arguments),
+        MAX_TRACKED_THREADS,
+        "threads with pull request links",
+    )?;
     let already_linked = entries.iter().any(|entry| entry.url == url);
     if !already_linked {
+        ensure_room(entries)?;
         entries.push(PrLink {
             url: url.to_owned(),
             repository: repository.to_owned(),
@@ -869,8 +901,16 @@ fn link_pull_requests(platform: &PlatformState, arguments: &Value) -> Result<Val
     if urls.is_empty() {
         return Err(invalid("arguments.urls is required."));
     }
+    for url in &urls {
+        checked_url("urls", url)?;
+    }
     let mut links = lock(&platform.thread_pull_requests)?;
-    let entries = links.entry(thread_key(arguments)).or_default();
+    let entries = bounded_entry(
+        &mut links,
+        thread_key(arguments),
+        MAX_TRACKED_THREADS,
+        "threads with pull request links",
+    )?;
     let mut fresh: Vec<(String, Vec<i64>)> = Vec::new();
     let mut old: Vec<(String, Vec<i64>)> = Vec::new();
     for url in &urls {
@@ -878,6 +918,7 @@ fn link_pull_requests(platform: &PlatformState, arguments: &Value) -> Result<Val
         let number = url_pr_number(url).unwrap_or(0);
         let already_linked = entries.iter().any(|entry| entry.url == *url);
         if !already_linked {
+            ensure_room(entries)?;
             entries.push(PrLink {
                 url: (*url).to_owned(),
                 repository: String::new(),
@@ -928,14 +969,15 @@ fn unlink_pull_request(platform: &PlatformState, arguments: &Value) -> Result<Va
         .get("host")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    checked_url("url", url)?;
     let mut links = lock(&platform.thread_pull_requests)?;
-    let was_linked = links
-        .get_mut(&thread_key(arguments))
-        .is_some_and(|entries| {
-            let before = entries.len();
-            entries.retain(|entry| entry.url != url);
-            entries.len() != before
-        });
+    let key = thread_key(arguments);
+    let was_linked = links.get_mut(&key).is_some_and(|entries| {
+        let before = entries.len();
+        entries.retain(|entry| entry.url != url);
+        entries.len() != before
+    });
+    links.retain(|_, entries| !entries.is_empty());
     let mut result = pr_identity(url, repository, number.or_else(|| url_pr_number(url)), host);
     result.insert("wasLinked".to_owned(), json!(was_linked));
     Ok(Value::Object(result))
@@ -1018,15 +1060,28 @@ fn watch_pull_request(
         .get("host")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    checked_url("url", url)?;
     let mut watched = lock(&platform.watched_pull_requests)?;
-    let entries = watched.entry(thread_key(arguments)).or_default();
-    let was_watching = entries.iter().any(|entry| entry == url);
+    let key = thread_key(arguments);
+    let was_watching = watched
+        .get(&key)
+        .is_some_and(|entries| entries.iter().any(|entry| entry == url));
     if watching {
+        let entries = bounded_entry(
+            &mut watched,
+            key,
+            MAX_TRACKED_THREADS,
+            "threads with watched pull requests",
+        )?;
         if !was_watching {
+            ensure_room(entries)?;
             entries.push(url.to_owned());
         }
     } else {
-        entries.retain(|entry| entry != url);
+        if let Some(entries) = watched.get_mut(&key) {
+            entries.retain(|entry| entry != url);
+        }
+        watched.retain(|_, entries| !entries.is_empty());
     }
     let mut result = pr_identity(url, repository, number.or_else(|| url_pr_number(url)), host);
     result.insert("watching".to_owned(), json!(watching));
@@ -1043,9 +1098,9 @@ fn write_pull_request_guides(
         return Err(invalid("arguments.pullRequests is required."));
     };
     let mut guides = lock(&platform.pull_request_guides)?;
-    let outcomes: Vec<Value> = pull_requests
+    let outcomes = pull_requests
         .iter()
-        .map(|pull_request| {
+        .map(|pull_request| -> Result<Value, ToolError> {
             let url = pull_request
                 .get("url")
                 .and_then(Value::as_str)
@@ -1067,6 +1122,11 @@ fn write_pull_request_guides(
             } else {
                 repository.to_owned()
             };
+            if !guides.contains_key(&key) && guides.len() >= MAX_GUIDES {
+                return Err(invalid(format!(
+                    "This server already holds {MAX_GUIDES} pull request guides."
+                )));
+            }
             guides.insert(
                 key,
                 json!({
@@ -1076,15 +1136,15 @@ fn write_pull_request_guides(
                     "stops": [],
                 }),
             );
-            json!({
+            Ok(json!({
                 "host": host,
                 "repository": repository,
                 "number": number,
                 "url": url,
                 "outcome": "started",
-            })
+            }))
         })
-        .collect();
+        .collect::<Result<Vec<Value>, ToolError>>()?;
     Ok(json!({"guides": outcomes}))
 }
 
@@ -1190,9 +1250,15 @@ fn link_issue(platform: &PlatformState, arguments: &Value) -> Result<Value, Tool
         project_id,
     };
     let mut links = lock(&platform.thread_issues)?;
-    let entries = links.entry(thread_key(arguments)).or_default();
+    let entries = bounded_entry(
+        &mut links,
+        thread_key(arguments),
+        MAX_TRACKED_THREADS,
+        "threads with issue links",
+    )?;
     let already_linked = entries.contains(&link);
     if !already_linked {
+        ensure_room(entries)?;
         entries.push(link.clone());
     }
     let mut result = issue_identity(&link);
@@ -1233,6 +1299,7 @@ fn unlink_issue(platform: &PlatformState, arguments: &Value) -> Result<Value, To
             entries.retain(|entry| *entry != link);
             entries.len() != before
         });
+    links.retain(|_, entries| !entries.is_empty());
     let mut result = issue_identity(&link);
     result.insert("wasLinked".to_owned(), json!(was_linked));
     Ok(Value::Object(result))
@@ -1285,10 +1352,52 @@ fn environment_unlink(arguments: &Value) -> Value {
     })
 }
 
-/// `t3_mcp_servers_read`: the in-memory server map.
+/// One secret-bearing value as TS `mcpServersView` shows it: only whether something is stored.
+fn stored_marker(value: &Value) -> Value {
+    let stored = match value {
+        Value::String(text) => !text.is_empty(),
+        Value::Object(map) => match map.get("stored") {
+            Some(Value::Bool(stored)) => *stored,
+            _ => true,
+        },
+        Value::Null => false,
+        _ => true,
+    };
+    json!({ "stored": stored })
+}
+
+/// TS `mcpServersView`: `env`, `headers` and `oauth.clientSecret` never leave as plaintext.
+fn mcp_servers_view(servers: &Map<String, Value>) -> Value {
+    let view: Map<String, Value> = servers
+        .iter()
+        .map(|(name, server)| {
+            let mut server = server.clone();
+            if let Value::Object(fields) = &mut server {
+                for key in ["env", "headers"] {
+                    if let Some(Value::Object(values)) = fields.get_mut(key) {
+                        for value in values.values_mut() {
+                            *value = stored_marker(value);
+                        }
+                    } else if fields.contains_key(key) {
+                        fields.insert(key.to_owned(), json!({}));
+                    }
+                }
+                if let Some(Value::Object(oauth)) = fields.get_mut("oauth")
+                    && let Some(secret) = oauth.get_mut("clientSecret")
+                {
+                    *secret = stored_marker(secret);
+                }
+            }
+            (name.clone(), server)
+        })
+        .collect();
+    json!({ "servers": view })
+}
+
+/// `t3_mcp_servers_read`: the in-memory server map, secrets redacted.
 fn mcp_servers_read(platform: &PlatformState) -> Result<Value, ToolError> {
     let servers = lock(&platform.mcp_servers)?;
-    Ok(json!({"servers": servers.clone()}))
+    Ok(mcp_servers_view(&servers))
 }
 
 /// `t3_mcp_server_update`: adds, replaces or removes (`server: null`) one server.
@@ -1301,9 +1410,14 @@ fn mcp_server_update(platform: &PlatformState, arguments: &Value) -> Result<Valu
     if let Value::Null = server {
         servers.remove(name);
     } else {
+        if !servers.contains_key(name) && servers.len() >= MAX_MCP_SERVERS {
+            return Err(invalid(format!(
+                "This server already holds {MAX_MCP_SERVERS} MCP servers."
+            )));
+        }
         servers.insert(name.to_owned(), server.clone());
     }
-    Ok(json!({"servers": servers.clone()}))
+    Ok(mcp_servers_view(&servers))
 }
 
 /// `t3_attachment_prepare_upload`: records a pending upload and returns its id.
@@ -1323,8 +1437,17 @@ fn attachment_prepare_upload(
     }
     checked_path("upload.name", name)?;
     let attachment_id = random_hex()?;
-    lock(&platform.pending_uploads)?.insert(attachment_id.clone(), name.to_owned());
-    let expires_at = now_millis() + 3_600_000;
+    let now = now_millis();
+    let expires_at = now + UPLOAD_TTL_MS;
+    let mut uploads = lock(&platform.pending_uploads)?;
+    uploads.retain(|_, (_, expiry)| *expiry > now);
+    if uploads.len() >= MAX_PENDING_UPLOADS {
+        return Err(invalid(format!(
+            "This server already holds {MAX_PENDING_UPLOADS} pending uploads."
+        )));
+    }
+    uploads.insert(attachment_id.clone(), (name.to_owned(), expires_at));
+    drop(uploads);
     Ok(json!({
         "attachmentId": attachment_id,
         "relativeUrl": format!("/api/attachments/upload/{attachment_id}"),
@@ -1335,9 +1458,10 @@ fn attachment_prepare_upload(
 /// `t3_attachment_discard`: removes a pending upload; reports whether it existed.
 fn attachment_discard(platform: &PlatformState, arguments: &Value) -> Result<Value, ToolError> {
     let attachment_id = str_arg(arguments, "attachmentId")?;
-    let existed = lock(&platform.pending_uploads)?
-        .remove(attachment_id)
-        .is_some();
+    let now = now_millis();
+    let mut uploads = lock(&platform.pending_uploads)?;
+    uploads.retain(|_, (_, expiry)| *expiry > now);
+    let existed = uploads.remove(attachment_id).is_some();
     Ok(json!({"existed": existed}))
 }
 
@@ -1592,6 +1716,19 @@ mod tests {
         }
     }
 
+    /// A full-access client: what `writesEnvironment` tools need.
+    fn full_access() -> ToolAccess {
+        ToolAccess {
+            scopes: vec![
+                "orchestration:read".into(),
+                "orchestration:operate".into(),
+                "settings:write".into(),
+                "source-control:write".into(),
+            ],
+            mode_limit: None,
+        }
+    }
+
     async fn call(
         platform: &PlatformState,
         pool: &SqlitePool,
@@ -1647,8 +1784,7 @@ mod tests {
         let access = read_access();
         let mut checked = 0;
         for name in OWNED {
-            let descriptor = descriptor_for(name).expect("owned");
-            if is_read_only(descriptor) {
+            if crate::tools::tool_tier(name, &json!({})) == crate::tools::ToolTier::Reads {
                 continue;
             }
             checked += 1;
@@ -1711,7 +1847,7 @@ mod tests {
     async fn dot_dot_paths_are_refused() {
         let pool = test_pool().await;
         let platform = PlatformState::default();
-        let access = write_access();
+        let access = full_access();
         let cases: [(&str, Value); 3] = [
             (
                 "t3_project_create",
@@ -1902,7 +2038,7 @@ mod tests {
     async fn themes_round_trip() {
         let pool = test_pool().await;
         let platform = PlatformState::default();
-        let access = write_access();
+        let access = full_access();
         let read = call(&platform, &pool, &access, "t3_theme_read", json!({}))
             .await
             .expect("read");
@@ -1930,7 +2066,7 @@ mod tests {
     async fn send_to_user_shape_and_history() {
         let pool = test_pool().await;
         let platform = PlatformState::default();
-        let access = read_access();
+        let access = write_access();
         let result = call(
             &platform,
             &pool,
@@ -1983,7 +2119,7 @@ mod tests {
     async fn environment_and_mcp_server_state() {
         let pool = test_pool().await;
         let platform = PlatformState::default();
-        let access = write_access();
+        let access = full_access();
         let links = call(&platform, &pool, &access, "t3_environment_links", json!({}))
             .await
             .expect("links");
@@ -2067,7 +2203,7 @@ mod tests {
     async fn forge_and_engine_tools_are_unavailable_after_validation() {
         let pool = test_pool().await;
         let platform = PlatformState::default();
-        let access = write_access();
+        let access = full_access();
         for name in [
             "pull_request_read",
             "ci_logs",
@@ -2104,6 +2240,76 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn per_thread_state_and_uploads_are_bounded() {
+        let pool = test_pool().await;
+        let platform = PlatformState::default();
+        let access = write_access();
+        for index in 0..MAX_TRACKED_THREADS {
+            call(
+                &platform,
+                &pool,
+                &access,
+                "link_pull_request",
+                json!({"threadId": format!("t{index}"), "url": "https://github.com/o/r/pull/1"}),
+            )
+            .await
+            .expect("within the cap");
+        }
+        let error = call(
+            &platform,
+            &pool,
+            &access,
+            "link_pull_request",
+            json!({"threadId": "one-too-many", "url": "https://github.com/o/r/pull/1"}),
+        )
+        .await
+        .expect_err("a new thread past the cap is refused");
+        assert!(
+            matches!(error, ToolError::InvalidRequest { .. }),
+            "{error:?}"
+        );
+        assert_eq!(
+            platform.thread_pull_requests.lock().expect("lock").len(),
+            MAX_TRACKED_THREADS,
+            "no other thread was evicted"
+        );
+        let upload = json!({"upload": {"type": "file", "name": "a.txt", "mimeType": "text/plain", "sizeBytes": 1}});
+        for _ in 0..MAX_PENDING_UPLOADS {
+            call(
+                &platform,
+                &pool,
+                &access,
+                "t3_attachment_prepare_upload",
+                upload.clone(),
+            )
+            .await
+            .expect("within the cap");
+        }
+        call(
+            &platform,
+            &pool,
+            &access,
+            "t3_attachment_prepare_upload",
+            upload.clone(),
+        )
+        .await
+        .expect_err("uploads are capped");
+        for (_, expiry) in platform.pending_uploads.lock().expect("lock").values_mut() {
+            *expiry = 0;
+        }
+        call(
+            &platform,
+            &pool,
+            &access,
+            "t3_attachment_prepare_upload",
+            upload,
+        )
+        .await
+        .expect("expired uploads are evicted");
+        assert_eq!(platform.pending_uploads.lock().expect("lock").len(), 1);
+    }
+
     #[test]
     fn url_and_path_checks() {
         assert!(checked_url("url", "https://github.com/o/r").is_ok());
@@ -2113,6 +2319,20 @@ mod tests {
         assert!(checked_url("url", "javascript:alert(1)").is_err());
         assert!(checked_url("url", "data:text/html,x").is_err());
         assert!(checked_url("url", "  ").is_err());
+        assert!(checked_url("url", "http://[::1]:5173/x").is_ok());
+        assert!(checked_url("url", "http://[::1]evil.example/").is_err());
+        assert!(checked_url("url", "http://[::1].evil.example/").is_err());
+        assert!(checked_url("url", "http://localhost.evil.example/").is_err());
+        assert!(checked_url("url", "https://user@github.com/o/r").is_err());
+        assert!(checked_url("url", "https://github.com/\u{2028}x").is_err());
+        assert!(checked_url("url", "https://github.com/\u{85}x").is_err());
+        assert!(checked_url("url", "https://github.com/\u{a0}x").is_err());
+        assert_eq!(
+            url_host("https://user:pw@github.com:8443/o/r/pull/1"),
+            "github.com"
+        );
+        assert_eq!(url_host("https://github.com/o/r"), "github.com");
+        assert_eq!(url_host("not a url"), "");
         assert!(checked_path("path", "/tmp/ok").is_ok());
         assert!(checked_path("path", "").is_err());
         assert!(checked_path("path", "../x").is_err());

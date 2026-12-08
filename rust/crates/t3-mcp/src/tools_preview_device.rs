@@ -124,15 +124,6 @@ fn descriptor_for(name: &str) -> Option<Value> {
         .cloned()
 }
 
-/// Whether a golden descriptor is annotated read-only.
-fn is_read_only(descriptor: &Value) -> bool {
-    descriptor
-        .get("annotations")
-        .and_then(|annotations| annotations.get("readOnlyHint"))
-        .and_then(Value::as_bool)
-        == Some(true)
-}
-
 /// Authorizes, validates and runs one owned tool.
 fn dispatch(ctx: &ToolContext<'_>, name: &str, arguments: &Value) -> Result<Value, ToolError> {
     let Some(descriptor) = descriptor_for(name) else {
@@ -140,9 +131,7 @@ fn dispatch(ctx: &ToolContext<'_>, name: &str, arguments: &Value) -> Result<Valu
             message: format!("No descriptor is exported for {name}."),
         });
     };
-    if !is_read_only(&descriptor) {
-        ctx.access.require_write(name)?;
-    }
+    ctx.access.authorize(name, arguments)?;
     let schema = descriptor.get("inputSchema").unwrap_or(&Value::Null);
     validate(schema, arguments)?;
     let state = ctx.preview_device;
@@ -290,39 +279,55 @@ fn checked_preview_url(value: &str) -> Result<String, ToolError> {
     }
     if trimmed
         .chars()
-        .any(|ch| ch.is_ascii_control() || ch.is_whitespace())
+        .any(|ch| ch.is_control() || ch.is_whitespace())
     {
         return Err(invalid(
             "url must not contain whitespace or control characters.",
         ));
     }
     let lower = trimmed.to_ascii_lowercase();
-    let (prefix, rest) = if lower.starts_with("https://") {
-        ("", &trimmed["https://".len()..])
-    } else if lower.starts_with("http://") {
-        ("", &trimmed["http://".len()..])
+    let candidate = if lower.starts_with("https://") || lower.starts_with("http://") {
+        trimmed.to_owned()
     } else {
-        // A bare host may carry a port (`localhost:5173`); any other `scheme:` is refused.
+        // A bare host may carry a port (`localhost:5173`, `[::1]:5173`); any `scheme:` is refused.
         let head = trimmed.split(['/', '?', '#']).next().unwrap_or(trimmed);
-        if let Some((_, after)) = head.split_once(':')
-            && (after.is_empty() || !after.bytes().all(|byte| byte.is_ascii_digit()))
-        {
+        let (host, port) = match head.strip_prefix('[') {
+            Some(inner) => match inner.split_once(']') {
+                Some((address, rest)) => (format!("[{address}]"), rest.strip_prefix(':')),
+                None => (head.to_owned(), None),
+            },
+            None => match head.split_once(':') {
+                Some((host, port)) => (host.to_owned(), Some(port)),
+                None => (head.to_owned(), None),
+            },
+        };
+        let bad_port = port
+            .is_some_and(|port| port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()));
+        let stray = head.starts_with('[') && !head[host.len()..].is_empty() && port.is_none();
+        if bad_port || stray {
             return Err(invalid(format!(
                 "url `{trimmed}` is not allowed; this server loads only http:// and https:// URLs."
             )));
         }
-        let host = head.rsplit_once(':').map_or(head, |(host, _)| host);
         let loopback = matches!(
             host.to_ascii_lowercase().as_str(),
             "localhost" | "127.0.0.1" | "[::1]"
         );
-        (if loopback { "http://" } else { "https://" }, trimmed)
+        format!("{}{trimmed}", if loopback { "http://" } else { "https://" })
     };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    if authority.is_empty() || authority.contains('@') {
+    let parsed = url::Url::parse(&candidate).map_err(|_| {
+        invalid(format!(
+            "url `{trimmed}` is not allowed; this server loads only http:// and https:// URLs."
+        ))
+    })?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none_or(str::is_empty)
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
         return Err(invalid("url must name a host without credentials."));
     }
-    Ok(format!("{prefix}{trimmed}"))
+    Ok(candidate)
 }
 
 /// Trims `value` and refuses an empty path, control characters, a `..` segment or a non-HTML file.
@@ -334,7 +339,7 @@ fn checked_preview_path(value: &str) -> Result<String, ToolError> {
     if trimmed.is_empty() {
         return Err(invalid("path must not be empty."));
     }
-    if trimmed.chars().any(|ch| ch.is_ascii_control()) {
+    if trimmed.chars().any(char::is_control) {
         return Err(invalid("path must not contain control characters."));
     }
     if trimmed.split(['/', '\\']).any(|part| part == "..") {
@@ -372,9 +377,7 @@ fn target_url(target: &Value) -> Result<String, ToolError> {
             let path = target.get("path").and_then(Value::as_str).unwrap_or("");
             // A path like `@evil.example/` would move the authority off localhost.
             if !(path.is_empty() || path.starts_with(['/', '?', '#']))
-                || path
-                    .chars()
-                    .any(|ch| ch.is_ascii_control() || ch.is_whitespace())
+                || path.chars().any(|ch| ch.is_control() || ch.is_whitespace())
             {
                 return Err(invalid(
                     "target.path must start with `/`, `?` or `#` and hold no whitespace.",
@@ -433,6 +436,30 @@ fn status_value(
     );
     out.insert("profiles".to_owned(), json!([]));
     Ok(Value::Object(out))
+}
+
+/// Mutates the tab a targeted tool acts on in place, under one lock, and returns its new state, so
+/// a concurrent call never sees or overwrites a stale copy.
+fn update_tab(
+    state: &PreviewDeviceState,
+    arguments: &Value,
+    change: impl FnOnce(&mut PreviewTab),
+) -> Result<PreviewTab, ToolError> {
+    let mut tabs = lock_tabs(&state.tabs)?;
+    let tab = match arguments.get("tabId").and_then(Value::as_str) {
+        Some(tab_id) => tabs
+            .iter_mut()
+            .find(|tab| tab.id == tab_id)
+            .ok_or_else(|| invalid(format!("preview tab `{tab_id}` is not open.")))?,
+        None => tabs
+            .last_mut()
+            .ok_or_else(|| invalid("No preview tab is open; call `preview_open` first."))?,
+    };
+    change(tab);
+    let updated = tab.clone();
+    drop(tabs);
+    bump_revision(&state.revision)?;
+    Ok(updated)
 }
 
 /// The tab a targeted tool acts on: the named one, or the newest tab when no `tabId` is given.
@@ -539,40 +566,25 @@ fn preview_open(state: &PreviewDeviceState, arguments: &Value) -> Result<Value, 
 fn preview_navigate(state: &PreviewDeviceState, arguments: &Value) -> Result<Value, ToolError> {
     let url = requested_url(arguments)?
         .ok_or_else(|| invalid("preview_navigate needs a `url` or a `target`."))?;
-    let mut tab = resolve_tab(state, arguments)?;
-    tab.url = Some(url);
-    let mut tabs = lock_tabs(&state.tabs)?;
-    if let Some(found) = tabs.iter_mut().find(|found| found.id == tab.id) {
-        *found = tab.clone();
-    }
-    drop(tabs);
-    bump_revision(&state.revision)?;
+    let tab = update_tab(state, arguments, |tab| tab.url = Some(url))?;
     status_value(state, Some(&tab), true)
 }
 
 /// `preview_resize`: the CSS size of a tab's viewport.
 fn preview_resize(state: &PreviewDeviceState, arguments: &Value) -> Result<Value, ToolError> {
-    let mut tab = resolve_tab(state, arguments)?;
-    let mode = arguments
-        .get("mode")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    match mode {
-        "freeform" | "preset" => {
+    let sized = matches!(
+        arguments.get("mode").and_then(Value::as_str),
+        Some("freeform" | "preset")
+    );
+    let tab = update_tab(state, arguments, |tab| {
+        if sized {
             tab.width = arguments.get("width").and_then(Value::as_u64);
             tab.height = arguments.get("height").and_then(Value::as_u64);
-        }
-        _ => {
+        } else {
             tab.width = None;
             tab.height = None;
         }
-    }
-    let mut tabs = lock_tabs(&state.tabs)?;
-    if let Some(found) = tabs.iter_mut().find(|found| found.id == tab.id) {
-        *found = tab.clone();
-    }
-    drop(tabs);
-    bump_revision(&state.revision)?;
+    })?;
     let setting = tab.viewport_setting();
     let viewport = match (tab.width, tab.height) {
         (Some(width), Some(height)) => Some(json!({ "width": width, "height": height })),
@@ -597,14 +609,9 @@ fn preview_set_appearance(
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let mut tab = resolve_tab(state, arguments)?;
-    tab.appearance = Some(color_scheme.clone());
-    let mut tabs = lock_tabs(&state.tabs)?;
-    if let Some(found) = tabs.iter_mut().find(|found| found.id == tab.id) {
-        *found = tab.clone();
-    }
-    drop(tabs);
-    bump_revision(&state.revision)?;
+    let tab = update_tab(state, arguments, |tab| {
+        tab.appearance = Some(color_scheme.clone());
+    })?;
     Ok(json!({ "tabId": tab.id, "colorScheme": color_scheme }))
 }
 
@@ -941,7 +948,7 @@ mod tests {
     }
 
     fn is_write(name: &str) -> bool {
-        descriptor_for(name).is_some_and(|descriptor| !is_read_only(&descriptor))
+        crate::tools::tool_tier(name, &json!({})) != crate::tools::ToolTier::Reads
     }
 
     #[test]
@@ -1389,14 +1396,21 @@ mod tests {
         assert_eq!(previewed["width"], json!(390));
         assert_eq!(previewed["screenshot"]["mimeType"], json!("image/png"));
 
-        let rendered = call_tool(
-            &ctx,
-            "html_render",
-            &json!({ "html": "<h1>Hi</h1>", "title": "Hi", "height": 200 }),
-        )
-        .await
-        .expect("owned")
-        .expect("render");
+        let render = json!({ "html": "<h1>Hi</h1>", "title": "Hi", "height": 200 });
+        let refused = call_tool(&ctx, "html_render", &render).await;
+        assert!(
+            matches!(refused, Some(Err(ToolError::CapabilityDenied { .. }))),
+            "html_render acts as the caller, so a read-only client is refused: {refused:?}"
+        );
+        let writer = writer();
+        let writer_ctx = ToolContext {
+            access: &writer,
+            ..ctx
+        };
+        let rendered = call_tool(&writer_ctx, "html_render", &render)
+            .await
+            .expect("owned")
+            .expect("render");
         let attachment_id = rendered["htmlRender"]["attachmentId"]
             .as_str()
             .expect("attachment id");
@@ -1439,6 +1453,28 @@ mod tests {
                 "{refused} is refused"
             );
         }
+        assert_eq!(
+            checked_preview_url("[::1]:5173/app").as_deref(),
+            Ok("http://[::1]:5173/app")
+        );
+        assert_eq!(
+            checked_preview_url("localhost:5173").as_deref(),
+            Ok("http://localhost:5173")
+        );
+        for refused in [
+            "http://:80/",
+            "https://:443",
+            "[::1]evil.example",
+            "https://t3.dev/a\u{85}b",
+            "https://t3.dev/a\u{2028}b",
+            "https://user@t3.dev/",
+        ] {
+            assert!(
+                checked_preview_url(refused).is_err(),
+                "{refused} is refused"
+            );
+        }
+        assert!(checked_preview_path("/tmp/a\u{85}b.html").is_err());
         assert!(checked_preview_path("/tmp/Page.HTML").is_ok());
         assert!(checked_preview_path("../../etc/passwd.html").is_err());
         assert!(checked_preview_path("C:\\tmp\\..\\x.html").is_err());

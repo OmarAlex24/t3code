@@ -4,21 +4,27 @@
 //!
 //! This port runs no relay runtime and no local voice runtime, so those routes validate their
 //! request and then report that nothing is linked, installed or reachable. The OAuth flow itself is
-//! complete and runs from in-memory stores.
+//! complete: client ids and CSRF tokens are stateless and signed with a persisted key (TS
+//! `McpOAuth`), and only the short-lived authorization codes live in memory.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
+use std::io::{Read as _, Write as _};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine as _;
-use serde::Deserialize;
+use hmac::{Hmac, Mac as _};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq as _;
 use t3_contracts::auth::AuthEnvironmentScope;
 use t3_contracts::js::{js_length, js_trim};
 use t3_rpc::auth::AuthSession;
@@ -33,8 +39,19 @@ use crate::http::{
 const MCP_OAUTH_SCOPES: [&str; 2] = ["orchestration:read", "orchestration:operate"];
 /// TS `AUTHORIZATION_CODE_TTL_MS`: a minted authorization code lives for one minute.
 const AUTHORIZATION_CODE_TTL_MS: i64 = 60_000;
-/// The largest number of registered clients the store keeps; the oldest is evicted first.
-const MAX_STORED_CLIENTS: usize = 256;
+/// Most authorization codes pending at once; a full store refuses instead of evicting.
+const MAX_PENDING_CODES: usize = 1024;
+/// The longest signed client id this server reads, in bytes.
+const MAX_CLIENT_ID_BYTES: usize = 64 * 1024;
+/// TS `SIGNING_SECRET_NAME` as a `ServerSecretStore` file.
+const OAUTH_SIGNING_KEY_FILE: &str = "mcp-oauth-signing-key.bin";
+/// The OAuth signing key length (TS `getOrCreateRandom(SIGNING_SECRET_NAME, 32)`).
+const OAUTH_SIGNING_KEY_BYTES: usize = 32;
+/// TS `PAGE_HEADERS["content-security-policy"]` of the OAuth HTML pages.
+const PAGE_CONTENT_SECURITY_POLICY: &str =
+    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+/// The body type RFC 6749 and RFC 7009 require of the token and revocation requests.
+const FORM_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
 /// TS `MAX_REDIRECT_URIS`.
 const MAX_REDIRECT_URIS: usize = 10;
 /// The longest single redirect URI a client may register, in bytes.
@@ -87,17 +104,25 @@ pub enum HttpExtraError {
     Random,
 }
 
+/// HMAC-SHA256, TS `PayloadSigner`.
+type HmacSha256 = Hmac<Sha256>;
+
 /// What these routes share: the server context, the auth store, the RPC state and the in-memory
 /// OAuth, Connect and voice stores.
 #[derive(Clone)]
 struct ExtraState {
     rpc: t3_rpc::ws::RpcState,
+    /// The persisted key client ids and CSRF tokens are signed with; `None` when it could not be
+    /// read or created, and then every OAuth route that needs it answers 500.
+    signing_key: Option<Arc<[u8; OAUTH_SIGNING_KEY_BYTES]>>,
+    /// `<stateDir>/secrets`, where the cloud speech keys persist.
+    secrets_dir: PathBuf,
     oauth: Arc<Mutex<OAuthStore>>,
     connect: Arc<Mutex<ConnectStore>>,
     voice: Arc<Mutex<VoiceStore>>,
 }
 
-/// One registered OAuth client.
+/// One registered OAuth client, as its signed client id carries it.
 #[derive(Clone)]
 struct RegisteredClient {
     client_id: String,
@@ -116,12 +141,24 @@ struct PendingCode {
     expires_at_ms: i64,
 }
 
-/// The in-memory OAuth state: registered clients, pending codes and CSRF tokens.
+/// The in-memory OAuth state: the pending single-use codes, capped at [`MAX_PENDING_CODES`].
 #[derive(Default)]
 struct OAuthStore {
-    clients: VecDeque<RegisteredClient>,
     codes: HashMap<String, PendingCode>,
-    csrf: HashMap<String, String>,
+}
+
+/// TS `ClientIdPayload`: what a signed client id carries.
+#[derive(Serialize, Deserialize)]
+struct ClientIdPayload {
+    /// The format version, always 1.
+    v: u8,
+    /// The client name.
+    n: String,
+    /// The registered redirect URIs.
+    r: Vec<String>,
+    /// `1` for a peer link's client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    p: Option<u8>,
 }
 
 /// The stored T3 Connect preferences.
@@ -344,13 +381,28 @@ struct ModelLinkRequest {
     path: String,
 }
 
-/// The routes this module serves; merged into `http::app`.
-pub fn routes(rpc: t3_rpc::ws::RpcState) -> axum::Router {
+/// The routes this module serves; merged into `http::app`. `state_dir` holds the `secrets`
+/// directory the OAuth signing key and the cloud speech keys persist in.
+pub fn routes(rpc: t3_rpc::ws::RpcState, state_dir: &std::path::Path) -> axum::Router {
+    let secrets_dir = crate::auth::secrets_dir(state_dir);
+    let signing_key = match load_or_create_signing_key(&secrets_dir) {
+        Ok(key) => Some(Arc::new(key)),
+        Err(error) => {
+            tracing::error!(%error, "the MCP OAuth signing key is unavailable");
+            None
+        }
+    };
+    let voice = VoiceStore {
+        keys: load_voice_keys(&secrets_dir),
+        ..VoiceStore::default()
+    };
     let state = ExtraState {
         rpc,
+        signing_key,
+        secrets_dir,
         oauth: Arc::new(Mutex::new(OAuthStore::default())),
         connect: Arc::new(Mutex::new(ConnectStore::default())),
-        voice: Arc::new(Mutex::new(VoiceStore::default())),
+        voice: Arc::new(Mutex::new(voice)),
     };
     axum::Router::new()
         .route(
@@ -500,6 +552,275 @@ fn random_hex(bytes: usize) -> Result<String, HttpExtraError> {
     Ok(hex)
 }
 
+/// Creates `<stateDir>/secrets` as a `0700` directory, refusing a symlink in its place.
+fn ensure_secrets_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(dir)?;
+    if !std::fs::symlink_metadata(dir)?.is_dir() {
+        return Err(std::io::Error::other("the secrets path is not a directory"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// Open options that never follow a symlink at the final path component.
+fn no_follow(options: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(options, nix::fcntl::OFlag::O_NOFOLLOW.bits());
+    options
+}
+
+/// Reads one secret file without following a symlink; `None` when it does not exist.
+fn read_secret(path: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
+    match no_follow(std::fs::OpenOptions::new().read(true)).open(path) {
+        Ok(mut file) => {
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            Ok(Some(bytes))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Writes `bytes` to a fresh `0600` file beside `path` (`create_new`, no symlink follow), then
+/// publishes it atomically: `replace` renames over `path`; otherwise a hard link refuses to
+/// overwrite and `Ok(false)` reports that another writer won.
+fn write_secret(path: &std::path::Path, bytes: &[u8], replace: bool) -> std::io::Result<bool> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("a secret path has no directory"))?;
+    let mut suffix = [0u8; 8];
+    getrandom::fill(&mut suffix).map_err(|error| std::io::Error::other(error.to_string()))?;
+    let temp = dir.join(format!(".secret.{}.tmp", hex::encode(suffix)));
+    let published = (|| {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = no_follow(&mut options).open(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        if replace {
+            std::fs::rename(&temp, path).map(|()| true)
+        } else {
+            match std::fs::hard_link(&temp, path) {
+                Ok(()) => Ok(true),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+                Err(error) => Err(error),
+            }
+        }
+    })();
+    match std::fs::remove_file(&temp) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound && published.is_ok() => {
+            return Err(error);
+        }
+        _ => {}
+    }
+    if matches!(published, Ok(true)) {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    published
+}
+
+/// TS `secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32)`.
+fn load_or_create_signing_key(
+    secrets_dir: &std::path::Path,
+) -> std::io::Result<[u8; OAUTH_SIGNING_KEY_BYTES]> {
+    ensure_secrets_dir(secrets_dir)?;
+    let path = secrets_dir.join(OAUTH_SIGNING_KEY_FILE);
+    for _ in 0..2 {
+        if let Some(bytes) = read_secret(&path)? {
+            return bytes.try_into().map_err(|bytes: Vec<u8>| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "{} holds {} bytes, not {OAUTH_SIGNING_KEY_BYTES}",
+                        path.display(),
+                        bytes.len()
+                    ),
+                )
+            });
+        }
+        let mut key = [0u8; OAUTH_SIGNING_KEY_BYTES];
+        getrandom::fill(&mut key).map_err(|error| std::io::Error::other(error.to_string()))?;
+        if write_secret(&path, &key, false)? {
+            return Ok(key);
+        }
+    }
+    Err(std::io::Error::other(
+        "the MCP OAuth signing key could not be created",
+    ))
+}
+
+/// `<stateDir>/secrets/cloud-speech-<provider>.bin`.
+fn voice_key_path(secrets_dir: &std::path::Path, provider: &str) -> PathBuf {
+    secrets_dir.join(format!("cloud-speech-{provider}.bin"))
+}
+
+/// The cloud speech keys persisted by an earlier run; an unreadable one reads as absent.
+fn load_voice_keys(secrets_dir: &std::path::Path) -> VoiceKeys {
+    let mut keys = VoiceKeys::default();
+    for provider in CLOUD_SPEECH_PROVIDERS {
+        match read_secret(&voice_key_path(secrets_dir, provider)) {
+            Ok(Some(bytes)) => keys.set(provider, String::from_utf8(bytes).ok()),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error, provider, "a cloud speech key is unreadable"),
+        }
+    }
+    keys
+}
+
+/// Stores or clears one provider's key on disk.
+fn persist_voice_key(
+    secrets_dir: &std::path::Path,
+    provider: &str,
+    key: Option<&str>,
+) -> std::io::Result<()> {
+    let path = voice_key_path(secrets_dir, provider);
+    match key {
+        Some(key) => {
+            ensure_secrets_dir(secrets_dir)?;
+            write_secret(&path, key.as_bytes(), true).map(|_| ())
+        }
+        None => match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// TS `PayloadSigner.sign(`${domain}.${payload}`)`: base64url HMAC-SHA256.
+fn sign(key: &[u8; OAUTH_SIGNING_KEY_BYTES], domain: &str, payload: &str) -> Option<String> {
+    let mut mac = HmacSha256::new_from_slice(key).ok()?;
+    mac.update(domain.as_bytes());
+    mac.update(b".");
+    mac.update(payload.as_bytes());
+    Some(BASE64_URL_NOPAD.encode(mac.finalize().into_bytes()))
+}
+
+/// TS `PayloadSigner.verify`, in constant time.
+fn verify(
+    key: &[u8; OAUTH_SIGNING_KEY_BYTES],
+    domain: &str,
+    payload: &str,
+    signature: &str,
+) -> bool {
+    let (Ok(signature), Ok(mut mac)) = (
+        BASE64_URL_NOPAD.decode(signature),
+        HmacSha256::new_from_slice(key),
+    ) else {
+        return false;
+    };
+    mac.update(domain.as_bytes());
+    mac.update(b".");
+    mac.update(payload.as_bytes());
+    mac.verify_slice(&signature).is_ok()
+}
+
+/// Whether two secrets are equal, compared in constant time.
+fn secrets_equal(left: &str, right: &str) -> bool {
+    bool::from(left.as_bytes().ct_eq(right.as_bytes()))
+}
+
+/// TS `signClientId`: the registration itself, signed, so no client store can be filled or
+/// evicted by unauthenticated registrations.
+fn sign_client_id(
+    key: &[u8; OAUTH_SIGNING_KEY_BYTES],
+    name: &str,
+    redirect_uris: &[String],
+) -> Option<String> {
+    let payload = ClientIdPayload {
+        v: 1,
+        n: name.to_owned(),
+        r: redirect_uris.to_vec(),
+        p: None,
+    };
+    let body = BASE64_URL_NOPAD.encode(serde_json::to_vec(&payload).ok()?);
+    let signature = sign(key, "mcp-client-id", &body)?;
+    Some(format!("{body}.{signature}"))
+}
+
+/// TS `parseClientId`: the client a signed client id names, `None` when it is forged or malformed.
+fn parse_client_id(
+    key: &[u8; OAUTH_SIGNING_KEY_BYTES],
+    client_id: &str,
+) -> Option<RegisteredClient> {
+    if client_id.len() > MAX_CLIENT_ID_BYTES {
+        return None;
+    }
+    let mut parts = client_id.split('.');
+    let (Some(body), Some(signature), None) = (parts.next(), parts.next(), parts.next()) else {
+        return None;
+    };
+    if body.is_empty() || !verify(key, "mcp-client-id", body, signature) {
+        return None;
+    }
+    let payload: ClientIdPayload =
+        serde_json::from_slice(&BASE64_URL_NOPAD.decode(body).ok()?).ok()?;
+    if payload.v != 1
+        || payload.r.is_empty()
+        || payload.r.len() > MAX_REDIRECT_URIS
+        || !payload
+            .r
+            .iter()
+            .all(|uri| parse_redirect_uri(uri).is_some())
+    {
+        return None;
+    }
+    Some(RegisteredClient {
+        client_id: client_id.to_owned(),
+        name: payload.n,
+        redirect_uris: payload.r,
+    })
+}
+
+/// TS `csrfToken`: bound to the approving session and to this exact client, redirect and PKCE
+/// challenge, so a token never carries over to another sign-in.
+fn csrf_token(
+    key: &[u8; OAUTH_SIGNING_KEY_BYTES],
+    holder: &str,
+    authorization: &Authorization,
+) -> Option<String> {
+    let payload = serde_json::to_string(&json!([
+        holder,
+        authorization.client_id,
+        authorization.redirect_uri,
+        authorization.code_challenge,
+    ]))
+    .ok()?;
+    sign(key, "mcp-csrf", &payload)
+}
+
+/// Whether the request body is declared as `application/x-www-form-urlencoded`.
+fn is_form(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case(FORM_CONTENT_TYPE))
+}
+
+/// The media type of the request body, lower-cased and without parameters.
+fn media_type(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(|mime| mime.trim().to_ascii_lowercase())
+}
+
 /// The UTF-16 length of `value`, like `String.prototype.length`.
 fn utf16_units(value: &str) -> usize {
     js_length(value)
@@ -567,7 +888,8 @@ fn form_fields(body: &str) -> HashMap<String, String> {
         .collect()
 }
 
-/// TS `requestUrls`' issuer: `http://` plus the `Host` header, refused when it is not usable.
+/// TS `requestUrls`' issuer: the origin of the request, `https` only behind a proxy that sends the
+/// exact `X-Forwarded-Proto: https` (TS `requestUrl`), refused when `Host` is not an authority.
 fn issuer(headers: &HeaderMap) -> Result<String, Response> {
     let Some(host) = headers
         .get(header::HOST)
@@ -575,16 +897,31 @@ fn issuer(headers: &HeaderMap) -> Result<String, Response> {
     else {
         return Err(refuse("the request carries no Host header"));
     };
-    if host.len() > MAX_HOST_BYTES
+    if host.is_empty()
+        || host.len() > MAX_HOST_BYTES
         || host.chars().any(|character| {
             character.is_whitespace()
                 || character.is_control()
                 || matches!(character, '/' | '@' | '?' | '#' | '\\')
         })
+        || host.parse::<axum::http::uri::Authority>().is_err()
     {
         return Err(refuse("the Host header cannot name an issuer"));
     }
-    Ok(format!("http://{host}"))
+    let scheme = if headers
+        .get("x-forwarded-proto")
+        .is_some_and(|value| value.as_bytes() == b"https")
+    {
+        "https"
+    } else {
+        "http"
+    };
+    match Url::parse(&format!("{scheme}://{host}")) {
+        Ok(url) if url.host_str().is_some_and(|host| !host.is_empty()) => {
+            Ok(url.origin().ascii_serialization())
+        }
+        _ => Err(refuse("the Host header cannot name an issuer")),
+    }
 }
 
 /// TS `protectedResourceMetadata`.
@@ -638,6 +975,9 @@ async fn authorization_server(headers: HeaderMap) -> Response {
 
 /// `POST /oauth/mcp/register`: RFC 7591 registration of a public PKCE client.
 async fn register(State(state): State<ExtraState>, body: String) -> Response {
+    let Some(key) = state.signing_key.clone() else {
+        return no_store(internal_error());
+    };
     let payload: ClientRegistration = match serde_json::from_str(&body) {
         Ok(payload) => payload,
         Err(_) => {
@@ -685,20 +1025,9 @@ async fn register(State(state): State<ExtraState>, body: String) -> Response {
             "Redirect URIs must be https, or http on localhost, 127.0.0.1 or [::1].",
         );
     }
-    let Ok(client_id) = random_hex(16) else {
+    let Some(client_id) = sign_client_id(&key, &name, &payload.redirect_uris) else {
         return no_store(internal_error());
     };
-    let Ok(mut store) = state.oauth.lock() else {
-        return no_store(internal_error());
-    };
-    while store.clients.len() >= MAX_STORED_CLIENTS {
-        store.clients.pop_front();
-    }
-    store.clients.push_back(RegisteredClient {
-        client_id: client_id.clone(),
-        name: name.clone(),
-        redirect_uris: payload.redirect_uris.clone(),
-    });
     status_json(
         StatusCode::CREATED,
         json!({
@@ -714,13 +1043,20 @@ async fn register(State(state): State<ExtraState>, body: String) -> Response {
 
 /// One registered redirect URI, or `None` when it is not a redirect this server accepts.
 fn parse_redirect_uri(raw: &str) -> Option<Url> {
-    if raw.len() > MAX_REDIRECT_URI_BYTES || raw.contains('#') || has_control_char(raw) {
+    if raw.len() > MAX_REDIRECT_URI_BYTES
+        || raw.contains('#')
+        || raw
+            .chars()
+            .any(|character| character.is_control() || character.is_whitespace())
+    {
         return None;
     }
     let url = Url::parse(raw).ok()?;
-    let allowed = match url.scheme() {
-        "https" => true,
-        "http" => matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "::1")),
+    let allowed = match (url.scheme(), url.host()) {
+        ("https", Some(_)) => true,
+        ("http", Some(url::Host::Domain(host))) => host == "localhost",
+        ("http", Some(url::Host::Ipv4(ip))) => ip == std::net::Ipv4Addr::LOCALHOST,
+        ("http", Some(url::Host::Ipv6(ip))) => ip == std::net::Ipv6Addr::LOCALHOST,
         _ => false,
     };
     if !allowed || !url.username().is_empty() || url.password().is_some() {
@@ -752,7 +1088,7 @@ struct Authorization {
 
 /// TS `validateAuthorization`: the client, the redirect and the PKCE parameters.
 fn validate_authorization(
-    store: &OAuthStore,
+    key: &[u8; OAUTH_SIGNING_KEY_BYTES],
     issuer: &str,
     request: &AuthorizationRequest,
 ) -> AuthorizationOutcome {
@@ -761,11 +1097,7 @@ fn validate_authorization(
             "This sign-in link names an unknown app. Start the sign-in again from it.",
         );
     };
-    let Some(client) = store
-        .clients
-        .iter()
-        .find(|client| client.client_id == client_id)
-    else {
+    let Some(client) = parse_client_id(key, client_id) else {
         return AuthorizationOutcome::Page(
             "This sign-in link names an unknown app. Start the sign-in again from it.",
         );
@@ -839,14 +1171,20 @@ fn is_code_verifier(value: &str) -> bool {
         })
 }
 
-/// TS `redirectMatches`: loopback redirects match on everything but the port.
+/// TS `redirectMatches`: both sides must be redirects this server accepts at all, with the same
+/// scheme; `https` matches exactly, and loopback redirects match on everything but the port.
 fn redirect_matches(registered: &str, presented: &str) -> bool {
-    let (Some(left), Some(right)) = (Url::parse(registered).ok(), Url::parse(presented).ok())
-    else {
+    let (Some(left), Some(right)) = (
+        parse_redirect_uri(registered),
+        parse_redirect_uri(presented),
+    ) else {
         return false;
     };
-    if left.scheme() == "https" || right.scheme() == "https" {
-        return left.as_str() == right.as_str();
+    if left.scheme() != right.scheme() {
+        return false;
+    }
+    if left.scheme() == "https" {
+        return registered == presented;
     }
     left.host_str() == right.host_str()
         && left.path() == right.path()
@@ -883,13 +1221,13 @@ fn redirect_with(redirect_uri: &str, params: &[(&str, Option<&str>)]) -> Option<
     Some(url.to_string())
 }
 
-/// TS `redirectForError`, as a 302 the agent follows back to its own app.
-fn error_redirect(
+/// TS `redirectForError`: the client's redirect URI carrying the error.
+fn error_location(
     request: &AuthorizationRequest,
     issuer: &str,
     error: &str,
     description: &str,
-) -> Option<Response> {
+) -> Option<String> {
     redirect_with(
         request.redirect_uri.as_deref()?,
         &[
@@ -899,7 +1237,20 @@ fn error_redirect(
             ("iss", Some(issuer)),
         ],
     )
-    .map(redirect_to)
+}
+
+/// TS `forwardedAuthorization`'s redirect for the JSON routes: a `200 {redirectTo}` the approval
+/// page follows, never a `302` a `fetch` would follow on its own.
+fn forwarded_error(
+    request: &AuthorizationRequest,
+    issuer: &str,
+    error: &str,
+    description: &str,
+) -> Response {
+    match error_location(request, issuer, error, description) {
+        Some(location) => status_json(StatusCode::OK, json!({ "redirectTo": location })),
+        None => approval_error(description),
+    }
 }
 
 /// The 400 HTML page TS `renderErrorPage` answers with; a page error never redirects.
@@ -914,9 +1265,20 @@ fn page_error(description: &str) -> Response {
         ),
     )
         .into_response();
-    response
-        .headers_mut()
-        .insert(header::REFERRER_POLICY, no_referrer());
+    let headers = response.headers_mut();
+    headers.insert(header::REFERRER_POLICY, no_referrer());
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        header::HeaderValue::from_static(PAGE_CONTENT_SECURITY_POLICY),
+    );
+    headers.insert(
+        header::X_FRAME_OPTIONS,
+        header::HeaderValue::from_static("DENY"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
+    );
     no_store(response)
 }
 
@@ -957,27 +1319,32 @@ async fn authorize(
         Ok(issuer) => issuer,
         Err(response) => return response,
     };
-    let Ok(store) = state.oauth.lock() else {
+    let Some(key) = state.signing_key.clone() else {
         return no_store(internal_error());
     };
-    match validate_authorization(&store, &issuer, &request) {
+    match validate_authorization(&key, &issuer, &request) {
         AuthorizationOutcome::Page(description) => page_error(description),
         AuthorizationOutcome::Redirect(error, description) => {
-            match error_redirect(&request, &issuer, error.as_str(), description.as_str()) {
-                Some(redirect) => redirect,
+            match error_location(&request, &issuer, error.as_str(), description.as_str()) {
+                Some(location) => redirect_to(location),
                 None => page_error(&description),
             }
         }
+        // Relative, like TS `${APPROVAL_PAGE_PATH}${url.search}`: the Host header never picks
+        // where the browser goes.
         AuthorizationOutcome::Valid(_) => {
-            let Ok(mut page) = Url::parse(&format!("{issuer}/connect-agent")) else {
-                return page_error("This sign-in link cannot be resolved.");
-            };
-            if let Some(query) = uri.query() {
-                for (name, value) in url::form_urlencoded::parse(query.as_bytes()) {
-                    page.query_pairs_mut().append_pair(&name, &value);
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            if let Some(raw) = uri.query() {
+                for (name, value) in url::form_urlencoded::parse(raw.as_bytes()) {
+                    query.append_pair(&name, &value);
                 }
             }
-            redirect_to(page.to_string())
+            let query = query.finish();
+            redirect_to(if query.is_empty() {
+                "/connect-agent".to_owned()
+            } else {
+                format!("/connect-agent?{query}")
+            })
         }
     }
 }
@@ -995,33 +1362,18 @@ async fn approval(State(state): State<ExtraState>, headers: HeaderMap, body: Str
         Ok(issuer) => issuer,
         Err(response) => return response,
     };
-    let authorization = {
-        let Ok(store) = state.oauth.lock() else {
-            return no_store(internal_error());
-        };
-        match validate_authorization(&store, &issuer, &request) {
-            AuthorizationOutcome::Page(description) => return approval_error(description),
-            AuthorizationOutcome::Redirect(error, description) => {
-                return match error_redirect(&request, &issuer, &error, &description) {
-                    Some(redirect) => redirect,
-                    None => approval_error(&description),
-                };
-            }
-            AuthorizationOutcome::Valid(authorization) => authorization,
+    let Some(key) = state.signing_key.clone() else {
+        return no_store(internal_error());
+    };
+    let authorization = match validate_authorization(&key, &issuer, &request) {
+        AuthorizationOutcome::Page(description) => return approval_error(description),
+        AuthorizationOutcome::Redirect(error, description) => {
+            return forwarded_error(&request, &issuer, &error, &description);
         }
+        AuthorizationOutcome::Valid(authorization) => authorization,
     };
     // The hosted app signs in with its own credential; an anonymous page still learns the details.
-    let session = match authenticated(&state.rpc.auth, headers.clone()).await {
-        Ok((session, _method))
-            if session.scopes.contains(&AuthEnvironmentScope::AccessWrite)
-                && session
-                    .scopes
-                    .contains(&AuthEnvironmentScope::OrchestrationRead) =>
-        {
-            Some(session)
-        }
-        _ => None,
-    };
+    let session = approving_session(&state, &headers).await;
     let Some(redirect_url) = Url::parse(&authorization.redirect_uri).ok() else {
         return approval_error("The redirect URI could not be read.");
     };
@@ -1035,7 +1387,7 @@ async fn approval(State(state): State<ExtraState>, headers: HeaderMap, body: Str
         "environmentHost": environment_host,
     });
     if let Some(session) = session {
-        let Ok(csrf_token) = random_hex(32) else {
+        let Some(csrf_token) = csrf_token(&key, &session.session_id, &authorization) else {
             return no_store(internal_error());
         };
         let one_click_access: Vec<&str> = CLIENT_ACCESS_LEVELS
@@ -1043,20 +1395,28 @@ async fn approval(State(state): State<ExtraState>, headers: HeaderMap, body: Str
             .filter(|(access, _)| qualifies(*access, &session.scopes))
             .map(|(_, label)| *label)
             .collect();
-        match state.oauth.lock() {
-            Ok(mut store) => {
-                store
-                    .csrf
-                    .insert(session.session_id.clone(), csrf_token.clone());
-            }
-            Err(_) => return no_store(internal_error()),
-        }
         if let Some(object) = response.as_object_mut() {
             object.insert("csrfToken".to_owned(), json!(csrf_token));
             object.insert("oneClickAccess".to_owned(), json!(one_click_access));
         }
     }
     status_json(StatusCode::OK, response)
+}
+
+/// TS `approvingSession`: the caller's session when it may approve (it manages access and may only
+/// hand out scopes it holds), `None` otherwise.
+async fn approving_session(state: &ExtraState, headers: &HeaderMap) -> Option<Arc<AuthSession>> {
+    match authenticated(&state.rpc.auth, headers.clone()).await {
+        Ok((session, _method))
+            if session.scopes.contains(&AuthEnvironmentScope::AccessWrite)
+                && session
+                    .scopes
+                    .contains(&AuthEnvironmentScope::OrchestrationRead) =>
+        {
+            Some(session)
+        }
+        _ => None,
+    }
 }
 
 /// TS `mcpClientScopes` narrowed to the two scopes an MCP client session can hold.
@@ -1095,12 +1455,10 @@ fn decision_access(raw: Option<&str>) -> Result<ClientAccess, Response> {
         .ok_or_else(|| approval_error("The approval names an unknown access level."))
 }
 
-/// `POST /oauth/mcp/decision`: approves or denies a pending sign-in.
+/// `POST /oauth/mcp/decision`: approves or denies a pending sign-in. A denial and a pairing code
+/// need no session (TS `mcpOAuthHttp`); a browser-session approval needs an approving session and
+/// the CSRF token bound to it and to this exact sign-in.
 async fn decision(State(state): State<ExtraState>, headers: HeaderMap, body: String) -> Response {
-    let session = match guard(&state, AuthEnvironmentScope::AccessWrite, &headers).await {
-        Ok(session) => session,
-        Err(response) => return response,
-    };
     if let Err(response) = require_json(&headers) {
         return unauthorized(response);
     }
@@ -1112,32 +1470,16 @@ async fn decision(State(state): State<ExtraState>, headers: HeaderMap, body: Str
         Ok(issuer) => issuer,
         Err(response) => return response,
     };
-    let Ok(store) = state.oauth.lock() else {
+    let Some(key) = state.signing_key.clone() else {
         return no_store(internal_error());
     };
-    let authorization = match validate_authorization(&store, &issuer, &payload.authorization) {
+    let authorization = match validate_authorization(&key, &issuer, &payload.authorization) {
         AuthorizationOutcome::Page(description) => return approval_error(description),
         AuthorizationOutcome::Redirect(error, description) => {
-            return match error_redirect(&payload.authorization, &issuer, &error, &description) {
-                Some(redirect) => redirect,
-                None => approval_error(&description),
-            };
+            return forwarded_error(&payload.authorization, &issuer, &error, &description);
         }
         AuthorizationOutcome::Valid(authorization) => authorization,
     };
-    let Some(csrf) = payload.decision.csrf_token.as_deref() else {
-        return approval_error("The approval carries no CSRF token.");
-    };
-    match store.csrf.get(&session.session_id) {
-        Some(stored) if stored == csrf => {}
-        _ => {
-            return approval_error(
-                "Your session cannot approve this request. Enter a pairing code instead.",
-            );
-        }
-    }
-    // `mint_code` takes the lock again.
-    drop(store);
     match payload.decision.tag.as_str() {
         "deny" => match redirect_with(
             &authorization.redirect_uri,
@@ -1155,13 +1497,22 @@ async fn decision(State(state): State<ExtraState>, headers: HeaderMap, body: Str
                 Ok(access) => access,
                 Err(response) => return response,
             };
-            if !access_scopes(access)
-                .iter()
-                .all(|scope| session.scopes.contains(scope))
-            {
-                return approval_error(
+            let Some(presented) = payload.decision.csrf_token.as_deref() else {
+                return approval_error("The approval carries no CSRF token.");
+            };
+            let refused = || {
+                approval_error(
                     "Your session cannot approve this request. Enter a pairing code instead.",
-                );
+                )
+            };
+            let Some(session) = approving_session(&state, &headers).await else {
+                return refused();
+            };
+            let Some(expected) = csrf_token(&key, &session.session_id, &authorization) else {
+                return no_store(internal_error());
+            };
+            if !secrets_equal(&expected, presented) || !qualifies(access, &session.scopes) {
+                return refused();
             }
             mint_code(&state, &authorization, access, &issuer)
         }
@@ -1207,6 +1558,9 @@ fn mint_code(
     match state.oauth.lock() {
         Ok(mut store) => {
             store.codes.retain(|_, pending| pending.expires_at_ms > now);
+            if store.codes.len() >= MAX_PENDING_CODES {
+                return approval_error("Too many sign-ins are pending. Try again in a minute.");
+            }
             store.codes.insert(
                 code.clone(),
                 PendingCode {
@@ -1236,6 +1590,15 @@ fn mint_code(
 
 /// `POST /oauth/mcp/token`: trades a single-use authorization code for an MCP client session.
 async fn token(State(state): State<ExtraState>, headers: HeaderMap, body: String) -> Response {
+    if !is_form(&headers) {
+        return oauth_error(
+            "invalid_request",
+            "The token request must be application/x-www-form-urlencoded.",
+        );
+    }
+    let Some(key) = state.signing_key.clone() else {
+        return no_store(internal_error());
+    };
     let fields = form_fields(&body);
     let field = |name: &str| {
         fields
@@ -1268,11 +1631,7 @@ async fn token(State(state): State<ExtraState>, headers: HeaderMap, body: String
         let Ok(mut store) = state.oauth.lock() else {
             return no_store(internal_error());
         };
-        if !store
-            .clients
-            .iter()
-            .any(|client| client.client_id == client_id)
-        {
+        if parse_client_id(&key, client_id).is_none() {
             return oauth_error("invalid_client", "The client is unknown.");
         }
         // A presented code is spent even when a later check fails, RFC 6749 section 4.1.2.
@@ -1293,8 +1652,10 @@ async fn token(State(state): State<ExtraState>, headers: HeaderMap, body: String
         || pending.redirect_uri != redirect_uri
         || pending.resource != resource
         || field("resource").is_some_and(|presented| !same_resource(&resource, presented))
-        || BASE64_URL_NOPAD.encode(Sha256::digest(code_verifier.as_bytes()))
-            != pending.code_challenge
+        || !secrets_equal(
+            &BASE64_URL_NOPAD.encode(Sha256::digest(code_verifier.as_bytes())),
+            &pending.code_challenge,
+        )
     {
         return oauth_error(
             "invalid_grant",
@@ -1315,25 +1676,35 @@ async fn token(State(state): State<ExtraState>, headers: HeaderMap, body: String
     let Some(Ok(issued)) = issued else {
         return oauth_error("invalid_grant", "The session could not be issued.");
     };
-    let scope = scopes
-        .iter()
-        .filter_map(|scope| serde_json::to_value(scope).ok())
-        .filter_map(|scope| scope.as_str().map(str::to_owned))
-        .collect::<Vec<_>>()
-        .join(" ");
     status_json(
         StatusCode::OK,
         json!({
             "access_token": issued.access_token,
             "token_type": "Bearer",
             "expires_in": issued.expires_in_seconds,
-            "scope": scope,
+            "scope": scope_string(scopes),
         }),
     )
 }
 
+/// The space-separated OAuth `scope` of a token response.
+fn scope_string(scopes: &[AuthEnvironmentScope]) -> String {
+    scopes
+        .iter()
+        .filter_map(|scope| serde_json::to_value(scope).ok())
+        .filter_map(|scope| scope.as_str().map(str::to_owned))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// `POST /oauth/mcp/revoke`: RFC 7009 revocation, which answers 200 even for an unknown token.
-async fn revoke(State(state): State<ExtraState>, body: String) -> Response {
+async fn revoke(State(state): State<ExtraState>, headers: HeaderMap, body: String) -> Response {
+    if !is_form(&headers) {
+        return oauth_error(
+            "invalid_request",
+            "The revocation request must be application/x-www-form-urlencoded.",
+        );
+    }
     let fields = form_fields(&body);
     if let Some(token) = fields
         .get("token")
@@ -1371,19 +1742,36 @@ fn is_internal_host(host: &str) -> bool {
             || ip.is_link_local()
             || ip.is_unspecified()
             || ip.is_broadcast()
+            || ip.is_multicast()
+            // 0.0.0.0/8, "this network".
+            || first == 0
             // 100.64.0.0/10, the shared carrier-grade NAT range.
             || (first == 100 && (second & 0xc0) == 64)
+            // 198.18.0.0/15, benchmarking.
+            || (first == 198 && (second & 0xfe) == 18)
+            // 240.0.0.0/4, reserved.
+            || first >= 240
     };
     if let Ok(ip) = lower.parse::<std::net::Ipv4Addr>() {
         return internal_v4(ip);
     }
     let unbracketed = lower.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = unbracketed.parse::<std::net::Ipv6Addr>() {
-        if let Some(mapped) = ip.to_ipv4_mapped() {
-            return internal_v4(mapped);
+        let segments = ip.segments();
+        // IPv4-mapped (`::ffff:a.b.c.d`), IPv4-compatible (`::a.b.c.d`) and NAT64 (`64:ff9b::/96`)
+        // addresses reach the IPv4 address they embed.
+        let embedded = ip.to_ipv4().or_else(|| {
+            (segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0]).then(|| {
+                let [.., high, low] = segments;
+                std::net::Ipv4Addr::from((u32::from(high) << 16) | u32::from(low))
+            })
+        });
+        if embedded.is_some_and(internal_v4) {
+            return true;
         }
         return ip.is_loopback()
             || ip.is_unspecified()
+            || ip.is_multicast()
             || ip.is_unique_local()
             || ip.is_unicast_link_local();
     }
@@ -1458,8 +1846,14 @@ async fn connect_link_proof(
     if !payload.endpoint.is_object() {
         return refuse("the endpoint must be an object");
     }
-    if !payload.origin.is_string() {
+    let Some(origin) = payload.origin.as_str() else {
         return refuse("the origin must be a string");
+    };
+    if !is_public_relay_url(&payload.relay_issuer) {
+        return refuse("the relay issuer must be a public https URL");
+    }
+    if !is_public_relay_url(origin) {
+        return refuse("the origin must be a public https URL");
     }
     connect_unavailable()
 }
@@ -1705,13 +2099,16 @@ async fn voice_set_cloud_key(
     {
         return refuse("the key is not usable");
     }
-    match state.voice.lock() {
-        Ok(mut store) => {
-            store.keys.set(provider, key.map(str::to_owned));
-            no_store((StatusCode::NO_CONTENT, "").into_response())
-        }
-        Err(_) => no_store(internal_error()),
+    let Ok(mut store) = state.voice.lock() else {
+        return no_store(internal_error());
+    };
+    // Written under the lock, so the file and the in-memory flag never disagree.
+    if let Err(error) = persist_voice_key(&state.secrets_dir, provider, key) {
+        tracing::error!(%error, provider, "a cloud speech key could not be saved");
+        return no_store(internal_error());
     }
+    store.keys.set(provider, key.map(str::to_owned));
+    no_store((StatusCode::NO_CONTENT, "").into_response())
 }
 
 /// Whether an acceleration selector is one TS `SpeechAcceleration` allows.
@@ -1821,13 +2218,58 @@ async fn voice_guarded_unavailable(
     voice_unavailable()
 }
 
+/// A voice route whose request carries no payload: an empty body is accepted, any other must be
+/// JSON.
+async fn voice_void_unavailable(
+    state: &ExtraState,
+    scope: AuthEnvironmentScope,
+    headers: &HeaderMap,
+    body: &str,
+) -> Response {
+    if body.trim().is_empty() {
+        if let Err(response) = guard(state, scope, headers).await {
+            return response;
+        }
+        return voice_unavailable();
+    }
+    voice_guarded_unavailable(state, scope, headers, body).await
+}
+
+/// The audio a transcription request carries: raw PCM as `application/octet-stream`, or JSON.
+fn audio_body(headers: &HeaderMap, body: &Bytes) -> Result<(), Response> {
+    match media_type(headers).as_deref() {
+        Some("application/octet-stream") => Ok(()),
+        Some("application/json") => serde_json::from_slice::<Value>(body)
+            .map(|_| ())
+            .map_err(|_| refuse("the request body")),
+        _ => Err(refuse(
+            "the audio must be application/octet-stream or application/json",
+        )),
+    }
+}
+
+/// A transcription route: the credential and scope first, then the audio body.
+async fn voice_audio_unavailable(
+    state: &ExtraState,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Response {
+    if let Err(response) = guard(state, AuthEnvironmentScope::OrchestrationOperate, headers).await {
+        return response;
+    }
+    if let Err(response) = audio_body(headers, body) {
+        return response;
+    }
+    voice_unavailable()
+}
+
 /// `POST /api/voice/models/prepare`.
 async fn voice_prepare_model(
     State(state): State<ExtraState>,
     headers: HeaderMap,
     body: String,
 ) -> Response {
-    voice_guarded_unavailable(
+    voice_void_unavailable(
         &state,
         AuthEnvironmentScope::OrchestrationOperate,
         &headers,
@@ -1842,7 +2284,7 @@ async fn voice_unload_model(
     headers: HeaderMap,
     body: String,
 ) -> Response {
-    voice_guarded_unavailable(&state, AuthEnvironmentScope::SettingsWrite, &headers, &body).await
+    voice_void_unavailable(&state, AuthEnvironmentScope::SettingsWrite, &headers, &body).await
 }
 
 /// `POST /api/voice/models/download`.
@@ -1896,15 +2338,9 @@ async fn voice_link_models(
 async fn voice_transcribe(
     State(state): State<ExtraState>,
     headers: HeaderMap,
-    body: String,
+    body: Bytes,
 ) -> Response {
-    voice_guarded_unavailable(
-        &state,
-        AuthEnvironmentScope::OrchestrationOperate,
-        &headers,
-        &body,
-    )
-    .await
+    voice_audio_unavailable(&state, &headers, &body).await
 }
 
 /// `POST /api/voice/post-process`.
@@ -1927,18 +2363,20 @@ async fn voice_cloud_transcribe(
     State(state): State<ExtraState>,
     headers: HeaderMap,
     Path(provider): Path<String>,
-    body: String,
+    body: Bytes,
 ) -> Response {
+    // The credential is checked before the provider, so an anonymous caller learns nothing.
+    if let Err(response) = guard(&state, AuthEnvironmentScope::OrchestrationOperate, &headers).await
+    {
+        return response;
+    }
     if cloud_provider(&provider).is_none() {
         return refuse("the provider is not one of openai, xai or openrouter");
     }
-    voice_guarded_unavailable(
-        &state,
-        AuthEnvironmentScope::OrchestrationOperate,
-        &headers,
-        &body,
-    )
-    .await
+    if let Err(response) = audio_body(&headers, &body) {
+        return response;
+    }
+    voice_unavailable()
 }
 
 #[cfg(test)]
@@ -1954,13 +2392,17 @@ mod tests {
     use tower::ServiceExt as _;
 
     /// A router wired to the auth store it hands out credentials from.
-    fn fixture() -> (axum::Router, StdArc<AuthStore>) {
+    fn fixture() -> (axum::Router, StdArc<AuthStore>, tempfile::TempDir) {
         let auth = StdArc::new(AuthStore::new(AuthConfig::default()).expect("auth store"));
-        let router = routes(RpcState {
-            auth: auth.clone(),
-            router: StdArc::new(t3_rpc::server::RpcRouter::new()),
-        });
-        (router, auth)
+        let home = tempfile::tempdir().expect("state dir");
+        let router = routes(
+            RpcState {
+                auth: auth.clone(),
+                router: StdArc::new(t3_rpc::server::RpcRouter::new()),
+            },
+            home.path(),
+        );
+        (router, auth, home)
     }
 
     /// A bearer token for `scopes`, minted by the same store the router authenticates against.
@@ -2069,7 +2511,7 @@ mod tests {
     /// Every well-known document describes this issuer, and nothing it may cache.
     #[tokio::test]
     async fn well_known_documents_describe_the_environment() {
-        let (router, _auth) = fixture();
+        let (router, _auth, _home) = fixture();
         let (status, headers, protected) =
             get_json(&router, "/.well-known/oauth-protected-resource", None).await;
         assert_eq!(
@@ -2172,7 +2614,7 @@ mod tests {
     /// A registration names an unsafe redirect URI, and is refused as RFC 7591 says.
     #[tokio::test]
     async fn registration_refuses_unsafe_redirect_uris() {
-        let (router, _auth) = fixture();
+        let (router, _auth, _home) = fixture();
         for redirect_uri in [
             "javascript:alert(1)",
             "data:text/plain,hello",
@@ -2224,7 +2666,7 @@ mod tests {
     /// A loopback redirect URI registers, and the server hands back a client id.
     #[tokio::test]
     async fn registration_accepts_a_loopback_redirect_uri() {
-        let (router, _auth) = fixture();
+        let (router, _auth, _home) = fixture();
         let (status, headers, value, _) = post_json(
             &router,
             "/oauth/mcp/register",
@@ -2242,10 +2684,22 @@ mod tests {
             "loopback registration must succeed"
         );
         assert_no_store(&headers, "the registration response");
+        let client_id = field(&value, "client_id");
+        let (body, signature) = client_id
+            .split_once('.')
+            .expect("the client id is a signed `<body>.<signature>`");
         assert_eq!(
-            value.get("client_id").and_then(Value::as_str).map(str::len),
-            Some(32),
-            "the client id must be 32 hex characters"
+            signature.len(),
+            43,
+            "the signature is a base64url HMAC-SHA256"
+        );
+        let payload: Value =
+            serde_json::from_slice(&BASE64_URL_NOPAD.decode(body).expect("a base64url body"))
+                .expect("a JSON body");
+        assert_eq!(
+            payload,
+            json!({ "v": 1, "n": "Loopback app", "r": ["http://127.0.0.1:3000/cb"] }),
+            "the client id carries the registration, like TS `signClientId`"
         );
         assert_eq!(
             field(&value, "client_name"),
@@ -2270,7 +2724,7 @@ mod tests {
     /// A sign-in that cannot be shown answers with a page, never with a redirect.
     #[tokio::test]
     async fn authorize_refuses_an_unregistered_client() {
-        let (router, _auth) = fixture();
+        let (router, _auth, _home) = fixture();
         let (status, headers, _, body) = send(
             &router,
             Method::GET,
@@ -2303,7 +2757,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)] // one end-to-end flow reads best as one test
     async fn the_pkce_flow_mints_a_single_use_code() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         let redirect_uri = "http://127.0.0.1:43123/cb";
         let (status, _, registered, _) = post_json(
             &router,
@@ -2488,11 +2942,26 @@ mod tests {
             "invalid_grant",
             "a spent code stays spent whatever verifier comes with it"
         );
-        let (status, _, unsupported, _) = post_json(
+        let (status, _, not_a_form, _) = post_json(
             &router,
             "/oauth/mcp/token",
             None,
-            json!({ "grant_type": "password" }),
+            json!({ "grant_type": "authorization_code" }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "a JSON token request is refused"
+        );
+        assert_eq!(field(&not_a_form, "error"), "invalid_request");
+        let (status, _, unsupported, _) = send(
+            &router,
+            Method::POST,
+            "/oauth/mcp/token",
+            None,
+            Some("application/x-www-form-urlencoded"),
+            Some("grant_type=password"),
         )
         .await;
         assert_eq!(
@@ -2510,7 +2979,7 @@ mod tests {
     /// A decision that carries no CSRF token, or a client nobody registered, is refused.
     #[tokio::test]
     async fn decision_requires_a_registered_client_and_a_csrf_token() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         let token = bearer(&auth, &[AuthEnvironmentScope::AccessWrite]);
         let (status, headers, value, _) = post_json(
             &router,
@@ -2551,28 +3020,49 @@ mod tests {
         .await;
         assert_eq!(
             status,
-            StatusCode::UNAUTHORIZED,
-            "an anonymous decision must be refused"
+            StatusCode::BAD_REQUEST,
+            "an anonymous decision is checked like TS: the sign-in first, then the session"
         );
         assert_no_store(&headers, "the anonymous decision");
         assert_eq!(
-            value.get("code").and_then(Value::as_str),
-            Some("auth_invalid"),
-            "the anonymous decision must name the missing credential"
+            value.get("_tag").and_then(Value::as_str),
+            Some("AuthMcpApprovalError"),
+            "the anonymous decision must name its type"
         );
     }
 
     /// Revocation answers 200 for an unknown token and for an empty request.
     #[tokio::test]
     async fn revocation_always_answers() {
-        let (router, _auth) = fixture();
-        for body in [
+        let (router, _auth, _home) = fixture();
+        let (status, headers, value, _) = post_json(
+            &router,
+            "/oauth/mcp/revoke",
+            None,
             json!({ "token": "not-a-token" }),
-            json!({}),
-            json!({ "token": "", "token_type_hint": "access_token" }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "RFC 7009 needs a form body"
+        );
+        assert_no_store(&headers, "the refused revocation");
+        assert_eq!(field(&value, "error"), "invalid_request");
+        for body in [
+            "token=not-a-token",
+            "",
+            "token=&token_type_hint=access_token",
         ] {
-            let (status, headers, value, _) =
-                post_json(&router, "/oauth/mcp/revoke", None, body).await;
+            let (status, headers, value, _) = send(
+                &router,
+                Method::POST,
+                "/oauth/mcp/revoke",
+                None,
+                Some("application/x-www-form-urlencoded; charset=utf-8"),
+                Some(body),
+            )
+            .await;
             assert_eq!(status, StatusCode::OK, "revocation must always answer");
             assert_no_store(&headers, "the revocation response");
             assert_eq!(
@@ -2586,7 +3076,7 @@ mod tests {
     /// Every Connect route needs a credential, and then a scope it does not carry.
     #[tokio::test]
     async fn connect_routes_need_a_credential_and_a_scope() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         let cases = [
             (
                 "/api/connect/link-proof",
@@ -2678,7 +3168,7 @@ mod tests {
     /// The relay URL must be a public https URL, and the payload must not name unknown fields.
     #[tokio::test]
     async fn relay_config_refuses_a_private_relay_url() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         let token = bearer(&auth, &[AuthEnvironmentScope::RelayConfigure]);
         for relay_url in ["http://127.0.0.1:8787", "https://10.0.0.5", "not-a-url"] {
             let (status, headers, _, _) = post_json(
@@ -2741,7 +3231,7 @@ mod tests {
     /// Reachability reports the tunnel this server has not configured.
     #[tokio::test]
     async fn reachability_reports_no_tunnel() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         let (status, headers, _, _) =
             post_json(&router, "/api/connect/reachability", None, json!({})).await;
         assert_eq!(
@@ -2801,7 +3291,7 @@ mod tests {
     /// The voice routes need a credential, and then the scope they check.
     #[tokio::test]
     async fn voice_routes_need_a_credential() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         for path in ["/api/voice/status", "/api/voice/models"] {
             let (status, headers, _) = get_json(&router, path, None).await;
             assert_eq!(
@@ -2859,7 +3349,7 @@ mod tests {
     /// A stored key never comes back out, whatever route is asked.
     #[tokio::test]
     async fn cloud_keys_never_report_the_stored_key() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         let settings = bearer(
             &auth,
             &[
@@ -2937,7 +3427,7 @@ mod tests {
     /// A provider that is not one of the three literals is refused before any store is touched.
     #[tokio::test]
     async fn an_unknown_voice_provider_is_refused() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         let token = bearer(
             &auth,
             &[
@@ -2971,7 +3461,7 @@ mod tests {
     /// An oversized string field is refused before anything is stored.
     #[tokio::test]
     async fn oversized_fields_are_refused() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         let token = bearer(
             &auth,
             &[
@@ -3017,7 +3507,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)] // one end-to-end flow reads best as one test
     async fn voice_settings_are_validated_then_unavailable() {
-        let (router, auth) = fixture();
+        let (router, auth, _home) = fixture();
         let token = bearer(
             &auth,
             &[
@@ -3162,6 +3652,74 @@ mod tests {
         assert!(!same_resource(
             "http://127.0.0.1:5000/mcp",
             "http://evil.example/mcp"
+        ));
+    }
+
+    /// Pending codes are capped: a full store refuses instead of evicting, and expiry frees room.
+    #[test]
+    fn pending_codes_are_capped_not_evicted() {
+        let home = tempfile::tempdir().expect("state dir");
+        let state = ExtraState {
+            rpc: RpcState {
+                auth: StdArc::new(AuthStore::new(AuthConfig::default()).expect("auth store")),
+                router: StdArc::new(t3_rpc::server::RpcRouter::new()),
+            },
+            signing_key: Some(StdArc::new([7u8; OAUTH_SIGNING_KEY_BYTES])),
+            secrets_dir: home.path().to_path_buf(),
+            oauth: StdArc::new(Mutex::new(OAuthStore::default())),
+            connect: StdArc::new(Mutex::new(ConnectStore::default())),
+            voice: StdArc::new(Mutex::new(VoiceStore::default())),
+        };
+        let authorization = Authorization {
+            client_id: "client".to_owned(),
+            client_name: "app".to_owned(),
+            redirect_uri: "http://127.0.0.1:4000/cb".to_owned(),
+            code_challenge: "c".repeat(CODE_CHALLENGE_LENGTH),
+            state: None,
+            resource: "http://127.0.0.1:5000/mcp".to_owned(),
+        };
+        let mint =
+            || mint_code(&state, &authorization, ClientAccess::ReadOnly, "http://x").status();
+        for _ in 0..MAX_PENDING_CODES {
+            assert_eq!(mint(), StatusCode::OK, "within the cap");
+        }
+        assert_eq!(mint(), StatusCode::BAD_REQUEST, "a full store refuses");
+        let held = state.oauth.lock().expect("store").codes.len();
+        assert_eq!(held, MAX_PENDING_CODES, "nothing was evicted");
+        for pending in state.oauth.lock().expect("store").codes.values_mut() {
+            pending.expires_at_ms = 0;
+        }
+        assert_eq!(mint(), StatusCode::OK, "expired codes free room");
+        assert_eq!(state.oauth.lock().expect("store").codes.len(), 1);
+    }
+
+    #[test]
+    fn redirects_match_only_within_one_accepted_scheme() {
+        let loopback = "http://127.0.0.1:4000/cb";
+        assert!(redirect_matches(loopback, "http://127.0.0.1:5000/cb"));
+        assert!(redirect_matches("http://[::1]:1/cb", "http://[::1]:2/cb"));
+        for presented in [
+            "javascript://127.0.0.1/cb",
+            "evil://127.0.0.1/cb",
+            "https://127.0.0.1:4000/cb",
+            "http://u@127.0.0.1:4000/cb",
+            "http://127.0.0.1:4000/cb#f",
+            "http://127.0.0.1:4000/cb?x=1",
+            "http://localhost:4000/cb",
+        ] {
+            assert!(!redirect_matches(loopback, presented), "{presented}");
+        }
+        assert!(redirect_matches(
+            "https://a.example/cb",
+            "https://a.example/cb"
+        ));
+        assert!(!redirect_matches(
+            "https://a.example/cb",
+            "https://A.example/cb"
+        ));
+        assert!(!redirect_matches(
+            "javascript://127.0.0.1/cb",
+            "javascript://127.0.0.1/cb"
         ));
     }
 }

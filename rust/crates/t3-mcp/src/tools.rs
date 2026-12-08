@@ -104,6 +104,89 @@ pub const ORCHESTRATION_READ_SCOPE: &str = "orchestration:read";
 /// MCP clients are granted only [`ORCHESTRATION_READ_SCOPE`].
 pub const ORCHESTRATION_OPERATE_SCOPE: &str = "orchestration:operate";
 
+/// What a full-access MCP client holds beyond operate (`mcpClientScopes("full-access")`).
+pub const SETTINGS_WRITE_SCOPE: &str = "settings:write";
+/// The other scope only a full-access MCP client holds.
+pub const SOURCE_CONTROL_WRITE_SCOPE: &str = "source-control:write";
+
+/// TS `fullAccessRequired` in `McpToolAccess.ts`.
+const FULL_ACCESS_REQUIRED: &str = "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
+
+/// The access rule a tool call runs under, from the TS `McpToolAccess` declaration of the tool.
+/// `readOnlyHint` is a client hint, never an authorization input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolTier {
+    /// `reads`, `readsHistory` and `readsAsCaller`.
+    Reads,
+    /// `writes`, `writesThreads`, `writesWithCapability`, `writesOwnerWork`, `startsThreads` and
+    /// `actsAsCaller`: a read-only or plan-mode caller is refused.
+    Writes,
+    /// `writesEnvironment`: additionally needs a full-access client.
+    WritesEnvironment,
+}
+
+/// The tier of one call. `either` tools pick their branch from the arguments as TS does; any
+/// tool this table does not name is treated as a write.
+#[must_use]
+pub fn tool_tier(name: &str, arguments: &Value) -> ToolTier {
+    let action = arguments.get("action").and_then(Value::as_str);
+    let reads = match name {
+        "orchestrator_capabilities"
+        | "t3_project_list"
+        | "t3_thread_list"
+        | "t3_thread_read"
+        | "t3_thread_search"
+        | "ci_logs"
+        | "list_issues"
+        | "list_scheduled_tasks"
+        | "list_thread_issues"
+        | "list_thread_pull_requests"
+        | "pull_request_list"
+        | "pull_request_read"
+        | "read_issue"
+        | "read_pull_request_guide"
+        | "t3_environment_links"
+        | "t3_environment_read"
+        | "t3_mcp_servers_read"
+        | "t3_project_read"
+        | "t3_theme_read"
+        | "t3_thread_wait"
+        | "t3_worktree_list"
+        | "t3_worktree_status"
+        | "t3_background_wait"
+        | "tool_search"
+        | "t3_preview_list"
+        | "preview_status"
+        | "preview_snapshot"
+        | "preview_wait_for"
+        | "device_list"
+        | "device_screenshot"
+        | "html_preview" => true,
+        "t3_workflow" => matches!(action, Some("list" | "read" | "questions" | "store")),
+        "t3_queue" => matches!(action, Some("list" | "read")),
+        "t3_pending_request" => action.is_some_and(|action| action != "respond"),
+        "t3_thread_configure" => arguments.get("modelSelection").is_none(),
+        "t3_thread_transfer" => action == Some("status"),
+        _ => false,
+    };
+    if reads {
+        return ToolTier::Reads;
+    }
+    match name {
+        "t3_mcp_server_update"
+        | "t3_theme_set"
+        | "t3_environment_preferences_update"
+        | "t3_environment_link"
+        | "t3_environment_unlink"
+        | "t3_project_create"
+        | "t3_project_update"
+        | "t3_project_delete"
+        | "t3_project_clone"
+        | "run_scheduled_task_now" => ToolTier::WritesEnvironment,
+        _ => ToolTier::Writes,
+    }
+}
+
 /// The header a client narrows its modes with (`McpInvocationContext.MODE_LIMIT_HEADER`).
 pub const MODE_LIMIT_HEADER: &str = "t3-mode-limit";
 
@@ -180,6 +263,33 @@ impl ToolAccess {
             });
         }
         Ok(())
+    }
+
+    /// Refuses a `writesEnvironment` tool unless the caller is a full-access client and any mode
+    /// limit it sent is `full-access/default` (TS `assertFullAccess`).
+    pub fn require_environment_write(&self, tool: &str) -> Result<(), ToolError> {
+        self.require_write(tool)?;
+        let full_access_client =
+            self.has_scope(SETTINGS_WRITE_SCOPE) && self.has_scope(SOURCE_CONTROL_WRITE_SCOPE);
+        let full_access_limit = self
+            .mode_limit
+            .as_ref()
+            .is_none_or(|limit| limit.runtime_mode == "full-access");
+        if !full_access_client || !full_access_limit {
+            return Err(ToolError::CapabilityDenied {
+                message: FULL_ACCESS_REQUIRED.to_owned(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Authorizes one call by its [`tool_tier`].
+    pub fn authorize(&self, tool: &str, arguments: &Value) -> Result<(), ToolError> {
+        match tool_tier(tool, arguments) {
+            ToolTier::Reads => Ok(()),
+            ToolTier::Writes => self.require_write(tool),
+            ToolTier::WritesEnvironment => self.require_environment_write(tool),
+        }
     }
 }
 

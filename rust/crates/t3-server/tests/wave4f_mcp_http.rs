@@ -81,6 +81,8 @@ struct Harness {
     _home: tempfile::TempDir,
     app: axum::Router,
     auth: Arc<AuthStore>,
+    ctx: Arc<ServerContext>,
+    rpc: RpcState,
 }
 
 fn now_ms() -> i64 {
@@ -130,12 +132,85 @@ fn harness() -> Harness {
     };
     Harness {
         _home: home,
-        app: t3_server::http::app(ctx, rpc),
+        app: t3_server::http::app(Arc::clone(&ctx), rpc.clone()),
         auth,
+        ctx,
+        rpc,
     }
 }
 
 impl Harness {
+    /// The same server started again over the same state directory, as after a restart.
+    fn restart(&mut self) {
+        self.app = t3_server::http::app(Arc::clone(&self.ctx), self.rpc.clone());
+    }
+
+    fn secrets_dir(&self) -> std::path::PathBuf {
+        t3_server::auth::secrets_dir(&self.ctx.paths.state_dir)
+    }
+
+    /// A request with arbitrary headers and a raw body.
+    async fn raw(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> (StatusCode, axum::http::HeaderMap, Value) {
+        let mut builder = Request::builder().method(method).uri(path);
+        if !headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("host"))
+        {
+            builder = builder.header("host", "127.0.0.1:3773");
+        }
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = builder.body(Body::from(body.to_owned())).expect("request");
+        let (status, headers, bytes) = self.send(request).await;
+        (
+            status,
+            headers,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// Registers a public PKCE client and hands back its client id.
+    async fn register(&self, redirect_uris: &[&str]) -> String {
+        let (status, _, client) = self
+            .http(
+                "POST",
+                "/oauth/mcp/register",
+                None,
+                Some(json!({ "redirect_uris": redirect_uris, "client_name": "wave4f" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "register: {client}");
+        client["client_id"].as_str().expect("client id").to_owned()
+    }
+
+    async fn call_tool_limited(
+        &self,
+        token: &str,
+        session: &str,
+        mode_limit: &str,
+        name: &str,
+        arguments: Value,
+    ) -> Value {
+        let (status, body) = self
+            .mcp(
+                token,
+                session,
+                Some(mode_limit),
+                "tools/call",
+                json!({"name": name, "arguments": arguments}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "tools/call {name}");
+        body["result"].clone()
+    }
+
     fn token(&self, subject: &str, scopes: &[AuthEnvironmentScope]) -> String {
         self.auth
             .issue_session(subject, scopes, 3_600_000, None, now_ms())
@@ -277,20 +352,80 @@ fn golden_tools() -> Vec<Value> {
     golden["tools"].as_array().expect("tools").clone()
 }
 
+/// Every tool the TS `McpToolAccess` table makes a write when called with no arguments.
 fn writes(tools: &[Value]) -> Vec<String> {
-    const CORE: [&str; 4] = [
-        "orchestrator_capabilities",
-        "t3_project_list",
-        "t3_thread_list",
-        "t3_thread_read",
-    ];
     tools
         .iter()
-        .filter(|tool| tool["annotations"]["readOnlyHint"] != json!(true))
         .filter_map(|tool| tool["name"].as_str())
-        .filter(|name| !CORE.contains(name))
+        .filter(|name| t3_mcp::tools::tool_tier(name, &json!({})) != t3_mcp::tools::ToolTier::Reads)
         .map(str::to_owned)
         .collect()
+}
+
+/// The ten TS `McpToolAccess.writesEnvironment` tools.
+const WRITES_ENVIRONMENT: [&str; 10] = [
+    "t3_mcp_server_update",
+    "t3_theme_set",
+    "t3_environment_preferences_update",
+    "t3_environment_link",
+    "t3_environment_unlink",
+    "t3_project_create",
+    "t3_project_update",
+    "t3_project_delete",
+    "t3_project_clone",
+    "run_scheduled_task_now",
+];
+
+const OPERATE: [AuthEnvironmentScope; 2] = [
+    AuthEnvironmentScope::OrchestrationRead,
+    AuthEnvironmentScope::OrchestrationOperate,
+];
+
+const FULL_ACCESS: [AuthEnvironmentScope; 4] = [
+    AuthEnvironmentScope::OrchestrationRead,
+    AuthEnvironmentScope::OrchestrationOperate,
+    AuthEnvironmentScope::SettingsWrite,
+    AuthEnvironmentScope::SourceControlWrite,
+];
+
+/// An owner session that may approve every access level, full access included.
+const APPROVER: [AuthEnvironmentScope; 5] = [
+    AuthEnvironmentScope::OrchestrationRead,
+    AuthEnvironmentScope::OrchestrationOperate,
+    AuthEnvironmentScope::SettingsWrite,
+    AuthEnvironmentScope::SourceControlWrite,
+    AuthEnvironmentScope::AccessWrite,
+];
+
+fn challenge_for(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()))
+}
+
+fn authorization_for(client_id: &str, redirect: &str, challenge: &str) -> Value {
+    json!({
+        "client_id": client_id,
+        "redirect_uri": redirect,
+        "response_type": "code",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "state": "st-1",
+    })
+}
+
+fn authorize_query(authorization: &Value) -> String {
+    url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(
+            authorization
+                .as_object()
+                .expect("object")
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str().unwrap_or_default())),
+        )
+        .finish()
+}
+
+fn header<'a>(headers: &'a axum::http::HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|value| value.to_str().ok())
 }
 
 fn is_refused(result: &Value) -> bool {
@@ -435,7 +570,6 @@ async fn read_only_tools_still_answer_a_read_only_client() {
     let session = h.mcp_session(&token).await;
     for (name, arguments) in [
         ("tool_search", json!({"query": "Markdown"})),
-        ("send_to_user", json!({"message": "hello"})),
         ("t3_preview_list", json!({})),
         ("device_list", json!({})),
         ("t3_theme_read", json!({})),
@@ -474,15 +608,30 @@ async fn url_and_path_injection_is_refused() {
             checked += 1;
         }
     }
-    for (name, arguments) in [
-        ("html_preview", json!({ "path": "../../etc/passwd.html" })),
+    for (name, arguments, field) in [
+        (
+            "html_preview",
+            json!({ "path": "../../etc/passwd.html" }),
+            "..",
+        ),
         (
             "t3_attachment_prepare_upload",
-            json!({ "fileName": "../escape.txt" }),
+            json!({ "upload": {
+                "type": "file",
+                "name": "../escape.txt",
+                "mimeType": "text/plain",
+                "sizeBytes": 10,
+            } }),
+            "upload.name",
         ),
     ] {
         let result = h.call_tool(&token, &session, name, arguments).await;
         assert!(is_refused(&result), "{name} refuses a traversing path");
+        assert!(
+            error_text(&result).contains(field),
+            "{name} is refused by its path check, not by schema validation: {}",
+            error_text(&result)
+        );
         checked += 1;
     }
     assert_eq!(checked, 12);
@@ -808,8 +957,8 @@ async fn oauth_code_flow_issues_a_working_mcp_token_once() {
         .await;
     assert_eq!(
         status,
-        StatusCode::UNAUTHORIZED,
-        "a decision needs the owner session"
+        StatusCode::BAD_REQUEST,
+        "a browser-session decision needs the owner session"
     );
     let (status, _, _) = h
         .http(
@@ -920,6 +1069,25 @@ async fn oauth_code_flow_issues_a_working_mcp_token_once() {
         .await;
     assert!(is_refused(&result), "read-only access cannot write");
 
+    let (status, _, body) = h
+        .http(
+            "POST",
+            "/oauth/mcp/revoke",
+            None,
+            Some(json!({ "token": access_token })),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "RFC 7009: a JSON revocation is refused"
+    );
+    assert_eq!(body["error"], "invalid_request");
+    let session = h.mcp_session(&access_token).await;
+    assert!(
+        !session.is_empty(),
+        "the refused revocation revoked nothing"
+    );
     let (status, _, _) = h
         .form("/oauth/mcp/revoke", &[("token", access_token.as_str())])
         .await;
@@ -1012,4 +1180,936 @@ async fn websocket_tickets_are_issued_to_sessions_only_and_bound_to_their_use() 
         StatusCode::BAD_REQUEST,
         "unknown ticket uses are refused"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Wave 4F hardening regressions
+// ---------------------------------------------------------------------------
+
+/// P0-1: a presented redirect with another scheme, userinfo or a fragment never matches a
+/// registered loopback redirect, on `/oauth/mcp/authorize` and on `/oauth/mcp/decision`.
+#[tokio::test]
+async fn p0_1_redirects_must_share_the_scheme_and_carry_no_userinfo_or_fragment() {
+    let h = harness();
+    let registered = "http://127.0.0.1:4000/cb";
+    let client_id = h.register(&[registered]).await;
+    let challenge = challenge_for("p0-1-verifier-0123456789-abcdefghijklmnopqrstuvwxyz");
+    let owner = h.token("owner", &APPROVER);
+    for presented in [
+        "javascript://127.0.0.1/cb",
+        "evil://127.0.0.1/cb",
+        "ftp://127.0.0.1:4000/cb",
+        "http://user@127.0.0.1:4000/cb",
+        "http://user:pw@127.0.0.1:4000/cb",
+        "http://127.0.0.1:4000/cb#frag",
+        "https://127.0.0.1:4000/cb",
+    ] {
+        let authorization = authorization_for(&client_id, presented, &challenge);
+        let (status, headers, _) = h
+            .http(
+                "GET",
+                &format!("/oauth/mcp/authorize?{}", authorize_query(&authorization)),
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "authorize refuses {presented}"
+        );
+        assert!(
+            headers.get("location").is_none(),
+            "authorize never redirects to {presented}"
+        );
+        let (status, _, decision) = h
+            .http(
+                "POST",
+                "/oauth/mcp/decision",
+                Some(&owner),
+                Some(json!({ "authorization": authorization, "decision": { "_tag": "deny" } })),
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "decision refuses {presented}"
+        );
+        assert_eq!(decision["_tag"], "AuthMcpApprovalError", "{presented}");
+        assert!(decision.get("redirectTo").is_none(), "{presented}");
+    }
+    let authorization = authorization_for(&client_id, "http://127.0.0.1:9999/cb", &challenge);
+    let (status, _, _) = h
+        .http(
+            "GET",
+            &format!("/oauth/mcp/authorize?{}", authorize_query(&authorization)),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::FOUND,
+        "a loopback redirect still matches on any port"
+    );
+}
+
+/// P0-2: every URL of `link_pull_requests.urls[]` passes the URL guard.
+#[tokio::test]
+async fn p0_2_link_pull_requests_checks_every_url() {
+    let h = harness();
+    let token = h.token("mcp-client", &OPERATE);
+    let session = h.mcp_session(&token).await;
+    for hostile in [
+        "javascript:alert(1)",
+        "data:text/html,<b>x</b>",
+        "file:///etc/passwd",
+        "JAVASCRIPT://github.com/%0aalert(1)",
+        "vbscript:msgbox(1)",
+    ] {
+        let result = h
+            .call_tool(
+                &token,
+                &session,
+                "link_pull_requests",
+                json!({ "urls": ["https://github.com/o/r/pull/1", hostile] }),
+            )
+            .await;
+        assert!(is_refused(&result), "urls[] refuses {hostile}");
+        assert!(
+            error_text(&result).contains("urls"),
+            "{}",
+            error_text(&result)
+        );
+    }
+    let listed = h
+        .call_tool(&token, &session, "list_thread_pull_requests", json!({}))
+        .await;
+    assert_eq!(
+        listed["structuredContent"]["pullRequests"],
+        json!([]),
+        "a refused batch links nothing"
+    );
+    let linked = h
+        .call_tool(
+            &token,
+            &session,
+            "link_pull_requests",
+            json!({ "urls": ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"] }),
+        )
+        .await;
+    assert!(!is_refused(&linked), "{}", error_text(&linked));
+    assert_eq!(linked["structuredContent"]["linkedCount"], 2);
+}
+
+/// P1-1: `send_to_user`, `html_render` and `t3_submit_output` act as the caller, so read-only and
+/// plan-mode clients are refused whatever `readOnlyHint` says.
+#[tokio::test]
+async fn p1_1_caller_acting_tools_need_write_access() {
+    let h = harness();
+    let reader = h.token("mcp-client", &[AuthEnvironmentScope::OrchestrationRead]);
+    let reader_session = h.mcp_session(&reader).await;
+    let writer = h.token("mcp-client", &OPERATE);
+    let writer_session = h.mcp_session(&writer).await;
+    let cases = [
+        ("send_to_user", json!({ "message": "hello" })),
+        (
+            "html_render",
+            json!({ "html": "<p>x</p>", "title": "x", "height": 200 }),
+        ),
+        ("t3_submit_output", json!({})),
+    ];
+    for (name, arguments) in &cases {
+        let result = h
+            .call_tool(&reader, &reader_session, name, arguments.clone())
+            .await;
+        assert!(
+            is_refused(&result),
+            "{name} is refused for a read-only client"
+        );
+        assert!(
+            error_text(&result).contains("read-only"),
+            "{}",
+            error_text(&result)
+        );
+        let result = h
+            .call_tool_limited(
+                &writer,
+                &writer_session,
+                "auto/plan",
+                name,
+                arguments.clone(),
+            )
+            .await;
+        assert!(is_refused(&result), "{name} is refused in plan mode");
+        assert!(
+            error_text(&result).contains("plan mode"),
+            "{}",
+            error_text(&result)
+        );
+    }
+    let sent = h
+        .call_tool(
+            &writer,
+            &writer_session,
+            "send_to_user",
+            json!({ "message": "hello" }),
+        )
+        .await;
+    assert!(
+        !is_refused(&sent),
+        "a writer may message the user: {}",
+        error_text(&sent)
+    );
+}
+
+/// P1-2: the ten `writesEnvironment` tools need a full-access client and a full-access mode
+/// limit, and MCP server secrets only ever leave as `{ "stored": true }`.
+#[tokio::test]
+async fn p1_2_environment_writes_need_full_access_and_secrets_stay_redacted() {
+    let h = harness();
+    let operator = h.token("mcp-client", &OPERATE);
+    let operator_session = h.mcp_session(&operator).await;
+    for name in WRITES_ENVIRONMENT {
+        assert_eq!(
+            t3_mcp::tools::tool_tier(name, &json!({})),
+            t3_mcp::tools::ToolTier::WritesEnvironment,
+            "{name} is a writesEnvironment tool"
+        );
+        let result = h
+            .call_tool(&operator, &operator_session, name, json!({}))
+            .await;
+        assert!(
+            is_refused(&result),
+            "{name} is refused for an operate-only client"
+        );
+        assert!(
+            error_text(&result).contains("full-access"),
+            "{name}: {}",
+            error_text(&result)
+        );
+    }
+    let full = h.token("mcp-client", &FULL_ACCESS);
+    let full_session = h.mcp_session(&full).await;
+    let theme = json!({ "appearance": "dark" });
+    for limit in [
+        "auto/default",
+        "approval-required/default",
+        "auto-accept-edits/default",
+    ] {
+        let result = h
+            .call_tool_limited(&full, &full_session, limit, "t3_theme_set", theme.clone())
+            .await;
+        assert!(is_refused(&result), "{limit} cannot change the environment");
+    }
+    let result = h
+        .call_tool_limited(
+            &full,
+            &full_session,
+            "full-access/default",
+            "t3_theme_set",
+            theme,
+        )
+        .await;
+    assert!(
+        !is_refused(&result),
+        "full access may: {}",
+        error_text(&result)
+    );
+
+    let secrets = [
+        "sk-env-secret-0001",
+        "sk-header-secret-0002",
+        "sk-oauth-secret-0003",
+    ];
+    let updated = h
+        .call_tool(
+            &full,
+            &full_session,
+            "t3_mcp_server_update",
+            json!({ "name": "docs", "server": {
+                "command": "mcp-docs",
+                "env": { "API_KEY": secrets[0], "EMPTY": "" },
+                "url": "https://mcp.example/mcp",
+                "headers": { "Authorization": format!("Bearer {}", secrets[1]) },
+                "oauth": { "clientId": "cid", "clientSecret": secrets[2] },
+            } }),
+        )
+        .await;
+    assert!(!is_refused(&updated), "{}", error_text(&updated));
+    let reader = h.token("mcp-client", &[AuthEnvironmentScope::OrchestrationRead]);
+    let reader_session = h.mcp_session(&reader).await;
+    let read = h
+        .call_tool(&reader, &reader_session, "t3_mcp_servers_read", json!({}))
+        .await;
+    for result in [&updated, &read] {
+        let text = result.to_string();
+        for secret in secrets {
+            assert!(!text.contains(secret), "{secret} leaked: {text}");
+        }
+        let docs = &result["structuredContent"]["servers"]["docs"];
+        assert_eq!(docs["env"]["API_KEY"], json!({ "stored": true }));
+        assert_eq!(docs["env"]["EMPTY"], json!({ "stored": false }));
+        assert_eq!(docs["headers"]["Authorization"], json!({ "stored": true }));
+        assert_eq!(docs["oauth"]["clientSecret"], json!({ "stored": true }));
+        assert_eq!(
+            docs["oauth"]["clientId"], "cid",
+            "non-secrets still read back"
+        );
+    }
+}
+
+/// P1-3: a CSRF token is bound to its session, client, redirect and PKCE challenge.
+#[tokio::test]
+async fn p1_3_csrf_tokens_never_carry_over_to_another_sign_in() {
+    let h = harness();
+    let redirect = "http://127.0.0.1:4000/cb";
+    let first = h.register(&[redirect]).await;
+    let second = h.register(&[redirect, "http://127.0.0.1:4002/cb"]).await;
+    assert_ne!(first, second, "two registrations, two clients");
+    let challenge = challenge_for("p1-3-verifier-0123456789-abcdefghijklmnopqrstuvwxyz");
+    let other_challenge = challenge_for("p1-3-other-verifier-0123456789-abcdefghijklmnopqrs");
+    let owner = h.token("owner", &APPROVER);
+    let authorization = authorization_for(&first, redirect, &challenge);
+    let (_, _, approval) = h
+        .http(
+            "POST",
+            "/oauth/mcp/approval",
+            Some(&owner),
+            Some(authorization.clone()),
+        )
+        .await;
+    let csrf = approval["csrfToken"].as_str().expect("csrf").to_owned();
+    let decide = |authorization: Value, token: String| {
+        let csrf = csrf.clone();
+        let h = &h;
+        async move {
+            h.http(
+                "POST",
+                "/oauth/mcp/decision",
+                Some(&token),
+                Some(json!({ "authorization": authorization, "decision": {
+                    "_tag": "browser-session", "access": "read-only", "csrfToken": csrf
+                } })),
+            )
+            .await
+        }
+    };
+    let other_owner = h.token("owner", &APPROVER);
+    for (label, replay, token) in [
+        (
+            "another client",
+            authorization_for(&second, redirect, &challenge),
+            owner.clone(),
+        ),
+        (
+            "another challenge",
+            authorization_for(&first, redirect, &other_challenge),
+            owner.clone(),
+        ),
+        (
+            "another redirect",
+            authorization_for(&first, "http://127.0.0.1:4001/cb", &challenge),
+            owner.clone(),
+        ),
+        ("another session", authorization.clone(), other_owner),
+    ] {
+        let (status, _, body) = decide(replay, token).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{label}: {body}");
+        assert!(body.get("redirectTo").is_none(), "{label} minted no code");
+    }
+    let (status, _, body) = decide(authorization, owner).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the bound sign-in still works: {body}"
+    );
+}
+
+/// P1-4: client ids are signed, so no registration flood evicts a client, a forged id is refused,
+/// and ids survive a restart through the persisted `0600` signing key.
+#[tokio::test]
+async fn p1_4_client_ids_are_stateless_signed_and_survive_a_restart() {
+    let mut h = harness();
+    let redirect = "http://127.0.0.1:4000/cb";
+    let first = h.register(&[redirect]).await;
+    for port in 5000..5300 {
+        h.register(&[&format!("http://127.0.0.1:{port}/cb")]).await;
+    }
+    let challenge = challenge_for("p1-4-verifier-0123456789-abcdefghijklmnopqrstuvwxyz");
+    let authorize = |client_id: &str| {
+        format!(
+            "/oauth/mcp/authorize?{}",
+            authorize_query(&authorization_for(client_id, redirect, &challenge))
+        )
+    };
+    let (status, _, _) = h.http("GET", &authorize(&first), None, None).await;
+    assert_eq!(
+        status,
+        StatusCode::FOUND,
+        "the first client survives 300 registrations"
+    );
+
+    let (body, signature) = first.split_once('.').expect("signed id");
+    let mut forged_signature = signature.to_owned();
+    let last = forged_signature.pop().expect("signature");
+    forged_signature.push(if last == 'A' { 'B' } else { 'A' });
+    let forged_body = URL_SAFE_NO_PAD
+        .encode(json!({ "v": 1, "n": "evil", "r": ["http://127.0.0.1:6666/steal"] }).to_string());
+    for forged in [
+        format!("{body}.{forged_signature}"),
+        format!("{forged_body}.{signature}"),
+        body.to_owned(),
+        format!("{first}.extra"),
+    ] {
+        let (status, headers, _) = h.http("GET", &authorize(&forged), None, None).await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "a forged client id is refused"
+        );
+        assert!(headers.get("location").is_none());
+    }
+
+    let key = h.secrets_dir().join("mcp-oauth-signing-key.bin");
+    let bytes = std::fs::read(&key).expect("the signing key persists");
+    assert_eq!(bytes.len(), 32);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |path: &std::path::Path| {
+            std::fs::metadata(path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        assert_eq!(mode(&key), 0o600, "the signing key is owner-only");
+        assert_eq!(
+            mode(&h.secrets_dir()),
+            0o700,
+            "the secrets dir is owner-only"
+        );
+    }
+    h.restart();
+    let (status, _, _) = h.http("GET", &authorize(&first), None, None).await;
+    assert_eq!(
+        status,
+        StatusCode::FOUND,
+        "the client id survives a restart"
+    );
+    assert_eq!(
+        std::fs::read(&key).expect("key"),
+        bytes,
+        "the key is reused, not rotated"
+    );
+}
+
+/// P1-5: the approval redirect is relative, an empty or malformed `Host` is refused, and only the
+/// exact `X-Forwarded-Proto: https` makes the issuer https.
+#[tokio::test]
+async fn p1_5_the_issuer_comes_from_a_valid_host_and_the_approval_redirect_is_relative() {
+    let h = harness();
+    let redirect = "http://127.0.0.1:4000/cb";
+    let client_id = h.register(&[redirect]).await;
+    let challenge = challenge_for("p1-5-verifier-0123456789-abcdefghijklmnopqrstuvwxyz");
+    let query = authorize_query(&authorization_for(&client_id, redirect, &challenge));
+    let (status, headers, _) = h
+        .raw(
+            "GET",
+            &format!("/oauth/mcp/authorize?{query}"),
+            &[("host", "evil.example")],
+            "",
+        )
+        .await;
+    assert_eq!(status, StatusCode::FOUND);
+    let location = header(&headers, "location").expect("location");
+    assert!(
+        location.starts_with("/connect-agent?"),
+        "the approval redirect is relative, never Host-built: {location}"
+    );
+    assert!(location.contains("code_challenge="), "{location}");
+
+    for host in [
+        "",
+        "a b",
+        "evil.example/path",
+        "user@evil.example",
+        "[::1",
+        "a:b:c",
+    ] {
+        let (status, _, _) = h
+            .raw(
+                "GET",
+                "/.well-known/oauth-authorization-server",
+                &[("host", host)],
+                "",
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "Host {host:?} is refused");
+    }
+    for (proto, issuer) in [
+        (Some("https"), "https://127.0.0.1:3773"),
+        (Some("HTTPS"), "http://127.0.0.1:3773"),
+        (Some("https, http"), "http://127.0.0.1:3773"),
+        (Some("http"), "http://127.0.0.1:3773"),
+        (None, "http://127.0.0.1:3773"),
+    ] {
+        let headers: Vec<(&str, &str)> = proto
+            .map(|proto| ("x-forwarded-proto", proto))
+            .into_iter()
+            .collect();
+        let (status, _, metadata) = h
+            .raw(
+                "GET",
+                "/.well-known/oauth-authorization-server",
+                &headers,
+                "",
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(metadata["issuer"], issuer, "X-Forwarded-Proto {proto:?}");
+    }
+}
+
+/// P2-1: an IPv6 loopback redirect registers and matches on any port.
+#[tokio::test]
+async fn p2_1_ipv6_loopback_redirects_are_accepted() {
+    let h = harness();
+    let client_id = h.register(&["http://[::1]:4000/cb"]).await;
+    let challenge = challenge_for("p2-1-verifier-0123456789-abcdefghijklmnopqrstuvwxyz");
+    let authorization = authorization_for(&client_id, "http://[::1]:5000/cb", &challenge);
+    let (status, _, _) = h
+        .http(
+            "GET",
+            &format!("/oauth/mcp/authorize?{}", authorize_query(&authorization)),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FOUND);
+    for refused in ["http://[::2]:4000/cb", "http://[::ffff:7f00:1]:4000/cb"] {
+        let (status, _, _) = h
+            .http(
+                "POST",
+                "/oauth/mcp/register",
+                None,
+                Some(json!({ "redirect_uris": [refused] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused} is not loopback");
+    }
+}
+
+/// P2-2: JSON routes answer `200 {redirectTo}`; deny and pairing codes need no session; error pages
+/// carry CSP, frame and sniffing headers; the token route needs a form and keeps access levels.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one route surface reads best as one test
+async fn p2_2_oauth_routes_follow_the_ts_response_shapes() {
+    let h = harness();
+    let redirect = "http://127.0.0.1:4000/cb";
+    let client_id = h.register(&[redirect]).await;
+    let verifier = "p2-2-verifier-0123456789-abcdefghijklmnopqrstuvwxyz";
+    let authorization = authorization_for(&client_id, redirect, &challenge_for(verifier));
+    let mut bad = authorization.clone();
+    bad["response_type"] = json!("token");
+    for route in ["/oauth/mcp/approval", "/oauth/mcp/decision"] {
+        let body = if route.ends_with("approval") {
+            bad.clone()
+        } else {
+            json!({ "authorization": bad, "decision": { "_tag": "deny" } })
+        };
+        let (status, headers, value) = h.http("POST", route, None, Some(body)).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{route} forwards the error as JSON: {value}"
+        );
+        assert!(headers.get("location").is_none(), "{route} is not a 302");
+        let to = value["redirectTo"].as_str().expect("redirectTo");
+        assert!(to.starts_with(redirect) && to.contains("error=unsupported_response_type"));
+    }
+
+    let (status, _, denied) = h
+        .http(
+            "POST",
+            "/oauth/mcp/decision",
+            None,
+            Some(json!({ "authorization": authorization, "decision": { "_tag": "deny" } })),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "an anonymous deny is allowed: {denied}"
+    );
+    assert!(
+        denied["redirectTo"]
+            .as_str()
+            .is_some_and(|to| to.contains("error=access_denied"))
+    );
+    let (status, _, pairing) = h
+        .http(
+            "POST",
+            "/oauth/mcp/decision",
+            None,
+            Some(json!({ "authorization": authorization, "decision": {
+                "_tag": "pairing-code", "access": "read-only", "code": "READ-ABCDEFGHJKMN"
+            } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{pairing}");
+    assert_eq!(
+        pairing["_tag"], "AuthMcpApprovalError",
+        "no credential error: {pairing}"
+    );
+
+    let (status, headers, _) = h
+        .http("GET", "/oauth/mcp/authorize?client_id=unknown", None, None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        header(&headers, "content-security-policy"),
+        Some("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+    );
+    assert_eq!(header(&headers, "x-frame-options"), Some("DENY"));
+    assert_eq!(header(&headers, "x-content-type-options"), Some("nosniff"));
+    assert_eq!(header(&headers, "referrer-policy"), Some("no-referrer"));
+
+    let (status, _, body) = h
+        .http(
+            "POST",
+            "/oauth/mcp/token",
+            None,
+            Some(json!({ "grant_type": "authorization_code" })),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a JSON token request is refused"
+    );
+    assert_eq!(body["error"], "invalid_request");
+
+    let owner = h.token("owner", &APPROVER);
+    for (access, scope) in [
+        ("auto", "orchestration:read orchestration:operate"),
+        (
+            "full-access",
+            "orchestration:read orchestration:operate settings:write source-control:write",
+        ),
+    ] {
+        let (_, _, approval) = h
+            .http(
+                "POST",
+                "/oauth/mcp/approval",
+                Some(&owner),
+                Some(authorization.clone()),
+            )
+            .await;
+        let (status, _, decision) = h
+            .http(
+                "POST",
+                "/oauth/mcp/decision",
+                Some(&owner),
+                Some(json!({ "authorization": authorization, "decision": {
+                    "_tag": "browser-session", "access": access, "csrfToken": approval["csrfToken"]
+                } })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{access}: {decision}");
+        let to = url::Url::parse(decision["redirectTo"].as_str().expect("to")).expect("url");
+        let code = to
+            .query_pairs()
+            .find(|(k, _)| k == "code")
+            .map(|(_, v)| v.into_owned())
+            .expect("code");
+        let (status, _, token) = h
+            .form(
+                "/oauth/mcp/token",
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("code", code.as_str()),
+                    ("redirect_uri", redirect),
+                    ("client_id", client_id.as_str()),
+                    ("code_verifier", verifier),
+                ],
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{access}: {token}");
+        assert_eq!(token["scope"], scope, "{access} keeps its access level");
+    }
+}
+
+/// P2-3: URLs are parsed, so bracket tricks and Unicode controls are refused, hosts are hosts,
+/// and preview tabs accept `[::1]:<port>`.
+#[tokio::test]
+async fn p2_3_urls_are_parsed_not_prefix_matched() {
+    let h = harness();
+    let token = h.token("mcp-client", &OPERATE);
+    let session = h.mcp_session(&token).await;
+    for hostile in [
+        "http://[::1]evil.example/pr/1",
+        "http://[::1].evil.example/pr/1",
+        "http://localhost.evil.example/pr/1",
+        "https://github.com/o/r/pull/1\u{85}",
+        "https://github.com/o/r\u{2028}/pull/1",
+        "https://github.com/o/r\u{a0}/pull/1",
+    ] {
+        let result = h
+            .call_tool(
+                &token,
+                &session,
+                "link_pull_request",
+                json!({ "url": hostile }),
+            )
+            .await;
+        assert!(is_refused(&result), "{hostile:?} is refused");
+    }
+    let linked = h
+        .call_tool(
+            &token,
+            &session,
+            "link_pull_request",
+            json!({ "url": "https://github.com/o/r/pull/7" }),
+        )
+        .await;
+    assert!(!is_refused(&linked), "{}", error_text(&linked));
+    assert_eq!(
+        linked["structuredContent"]["host"], "github.com",
+        "the host is only the host"
+    );
+    assert_eq!(linked["structuredContent"]["number"], 7);
+
+    let opened = h
+        .call_tool(
+            &token,
+            &session,
+            "preview_open",
+            json!({ "url": "[::1]:5173" }),
+        )
+        .await;
+    assert!(!is_refused(&opened), "{}", error_text(&opened));
+    assert_eq!(opened["structuredContent"]["url"], "http://[::1]:5173");
+    for hostile in [
+        "http://:80/",
+        "[::1]evil.example",
+        "https://t3.dev/a\u{85}b",
+    ] {
+        let result = h
+            .call_tool(&token, &session, "preview_open", json!({ "url": hostile }))
+            .await;
+        assert!(is_refused(&result), "preview_open refuses {hostile:?}");
+    }
+}
+
+/// P2-5: cloud keys persist as `0600` files that a symlink cannot redirect; the provider check
+/// never runs before the credential; transcription takes raw audio; prepare/unload take no body;
+/// and Connect refuses internal, multicast and reserved relay addresses.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one route surface reads best as one test
+async fn p2_5_voice_and_connect_routes_are_hardened() {
+    let mut h = harness();
+    let owner = h.token("owner", &ALL_SCOPES);
+    let secret = "sk-wave4f-persisted-0123456789";
+    let (status, _, _) = h
+        .http(
+            "POST",
+            "/api/voice/cloud/openai/key",
+            Some(&owner),
+            Some(json!({ "key": secret })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let key_file = h.secrets_dir().join("cloud-speech-openai.bin");
+    assert_eq!(
+        std::fs::read_to_string(&key_file).expect("persisted"),
+        secret
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&key_file)
+            .expect("meta")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600, "the key file is owner-only");
+        let outside = h
+            .secrets_dir()
+            .parent()
+            .expect("state dir")
+            .join("outside.txt");
+        std::fs::write(&outside, "untouched").expect("outside");
+        std::os::unix::fs::symlink(&outside, h.secrets_dir().join("cloud-speech-xai.bin"))
+            .expect("symlink");
+        let (status, _, _) = h
+            .http(
+                "POST",
+                "/api/voice/cloud/xai/key",
+                Some(&owner),
+                Some(json!({ "key": "x-1" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            std::fs::read_to_string(&outside).expect("outside"),
+            "untouched",
+            "the symlink target is never written"
+        );
+        assert!(
+            !std::fs::symlink_metadata(h.secrets_dir().join("cloud-speech-xai.bin"))
+                .expect("meta")
+                .file_type()
+                .is_symlink(),
+            "the symlink was replaced, not followed"
+        );
+    }
+    h.restart();
+    let (_, _, keys) = h
+        .http("GET", "/api/voice/cloud/keys", Some(&owner), None)
+        .await;
+    assert_eq!(keys["openai"], true, "the key survives a restart: {keys}");
+    let (status, _, _) = h
+        .http(
+            "POST",
+            "/api/voice/cloud/openai/key",
+            Some(&owner),
+            Some(json!({ "key": null })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!key_file.exists(), "clearing the key removes the file");
+
+    let (status, _, _) = h
+        .raw(
+            "POST",
+            "/api/voice/cloud/not-a-provider/transcribe",
+            &[("content-type", "application/octet-stream")],
+            "pcm",
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "no provider oracle before auth"
+    );
+
+    let bearer = format!("Bearer {owner}");
+    for path in [
+        "/api/voice/transcribe",
+        "/api/voice/cloud/openai/transcribe",
+    ] {
+        let (status, _, body) = h
+            .raw(
+                "POST",
+                path,
+                &[
+                    ("authorization", &bearer),
+                    ("content-type", "application/octet-stream"),
+                ],
+                "\u{0}\u{1}raw-pcm",
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{path} takes raw audio: {body}"
+        );
+        let (status, _, _) = h
+            .raw(
+                "POST",
+                path,
+                &[("authorization", &bearer), ("content-type", "text/plain")],
+                "x",
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "{path} refuses other bodies"
+        );
+    }
+    for path in ["/api/voice/models/prepare", "/api/voice/models/unload"] {
+        let (status, _, body) = h.raw("POST", path, &[("authorization", &bearer)], "").await;
+        assert_eq!(
+            status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{path} takes no body: {body}"
+        );
+    }
+
+    let relay = h.token(
+        "owner",
+        &[
+            AuthEnvironmentScope::RelayConfigure,
+            AuthEnvironmentScope::RelayWrite,
+            AuthEnvironmentScope::RelayRead,
+        ],
+    );
+    let proof = |relay_issuer: &str, origin: &str| {
+        json!({
+            "challenge": "c",
+            "relayIssuer": relay_issuer,
+            "endpoint": {},
+            "origin": origin,
+        })
+    };
+    for (relay_issuer, origin) in [
+        ("https://127.0.0.1", "https://env.example"),
+        ("https://relay.t3.codes", "https://[::127.0.0.1]"),
+        ("http://relay.t3.codes", "https://env.example"),
+        ("https://relay.t3.codes", "javascript:alert(1)"),
+    ] {
+        let (status, _, _) = h
+            .http(
+                "POST",
+                "/api/connect/link-proof",
+                Some(&relay),
+                Some(proof(relay_issuer, origin)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{relay_issuer} / {origin}");
+    }
+    let (status, _, _) = h
+        .http(
+            "POST",
+            "/api/connect/link-proof",
+            Some(&relay),
+            Some(proof("https://relay.t3.codes", "https://env.example")),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "a public proof reaches the relay"
+    );
+    for relay_url in [
+        "https://[::127.0.0.1]/",
+        "https://[::ffff:10.0.0.1]/",
+        "https://[64:ff9b::a00:1]/",
+        "https://224.0.0.1/",
+        "https://239.255.255.250/",
+        "https://[ff02::1]/",
+        "https://198.18.0.1/",
+        "https://198.19.255.255/",
+        "https://240.0.0.1/",
+        "https://255.255.255.255/",
+        "https://0.1.2.3/",
+    ] {
+        let (status, _, _) = h
+            .http(
+                "POST",
+                "/api/connect/relay-config",
+                Some(&relay),
+                Some(json!({
+                    "relayUrl": relay_url,
+                    "cloudUserId": "u",
+                    "environmentCredential": "c",
+                    "cloudMintPublicKey": "k",
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{relay_url} is refused");
+    }
 }

@@ -4636,6 +4636,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -4746,6 +4747,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "subtle",
  "t3-contracts",
  "t3-git",
  "t3-mcp",
