@@ -198,6 +198,18 @@ async function main() {
         index: match.index,
       });
     }
+    // Local registration macros (`unary!(router, ctx, "issues.list", list)`,
+    // `method!(router, "sourceControl.star", |..| ..)`) expand to `typed_unary` with the literal.
+    const macro = /\b(unary|stream|method)!\s*\(\s*[a-z_]+\s*,\s*(?:[a-z_]+\s*,\s*)?"([^"]+)"/g;
+    for (const match of code.matchAll(macro)) {
+      helpersFound.add(`${match[1]}!`);
+      rpcServed.push({
+        name: match[2],
+        registration: `${path}:${lineOf(code, match.index)}`,
+        helper: `${match[1]}!`,
+        index: match.index,
+      });
+    }
   }
   const seenRpc = new Set();
   const rpcServedSorted = rpcServed
@@ -572,7 +584,7 @@ async function main() {
     generatedBy: "rust/scripts/audit-everdoc-surfaces.mjs",
     baselineContentHash: baseline.contentHash,
     rules: [
-      "rpc served: method registered via RpcRouter helper in non-test crates/t3-server/src/*.rs; verified: quoted in an E2E script",
+      "rpc served: method registered via RpcRouter helper (or a local unary!/stream!/method! registration macro that expands to one) in non-test crates/t3-server/src/*.rs; verified: quoted in an E2E script",
       "http verified: axum .route( in the non-test routers the app merges (t3-server, t3-rpc ws.rs, t3-mcp) matched to everdoc http-route by method+path AND path in an E2E script; /{*path} fallback matches GET * or GET /*",
       "cli verified: everdoc t3* command whose subcommand words are quoted literals in t3-cli/src/args.rs AND invoked by an E2E script through the t3-cli binary",
       "mcp verified: everdoc mcp-tool name registered in non-test crates/t3-mcp/src/*.rs AND called in an E2E script",

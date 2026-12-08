@@ -1911,6 +1911,23 @@ fn settings_patch_scopes(patch: &Map<String, Value>) -> Vec<AuthEnvironmentScope
     scopes
 }
 
+/// `secrets.answerRequest`: a `reference` answer reads a secret the caller names, as a saved
+/// reference does; `None` when the answer has no type.
+fn secret_answer_scopes(payload: &Value) -> Option<Vec<AuthEnvironmentScope>> {
+    let kind = payload
+        .get("answer")
+        .and_then(|answer| answer.get("type"))
+        .and_then(Value::as_str)?;
+    Some(if kind == "reference" {
+        vec![
+            AuthEnvironmentScope::OrchestrationOperate,
+            AuthEnvironmentScope::ProvidersManage,
+        ]
+    } else {
+        vec![AuthEnvironmentScope::OrchestrationOperate]
+    })
+}
+
 /// The payload-dependent rules of TS `requiredScopesForRpcCall` this server serves; `None` for
 /// every other method.
 fn payload_dependent_scopes(
@@ -1980,22 +1997,7 @@ fn payload_dependent_scopes(
         }
         "orchestration.launchThread" => launch_thread_scopes(payload).map(Some).ok_or_else(invalid),
         "assets.createUrl" => asset_url_scopes(payload).map(Some).ok_or_else(invalid),
-        // TS: a `reference` answer reads a secret the caller names, as a saved reference does.
-        "secrets.answerRequest" => {
-            let kind = payload
-                .get("answer")
-                .and_then(|answer| answer.get("type"))
-                .and_then(Value::as_str)
-                .ok_or_else(invalid)?;
-            Ok(Some(if kind == "reference" {
-                vec![
-                    AuthEnvironmentScope::OrchestrationOperate,
-                    AuthEnvironmentScope::ProvidersManage,
-                ]
-            } else {
-                vec![AuthEnvironmentScope::OrchestrationOperate]
-            }))
-        }
+        "secrets.answerRequest" => secret_answer_scopes(payload).map(Some).ok_or_else(invalid),
         "server.listTextGeneratorModels" => text_generator_scopes(method, payload).map(Some),
         "projects.mutate" => {
             let mutation = payload.as_object().ok_or_else(invalid)?;
@@ -2426,9 +2428,9 @@ mod tests {
             ))
         );
         assert_eq!(
-            required_scopes_for_call("device.easAccount", &json!({})),
+            required_scopes_for_call("server.retryResourceTelemetry", &json!({})),
             Err(AuthorizationError::Unsupported(
-                "device.easAccount".to_owned()
+                "server.retryResourceTelemetry".to_owned()
             ))
         );
         assert_eq!(

@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-08T02:51:59.049Z",
+  "checkedAt": "2026-12-08T09:57:22.759Z",
   "baseline": {
     "version": "v0.1.14",
     "commit": "c0eed7328db2609e5a535be704e90638aef1c111",
@@ -109,13 +109,13 @@
     }
   },
   "nightly": {
-    "version": "v0.1.15-nightly.20261207.5864",
-    "commit": "886f8e20d2c706867ec29f0a7a21ccdd1f0765f8",
-    "committedAt": "2026-12-07T04:07:15-08:00",
-    "contentHash": "24c15fd470f2865ff92c932868e3dbb5",
-    "added": 169,
+    "version": "v0.1.15-nightly.20261208.5887",
+    "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+    "committedAt": "2026-12-07T16:26:49-08:00",
+    "contentHash": "c9734c4c3485f8f89a7f2f9acdc13e81",
+    "added": 173,
     "removed": 6,
-    "changed": 271,
+    "changed": 276,
     "byKind": {
       "rpc": {
         "baseline": 299,
@@ -146,8 +146,8 @@
         "live": 99,
         "added": 0,
         "removed": 0,
-        "changed": 0,
-        "unchanged": 99
+        "changed": 1,
+        "unchanged": 98
       },
       "ipc": {
         "baseline": 163,
@@ -175,8 +175,8 @@
       },
       "env": {
         "baseline": 348,
-        "live": 354,
-        "added": 6,
+        "live": 355,
+        "added": 7,
         "removed": 0,
         "changed": 0,
         "unchanged": 348
@@ -194,13 +194,13 @@
         "live": 797,
         "added": 30,
         "removed": 0,
-        "changed": 144,
-        "unchanged": 623
+        "changed": 148,
+        "unchanged": 619
       },
       "schemas": {
         "baseline": 4296,
-        "live": 4391,
-        "added": 101,
+        "live": 4394,
+        "added": 104,
         "removed": 6,
         "changed": 107,
         "unchanged": 4183

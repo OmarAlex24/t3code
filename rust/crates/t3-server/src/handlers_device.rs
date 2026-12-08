@@ -108,9 +108,11 @@ fn clean_id_value(value: &str, key: &str, max: usize) -> Result<String, RpcFailu
     Ok(value.to_owned())
 }
 
+/// TS `Schema.optional` fields: the JSON codec encodes an explicit `undefined` as `null`, which
+/// TS decodes as absent, so `null` is absent here too.
 fn string_field<'a>(input: &'a Value, key: &str) -> Result<Option<&'a str>, RpcFailure> {
     match object(input)?.get(key) {
-        None => Ok(None),
+        None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) => Ok(Some(value)),
         Some(_) => Err(defect(format!("device input has an invalid {key}"))),
     }
@@ -148,7 +150,7 @@ fn host_id(input: &Value) -> Result<String, RpcFailure> {
 
 fn optional_bool(input: &Value, key: &str) -> Result<Option<bool>, RpcFailure> {
     match object(input)?.get(key) {
-        None => Ok(None),
+        None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(value)) => Ok(Some(*value)),
         Some(_) => Err(defect(format!("device input has an invalid {key}"))),
     }
@@ -413,7 +415,7 @@ fn account_unavailable(input: &Value, tag: &str, keys: &[&str]) -> Result<Value,
     }
     for key in keys {
         match object(input)?.get(*key) {
-            None | Some(Value::String(_) | Value::Object(_)) => {}
+            None | Some(Value::Null | Value::String(_) | Value::Object(_)) => {}
             Some(_) => return Err(defect(format!("device input has an invalid {key}"))),
         }
     }

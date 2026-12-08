@@ -149,6 +149,10 @@ async fn start() -> Server {
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         effects_available: Arc::new(tokio::sync::Notify::new()),
         asset_signing_key: Arc::new(std::sync::OnceLock::new()),
+        preview_state: Arc::new(t3_server::handlers_preview::PreviewState::default()),
+        device_state: Arc::new(t3_server::handlers_device::DeviceState::default()),
+        guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+        peer_http: Arc::new(t3_server::handlers_peer_links::PeerHttp::default()),
         web_dist: None,
     });
     let rpc = RpcState {
@@ -739,8 +743,9 @@ async fn scheduled_tasks_webhooks_workflows_and_mcp_end_to_end() {
     )
     .await;
     assert_eq!(
-        symlink_save["_tag"], "Failure",
-        "case symlink save is rejected"
+        success(&symlink_save)["changed"],
+        false,
+        "case symlink save is refused as a TS WorkflowDefinitionChangeResult"
     );
     assert_eq!(std::fs::read_to_string(&outside).expect("outside"), "keep");
     #[cfg(unix)]
@@ -758,7 +763,17 @@ async fn scheduled_tasks_webhooks_workflows_and_mcp_end_to_end() {
         json!({"name":"../evil.ts","source":"bad"}),
     )
     .await;
-    assert_eq!(failed(&traversal)["error"]["_tag"], "WorkflowRequestError");
+    assert_eq!(
+        success(&traversal)["changed"],
+        false,
+        "case a traversing name is refused, as TS refuses a name outside DEFINITION_FILE"
+    );
+    assert!(
+        success(&traversal)["problems"][0]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("Workflow file names")),
+        "case the refusal names the naming rule: {traversal}"
+    );
     let oversized_source = "x".repeat(1024 * 1024 + 1);
     let oversized_definition = call(
         &mut full,

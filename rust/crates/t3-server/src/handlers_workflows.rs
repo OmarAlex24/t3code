@@ -741,7 +741,26 @@ fn save_definition_sync(
     Ok(json!({ "changed": true, "problems": [] }))
 }
 
+/// TS `WorkflowRuntime.refusal`: the contract declares no error for a save or removal the folder
+/// refuses, so a refused name, symlink or write is a `changed: false` result naming the problem.
+fn refused(result: Result<Value, RpcFailure>) -> Result<Value, RpcFailure> {
+    match result {
+        Err(RpcFailure::Fail(error)) => Ok(json!({
+            "changed": false,
+            "problems": [{ "message": error.get("message").cloned().unwrap_or(Value::Null) }],
+        })),
+        other => other,
+    }
+}
+
 async fn save_definition(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
+    refused(save_definition_checked(ctx, input).await)
+}
+
+async fn save_definition_checked(
+    ctx: Arc<ServerContext>,
+    input: Value,
+) -> Result<Value, RpcFailure> {
     let input_object = object(&input, "input")?;
     let name = required_string(input_object, "name")?.to_owned();
     let source = input_object
@@ -757,7 +776,11 @@ async fn save_definition(ctx: Arc<ServerContext>, input: Value) -> Result<Value,
     }
     tokio::task::spawn_blocking(move || save_definition_sync(&ctx, &name, &source))
         .await
-        .map_err(|error| workflow_error(format!("Workflow definition write failed: {error}")))?
+        .map_err(|error| {
+            RpcFailure::Die(Value::String(format!(
+                "Workflow definition write failed: {error}"
+            )))
+        })?
 }
 
 fn delete_definition_sync(ctx: &Arc<ServerContext>, name: &str) -> Result<Value, RpcFailure> {
@@ -773,11 +796,22 @@ fn delete_definition_sync(ctx: &Arc<ServerContext>, name: &str) -> Result<Value,
 }
 
 async fn delete_definition(ctx: Arc<ServerContext>, input: Value) -> Result<Value, RpcFailure> {
+    refused(delete_definition_checked(ctx, input).await)
+}
+
+async fn delete_definition_checked(
+    ctx: Arc<ServerContext>,
+    input: Value,
+) -> Result<Value, RpcFailure> {
     let input_object = object(&input, "input")?;
     let name = required_string(input_object, "name")?.to_owned();
     tokio::task::spawn_blocking(move || delete_definition_sync(&ctx, &name))
         .await
-        .map_err(|error| workflow_error(format!("Workflow definition delete failed: {error}")))?
+        .map_err(|error| {
+            RpcFailure::Die(Value::String(format!(
+                "Workflow definition delete failed: {error}"
+            )))
+        })?
 }
 
 pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {

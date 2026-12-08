@@ -674,9 +674,10 @@ const desktopReadinessSecret = randomHex(32);
 
 // Spawned exactly like DesktopBackendManager: `--bootstrap-fd 3` and a Node "pipe" on fd 3,
 // which is an AF_UNIX socketpair (the review-1C P0-2 case).
-const spawnServer = async (port: number) => {
+const spawnServer = async (port: number, options: { env?: NodeJS.ProcessEnv; cwd?: string } = {}) => {
   const child = NodeChildProcess.spawn(serverBin, ["--bootstrap-fd", "3"], {
     stdio: ["ignore", "pipe", "pipe", "pipe"],
+    ...options,
   });
   spawnedChildren.push(child);
   child.stdout?.pipe(process.stdout);
@@ -4754,6 +4755,582 @@ try {
   process.kill(convergenceServer.pid!, "SIGTERM");
   await waitExit(convergenceServer, 15_000);
   NodeFS.rmSync(convergenceSettingsPath, { force: true });
+
+  // ---------------------------------------------------------------------------
+  // Waves 4A–4E: every served RPC the sections above leave out, called through the real TS
+  // RpcClient with a payload sampled from its TS contract schema. A call passes when the client
+  // decodes the answer with the TS success schema (a stream's first element), or when it fails
+  // with a typed error the contract declares; a defect, an unserved method, a transport error or
+  // a silent stream fails. Behavior is asserted by each wave's Rust integration tests; this proves
+  // the wire contract against the TS client.
+  //
+  // The server is sandboxed: HOME, the working directory, git and forge config point at empty
+  // temp directories, forge and provider credentials are dropped from its environment, and the
+  // methods whose effects reach past that sandbox (editors, installers, downloads, clones, pushes,
+  // provider sign-in/out, self-update) are not called here.
+  // ---------------------------------------------------------------------------
+  const sweepRoot = NodeFS.mkdtempSync(NodePath.join(t3Home, "wave4-sweep-"));
+  const sweepHome = NodePath.join(sweepRoot, "home");
+  const sweepRepo = NodePath.join(sweepRoot, "repo");
+  NodeFS.mkdirSync(NodePath.join(sweepHome, ".config", "gh"), { recursive: true });
+  NodeFS.mkdirSync(sweepRepo, { recursive: true });
+  const sweepGit = (...gitArgs: string[]) =>
+    NodeChildProcess.execFileSync("git", gitArgs, {
+      cwd: sweepRepo,
+      env: { ...process.env, HOME: sweepHome, GIT_CONFIG_NOSYSTEM: "1" },
+      stdio: "ignore",
+    });
+  sweepGit("init", "-q", "-b", "main");
+  NodeFS.writeFileSync(NodePath.join(sweepRepo, "README.md"), "# sweep\n");
+  sweepGit("add", "README.md");
+  sweepGit("-c", "user.name=Sweep", "-c", "user.email=sweep@example.invalid", "commit", "-q", "-m", "init");
+  const sweepEnv: NodeJS.ProcessEnv = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) =>
+        !/^(GH_|GITHUB_|GITLAB_|GLAB_|GITEA_|BITBUCKET_|ANTHROPIC_|OPENAI_|CODEX_|CLAUDE_|CURSOR_|XAI_|GEMINI_|GOOGLE_|AZURE_|AWS_|OPENROUTER_|SSH_AUTH_SOCK)/.test(key),
+    ),
+  );
+  Object.assign(sweepEnv, {
+    HOME: sweepHome,
+    XDG_CONFIG_HOME: NodePath.join(sweepHome, ".config"),
+    GH_CONFIG_DIR: NodePath.join(sweepHome, ".config", "gh"),
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    BROWSER: "/bin/false",
+    EDITOR: "/bin/false",
+    VISUAL: "/bin/false",
+  });
+  const sweepPort = await freePort();
+  const sweepServer = await spawnServer(sweepPort, { env: sweepEnv, cwd: sweepRoot });
+  await waitListening(sweepServer, sweepPort);
+  const sweepFull = await exchangeToken(sweepPort);
+  const sweepTicket = await mintTicket(sweepPort, sweepFull.access_token);
+
+  /** Rewrites sampled JSON so every path, URL and id lands inside the sandbox or the seed. */
+  const sandboxed = (value: Json, key = ""): Json => {
+    if (Array.isArray(value)) return value.map((item) => sandboxed(item, key));
+    if (isObject(value)) {
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sandboxed(v, k)]));
+    }
+    if (typeof value !== "string") return value;
+    if (/^(cwd|path|root|directory|folder)$|(Path|Root|Cwd|Directory|Folder)$/.test(key)) return sweepRepo;
+    if (/(url|Url|URL|urls|Urls)$/.test(key)) return "https://example.invalid/acme/widget";
+    // Wave 4D refuses flag-like and shell-metacharacter device and host ids as a defect, by design.
+    if (key === "hostId") return "local";
+    if (key === "deviceId") return "emulator-sweep";
+    if (key === "threadId") return THREAD_IDS[0]!;
+    if (key === "projectId") return PROJECT_IDS[0]!;
+    return value;
+  };
+  /** One schema-valid payload for `tag`, sandboxed; the raw sample when sandboxing breaks it. */
+  const sweepPayload = (tag: string, seed: number): unknown => {
+    const rpc: any = rpcContracts.WsRpcGroup.requests.get(tag);
+    const codec = Schema.toCodecJson(rpc.payloadSchema);
+    let sample: unknown;
+    try {
+      sample = sampleTypes(rpc.payloadSchema, seed, 1)[0];
+    } catch {
+      sample = undefined;
+    }
+    if (sample === undefined) {
+      try {
+        return Schema.decodeUnknownSync(codec)({});
+      } catch {
+        return {};
+      }
+    }
+    try {
+      return Schema.decodeUnknownSync(codec)(sandboxed(wire(Schema.encodeUnknownSync(codec)(sample))));
+    } catch {
+      return sample;
+    }
+  };
+  const transportTags = new Set(["RpcClientError", "SchemaError", "ParseError", "Defect"]);
+  const sweepOutcome = (exit: any): { ok: boolean; how: string } => {
+    if (Exit.isSuccess(exit)) {
+      const head = exit.value;
+      return head === "silent"
+        ? { ok: false, how: "stream sent nothing in 5s" }
+        : { ok: true, how: "decoded" };
+    }
+    if (Cause.hasDies(exit.cause) || !Cause.hasFails(exit.cause)) {
+      return { ok: false, how: `defect ${String(Cause.squash(exit.cause)).slice(0, 160)}` };
+    }
+    const error: any = Cause.squash(exit.cause);
+    const tag = typeof error?._tag === "string" ? error._tag : "untagged";
+    return transportTags.has(tag) || tag === "untagged"
+      ? { ok: false, how: `${tag} ${String(error?.message ?? error).slice(0, 160)}` }
+      : { ok: true, how: `typed ${tag}` };
+  };
+  const sweepCall = (call: (payload: unknown) => any, payload: unknown) =>
+    Effect.suspend(() => {
+      const answer = call(payload);
+      return Stream.isStream(answer)
+        ? Stream.runHead(answer).pipe(
+            Effect.timeoutOption("5 seconds"),
+            Effect.map((head: any) => (head._tag === "None" ? "silent" : head.value)),
+          )
+        : answer.pipe(Effect.timeout("20 seconds"));
+    });
+  // Served but silent without an event this sandbox cannot cause: linked-thread refreshes need a
+  // forge-backed project, and no Wave 4D preview change is published on Wave 4E's preview event hub.
+  const sweepQuietStreams = ["pullRequests.subscribeLinkedThreadRefreshes", "subscribePreviewEvents"];
+  const sweepNotCalled = [
+    "agentSessions.import",
+    "cloud.installRelayClient",
+    "device.action",
+    "device.configure",
+    "device.open",
+    "device.shutdown",
+    "device.testHost",
+    "git.preparePullRequestThread",
+    "git.runStackedAction",
+    "issueTrackers.connect",
+    "issues.comment",
+    "issues.create",
+    "issues.react",
+    "issues.setState",
+    "issues.update",
+    "mcpApps.callTool",
+    "mcpApps.readResource",
+    "mcpGateway.signIn.start",
+    "peerLinks.link",
+    "peerLinks.pairClient",
+    "peerLinks.pairLink",
+    "preview.open",
+    "preview.stopLocalServer",
+    "projectClone.retry",
+    "projectClone.start",
+    "provider.auth.logout",
+    "provider.auth.removeMethod",
+    "provider.auth.start",
+    "provider.chatgpt.import-profile",
+    "provider.chatgpt.reconnect-profile",
+    "provider.consumeResetCredit",
+    "provider.install.remove",
+    "provider.install.start",
+    "provider.mcpSignIn.start",
+    "provider.uploadFeedback",
+    "pullRequests.comment",
+    "pullRequests.generateReviewGuide",
+    "pullRequests.replyToThread",
+    "pullRequests.requestReviewers",
+    "pullRequests.runAction",
+    "pullRequests.setLabels",
+    "pullRequests.setReaction",
+    "pullRequests.setThreadResolution",
+    "pullRequests.submitReview",
+    "pullRequests.update",
+    "pullRequests.updateComment",
+    "server.acceptAcpRegistryUrlAuth",
+    "server.commitDesktopUpdate",
+    "server.listAcpRegistryProviders",
+    "server.logoutAcpRegistry",
+    "server.prepareAcpRegistryAgent",
+    "server.searchAcpRegistry",
+    "server.updateServer",
+    "server.updateServerWithProgress",
+    "shell.openInEditor",
+    "sourceControl.cloneRepository",
+    "sourceControl.publishRepository",
+    "sourceControl.signInStart",
+    "sourceControl.star",
+    "threadHandoff.adopt",
+    "threadHandoff.start",
+    "threads.moveWorkspace",
+    "workspace.addTaskFolderRepository",
+  ];
+  const sweepTally = { decoded: 0, typed: 0 };
+  await withClient(sweepPort, Redacted.value(sweepTicket.ticket), (client: any) =>
+    Effect.gen(function* () {
+      const cases: ReadonlyArray<readonly [string, (payload: unknown) => any]> = [
+        ["orchestration.forceStopThread", (payload) => client["orchestration.forceStopThread"](payload)],
+        ["orchestration.searchThread", (payload) => client["orchestration.searchThread"](payload)],
+        ["orchestration.subscribeCommandOutput", (payload) => client["orchestration.subscribeCommandOutput"](payload)],
+        ["projects.createFromThread", (payload) => client["projects.createFromThread"](payload)],
+        ["scheduledTasks.delete", (payload) => client["scheduledTasks.delete"](payload)],
+        ["scheduledTasks.getWebhookDelivery", (payload) => client["scheduledTasks.getWebhookDelivery"](payload)],
+        ["scheduledTasks.listWebhookDeliveries", (payload) => client["scheduledTasks.listWebhookDeliveries"](payload)],
+        ["scheduledTasks.rotateWebhookToken", (payload) => client["scheduledTasks.rotateWebhookToken"](payload)],
+        ["scheduledTasks.runNow", (payload) => client["scheduledTasks.runNow"](payload)],
+        ["scheduledTasks.setEnabled", (payload) => client["scheduledTasks.setEnabled"](payload)],
+        ["scheduledTasks.subscribe", (payload) => client["scheduledTasks.subscribe"](payload)],
+        ["scheduledTasks.upsert", (payload) => client["scheduledTasks.upsert"](payload)],
+        ["workflows.about", (payload) => client["workflows.about"](payload)],
+        ["workflows.answer", (payload) => client["workflows.answer"](payload)],
+        ["workflows.cancel", (payload) => client["workflows.cancel"](payload)],
+        ["workflows.counts", (payload) => client["workflows.counts"](payload)],
+        ["workflows.deleteDefinition", (payload) => client["workflows.deleteDefinition"](payload)],
+        ["workflows.get", (payload) => client["workflows.get"](payload)],
+        ["workflows.getDefinition", (payload) => client["workflows.getDefinition"](payload)],
+        ["workflows.resume", (payload) => client["workflows.resume"](payload)],
+        ["workflows.saveDefinition", (payload) => client["workflows.saveDefinition"](payload)],
+        ["workflows.subscribe", (payload) => client["workflows.subscribe"](payload)],
+        ["issues.candidates", (payload) => client["issues.candidates"](payload)],
+        ["issues.comments", (payload) => client["issues.comments"](payload)],
+        ["issues.detail", (payload) => client["issues.detail"](payload)],
+        ["issues.linkedThreads", (payload) => client["issues.linkedThreads"](payload)],
+        ["issues.list", (payload) => client["issues.list"](payload)],
+        ["issues.templates", (payload) => client["issues.templates"](payload)],
+        ["pullRequests.activity", (payload) => client["pullRequests.activity"](payload)],
+        ["pullRequests.changeBreakdown", (payload) => client["pullRequests.changeBreakdown"](payload)],
+        ["pullRequests.checks", (payload) => client["pullRequests.checks"](payload)],
+        ["pullRequests.detail", (payload) => client["pullRequests.detail"](payload)],
+        ["pullRequests.diffFileContents", (payload) => client["pullRequests.diffFileContents"](payload)],
+        ["pullRequests.filesViewed", (payload) => client["pullRequests.filesViewed"](payload)],
+        ["pullRequests.filterOptions", (payload) => client["pullRequests.filterOptions"](payload)],
+        ["pullRequests.invalidate", (payload) => client["pullRequests.invalidate"](payload)],
+        ["pullRequests.labelCandidates", (payload) => client["pullRequests.labelCandidates"](payload)],
+        ["pullRequests.linkedThreads", (payload) => client["pullRequests.linkedThreads"](payload)],
+        ["pullRequests.list", (payload) => client["pullRequests.list"](payload)],
+        ["pullRequests.listStats", (payload) => client["pullRequests.listStats"](payload)],
+        ["pullRequests.preview", (payload) => client["pullRequests.preview"](payload)],
+        ["pullRequests.reportState", (payload) => client["pullRequests.reportState"](payload)],
+        ["pullRequests.reviewGuide", (payload) => client["pullRequests.reviewGuide"](payload)],
+        ["pullRequests.reviewerCandidates", (payload) => client["pullRequests.reviewerCandidates"](payload)],
+        ["pullRequests.routing", (payload) => client["pullRequests.routing"](payload)],
+        ["pullRequests.routingIdentity", (payload) => client["pullRequests.routingIdentity"](payload)],
+        ["pullRequests.setFilesViewed", (payload) => client["pullRequests.setFilesViewed"](payload)],
+        ["pullRequests.stack", (payload) => client["pullRequests.stack"](payload)],
+        ["pullRequests.summary", (payload) => client["pullRequests.summary"](payload)],
+        ["pullRequests.threadComments", (payload) => client["pullRequests.threadComments"](payload)],
+        ["sourceControl.appAccess", (payload) => client["sourceControl.appAccess"](payload)],
+        ["sourceControl.lookupRepository", (payload) => client["sourceControl.lookupRepository"](payload)],
+        ["sourceControl.signInCancel", (payload) => client["sourceControl.signInCancel"](payload)],
+        ["sourceControl.signInWait", (payload) => client["sourceControl.signInWait"](payload)],
+        ["sourceControl.starred", (payload) => client["sourceControl.starred"](payload)],
+        ["device.close", (payload) => client["device.close"](payload)],
+        ["device.detail", (payload) => client["device.detail"](payload)],
+        ["device.easAccount", (payload) => client["device.easAccount"](payload)],
+        ["device.list", (payload) => client["device.list"](payload)],
+        ["device.simlockIdentity", (payload) => client["device.simlockIdentity"](payload)],
+        ["peerLinks.answerRequest", (payload) => client["peerLinks.answerRequest"](payload)],
+        ["peerLinks.list", (payload) => client["peerLinks.list"](payload)],
+        ["peerLinks.names", (payload) => client["peerLinks.names"](payload)],
+        ["peerLinks.subscribeThread", (payload) => client["peerLinks.subscribeThread"](payload)],
+        ["peerLinks.threadHistoryPage", (payload) => client["peerLinks.threadHistoryPage"](payload)],
+        ["peerLinks.threadItem", (payload) => client["peerLinks.threadItem"](payload)],
+        ["peerLinks.unlink", (payload) => client["peerLinks.unlink"](payload)],
+        ["preview.adjust", (payload) => client["preview.adjust"](payload)],
+        ["preview.clearProfile", (payload) => client["preview.clearProfile"](payload)],
+        ["preview.close", (payload) => client["preview.close"](payload)],
+        ["preview.list", (payload) => client["preview.list"](payload)],
+        ["preview.reportProfiles", (payload) => client["preview.reportProfiles"](payload)],
+        ["preview.reportStatus", (payload) => client["preview.reportStatus"](payload)],
+        ["preview.resize", (payload) => client["preview.resize"](payload)],
+        ["agentFeedback.answerRequest", (payload) => client["agentFeedback.answerRequest"](payload)],
+        ["agentSessions.scan", (payload) => client["agentSessions.scan"](payload)],
+        ["cloud.getRelayClientStatus", (payload) => client["cloud.getRelayClientStatus"](payload)],
+        ["git.resolvePullRequest", (payload) => client["git.resolvePullRequest"](payload)],
+        ["guestShare.create", (payload) => client["guestShare.create"](payload)],
+        ["issueTrackers.bindProject", (payload) => client["issueTrackers.bindProject"](payload)],
+        ["issueTrackers.list", (payload) => client["issueTrackers.list"](payload)],
+        ["mcpApps.toolInfo", (payload) => client["mcpApps.toolInfo"](payload)],
+        ["mcpApps.updateModelContext", (payload) => client["mcpApps.updateModelContext"](payload)],
+        ["mcpGateway.signIn.complete", (payload) => client["mcpGateway.signIn.complete"](payload)],
+        ["mcpGateway.signOut", (payload) => client["mcpGateway.signOut"](payload)],
+        ["projectClone.cancel", (payload) => client["projectClone.cancel"](payload)],
+        ["provider.auth.cancel", (payload) => client["provider.auth.cancel"](payload)],
+        ["provider.auth.complete", (payload) => client["provider.auth.complete"](payload)],
+        ["provider.auth.respond", (payload) => client["provider.auth.respond"](payload)],
+        ["provider.auth.subscribe", (payload) => client["provider.auth.subscribe"](payload)],
+        ["provider.chatgpt.handoff.subscribe", (payload) => client["provider.chatgpt.handoff.subscribe"](payload)],
+        ["provider.install.cancel", (payload) => client["provider.install.cancel"](payload)],
+        ["provider.install.subscribe", (payload) => client["provider.install.subscribe"](payload)],
+        ["provider.mcpSignIn.complete", (payload) => client["provider.mcpSignIn.complete"](payload)],
+        ["review.getBranchCommits", (payload) => client["review.getBranchCommits"](payload)],
+        ["review.getDiffFileContents", (payload) => client["review.getDiffFileContents"](payload)],
+        ["review.getDiffPreview", (payload) => client["review.getDiffPreview"](payload)],
+        ["secrets.answerRequest", (payload) => client["secrets.answerRequest"](payload)],
+        ["server.deleteAcpRegistrySession", (payload) => client["server.deleteAcpRegistrySession"](payload)],
+        ["server.disableAcpRegistryProvider", (payload) => client["server.disableAcpRegistryProvider"](payload)],
+        ["server.importAcpRegistrySession", (payload) => client["server.importAcpRegistrySession"](payload)],
+        ["server.listAcpRegistrySessions", (payload) => client["server.listAcpRegistrySessions"](payload)],
+        ["server.setAcpRegistryProvider", (payload) => client["server.setAcpRegistryProvider"](payload)],
+        ["server.uninstallAcpRegistryManagedBinary", (payload) => client["server.uninstallAcpRegistryManagedBinary"](payload)],
+        ["subscribeAuthAccess", (payload) => client["subscribeAuthAccess"](payload)],
+        ["subscribeDiscoveredLocalServers", (payload) => client["subscribeDiscoveredLocalServers"](payload)],
+        ["subscribeHtmlPreviewTheme", (payload) => client["subscribeHtmlPreviewTheme"](payload)],
+        ["subscribeProjectClones", (payload) => client["subscribeProjectClones"](payload)],
+        ["subscribeResourceTelemetry", (payload) => client["subscribeResourceTelemetry"](payload)],
+        ["subscribeTerminalMetadata", (payload) => client["subscribeTerminalMetadata"](payload)],
+        ["subscribeVcsBranch", (payload) => client["subscribeVcsBranch"](payload)],
+        ["subscribeVcsStatus", (payload) => client["subscribeVcsStatus"](payload)],
+        ["subscribeWorktreeSetup", (payload) => client["subscribeWorktreeSetup"](payload)],
+        ["threadHandoff.cancel", (payload) => client["threadHandoff.cancel"](payload)],
+        ["threadHandoff.options", (payload) => client["threadHandoff.options"](payload)],
+        ["tools.agentMcpServers", (payload) => client["tools.agentMcpServers"](payload)],
+        ["tools.list", (payload) => client["tools.list"](payload)],
+        ["workspace.approveLayoutCommands", (payload) => client["workspace.approveLayoutCommands"](payload)],
+        ["workspace.layoutCommands", (payload) => client["workspace.layoutCommands"](payload)],
+        ["workspace.listFolders", (payload) => client["workspace.listFolders"](payload)],
+        ["workspace.scanFolders", (payload) => client["workspace.scanFolders"](payload)],
+        ["workspace.taskFolder", (payload) => client["workspace.taskFolder"](payload)],
+        ["worktreeSetup.cancel", (payload) => client["worktreeSetup.cancel"](payload)],
+      ];
+      // pullRequests.subscribeRefreshes only emits on a refresh: subscribe, invalidate, then read it.
+      const refreshFiber = yield* Effect.forkChild(
+        Stream.runHead(client["pullRequests.subscribeRefreshes"]({})).pipe(Effect.timeoutOption("10 seconds")),
+      );
+      yield* Effect.sleep("300 millis");
+      yield* client["pullRequests.invalidate"]({});
+      const refreshHead: any = yield* Fiber.join(refreshFiber);
+      const refreshValue = refreshHead?._tag === "Some" ? refreshHead.value?.value ?? refreshHead.value : undefined;
+      record(
+        "wave 4 TS client pullRequests.subscribeRefreshes",
+        "a subscriber receives the revision pullRequests.invalidate publishes, decoded by the TS client",
+        refreshHead?._tag === "Some" && typeof refreshValue === "number" && refreshValue >= 1,
+        JSON.stringify(refreshHead),
+      );
+      for (const [index, [tag, call]] of cases.entries()) {
+        const exit = yield* Effect.exit(sweepCall(call, sweepPayload(tag, 4_000 + index)));
+        const outcome = sweepOutcome(exit);
+        if (outcome.ok) {
+          if (outcome.how === "decoded") sweepTally.decoded += 1;
+          else sweepTally.typed += 1;
+        }
+        record(`wave 4 TS client ${tag}`, `the TS RpcClient ${outcome.how === "decoded" ? "decodes the TS success schema" : `decodes the declared ${outcome.how.slice(6)}`}`, outcome.ok, outcome.how);
+      }
+    }),
+  );
+  console.log(`info: wave 4 sweep: ${sweepTally.decoded} decoded successes, ${sweepTally.typed} declared typed errors; not called (effects past the sandbox): ${sweepNotCalled.join(", ")}; quiet streams not counted: ${sweepQuietStreams.join(", ")}`);
+
+  // --- Waves 4B + 4F over /mcp on the sandboxed server: the full TS tool list, the live
+  // database-backed link and schedule tools, the in-process platform tools, and the access tiers.
+  const sweepMcpToken = (...scopes: string[]) =>
+    NodeChildProcess.execFileSync(
+      cliBin,
+      ["auth", "session", "issue", "--t3-home", t3Home, "--subject", "mcp-client", "--token-only", ...scopes.flatMap((scope) => ["--scope", scope])],
+      { encoding: "utf8" },
+    ).trim();
+  const fullMcp = sweepMcpToken("orchestration:read", "orchestration:operate", "settings:write", "source-control:write");
+  const readOnlyMcp = sweepMcpToken("orchestration:read");
+  const sweepMcpPost = (token: string, body: Json, extra: Record<string, string> = {}) => {
+    const text = JSON.stringify(body);
+    return httpRequest("POST", `${baseUrl(sweepPort)}/mcp`, {
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "content-length": String(Buffer.byteLength(text)),
+        authorization: `Bearer ${token}`,
+        ...extra,
+      },
+      body: text,
+    });
+  };
+  const sweepInitialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "sweep", version: "1" } } };
+  const sweepMcpSession = async (token: string) => {
+    const init = await sweepMcpPost(token, sweepInitialize);
+    const session = { "mcp-session-id": String(init.headers["mcp-session-id"] ?? "") };
+    await sweepMcpPost(token, { jsonrpc: "2.0", method: "notifications/initialized" }, session);
+    return session;
+  };
+  const fullSession = await sweepMcpSession(fullMcp);
+  const readOnlySession = await sweepMcpSession(readOnlyMcp);
+  let mcpId = 100;
+  const mcpToolCall = async (name: string, args: Json, token = fullMcp, session = fullSession, extra: Record<string, string> = {}) => {
+    mcpId += 1;
+    const response = await sweepMcpPost(token, { jsonrpc: "2.0", id: mcpId, method: "tools/call", params: { name, arguments: args } }, { ...session, ...extra });
+    return response.status === 200 ? JSON.parse(response.body).result : { isError: true, status: response.status, body: response.body };
+  };
+  const coreToolNames = new Set(["orchestrator_capabilities", "t3_project_list", "t3_thread_list", "t3_thread_read"]);
+  const goldenTools: any[] = JSON.parse(NodeFS.readFileSync(NodePath.join(ROOT, "rust/golden/mcp/tools_list.json"), "utf8")).tools;
+  const sweepToolsList = await sweepMcpPost(fullMcp, { jsonrpc: "2.0", id: 99, method: "tools/list" }, fullSession);
+  const servedTools: any[] = sweepToolsList.status === 200 ? JSON.parse(sweepToolsList.body).result.tools : [];
+  const servedByName = new Map(servedTools.map((tool) => [tool.name, tool]));
+  record(
+    "/mcp tools/list serves the 99 TS tools once each, the 95 Wave 4B/4F descriptors equal to the TS goldens",
+    "every golden tool is listed exactly once; all but the four Phase 3 core tools (whose descriptors predate the goldens) carry the TS inputSchema, description and annotations",
+    servedTools.length === 99 &&
+      servedByName.size === 99 &&
+      goldenTools.every((tool) => servedByName.has(tool.name)) &&
+      goldenTools.filter((tool) => !coreToolNames.has(tool.name)).every((tool) => {
+        const served = servedByName.get(tool.name);
+        return served !== undefined && eqJson(served.inputSchema, tool.inputSchema) && served.description === tool.description && eqJson(served.annotations, tool.annotations);
+      }),
+    `listed=${servedTools.length} unique=${servedByName.size} mismatched=${goldenTools.filter((tool) => !coreToolNames.has(tool.name) && !eqJson(servedByName.get(tool.name)?.inputSchema, tool.inputSchema)).map((tool) => tool.name).join(",")}`,
+  );
+
+  const sweepThread = THREAD_IDS[0]!;
+  const prUrl = "https://github.com/acme/widget/pull/7";
+  const linkedPr = await mcpToolCall("link_pull_request", { threadId: sweepThread, url: prUrl });
+  const listedPrs = await mcpToolCall("list_thread_pull_requests", { threadId: sweepThread });
+  const unlinkedPr = await mcpToolCall("unlink_pull_request", { threadId: sweepThread, url: prUrl });
+  const relistedPrs = await mcpToolCall("list_thread_pull_requests", { threadId: sweepThread });
+  const batchPrs = await mcpToolCall("link_pull_requests", { threadId: sweepThread, urls: ["https://github.com/acme/widget/pull/8", "https://github.com/acme/widget/pull/9"] });
+  const hostileBatch = await mcpToolCall("link_pull_requests", { threadId: sweepThread, urls: ["https://github.com/acme/widget/pull/10", "javascript:alert(1)"] });
+  const unlinkByState = await mcpToolCall("unlink_pull_requests", { threadId: sweepThread, states: ["open"] });
+  record(
+    "/mcp live pull request links persist in the state database",
+    "link_pull_request, list_thread_pull_requests, unlink_pull_request, link_pull_requests and unlink_pull_requests act on the thread's stored links; a batch with a javascript: URL is refused whole",
+    linkedPr?.isError === false &&
+      linkedPr.structuredContent.number === 7 &&
+      JSON.stringify(listedPrs?.structuredContent).includes(prUrl) &&
+      unlinkedPr?.structuredContent?.wasLinked === true &&
+      !JSON.stringify(relistedPrs?.structuredContent).includes(prUrl) &&
+      batchPrs?.structuredContent?.linkedCount === 2 &&
+      hostileBatch?.isError === true &&
+      unlinkByState?.isError === false &&
+      unlinkByState.structuredContent.unlinkedCount === 0 &&
+      unlinkByState.structuredContent.remaining === 2 &&
+      queryDb("SELECT count(*) AS n FROM projection_thread_pull_requests WHERE thread_id = ?", sweepThread)[0]?.n === 2,
+    `link=${JSON.stringify(linkedPr).slice(0, 160)} unlink=${JSON.stringify(unlinkedPr).slice(0, 120)} batch=${JSON.stringify(batchPrs).slice(0, 120)} hostile=${JSON.stringify(hostileBatch).slice(0, 120)} byState=${JSON.stringify(unlinkByState).slice(0, 120)}`,
+  );
+
+  const issueUrl = "https://github.com/acme/widget/issues/42";
+  const linkedIssue = await mcpToolCall("link_issue", { threadId: sweepThread, url: issueUrl });
+  const listedIssues = await mcpToolCall("list_thread_issues", { threadId: sweepThread });
+  const unlinkedIssue = await mcpToolCall("unlink_issue", { threadId: sweepThread, url: issueUrl });
+  const relistedIssues = await mcpToolCall("list_thread_issues", { threadId: sweepThread });
+  record(
+    "/mcp live issue links persist on the thread",
+    "link_issue, list_thread_issues and unlink_issue read and write the thread's issues in the state database",
+    linkedIssue?.isError === false &&
+      JSON.stringify(listedIssues?.structuredContent).includes(issueUrl) &&
+      unlinkedIssue?.structuredContent?.wasLinked === true &&
+      eqJson(relistedIssues?.structuredContent?.issues, []),
+    `link=${JSON.stringify(linkedIssue).slice(0, 160)} list=${JSON.stringify(listedIssues).slice(0, 160)} unlink=${JSON.stringify(unlinkedIssue).slice(0, 120)}`,
+  );
+
+  const scheduled = await mcpToolCall("schedule_task", {
+    projectId: PROJECT_IDS[0]!,
+    prompt: "sweep task",
+    schedule: { type: "interval", everyMs: 3_600_000 },
+    title: "Sweep task",
+  });
+  const scheduledId = scheduled?.structuredContent?.scheduledTaskId;
+  const listedTasks = await mcpToolCall("list_scheduled_tasks", { projectId: PROJECT_IDS[0]! });
+  const planLimited = await mcpToolCall("schedule_task", {
+    projectId: PROJECT_IDS[0]!,
+    prompt: "plan task",
+    schedule: { type: "interval", everyMs: 3_600_000 },
+  }, fullMcp, fullSession, { "t3-mode-limit": "approval-required/plan" });
+  const planModes = queryDb("SELECT runtime_mode, interaction_mode FROM scheduled_tasks WHERE task_id = ?", String(planLimited?.structuredContent?.scheduledTaskId ?? ""))[0];
+  const runNowEnv = await mcpToolCall("run_scheduled_task_now", { scheduledTaskId: String(scheduledId) }, fullMcp, fullSession, { "t3-mode-limit": "auto/default" });
+  const deletedTask = await mcpToolCall("delete_scheduled_task", { scheduledTaskId: String(scheduledId) });
+  const deletedPlan = await mcpToolCall("delete_scheduled_task", { scheduledTaskId: String(planLimited?.structuredContent?.scheduledTaskId ?? "") });
+  record(
+    "/mcp live scheduled tasks: schedule, list, plan-mode ceiling, environment tier, delete",
+    "schedule_task stores a task, list_scheduled_tasks returns it, a plan-mode T3-Mode-Limit narrows the stored modes instead of refusing, run_scheduled_task_now under a non-full-access limit is refused as writesEnvironment, delete_scheduled_task removes both",
+    scheduled?.isError === false &&
+      typeof scheduledId === "string" &&
+      JSON.stringify(listedTasks?.structuredContent).includes(scheduledId) &&
+      planModes?.runtime_mode === "approval-required" &&
+      planModes?.interaction_mode === "plan" &&
+      runNowEnv?.isError === true &&
+      JSON.stringify(runNowEnv).includes("full-access") &&
+      deletedTask?.structuredContent?.deleted === true &&
+      deletedPlan?.structuredContent?.deleted === true,
+    `scheduled=${JSON.stringify(scheduled).slice(0, 160)} plan=${JSON.stringify(planModes)} runNow=${JSON.stringify(runNowEnv).slice(0, 160)} deleted=${JSON.stringify(deletedTask).slice(0, 80)}`,
+  );
+
+  const themeSet = await mcpToolCall("t3_theme_set", { themeId: "ocean", appearance: "dark" });
+  const themeRead = await mcpToolCall("t3_theme_read", {});
+  const toolSearch = await mcpToolCall("tool_search", { query: "pull_request" });
+  const serversRead = await mcpToolCall("t3_mcp_servers_read", {});
+  const projectRead = await mcpToolCall("t3_project_read", { projectId: PROJECT_IDS[0]! });
+  const threadSearch = await mcpToolCall("t3_thread_search", { query: "thread" });
+  const worktrees = await mcpToolCall("t3_worktree_list", {});
+  const environmentLinks = await mcpToolCall("t3_environment_links", {});
+  const sentToUser = await mcpToolCall("send_to_user", { message: "sweep says hi" });
+  const previewOpened = await mcpToolCall("preview_open", { url: "http://localhost:5173" });
+  const previewTabs = await mcpToolCall("t3_preview_list", {});
+  const previewTab = previewTabs?.structuredContent?.sessions?.[0]?.tabId ?? previewOpened?.structuredContent?.tabId;
+  const previewClosed = await mcpToolCall("t3_preview_close", { tabId: String(previewTab) });
+  const devices = await mcpToolCall("device_list", {});
+  const platformChecks: Record<string, boolean> = {
+    t3_theme_set: themeSet?.isError === false,
+    t3_theme_read: JSON.stringify(themeRead?.structuredContent).includes("ocean"),
+    tool_search: JSON.stringify(toolSearch?.structuredContent).includes("pull_request"),
+    t3_mcp_servers_read: serversRead?.isError === false,
+    t3_project_read: JSON.stringify(projectRead?.structuredContent).includes(PROJECT_IDS[0]!),
+    t3_thread_search: threadSearch?.isError === false,
+    t3_worktree_list: worktrees?.isError === false,
+    t3_environment_links: environmentLinks?.isError === false,
+    send_to_user: sentToUser?.isError === false,
+    preview_open: previewOpened?.isError === false,
+    t3_preview_list: JSON.stringify(previewTabs?.structuredContent).includes("localhost:5173"),
+    t3_preview_close: previewClosed?.structuredContent?.closed === true,
+    device_list: devices?.isError === false,
+  };
+  const platformFailed = Object.entries(platformChecks).filter(([, ok]) => !ok).map(([name]) => name);
+  record(
+    "/mcp platform tools answer from in-process state",
+    "t3_theme_set then t3_theme_read round-trip, tool_search finds the PR tools, t3_mcp_servers_read, t3_project_read of the seeded project, t3_thread_search, t3_worktree_list, t3_environment_links, send_to_user, preview_open/t3_preview_list/t3_preview_close and device_list all answer without a tool error",
+    platformFailed.length === 0,
+    `failed: ${platformFailed.join(", ")}; search=${JSON.stringify(threadSearch).slice(0, 200)} worktrees=${JSON.stringify(worktrees).slice(0, 200)} links=${JSON.stringify(environmentLinks).slice(0, 200)} servers=${JSON.stringify(serversRead).slice(0, 200)} send=${JSON.stringify(sentToUser).slice(0, 200)}`,
+  );
+
+  const readOnlyRefusals = await Promise.all(
+    ["schedule_task", "link_pull_request", "unlink_issue", "t3_theme_set", "t3_thread_launch", "preview_open"].map(async (name) => [name, await mcpToolCall(name, {}, readOnlyMcp, readOnlySession)] as const),
+  );
+  const readOnlyRead = await mcpToolCall("list_thread_pull_requests", { threadId: sweepThread }, readOnlyMcp, readOnlySession);
+  record(
+    "/mcp a read-only MCP client is refused every write tier, and still reads",
+    "schedule_task, link_pull_request, unlink_issue, t3_theme_set, t3_thread_launch and preview_open answer the read-only refusal; list_thread_pull_requests still answers",
+    readOnlyRefusals.every(([, result]) => result?.isError === true && JSON.stringify(result).includes("read-only")) &&
+      readOnlyRead?.isError === false,
+    readOnlyRefusals.map(([name, result]) => `${name}=${JSON.stringify(result).slice(0, 80)}`).join(" "),
+  );
+
+  // --- Wave 4A/4B/4D/4F HTTP routes on the sandboxed server: each answers through its own
+  // handler (not the static fallback), with the TS status family for this request.
+  const sweepBase = baseUrl(sweepPort);
+  const sweepBearer = { authorization: `Bearer ${sweepFull.access_token}` };
+  const jsonPost = (path: string, body: Json) => {
+    const text = JSON.stringify(body);
+    return httpRequest("POST", `${sweepBase}${path}`, {
+      headers: { ...sweepBearer, "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) },
+      body: text,
+    });
+  };
+  const sweepJson = (body: string): any => {
+    try {
+      return JSON.parse(body);
+    } catch {
+      return undefined;
+    }
+  };
+  // A TS thread-history cursor: base64url JSON naming the page anchor.
+  const historyCursor = Buffer.from(JSON.stringify({ v: 1, seq: 0, st: "2026-01-01T00:00:00.000Z", si: "sweep", p: 0 })).toString("base64url");
+  const sweepOrchestrationHeaders = { ...sweepBearer, "x-t3-orchestration-protocol": "2" };
+  // Routes whose handler only answers a constant (voice models and transcription without a voice
+  // engine, Connect link proof, relay config, reachability and unlink without a tunnel) are not
+  // driven here, so the audit does not count them.
+  const httpCases: ReadonlyArray<readonly [string, () => Promise<{ status: number; headers: NodeHTTP.IncomingHttpHeaders; body: string }>, (status: number, body: any) => boolean]> = [
+    ["GET /.well-known/oauth-authorization-server", () => httpRequest("GET", `${sweepBase}/.well-known/oauth-authorization-server`), (status, body) => status === 200 && String(body?.authorization_endpoint).endsWith("/oauth/mcp/authorize")],
+    ["GET /.well-known/oauth-protected-resource", () => httpRequest("GET", `${sweepBase}/.well-known/oauth-protected-resource`), (status, body) => status === 200 && typeof body === "object"],
+    ["GET /.well-known/oauth-protected-resource/mcp", () => httpRequest("GET", `${sweepBase}/.well-known/oauth-protected-resource/mcp`), (status, body) => status === 200 && String(body?.resource).endsWith("/mcp")],
+    ["POST /oauth/mcp/register", () => jsonPost("/oauth/mcp/register", { client_name: "sweep", redirect_uris: ["http://127.0.0.1:9/callback"] }), (status, body) => (status === 201 || status === 200) && typeof body?.client_id === "string"],
+    ["GET /oauth/mcp/authorize", () => httpRequest("GET", `${sweepBase}/oauth/mcp/authorize?client_id=unknown&response_type=code`), (status) => status === 400],
+    ["POST /oauth/mcp/approval", () => jsonPost("/oauth/mcp/approval", {}), (status) => status >= 400 && status < 500],
+    ["POST /oauth/mcp/decision", () => jsonPost("/oauth/mcp/decision", {}), (status) => status >= 400 && status < 500],
+    ["POST /oauth/mcp/token", () => jsonPost("/oauth/mcp/token", { grant_type: "authorization_code", code: "unknown" }), (status) => status >= 400 && status < 500],
+    ["POST /oauth/mcp/revoke", () => jsonPost("/oauth/mcp/revoke", { token: "unknown" }), (status) => status >= 200 && status < 500],
+    ["POST /api/connect/preferences", () => jsonPost("/api/connect/preferences", { publishAgentActivity: true, holdWebhooksWhileOffline: true }), (status, body) => status === 200 && body?.publishAgentActivity === true],
+    ["GET /api/connect/link-state", () => httpRequest("GET", `${sweepBase}/api/connect/link-state`, { headers: sweepBearer }), (status, body) => status === 200 && body?.publishAgentActivity === true && body?.holdWebhooksWhileOffline === true],
+    ["POST /api/connect/live-activity-preference", () => jsonPost("/api/connect/live-activity-preference", { liveActivitiesEnabled: true }), (status, body) => status === 200 && body?.ok === true],
+    ["POST /api/voice/cloud/:provider/key", () => jsonPost("/api/voice/cloud/openai/key", { key: "sk-sweep-not-a-real-key" }), (status) => status === 204],
+    ["GET /api/voice/cloud/keys", () => httpRequest("GET", `${sweepBase}/api/voice/cloud/keys`, { headers: sweepBearer }), (status, body) => status === 200 && body?.openai === true && body?.xai === false],
+    ["GET /api/hooks/:hookId/:token", () => httpRequest("GET", `${sweepBase}/api/hooks/hook-unknown/token-unknown`), (status) => status === 404 || status === 405],
+    ["GET /api/links/thread/history", () => httpRequest("GET", `${sweepBase}/api/links/thread/history`, { headers: sweepBearer }), (status) => status >= 400 && status < 500],
+    ["GET /api/links/thread/item", () => httpRequest("GET", `${sweepBase}/api/links/thread/item`, { headers: sweepBearer }), (status) => status >= 400 && status < 500],
+    ["GET /api/links/thread/stream", () => httpRequest("GET", `${sweepBase}/api/links/thread/stream`, { headers: sweepBearer }), (status) => status >= 400 && status < 500],
+    ["POST /api/auth/connect-devices/approve", () => jsonPost("/api/auth/connect-devices/approve", {}), (status) => status >= 400 && status < 500],
+    ["POST /api/auth/connect-devices/revoke", () => jsonPost("/api/auth/connect-devices/revoke", {}), (status) => status >= 400 && status < 500],
+    ["GET /api/orchestration/threads/:threadId/bounded", () => httpRequest("GET", `${sweepBase}/api/orchestration/threads/${sweepThread}/bounded`, { headers: sweepOrchestrationHeaders }), (status, body) => status === 200 && typeof body === "object"],
+    ["GET /api/orchestration/threads/:threadId/history", () => httpRequest("GET", `${sweepBase}/api/orchestration/threads/${sweepThread}/history?cursor=${historyCursor}`, { headers: sweepOrchestrationHeaders }), (status, body) => status === 200 && typeof body === "object"],
+    ["GET /api/orchestration/threads/:threadId/transcript", () => httpRequest("GET", `${sweepBase}/api/orchestration/threads/${sweepThread}/transcript`, { headers: sweepOrchestrationHeaders }), (status) => status === 200],
+  ];
+  for (const [route, send, expected] of httpCases) {
+    const response = await send();
+    const type = String(response.headers["content-type"] ?? "");
+    // The static-web fallback answers unknown GETs with the SPA shell; a route's own handler never does.
+    const ownHandler = !type.startsWith("text/html") || route.includes("/oauth/mcp/authorize");
+    record(`wave 4 HTTP ${route}`, `answers ${response.status} from its own handler with the TS shape`, ownHandler && expected(response.status, sweepJson(response.body)), `${response.status} ${type} ${response.body.slice(0, 200)}`);
+  }
+  process.kill(sweepServer.pid!, "SIGTERM");
+  await waitExit(sweepServer, 15_000);
 
   // --- t3 update --check / --verify against a local release manifest.
   let manifestBody = "";

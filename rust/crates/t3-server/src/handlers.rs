@@ -445,6 +445,11 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
                 async move { mutate_project(&ctx, &mutation).await }
             },
         );
+    register_feature_handlers(router, ctx)
+}
+
+/// Each feature module's RPCs, in registration order.
+fn register_feature_handlers(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
     let router = crate::handlers_terminal::register(router, ctx);
     let router = crate::handlers_vcs::register(router, ctx);
     let router = crate::handlers_settings::register(router, ctx);

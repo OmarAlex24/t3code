@@ -84,6 +84,8 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
                 }
             },
         )
+        // Keystrokes arrive as one write each; run them in order or a busy server swaps them.
+        .ordered("terminal.write")
         .typed_unary(
             "terminal.resize",
             move |_context, payload: TerminalResizeInput| {

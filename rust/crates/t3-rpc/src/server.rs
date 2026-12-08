@@ -1,6 +1,6 @@
 //! Effect RPC v4.2 server: the method router and the per-connection session loop (lane F1-09A).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::PoisonError;
@@ -11,7 +11,7 @@ use futures_util::{FutureExt, Stream, StreamExt};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::auth::{AuthSession, AuthorizationError, authorization_error, required_scopes_for_call};
 use crate::codec::{Message, RequestId, decode_from_client, encode_message};
@@ -59,6 +59,7 @@ pub enum RpcHandler {
 pub struct RpcRouter {
     handlers: HashMap<String, RpcHandler>,
     validators: HashMap<String, Arc<ValidateFn>>,
+    ordered: HashSet<String>,
 }
 
 /// Decodes a payload as `Req`; the error text names the method like the Effect schema issue.
@@ -179,6 +180,14 @@ impl RpcRouter {
         self.handlers.get(method)
     }
 
+    /// Runs `method`'s requests on one connection one after another, in the order they arrived.
+    /// Handlers otherwise run concurrently, so two writes sent back to back could land swapped.
+    #[must_use]
+    pub fn ordered(mut self, method: &str) -> Self {
+        self.ordered.insert(method.to_owned());
+        self
+    }
+
     /// The registered method tags, sorted.
     pub fn methods(&self) -> Vec<&str> {
         let mut methods: Vec<&str> = self.handlers.keys().map(String::as_str).collect();
@@ -235,6 +244,8 @@ struct ConnectionState {
     session: Arc<AuthSession>,
     next_notification: Arc<AtomicU64>,
     next_token: Arc<AtomicU64>,
+    /// Released when the latest ordered request finishes; the next one waits on it.
+    ordered_tail: Mutex<Option<oneshot::Receiver<()>>>,
 }
 
 async fn send_message(outgoing: &mpsc::Sender<String>, message: &Message) -> Result<(), ()> {
@@ -244,6 +255,18 @@ async fn send_message(outgoing: &mpsc::Sender<String>, message: &Message) -> Res
 
 fn die_message(id: RequestId, reason: impl Into<String>) -> Message {
     Message::exit_die(id, Value::String(reason.into()))
+}
+
+/// The previous ordered request's release, and this request's own.
+type OrderedTurn = (Option<oneshot::Receiver<()>>, oneshot::Sender<()>);
+
+/// Waits for the previous ordered request to end; the returned sender is held while this one runs.
+async fn wait_turn(turn: Option<OrderedTurn>) -> Option<oneshot::Sender<()>> {
+    let (previous, release) = turn?;
+    if let Some(previous) = previous {
+        let _ = previous.await;
+    }
+    Some(release)
 }
 
 /// Removes one task's own in-flight entry when it ends, so an aborted stale task can never drop a
@@ -400,6 +423,20 @@ impl ConnectionState {
         Ok(false)
     }
 
+    /// This request's place in the connection's chain when `tag` is ordered: the previous ordered
+    /// request to wait for, and the sender whose drop releases the next one, interrupted or not.
+    fn ordered_turn(&self, tag: &str) -> Option<OrderedTurn> {
+        self.router.ordered.contains(tag).then(|| {
+            let (release, next) = oneshot::channel::<()>();
+            let previous = self
+                .ordered_tail
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .replace(next);
+            (previous, release)
+        })
+    }
+
     async fn handle_request(
         &self,
         id: RequestId,
@@ -474,6 +511,7 @@ impl ConnectionState {
         let done_tx = self.done_tx.clone();
         let next_token = Arc::clone(&self.next_token);
         let key_for_task = key.clone();
+        let ordered_turn = self.ordered_turn(tag);
         // Hold the map while spawning: a task that finishes at once must find its own entry
         // to remove, or the stale entry would block `Eof` and the request id forever.
         let mut in_flight_map = self
@@ -488,6 +526,7 @@ impl ConnectionState {
                 token,
                 done_tx,
             };
+            let _release = wait_turn(ordered_turn).await;
             run.run().await;
         });
         in_flight_map.insert(
@@ -622,6 +661,7 @@ pub async fn serve_session<I>(
         router,
         session,
         next_notification: Arc::new(AtomicU64::new(0)),
+        ordered_tail: Mutex::new(None),
         next_token: Arc::new(AtomicU64::new(0)),
     };
     let mut incoming = incoming;

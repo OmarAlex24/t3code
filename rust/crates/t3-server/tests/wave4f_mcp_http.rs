@@ -95,12 +95,37 @@ fn now_ms() -> i64 {
     .expect("millis")
 }
 
+/// The thread the live (database-backed) link tools act on: an `mcp-client` token has no calling
+/// thread, so those tools name one.
+const THREAD: &str = "thread-4f";
+
+fn seed_thread(conn: &rusqlite::Connection) {
+    let at = "2026-01-01T00:00:00.000Z";
+    conn.execute(
+        "INSERT INTO projection_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at,tracked_folders_json)
+         VALUES ('project-4f','Project','/tmp/project-4f','[]',?1,?1,'[]')",
+        [at],
+    )
+    .expect("project");
+    let payload = json!({
+        "id": THREAD, "projectId": "project-4f", "title": "Thread", "createdAt": at, "updatedAt": at,
+        "runtimeMode": "full-access", "interactionMode": "default", "status": "idle"
+    });
+    conn.execute(
+        "INSERT INTO orchestration_v2_projection_threads (thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+         VALUES (?1,'project-4f','Thread','devReplay','full-access','default',?2,?2,?3)",
+        rusqlite::params![THREAD, at, payload.to_string()],
+    )
+    .expect("thread");
+}
+
 fn harness() -> Harness {
     let home = tempfile::tempdir().expect("tempdir");
     let paths = t3_server::bootstrap::derive_server_paths(home.path());
     std::fs::create_dir_all(&paths.state_dir).expect("state dir");
     let mut conn = rusqlite::Connection::open(&paths.db_path).expect("open db");
     t3_sqlite::migrations::run_all(&mut conn).expect("migrate");
+    seed_thread(&conn);
     drop(conn);
     let pool = Arc::new(t3_sqlite::pool::SqlitePool::open(&paths.db_path, 2).expect("pool"));
     let config = build_server_config(&ConfigInputs {
@@ -124,6 +149,10 @@ fn harness() -> Harness {
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         effects_available: Arc::new(tokio::sync::Notify::new()),
         asset_signing_key: Arc::new(std::sync::OnceLock::new()),
+        preview_state: Arc::new(t3_server::handlers_preview::PreviewState::default()),
+        device_state: Arc::new(t3_server::handlers_device::DeviceState::default()),
+        guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+        peer_http: Arc::new(t3_server::handlers_peer_links::PeerHttp::default()),
         web_dist: None,
     });
     let rpc = RpcState {
@@ -638,6 +667,48 @@ async fn url_and_path_injection_is_refused() {
 }
 
 #[tokio::test]
+async fn issue_links_unlink_through_the_same_store() {
+    let h = harness();
+    let token = h.token("mcp-client", &OPERATE);
+    let session = h.mcp_session(&token).await;
+    let issue = "https://github.com/example/repo/issues/9";
+    let linked = h
+        .call_tool(
+            &token,
+            &session,
+            "link_issue",
+            json!({ "threadId": THREAD, "url": issue }),
+        )
+        .await;
+    assert!(!is_refused(&linked), "link issue: {}", error_text(&linked));
+    let unlinked = h
+        .call_tool(
+            &token,
+            &session,
+            "unlink_issue",
+            json!({ "threadId": THREAD, "url": issue }),
+        )
+        .await;
+    assert_eq!(
+        unlinked["structuredContent"]["wasLinked"], true,
+        "unlink issue: {unlinked}"
+    );
+    let listed = h
+        .call_tool(
+            &token,
+            &session,
+            "list_thread_issues",
+            json!({ "threadId": THREAD }),
+        )
+        .await;
+    assert_eq!(
+        listed["structuredContent"]["issues"],
+        json!([]),
+        "the issue unlinked through the same store it was linked in"
+    );
+}
+
+#[tokio::test]
 async fn pull_request_links_and_preview_tabs_keep_state() {
     let h = harness();
     let token = h.token(
@@ -650,11 +721,21 @@ async fn pull_request_links_and_preview_tabs_keep_state() {
     let session = h.mcp_session(&token).await;
     let pr = "https://github.com/example/repo/pull/7";
     let linked = h
-        .call_tool(&token, &session, "link_pull_request", json!({ "url": pr }))
+        .call_tool(
+            &token,
+            &session,
+            "link_pull_request",
+            json!({ "threadId": THREAD, "url": pr }),
+        )
         .await;
     assert!(!is_refused(&linked), "link: {}", error_text(&linked));
     let listed = h
-        .call_tool(&token, &session, "list_thread_pull_requests", json!({}))
+        .call_tool(
+            &token,
+            &session,
+            "list_thread_pull_requests",
+            json!({ "threadId": THREAD }),
+        )
         .await;
     assert!(
         listed["structuredContent"].to_string().contains(pr),
@@ -665,12 +746,18 @@ async fn pull_request_links_and_preview_tabs_keep_state() {
             &token,
             &session,
             "unlink_pull_request",
-            json!({ "url": pr }),
+            json!({ "threadId": THREAD, "url": pr }),
         )
         .await;
     assert!(!is_refused(&unlinked), "unlink: {}", error_text(&unlinked));
+    assert_eq!(unlinked["structuredContent"]["wasLinked"], true);
     let listed = h
-        .call_tool(&token, &session, "list_thread_pull_requests", json!({}))
+        .call_tool(
+            &token,
+            &session,
+            "list_thread_pull_requests",
+            json!({ "threadId": THREAD }),
+        )
         .await;
     assert!(
         !listed["structuredContent"].to_string().contains(pr),
@@ -1272,7 +1359,7 @@ async fn p0_2_link_pull_requests_checks_every_url() {
                 &token,
                 &session,
                 "link_pull_requests",
-                json!({ "urls": ["https://github.com/o/r/pull/1", hostile] }),
+                json!({ "threadId": THREAD, "urls": ["https://github.com/o/r/pull/1", hostile] }),
             )
             .await;
         assert!(is_refused(&result), "urls[] refuses {hostile}");
@@ -1283,7 +1370,12 @@ async fn p0_2_link_pull_requests_checks_every_url() {
         );
     }
     let listed = h
-        .call_tool(&token, &session, "list_thread_pull_requests", json!({}))
+        .call_tool(
+            &token,
+            &session,
+            "list_thread_pull_requests",
+            json!({ "threadId": THREAD }),
+        )
         .await;
     assert_eq!(
         listed["structuredContent"]["pullRequests"],
@@ -1295,7 +1387,7 @@ async fn p0_2_link_pull_requests_checks_every_url() {
             &token,
             &session,
             "link_pull_requests",
-            json!({ "urls": ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"] }),
+            json!({ "threadId": THREAD, "urls": ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"] }),
         )
         .await;
     assert!(!is_refused(&linked), "{}", error_text(&linked));
@@ -1871,7 +1963,7 @@ async fn p2_3_urls_are_parsed_not_prefix_matched() {
             &token,
             &session,
             "link_pull_request",
-            json!({ "url": "https://github.com/o/r/pull/7" }),
+            json!({ "threadId": THREAD, "url": "https://github.com/o/r/pull/7" }),
         )
         .await;
     assert!(!is_refused(&linked), "{}", error_text(&linked));

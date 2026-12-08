@@ -202,6 +202,8 @@ let terminalOutput = "";
 let terminalPrompted = false;
 // Request id -> method, with the asset resource kind when the payload names one.
 const sentRequests = new Map<string, string>();
+// Requests the UI cancelled itself (a closed subscription): their `Interrupt` exit is the answer.
+const clientInterrupts = new Set<string>();
 const httpFailures: string[] = [];
 page.on("pageerror", (error: Error) => pageErrors.push(error.message));
 const assetResponses: { url: string; status: number; type: string }[] = [];
@@ -235,10 +237,14 @@ page.on("websocket", (ws: any) => {
           sentRequests.set(String(message.id), resourceKind ? `${message.tag}(${resourceKind})` : message.tag);
           if (message.tag === "terminal.write") terminalWrites += 1;
         }
+        if (direction === "sent" && message?._tag === "Interrupt") clientInterrupts.add(String(message.requestId));
         if (direction === "received" && line.includes("RUST_TERM_42")) terminalOutput = line;
         if (direction === "received" && line.includes("t3-web-e2e-project") && line.includes("$")) terminalPrompted = true;
         if (direction === "received" && message?._tag === "Exit" && message.exit?._tag === "Failure") {
-          rpcFailures.push(JSON.stringify(message).slice(0, 1500));
+          const answersClientInterrupt =
+            clientInterrupts.has(String(message.requestId)) &&
+            (message.exit.cause ?? []).every((cause: any) => cause?._tag === "Interrupt");
+          if (!answersClientInterrupt) rpcFailures.push(JSON.stringify(message).slice(0, 1500));
         }
         if (direction === "received" && message?._tag === "Defect") {
           rpcFailures.push(JSON.stringify(message).slice(0, 1500));
@@ -331,6 +337,14 @@ try {
     "terminal.open",
     "terminal.attach",
     "terminal.write",
+    "terminal.resize",
+    "scheduledTasks.subscribe",
+    "server.getProviderRuntimeModeLimits",
+    "subscribeAuthAccess",
+    "subscribeDiscoveredLocalServers",
+    "subscribeProjectClones",
+    "subscribeTerminalMetadata",
+    "subscribeVcsStatus",
   ]) {
     record(`the UI drives ${method}`, rpcTags.has(method) && !failedTags.has(method), method);
   }
@@ -368,6 +382,7 @@ try {
     otherFailures.length === 0,
     otherFailures.length === 0 ? `${rpcTags.size} methods called` : otherFailures.join(" | "),
   );
+  console.log(`info: methods the UI called: ${[...rpcTags].sort().join(", ")}`);
   console.log(`info: unserved methods the UI tolerates: ${[...unserved].sort().join(", ") || "none"}`);
   console.log(`info: unserved inputs the UI tolerates: ${[...unservedInputs].sort().join(", ") || "none"}`);
   console.log(`info: HTTP failures: ${[...new Set(httpFailures.map((line) => line.replace(/:[0-9]+\//, ":<port>/").replace(/threads\/[^/]+/, "threads/<id>")))].join(", ") || "none"}`);

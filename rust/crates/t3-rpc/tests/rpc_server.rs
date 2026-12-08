@@ -877,6 +877,51 @@ fn discard_frame(id: &Value, tag: &str) -> String {
     )
 }
 
+/// An ordered method's requests run in arrival order: the slow first write still lands first.
+#[tokio::test]
+async fn ordered_method_requests_run_in_arrival_order() {
+    let landed = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = Arc::clone(&landed);
+    let router = Arc::new(
+        RpcRouter::new()
+            .unary("agentSessions.scan", move |context: RpcRequestContext| {
+                let record = Arc::clone(&record);
+                async move {
+                    let n = context.payload["n"].as_u64().unwrap_or_default();
+                    if n == 1 {
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                    }
+                    record.lock().expect("record").push(n);
+                    Ok(Value::Null)
+                }
+            })
+            .ordered("agentSessions.scan"),
+    );
+    let app = rpc_routes(build_state(router));
+    let addr = spawn(app.clone()).await;
+    let ticket = ticket_for(
+        &app,
+        Some("orchestration:read"),
+        "/api/auth/websocket-ticket",
+    )
+    .await;
+    let mut ws = connect(addr, &ticket).await;
+    for n in [1, 2] {
+        send_text(
+            &mut ws,
+            &format!(
+                r#"{{"_tag":"Request","id":"o{n}","tag":"agentSessions.scan","payload":{{"n":{n}}},"headers":[]}}"#
+            ),
+        )
+        .await;
+    }
+    for _ in 0..2 {
+        let exit = recv_json(&mut ws).await;
+        assert_eq!(exit["exit"]["_tag"], "Success", "ordered exit: {exit}");
+    }
+    assert_eq!(*landed.lock().expect("landed"), vec![1, 2]);
+}
+
 /// P0-3: a panicking unary handler dies, frees its request id and leaves the session usable.
 #[tokio::test]
 async fn panicking_unary_handler_dies_and_frees_the_request_id() {

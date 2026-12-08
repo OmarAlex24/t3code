@@ -101,7 +101,7 @@ fn iso_from_ms(ms: i64) -> Option<String> {
 
 /// The tools this module serves live; `tools.rs` routes them here before the platform fallbacks.
 /// Their `tools/list` descriptors are the TS goldens the platform module lists.
-pub const LIVE_TOOLS: [&str; 13] = [
+pub const LIVE_TOOLS: [&str; 16] = [
     "t3_thread_launch",
     "t3_thread_send",
     "t3_thread_interrupt",
@@ -115,6 +115,9 @@ pub const LIVE_TOOLS: [&str; 13] = [
     "list_thread_pull_requests",
     "link_issue",
     "list_thread_issues",
+    "unlink_pull_request",
+    "unlink_pull_requests",
+    "unlink_issue",
 ];
 
 fn valid_remote_reference_url(parsed: &url::Url) -> bool {
@@ -817,6 +820,216 @@ async fn link_issue(
     }))
 }
 
+/// The `(host, repository, number)` an unlink names: a PR `url`, or `repository` + `number`.
+fn pr_target(arguments: &Value) -> Result<(String, String, i64), ToolError> {
+    if let Some(url) = optional(arguments, "url") {
+        let Some((host, repository, number, _)) = parse_pr_url(url) else {
+            return Err(invalid("url is not a pull request URL."));
+        };
+        return Ok((host, repository, number));
+    }
+    let repository = required(arguments, "repository")?.to_owned();
+    let number = arguments
+        .get("number")
+        .and_then(Value::as_i64)
+        .filter(|number| *number > 0)
+        .ok_or_else(|| invalid("url, or repository with number, is required."))?;
+    let host = optional(arguments, "host")
+        .unwrap_or("github.com")
+        .to_ascii_lowercase();
+    Ok((host, repository, number))
+}
+
+async fn unlink_pr(
+    pool: &SqlitePool,
+    arguments: &Value,
+    scopes: &[String],
+) -> Result<Value, ToolError> {
+    require_operate(scopes, "unlink_pull_request")?;
+    let thread_id = required(arguments, "threadId")?.to_owned();
+    require_thread(pool, &thread_id).await?;
+    let (host, repository, number) = pr_target(arguments)?;
+    let deleted = pool
+        .write({
+            let host = host.clone();
+            let repository = repository.clone();
+            move |conn| {
+                Ok(conn.execute(
+                    "DELETE FROM projection_thread_pull_requests
+                     WHERE thread_id = ?1 AND host = ?2 AND repository = ?3 AND number = ?4 AND source != 'stack-dismissed'",
+                    rusqlite::params![thread_id, host, repository, number],
+                )?)
+            }
+        })
+        .await
+        .map_err(ToolError::from)?;
+    Ok(json!({
+        "host": host,
+        "repository": repository,
+        "number": number,
+        "wasLinked": deleted > 0,
+    }))
+}
+
+/// `unlink_pull_requests`: unlinks the thread's PRs whose last known state is one of `states`.
+/// A link without a snapshot has no known state, so it stays linked (TS `visibleThreadPullRequests`).
+async fn unlink_prs(
+    pool: &SqlitePool,
+    arguments: &Value,
+    scopes: &[String],
+) -> Result<Value, ToolError> {
+    require_operate(scopes, "unlink_pull_requests")?;
+    let thread_id = required(arguments, "threadId")?.to_owned();
+    require_thread(pool, &thread_id).await?;
+    let states = arguments
+        .get("states")
+        .and_then(Value::as_array)
+        .map(|states| {
+            states
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .filter(|states| !states.is_empty())
+        .ok_or_else(|| invalid("states is required."))?;
+    let (unlinked, remaining) = pool
+        .write(move |conn| {
+            let transaction = conn.transaction()?;
+            let rows = {
+                let mut statement = transaction.prepare(
+                    "SELECT host,repository,number,snapshot_json FROM projection_thread_pull_requests
+                     WHERE thread_id = ?1 AND source != 'stack-dismissed' ORDER BY linked_at,host,repository,number",
+                )?;
+                statement
+                    .query_map([&thread_id], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, i64>(2)?,
+                            row.get::<_, Option<String>>(3)?,
+                        ))
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?
+            };
+            let mut unlinked = Vec::new();
+            let mut remaining = 0_i64;
+            for (host, repository, number, snapshot) in rows {
+                let state = snapshot
+                    .as_deref()
+                    .map(parse_json)
+                    .and_then(|snapshot| snapshot.get("state").and_then(Value::as_str).map(str::to_owned));
+                match state {
+                    Some(state) if states.contains(&state) => {
+                        transaction.execute(
+                            "DELETE FROM projection_thread_pull_requests WHERE thread_id = ?1 AND host = ?2 AND repository = ?3 AND number = ?4",
+                            rusqlite::params![thread_id, host, repository, number],
+                        )?;
+                        unlinked.push((host, repository, state, number));
+                    }
+                    _ => remaining += 1,
+                }
+            }
+            transaction.commit()?;
+            Ok((unlinked, remaining))
+        })
+        .await
+        .map_err(ToolError::from)?;
+    let mut groups: BTreeMap<(String, String, String), Vec<i64>> = BTreeMap::new();
+    for (host, repository, state, number) in &unlinked {
+        groups
+            .entry((host.clone(), repository.clone(), state.clone()))
+            .or_default()
+            .push(*number);
+    }
+    Ok(json!({
+        "unlinked": groups.into_iter().map(|((host, repository, state), numbers)| {
+            json!({ "host": host, "repository": repository, "state": state, "numbers": numbers })
+        }).collect::<Vec<_>>(),
+        "unlinkedCount": unlinked.len(),
+        "remaining": remaining,
+    }))
+}
+
+async fn unlink_issue(
+    pool: &SqlitePool,
+    arguments: &Value,
+    scopes: &[String],
+) -> Result<Value, ToolError> {
+    require_operate(scopes, "unlink_issue")?;
+    let thread_id = required(arguments, "threadId")?.to_owned();
+    let url = optional(arguments, "url").map(str::to_owned);
+    let key = optional(arguments, "key").map(|key| key.trim_start_matches('#').to_owned());
+    if url.is_none() && key.is_none() {
+        return Err(invalid("Pass either url, or key."));
+    }
+    let (thread_project, _) =
+        load_thread_payload(pool, &thread_id)
+            .await
+            .map_err(|_| ToolError::ThreadNotFound {
+                message: format!("Thread {thread_id} was not found."),
+            })?;
+    let fallback_project = optional(arguments, "projectId").unwrap_or(&thread_project);
+    let target = match url.as_deref() {
+        Some(url) => {
+            let Some((_, _, host, scope, key)) = parse_issue_url(url, Some(fallback_project))
+            else {
+                return Err(invalid("url is not a supported issue URL."));
+            };
+            (Some(host), Some(scope), key)
+        }
+        None => (None, None, key.unwrap_or_default()),
+    };
+    let removed = pool
+        .write(move |conn| {
+            let transaction = conn.transaction()?;
+            let mut payload = transaction.query_row(
+                "SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ?1 AND deleted_at IS NULL",
+                [&thread_id],
+                |row| Ok(parse_json(&row.get::<_, String>(0)?)),
+            )?;
+            let issues = payload
+                .get("issues")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let (host, scope, key) = &target;
+            let matches = |issue: &Value| {
+                let field = |name: &str| issue.get(name).and_then(Value::as_str);
+                field("key") == Some(key.as_str())
+                    && host.as_deref().is_none_or(|host| field("host") == Some(host))
+                    && scope.as_deref().is_none_or(|scope| field("scope") == Some(scope))
+            };
+            let removed = issues.iter().find(|issue| matches(issue)).cloned();
+            if removed.is_some() {
+                let kept = issues.into_iter().filter(|issue| !matches(issue)).collect();
+                payload["issues"] = Value::Array(kept);
+                let payload_json = serde_json::to_string(&payload)
+                    .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+                transaction.execute(
+                    "UPDATE orchestration_v2_projection_threads SET payload_json = ?1,updated_at = ?2 WHERE thread_id = ?3",
+                    rusqlite::params![payload_json, iso_now(), thread_id],
+                )?;
+            }
+            transaction.commit()?;
+            Ok(removed)
+        })
+        .await
+        .map_err(ToolError::from)?;
+    Ok(match removed {
+        Some(issue) => json!({
+            "projectId": issue.get("projectId").cloned().unwrap_or(Value::Null),
+            "tracker": issue.get("tracker").cloned().unwrap_or(Value::Null),
+            "host": issue.get("host").cloned().unwrap_or(Value::Null),
+            "scope": issue.get("scope").cloned().unwrap_or(Value::Null),
+            "key": issue.get("key").cloned().unwrap_or(Value::Null),
+            "url": issue.get("url").cloned().unwrap_or(Value::Null),
+            "wasLinked": true,
+        }),
+        None => json!({ "url": url, "wasLinked": false }),
+    })
+}
+
 async fn list_issues(pool: &SqlitePool, arguments: &Value) -> Result<Value, ToolError> {
     let thread_id = required(arguments, "threadId")?.to_owned();
     let (_, payload) =
@@ -1107,6 +1320,9 @@ pub async fn call_tool(
         "list_thread_pull_requests" => list_prs(pool, arguments).await?,
         "link_issue" => link_issue(pool, arguments, scopes).await?,
         "list_thread_issues" => list_issues(pool, arguments).await?,
+        "unlink_pull_request" => unlink_pr(pool, arguments, scopes).await?,
+        "unlink_pull_requests" => unlink_prs(pool, arguments, scopes).await?,
+        "unlink_issue" => unlink_issue(pool, arguments, scopes).await?,
         "t3_thread_launch" => thread_launch(arguments, scopes, orchestrator, mode_limit).await?,
         "t3_thread_send" => thread_send(arguments, scopes, orchestrator).await?,
         "t3_thread_interrupt" => thread_interrupt(arguments, scopes, orchestrator).await?,

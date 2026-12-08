@@ -567,9 +567,10 @@ pub async fn call_tool(
                 // access tiers and argument security checks.
                 ctx.access.authorize(other, arguments)?;
                 crate::tools_platform::security_check(arguments)?;
-                let mode_limit = ctx.access.mode_limit.as_ref().map(|limit| {
-                    (limit.runtime_mode.as_str(), limit.interaction_mode.as_str())
-                });
+                let mode_limit =
+                    ctx.access.mode_limit.as_ref().map(|limit| {
+                        (limit.runtime_mode.as_str(), limit.interaction_mode.as_str())
+                    });
                 if let Some(result) = crate::tools_extended::call_tool(
                     pool,
                     other,
