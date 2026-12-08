@@ -8,14 +8,15 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, watch};
 
 use t3_provider::drivers::cursor_driver::{
-    CursorDriver, CursorDriverConfig, CursorFrame, CursorRunStatus, CursorTurnOutcome,
-    CursorTurnProjector, parse_cursor_frame,
+    CursorDriver, CursorDriverConfig, CursorFrame, CursorRunResult, CursorRunStatus,
+    CursorTurnOutcome, CursorTurnProjector, CursorUpdate, parse_cursor_frame,
 };
 use t3_provider::drivers::grok_driver::{
     GROK_COST_USD_TICKS_PER_DOLLAR, GROK_RETIRED_MESSAGE, GrokDriver, parse_grok_frame,
@@ -223,6 +224,7 @@ import readline from "node:readline";
 import { spawn } from "node:child_process";
 
 const log = (line) => fs.appendFileSync(logPath, line + "\n");
+fs.writeFileSync(logPath + ".env", JSON.stringify({ type: "mockEnv", meta: process.env.META_API_KEY ?? null, metaLower: process.env.meta_api_key ?? null }));
 const write = (frame) => process.stdout.write(JSON.stringify(frame) + "\n");
 const queue = [];
 let wake = null;
@@ -250,6 +252,19 @@ async function special(entry) {
       return true;
     }
     case "hang":
+      await new Promise(() => {});
+      return true;
+    case "closeStdin":
+      process.stdin.destroy();
+      return true;
+    case "stderr":
+      process.stderr.write(entry.text ?? "");
+      return true;
+    case "closeStdoutThenStderr":
+      process.stdout.end();
+      setTimeout(() => {
+        process.stderr.write(entry.stderr ?? "", () => process.exit(entry.code));
+      }, entry.delay ?? 100);
       await new Promise(() => {});
       return true;
     default:
@@ -885,6 +900,119 @@ async fn cursor_an_oversized_frame_fails_the_turn_without_buffering_it() {
     assert!(message.contains("over the 1024-byte limit"), "{message}");
 }
 
+#[tokio::test]
+async fn cursor_and_muse_oversized_frames_fail_without_waiting_for_a_newline() {
+    require_node!();
+    let child = "process.stdout.write('x'.repeat(4096)); setInterval(() => {}, 1000);";
+    let cursor = run_case(
+        CursorDriver::new(CursorDriverConfig {
+            program: "node".to_owned(),
+            args: vec!["-e".to_owned(), child.to_owned()],
+            max_frame_bytes: 1024,
+            ..CursorDriverConfig::default()
+        }),
+        request("go", "full-access", None),
+        |_, _| {},
+    )
+    .await;
+    let Some(ProviderRuntimeEvent::TurnFailed { message }) = cursor.last() else {
+        panic!("{cursor:#?}");
+    };
+    assert!(message.contains("over the 1024-byte limit"), "{message}");
+
+    let muse = run_case(
+        MuseDriver::new(
+            MuseDriverConfig {
+                program: "node".to_owned(),
+                launch_args: vec!["-e".to_owned(), child.to_owned()],
+                max_frame_bytes: 1024,
+                ..MuseDriverConfig::default()
+            },
+            ApprovalBroker::new(),
+        ),
+        request("go", "full-access", None),
+        |_, _| {},
+    )
+    .await;
+    let Some(ProviderRuntimeEvent::TurnFailed { message }) = muse.last() else {
+        panic!("{muse:#?}");
+    };
+    assert!(message.contains("over the 1024-byte limit"), "{message}");
+}
+
+#[tokio::test]
+async fn cursor_buffers_deltas_that_arrive_before_the_send_ack() {
+    require_node!();
+    let mock = CursorMock::new();
+    let script = write_jsonl(
+        mock.dir.path(),
+        "preack.ndjson",
+        &[
+            json!({"type": "expect_outbound", "frame": {"type": "agent.open"}}),
+            json!({"type": "emit_inbound", "frame": {"type": "agent.opened", "agentId": "agent-s"}}),
+            json!({"type": "expect_outbound", "frame": {"type": "run.start"}}),
+            cursor_update(&json!({"type": "text-delta", "text": "early"})),
+            json!({"type": "emit_inbound", "frame": {"type": "run.started", "runId": "run-s", "agentId": "agent-s"}}),
+            cursor_done("finished"),
+        ],
+    );
+    let events = run_case(
+        mock.driver(&script, 0),
+        request("go", "full-access", None),
+        |_, _| {},
+    )
+    .await;
+    let started = events
+        .iter()
+        .position(|event| matches!(event, ProviderRuntimeEvent::TurnStarted { .. }))
+        .unwrap();
+    let delta = events
+        .iter()
+        .position(|event| matches!(event, ProviderRuntimeEvent::AssistantDelta { text, .. } if text == "early"))
+        .unwrap();
+    assert!(started < delta, "{events:#?}");
+    assert_eq!(assistant_text(&events), "early");
+}
+
+#[test]
+fn cursor_interrupted_shells_keep_only_the_bounded_streamed_output_tail() {
+    let mut projector = CursorTurnProjector::new("run-shell");
+    projector.apply(&CursorUpdate::ToolCall {
+        phase: t3_provider::drivers::cursor_driver::CursorToolPhase::Started,
+        call_id: "shell-1".to_owned(),
+        tool_call: json!({"type": "shell", "args": {"command": "yes"}}),
+    });
+    let alphabet = "abcdefghijklmnopqrstuvwxyz";
+    let chunk: String = (0..300_000)
+        .map(|index| alphabet.as_bytes()[index % alphabet.len()] as char)
+        .collect();
+    projector.apply(&CursorUpdate::ShellOutput {
+        call_id: Some("shell-1".to_owned()),
+        chunk: chunk.clone(),
+    });
+    let result = Ok(CursorRunResult {
+        id: "run-shell".to_owned(),
+        status: CursorRunStatus::Cancelled,
+        result: None,
+        error_message: None,
+        usage: None,
+    });
+    let (events, outcome) = projector.finish(&result, true, None);
+    assert_eq!(outcome, CursorTurnOutcome::Interrupted);
+    let output = events
+        .iter()
+        .find_map(|event| match event {
+            ProviderRuntimeEvent::ToolCallCompleted {
+                item_key, output, ..
+            } if item_key == "shell-1" => output.as_str().map(str::to_owned),
+            _ => None,
+        })
+        .unwrap();
+    let expected = &chunk[chunk.len() - 256 * 1024..];
+    assert_eq!(output.len(), 256 * 1024);
+    assert_eq!(output, expected);
+}
+
 /// Starts a turn that hangs, waits for its mock to report its pids, then drops the turn.
 async fn drop_a_hung_turn<D: ProviderDriver + 'static>(driver: D, pid_file: &Path) -> (i32, i32) {
     let (events_tx, _events_rx) = mpsc::unbounded_channel();
@@ -1134,25 +1262,31 @@ impl MuseMock {
         Self { dir, script, log }
     }
 
+    fn config(&self, transcript: &Path) -> MuseDriverConfig {
+        MuseDriverConfig {
+            program: "node".to_owned(),
+            launch_args: vec![
+                self.script.to_string_lossy().into_owned(),
+                transcript.to_string_lossy().into_owned(),
+                self.log.to_string_lossy().into_owned(),
+            ],
+            ..MuseDriverConfig::default()
+        }
+    }
+
     /// `muse` is `node <mock> <transcript> <log>`; the driver appends `serve ...`, which the
     /// mock ignores.
     fn driver(&self, transcript: &Path, broker: ApprovalBroker) -> MuseDriver {
-        MuseDriver::new(
-            MuseDriverConfig {
-                program: "node".to_owned(),
-                launch_args: vec![
-                    self.script.to_string_lossy().into_owned(),
-                    transcript.to_string_lossy().into_owned(),
-                    self.log.to_string_lossy().into_owned(),
-                ],
-                ..MuseDriverConfig::default()
-            },
-            broker,
-        )
+        MuseDriver::new(self.config(transcript), broker)
     }
 
     fn frames(&self) -> Vec<Value> {
         log_lines(&self.log)
+    }
+
+    fn env(&self) -> Value {
+        let path = self.dir.path().join("host.log.env");
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
     fn sent(&self, method: &str) -> Vec<Value> {
@@ -1314,10 +1448,9 @@ async fn muse_replays_the_simple_turn_end_to_end() {
         methods,
         ["initialize", "initialized", "session/start", "turn/start"]
     );
-    assert_eq!(
-        frames[0]["params"],
-        recorded_outbound(&transcript, "initialize")["params"]
-    );
+    let mut initialize = recorded_outbound(&transcript, "initialize")["params"].clone();
+    initialize["capabilities"]["userInputDialogs"] = json!(false);
+    assert_eq!(frames[0]["params"], initialize);
     let start = &frames[2]["params"];
     let recorded = &recorded_outbound(&transcript, "session/start")["params"];
     for key in ["modelId", "providerId", "approvalMode", "permissionProfile"] {
@@ -1386,7 +1519,10 @@ async fn muse_approvals_go_through_the_broker_and_approval_decide() {
     let recorded = recorded_outbound(&transcript, "approval/decide")["params"].clone();
     let decide = &mock.sent("approval/decide")[0]["params"];
     assert_eq!(decide["choiceId"], recorded["choiceId"]);
-    assert_eq!(decide["approvalId"], json!(approval_id));
+    let native_approval_id = recorded["approvalId"].as_str().unwrap();
+    assert!(approval_id.starts_with("muse:thread-1:run-1:"));
+    assert!(approval_id.ends_with(native_approval_id));
+    assert_eq!(decide["approvalId"], json!(native_approval_id));
     assert_eq!(
         decide["requirementId"]["sourceIndex"],
         recorded["requirementId"]["sourceIndex"]
@@ -1646,6 +1782,515 @@ async fn muse_tool_items_settle_with_their_output_and_failure() {
         events.last(),
         Some(&ProviderRuntimeEvent::TurnFailed {
             message: "Muse quota exhausted".to_owned()
+        })
+    );
+}
+
+fn muse_turn_start() -> Vec<Value> {
+    vec![
+        json!({"type": "expect_outbound", "frame": {"jsonrpc": "2.0", "id": 3, "method": "turn/start",
+            "params": {"sessionId": "SESSION", "commandId": "TURN"}}}),
+        json!({"type": "emit_inbound", "frame": {"jsonrpc": "2.0", "id": 3, "result": {"turnId": "TURN"}}}),
+    ]
+}
+
+fn muse_approval_params(approval_id: &str, source_index: u64, choice_id: &str) -> Value {
+    json!({
+        "sessionId": "SESSION",
+        "turnId": "TURN",
+        "approvalId": approval_id,
+        "currentRequirementId": {"approvalId": approval_id, "sourceIndex": source_index},
+        "availableChoices": [
+            {"choiceId": choice_id, "label": "Allow", "decision": "approved", "scope": "once"},
+            {"choiceId": "abort", "label": "Abort", "decision": "abort", "scope": "once"},
+        ],
+        "subject": {"kind": "shell", "command": "touch approved.txt"},
+    })
+}
+
+fn muse_completion() -> Value {
+    muse_note(
+        "turn/completed",
+        &json!({"sessionId": "SESSION", "turnId": "TURN", "terminal": "completed"}),
+    )
+}
+
+fn muse_approval_exchange_steps(approval_id: &str) -> Vec<Value> {
+    let mut steps = muse_turn_start();
+    steps.extend([
+        muse_note(
+            "approval/requested",
+            &muse_approval_params(approval_id, 0, "allow_once"),
+        ),
+        json!({"type": "expect_outbound", "frame": {"jsonrpc": "2.0", "id": 4, "method": "approval/decide"}}),
+        json!({"type": "emit_inbound", "frame": {"jsonrpc": "2.0", "id": 4, "result": {}}}),
+        muse_note(
+            "approval/resolved",
+            &json!({"sessionId": "SESSION", "turnId": "TURN", "approvalId": approval_id, "decision": "approved"}),
+        ),
+        muse_completion(),
+    ]);
+    steps
+}
+
+#[tokio::test]
+async fn muse_immediate_approval_resolution_wins_the_registration_race_100_times() {
+    require_node!();
+    let resolutions = Arc::new(Mutex::new(0usize));
+    for _ in 0..100 {
+        let mock = MuseMock::new();
+        let script = write_jsonl(
+            mock.dir.path(),
+            "approval.ndjson",
+            &muse_host_script("session/start", &muse_approval_exchange_steps("apr-1")),
+        );
+        let broker = ApprovalBroker::new();
+        let answering = broker.clone();
+        let resolutions = Arc::clone(&resolutions);
+        let events = run_case(
+            mock.driver(&script, broker),
+            request("approve", "approval-required", None),
+            move |event, _| {
+                if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } = event
+                    && answering.resolve(request_id, ApprovalDecision::Accept)
+                {
+                    *resolutions.lock().unwrap() += 1;
+                }
+            },
+        )
+        .await;
+        assert!(matches!(
+            events.last(),
+            Some(ProviderRuntimeEvent::TurnCompleted { .. })
+        ));
+    }
+    assert_eq!(*resolutions.lock().unwrap(), 100);
+}
+
+#[tokio::test]
+async fn muse_concurrent_turns_namespace_identical_native_approval_ids() {
+    require_node!();
+    let broker = ApprovalBroker::new();
+    let ids = Arc::new(Mutex::new(Vec::new()));
+    let mut mocks = Vec::new();
+    let mut scripts = Vec::new();
+    for suffix in ["a", "b"] {
+        let mock = MuseMock::new();
+        let script = write_jsonl(
+            mock.dir.path(),
+            "approval.ndjson",
+            &muse_host_script("session/start", &muse_approval_exchange_steps("apr-1")),
+        );
+        mocks.push(mock);
+        scripts.push((suffix, script));
+    }
+    let run_one = |suffix: &'static str, script: PathBuf, mock: &MuseMock| {
+        let broker = broker.clone();
+        let ids = Arc::clone(&ids);
+        let mut case = request("approve", "approval-required", None);
+        case.thread_id = format!("thread-{suffix}");
+        case.run_id = format!("run-{suffix}");
+        run_case(
+            mock.driver(&script, broker.clone()),
+            case,
+            move |event, _| {
+                if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } = event {
+                    ids.lock().unwrap().push(request_id.clone());
+                    assert!(broker.resolve(request_id, ApprovalDecision::Accept));
+                }
+            },
+        )
+    };
+    let (first, second) = tokio::join!(
+        run_one("a", scripts[0].1.clone(), &mocks[0]),
+        run_one("b", scripts[1].1.clone(), &mocks[1]),
+    );
+    for events in [&first, &second] {
+        assert!(matches!(
+            events.last(),
+            Some(ProviderRuntimeEvent::TurnCompleted { .. })
+        ));
+    }
+    let ids = ids.lock().unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    assert!(ids.iter().all(|id| id.ends_with(":apr-1")));
+    assert!(ids[0].starts_with("muse:thread-") && ids[1].starts_with("muse:thread-"));
+    drop(ids);
+    for mock in &mocks {
+        assert_eq!(
+            mock.sent("approval/decide")[0]["params"]["approvalId"],
+            json!("apr-1")
+        );
+    }
+}
+
+#[tokio::test]
+async fn muse_approval_updates_change_the_decided_requirement_and_choice() {
+    require_node!();
+    let mock = MuseMock::new();
+    let mut steps = muse_turn_start();
+    steps.extend([
+        muse_note(
+            "approval/requested",
+            &muse_approval_params("apr-1", 0, "allow_stage_one"),
+        ),
+        json!({"type": "expect_outbound", "frame": {"jsonrpc": "2.0", "id": 4, "method": "approval/decide"}}),
+        json!({"type": "emit_inbound", "frame": {"jsonrpc": "2.0", "id": 4, "result": {}}}),
+        muse_note(
+            "approval/updated",
+            &muse_approval_params("apr-1", 1, "allow_stage_two"),
+        ),
+        json!({"type": "expect_outbound", "frame": {"jsonrpc": "2.0", "id": 5, "method": "approval/decide"}}),
+        json!({"type": "emit_inbound", "frame": {"jsonrpc": "2.0", "id": 5, "result": {}}}),
+        muse_note(
+            "approval/resolved",
+            &json!({"sessionId": "SESSION", "turnId": "TURN", "approvalId": "apr-1", "decision": "approved"}),
+        ),
+        muse_completion(),
+    ]);
+    let script = write_jsonl(
+        mock.dir.path(),
+        "updated.ndjson",
+        &muse_host_script("session/start", &steps),
+    );
+    let broker = ApprovalBroker::new();
+    let answering = broker.clone();
+    let events = run_case(
+        mock.driver(&script, broker),
+        request("approve", "approval-required", None),
+        move |event, _| {
+            if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } = event {
+                assert!(answering.resolve(request_id, ApprovalDecision::Accept));
+            }
+        },
+    )
+    .await;
+    assert_eq!(
+        count(&events, |event| matches!(
+            event,
+            ProviderRuntimeEvent::ApprovalRequested { .. }
+        )),
+        2
+    );
+    let decides = mock.sent("approval/decide");
+    assert_eq!(decides.len(), 2);
+    assert_eq!(decides[0]["params"]["choiceId"], json!("allow_stage_one"));
+    assert_eq!(
+        decides[0]["params"]["requirementId"]["sourceIndex"],
+        json!(0)
+    );
+    assert_eq!(decides[1]["params"]["choiceId"], json!("allow_stage_two"));
+    assert_eq!(
+        decides[1]["params"]["requirementId"]["sourceIndex"],
+        json!(1)
+    );
+    assert!(matches!(
+        events.last(),
+        Some(ProviderRuntimeEvent::TurnCompleted { .. })
+    ));
+}
+
+#[tokio::test]
+async fn muse_turn_completion_resolves_every_pending_approval() {
+    require_node!();
+    let mock = MuseMock::new();
+    let mut steps = muse_turn_start();
+    steps.extend([
+        muse_note(
+            "approval/requested",
+            &muse_approval_params("apr-1", 0, "allow_once"),
+        ),
+        muse_note(
+            "approval/requested",
+            &muse_approval_params("apr-2", 0, "allow_once"),
+        ),
+        muse_completion(),
+    ]);
+    let script = write_jsonl(
+        mock.dir.path(),
+        "pending.ndjson",
+        &muse_host_script("session/start", &steps),
+    );
+    let broker = ApprovalBroker::new();
+    let events = run_case(
+        mock.driver(&script, broker.clone()),
+        request("approve", "approval-required", None),
+        |_, _| {},
+    )
+    .await;
+    let mut cancelled: Vec<String> = events
+        .iter()
+        .filter_map(|event| match event {
+            ProviderRuntimeEvent::ApprovalResolved {
+                request_id,
+                decision: ApprovalDecision::Cancel,
+            } => Some(request_id.clone()),
+            _ => None,
+        })
+        .collect();
+    cancelled.sort();
+    assert_eq!(cancelled.len(), 2);
+    assert!(cancelled[0].ends_with(":apr-1"));
+    assert!(cancelled[1].ends_with(":apr-2"));
+    assert!(broker.pending_ids().is_empty());
+    assert!(matches!(
+        events.last(),
+        Some(ProviderRuntimeEvent::TurnCompleted { .. })
+    ));
+}
+
+#[tokio::test]
+async fn muse_dropping_a_turn_mid_approval_forgets_the_broker_key() {
+    require_node!();
+    let mock = MuseMock::new();
+    let mut steps = muse_turn_start();
+    steps.extend([
+        muse_note(
+            "approval/requested",
+            &muse_approval_params("apr-1", 0, "allow_once"),
+        ),
+        json!({"type": "hang"}),
+    ]);
+    let script = write_jsonl(
+        mock.dir.path(),
+        "drop.ndjson",
+        &muse_host_script("session/start", &steps),
+    );
+    let broker = ApprovalBroker::new();
+    let driver = mock.driver(&script, broker.clone());
+    let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+    let (_interrupt_tx, interrupt_rx) = watch::channel(false);
+    let task = tokio::spawn(async move {
+        driver
+            .run_turn(
+                request("approve", "approval-required", None),
+                events_tx,
+                interrupt_rx,
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match events_rx.recv().await {
+                Some(ProviderRuntimeEvent::ApprovalRequested { .. }) => break,
+                Some(_) => {}
+                None => panic!("the approval never arrived"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(broker.pending_ids().len(), 1);
+    task.abort();
+    let _ = task.await;
+    assert!(broker.pending_ids().is_empty());
+}
+
+#[tokio::test]
+async fn muse_user_input_requests_are_rejected_instead_of_deadlocking() {
+    require_node!();
+    for method in ["userInput/request", "userInput/requested"] {
+        let mock = MuseMock::new();
+        let mut steps = muse_turn_start();
+        if method == "userInput/request" {
+            steps.extend([
+                json!({"type": "emit_inbound", "frame": {"jsonrpc": "2.0", "id": 99, "method": method,
+                    "params": {"sessionId": "SESSION", "turnId": "TURN", "prompt": "need input"}}}),
+                json!({"type": "expect_outbound", "frame": {"jsonrpc": "2.0", "id": 99}}),
+            ]);
+        } else {
+            steps.push(muse_note(
+                method,
+                &json!({"sessionId": "SESSION", "turnId": "TURN", "prompt": "need input"}),
+            ));
+        }
+        steps.push(muse_completion());
+        let script = write_jsonl(
+            mock.dir.path(),
+            "input.ndjson",
+            &muse_host_script("session/start", &steps),
+        );
+        let events = run_case(
+            mock.driver(&script, ApprovalBroker::new()),
+            request("input", "full-access", None),
+            |_, _| {},
+        )
+        .await;
+        assert_eq!(
+            events.last(),
+            Some(&ProviderRuntimeEvent::TurnFailed {
+                message: "Muse requested user input, which this client does not support".to_owned()
+            }),
+            "{method}"
+        );
+        if method == "userInput/request" {
+            assert!(mock.frames().iter().any(|frame| {
+                frame.pointer("/error/code") == Some(&json!(-32601)) && frame["id"] == json!(99)
+            }));
+        }
+    }
+}
+
+#[tokio::test]
+async fn muse_broken_pipes_still_emit_the_single_correct_terminal_event() {
+    require_node!();
+    let mock = MuseMock::new();
+    let mut steps = muse_turn_start();
+    steps.extend([json!({"type": "closeStdin"}), json!({"type": "hang"})]);
+    let script = write_jsonl(
+        mock.dir.path(),
+        "pipe-interrupt.ndjson",
+        &muse_host_script("session/start", &steps),
+    );
+    let events = run_case(
+        mock.driver(&script, ApprovalBroker::new()),
+        request("go", "full-access", None),
+        |event, interrupt| {
+            if matches!(event, ProviderRuntimeEvent::TurnStarted { .. }) {
+                interrupt.send_replace(true);
+            }
+        },
+    )
+    .await;
+    assert_eq!(events.last(), Some(&ProviderRuntimeEvent::TurnInterrupted));
+
+    let mock = MuseMock::new();
+    let mut steps = muse_initialize(1);
+    steps.extend([
+        json!({"type": "closeStdin"}),
+        json!({"type": "stderr", "text": "muse startup detail\n"}),
+        json!({"type": "hang"}),
+    ]);
+    let script = write_jsonl(mock.dir.path(), "pipe-start.ndjson", &steps);
+    let events = run_case(
+        mock.driver(&script, ApprovalBroker::new()),
+        request("go", "full-access", None),
+        |_, _| {},
+    )
+    .await;
+    let Some(ProviderRuntimeEvent::TurnFailed { message }) = events.last() else {
+        panic!("{events:#?}");
+    };
+    assert!(message.contains("muse startup detail"), "{message}");
+}
+
+#[tokio::test]
+async fn muse_buffers_notifications_that_arrive_before_the_turn_start_ack() {
+    require_node!();
+    let mock = MuseMock::new();
+    let item = json!({"itemId": "item-1", "kind": "agentMessage", "status": "inProgress",
+        "revision": 1, "turnId": "TURN", "text": ""});
+    let steps = vec![
+        json!({"type": "expect_outbound", "frame": {"jsonrpc": "2.0", "id": 3, "method": "turn/start",
+            "params": {"sessionId": "SESSION", "commandId": "TURN"}}}),
+        muse_note(
+            "item/started",
+            &json!({"sessionId": "SESSION", "item": item}),
+        ),
+        muse_note(
+            "item/delta",
+            &json!({"sessionId": "SESSION", "turnId": "TURN", "itemId": "item-1", "field": "text", "delta": "early"}),
+        ),
+        json!({"type": "emit_inbound", "frame": {"jsonrpc": "2.0", "id": 3, "result": {"turnId": "TURN"}}}),
+        muse_note(
+            "item/completed",
+            &json!({"sessionId": "SESSION", "item": {"itemId": "item-1", "kind": "agentMessage",
+                "status": "completed", "revision": 2, "turnId": "TURN", "text": "early"}}),
+        ),
+        muse_completion(),
+    ];
+    let script = write_jsonl(
+        mock.dir.path(),
+        "preack.ndjson",
+        &muse_host_script("session/start", &steps),
+    );
+    let events = run_case(
+        mock.driver(&script, ApprovalBroker::new()),
+        request("go", "full-access", None),
+        |_, _| {},
+    )
+    .await;
+    let started = events
+        .iter()
+        .position(|event| matches!(event, ProviderRuntimeEvent::TurnStarted { .. }))
+        .unwrap();
+    let delta = events
+        .iter()
+        .position(|event| matches!(event, ProviderRuntimeEvent::AssistantDelta { text, .. } if text == "early"))
+        .unwrap();
+    assert!(started < delta, "{events:#?}");
+    assert_eq!(assistant_text(&events), "early");
+}
+
+#[tokio::test]
+async fn muse_rejects_plan_mode_and_filters_meta_api_key_from_configured_env() {
+    require_node!();
+    let mut plan = request("plan", "full-access", None);
+    plan.projection.get_mut("thread").unwrap()["interactionMode"] = json!("plan");
+    let events = run_case(
+        MuseDriver::new(
+            MuseDriverConfig {
+                program: "missing-muse-binary".to_owned(),
+                ..MuseDriverConfig::default()
+            },
+            ApprovalBroker::new(),
+        ),
+        plan,
+        |_, _| {},
+    )
+    .await;
+    assert_eq!(
+        events.last(),
+        Some(&ProviderRuntimeEvent::TurnFailed {
+            message: "Muse does not support dedicated Plan mode".to_owned()
+        })
+    );
+
+    let mock = MuseMock::new();
+    let script = write_jsonl(
+        mock.dir.path(),
+        "env.ndjson",
+        &muse_host_script("session/start", &muse_turn_steps(3, "ok")),
+    );
+    let config = MuseDriverConfig {
+        env: vec![
+            ("META_API_KEY".to_owned(), "secret".to_owned()),
+            ("meta_api_key".to_owned(), "secret".to_owned()),
+        ],
+        ..mock.config(&script)
+    };
+    run_case(
+        MuseDriver::new(config, ApprovalBroker::new()),
+        request("go", "full-access", None),
+        |_, _| {},
+    )
+    .await;
+    let env = mock.env();
+    assert_eq!(env["meta"], json!(null));
+    assert_eq!(env["metaLower"], json!(null));
+}
+
+#[tokio::test]
+async fn muse_waits_for_trailing_stderr_before_reporting_a_crash() {
+    require_node!();
+    let mock = MuseMock::new();
+    let mut steps = muse_initialize(1);
+    steps.extend([
+        json!({"type": "expect_outbound", "frame": {"jsonrpc": "2.0", "id": 2, "method": "session/start"}}),
+        json!({"type": "closeStdoutThenStderr", "code": 2, "stderr": "late muse crash detail", "delay": 100}),
+    ]);
+    let script = write_jsonl(mock.dir.path(), "late-stderr.ndjson", &steps);
+    let events = run_case(
+        mock.driver(&script, ApprovalBroker::new()),
+        request("go", "full-access", None),
+        |_, _| {},
+    )
+    .await;
+    assert_eq!(
+        events.last(),
+        Some(&ProviderRuntimeEvent::TurnFailed {
+            message: "Muse connection closed unexpectedly\nlate muse crash detail".to_owned()
         })
     );
 }

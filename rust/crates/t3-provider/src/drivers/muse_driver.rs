@@ -23,7 +23,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use crate::drivers::cursor_driver::{
-    BoundedLine, BoundedNdjsonProcess, BoundedSpawn, DEFAULT_MAX_FRAME_BYTES,
+    BoundedLine, BoundedNdjsonProcess, BoundedSpawn, DEFAULT_MAX_FRAME_BYTES, STDERR_FLUSH_WAIT,
 };
 use crate::drivers::{ApprovalBroker, ApprovalDecision, emit};
 use crate::traits::{ProviderDriver, ProviderError, ProviderRuntimeEvent, ProviderTurnRequest};
@@ -200,7 +200,7 @@ pub struct MuseChoice {
 /// An `approval/requested` the user must answer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MuseApproval {
-    /// The approval id (the broker key).
+    /// The approval id Muse supplied (`approval/decide` uses this raw id verbatim).
     pub approval_id: String,
     /// `currentRequirementId`, echoed by `approval/decide`.
     pub requirement_id: Value,
@@ -523,10 +523,17 @@ pub struct MuseApply {
     pub events: Vec<ProviderRuntimeEvent>,
     /// A new approval the driver must put to the user.
     pub approval: Option<MuseApproval>,
-    /// An approval Muse settled itself (another client, a policy, the turn ending).
-    pub resolved_approval: Option<(String, Option<ApprovalDecision>)>,
+    /// Every approval Muse settled itself (another client, a policy, the turn ending).
+    pub resolved_approvals: Vec<(String, Option<ApprovalDecision>)>,
     /// The turn's outcome, once it settled.
     pub outcome: Option<MuseTurnOutcome>,
+}
+
+/// The stage of a native approval the projector still expects Muse to settle.
+#[derive(Debug, Clone)]
+struct MuseApprovalTrack {
+    requirement_id: Value,
+    answered: bool,
 }
 
 /// Turns one session's notifications for one turn into runtime events.
@@ -537,7 +544,8 @@ pub struct MuseTurnProjector {
     items: HashMap<String, MuseItemState>,
     /// Item order of first sight, so settling walks items deterministically.
     order: Vec<String>,
-    pending_approvals: BTreeSet<String>,
+    approvals: HashMap<String, MuseApprovalTrack>,
+    settled_approvals: BTreeSet<String>,
     partial_usage: Option<Map<String, Value>>,
     settled: bool,
 }
@@ -551,7 +559,8 @@ impl MuseTurnProjector {
             turn_id: turn_id.to_owned(),
             items: HashMap::new(),
             order: Vec::new(),
-            pending_approvals: BTreeSet::new(),
+            approvals: HashMap::new(),
+            settled_approvals: BTreeSet::new(),
             partial_usage: None,
             settled: false,
         }
@@ -569,6 +578,27 @@ impl MuseTurnProjector {
         self.settled
     }
 
+    fn approval_event(approval: &MuseApproval) -> ProviderRuntimeEvent {
+        ProviderRuntimeEvent::ApprovalRequested {
+            request_id: approval.approval_id.clone(),
+            kind: approval.kind.to_owned(),
+            title: approval.title.clone(),
+            detail: approval.detail.clone(),
+        }
+    }
+
+    /// Ends every approval Muse left open, in id order so the projected events are deterministic.
+    fn drain_approvals(&mut self, apply: &mut MuseApply) {
+        let mut approval_ids: Vec<String> = self.approvals.keys().cloned().collect();
+        approval_ids.sort();
+        for approval_id in approval_ids {
+            self.approvals.remove(&approval_id);
+            apply
+                .resolved_approvals
+                .push((approval_id, Some(ApprovalDecision::Cancel)));
+        }
+    }
+
     /// Applies one notification.
     pub fn apply(&mut self, method: &str, params: &Value) -> MuseApply {
         let mut apply = MuseApply::default();
@@ -580,6 +610,7 @@ impl MuseTurnProjector {
         }
         if method == "view/gap" {
             self.settled = true;
+            self.drain_approvals(&mut apply);
             apply.outcome = Some(MuseTurnOutcome::Failed(
                 "Muse delivery gap requires session recovery".to_owned(),
             ));
@@ -608,29 +639,45 @@ impl MuseTurnProjector {
                     entries: muse_todo_entries(params),
                 });
             }
-            "approval/requested" | "approval/updated" => {
+            "approval/requested" => {
                 let Some(approval) = MuseApproval::from_params(params) else {
                     return apply;
                 };
-                let known = self.pending_approvals.contains(&approval.approval_id);
-                if method == "approval/updated" && !known {
+                if self.settled_approvals.contains(&approval.approval_id) {
                     return apply;
                 }
-                if !known {
-                    self.pending_approvals.insert(approval.approval_id.clone());
-                    apply.events.push(ProviderRuntimeEvent::ApprovalRequested {
-                        request_id: approval.approval_id.clone(),
-                        kind: approval.kind.to_owned(),
-                        title: approval.title.clone(),
-                        detail: approval.detail.clone(),
-                    });
-                    apply.approval = Some(approval);
+                if !self.approvals.contains_key(&approval.approval_id) {
+                    self.approvals.insert(
+                        approval.approval_id.clone(),
+                        MuseApprovalTrack {
+                            requirement_id: approval.requirement_id.clone(),
+                            answered: false,
+                        },
+                    );
+                    apply.events.push(Self::approval_event(&approval));
                 }
+                apply.approval = Some(approval);
+            }
+            "approval/updated" => {
+                let Some(approval) = MuseApproval::from_params(params) else {
+                    return apply;
+                };
+                let Some(track) = self.approvals.get_mut(&approval.approval_id) else {
+                    return apply;
+                };
+                let re_prompt = track.answered && track.requirement_id != approval.requirement_id;
+                track.requirement_id = approval.requirement_id.clone();
+                if re_prompt {
+                    track.answered = false;
+                    apply.events.push(Self::approval_event(&approval));
+                }
+                apply.approval = Some(approval);
             }
             "approval/resolved" => {
                 if let Some(id) = params.get("approvalId").and_then(Value::as_str)
-                    && self.pending_approvals.remove(id)
+                    && self.approvals.remove(id).is_some()
                 {
+                    self.settled_approvals.insert(id.to_owned());
                     let decision =
                         params
                             .get("decision")
@@ -643,7 +690,7 @@ impl MuseTurnProjector {
                                     scope: "once".to_owned(),
                                 })
                             });
-                    apply.resolved_approval = Some((id.to_owned(), decision));
+                    apply.resolved_approvals.push((id.to_owned(), decision));
                 }
             }
             _ => {}
@@ -651,9 +698,11 @@ impl MuseTurnProjector {
         apply
     }
 
-    /// Forgets an approval the driver answered itself.
+    /// Marks an approval the driver answered itself; Muse still owns its final resolution.
     pub fn approval_answered(&mut self, approval_id: &str) {
-        self.pending_approvals.remove(approval_id);
+        if let Some(track) = self.approvals.get_mut(approval_id) {
+            track.answered = true;
+        }
     }
 
     fn item_event(&mut self, item: &Value, out: &mut Vec<ProviderRuntimeEvent>) {
@@ -890,11 +939,7 @@ impl MuseTurnProjector {
                 Self::publish(item_id, state, &mut apply.events);
             }
         }
-        for approval_id in std::mem::take(&mut self.pending_approvals) {
-            apply
-                .resolved_approval
-                .get_or_insert((approval_id, Some(ApprovalDecision::Cancel)));
-        }
+        self.drain_approvals(apply);
         let terminal = params
             .get("terminal")
             .and_then(Value::as_str)
@@ -989,7 +1034,7 @@ pub fn muse_serve_args(full_access: bool) -> Vec<String> {
 pub fn muse_initialize_params() -> Value {
     json!({
         "clientInfo": {"name": "t3_code", "title": "T3 Code", "version": "1"},
-        "capabilities": {"requestedCapabilities": ["sessionMcp"]},
+        "capabilities": {"requestedCapabilities": ["sessionMcp"], "userInputDialogs": false},
     })
 }
 
@@ -1093,16 +1138,77 @@ impl Rpc {
     }
 }
 
-/// A user decision the approval waiter delivers to the loop.
+/// A user decision the approval waiter delivers to the loop. The event loop owns the mutable
+/// approval itself, so a waiter never holds a stale requirement or choice list.
 struct DecisionReply {
-    approval: MuseApproval,
+    approval_id: String,
+    broker_key: String,
     decision: ApprovalDecision,
+}
+
+/// Approval waiters registered with the shared broker. Dropping the guard aborts every detached
+/// waiter before forgetting its broker key, including when `run_turn` itself is dropped mid-turn.
+struct ApprovalWaiters {
+    broker: ApprovalBroker,
+    waiters: Vec<(String, tokio::task::JoinHandle<()>)>,
+}
+
+impl ApprovalWaiters {
+    fn new(broker: ApprovalBroker) -> Self {
+        Self {
+            broker,
+            waiters: Vec::new(),
+        }
+    }
+
+    fn contains(&self, broker_key: &str) -> bool {
+        self.waiters.iter().any(|(id, _)| id == broker_key)
+    }
+
+    fn insert(&mut self, broker_key: String, handle: tokio::task::JoinHandle<()>) {
+        self.waiters.push((broker_key, handle));
+    }
+
+    fn remove(&mut self, broker_key: &str) -> Option<tokio::task::JoinHandle<()>> {
+        let at = self.waiters.iter().position(|(id, _)| id == broker_key)?;
+        Some(self.waiters.remove(at).1)
+    }
+}
+
+impl Drop for ApprovalWaiters {
+    fn drop(&mut self) {
+        for (broker_key, handle) in self.waiters.drain(..) {
+            handle.abort();
+            self.broker.forget(&broker_key);
+        }
+    }
 }
 
 /// Why the driver stopped before the turn settled normally.
 enum Stop {
     Failed(String),
     Interrupted,
+}
+
+/// A broken child stdin loses the host connection; report the interruption when one is already
+/// in progress, otherwise close the turn through the normal stderr-tail failure path.
+fn transport_stop(interrupted: bool) -> Stop {
+    if interrupted {
+        Stop::Interrupted
+    } else {
+        Stop::Failed(String::new())
+    }
+}
+
+fn muse_terminal_event(outcome: MuseTurnOutcome, interrupted: bool) -> ProviderRuntimeEvent {
+    match outcome {
+        MuseTurnOutcome::Completed => ProviderRuntimeEvent::TurnCompleted {
+            stop_reason: "completed".to_owned(),
+        },
+        MuseTurnOutcome::Interrupted => ProviderRuntimeEvent::TurnInterrupted,
+        MuseTurnOutcome::Failed(_) if interrupted => ProviderRuntimeEvent::TurnInterrupted,
+        MuseTurnOutcome::Failed(message) => ProviderRuntimeEvent::TurnFailed { message },
+    }
 }
 
 impl MuseDriver {
@@ -1133,6 +1239,15 @@ impl MuseDriver {
             == Some("full-access")
     }
 
+    fn plan_mode(request: &ProviderTurnRequest) -> bool {
+        request
+            .projection
+            .get("thread")
+            .and_then(|thread| thread.get("interactionMode"))
+            .and_then(Value::as_str)
+            == Some("plan")
+    }
+
     /// The workspace root: the canonical cwd (`museCanonicalPath`), the server's cwd without one.
     fn workspace_root(request: &ProviderTurnRequest) -> String {
         let cwd = request
@@ -1157,7 +1272,7 @@ impl MuseDriver {
         request: &ProviderTurnRequest,
         events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
         mut interrupt: watch::Receiver<bool>,
-        waiters: &mut Vec<(String, tokio::task::JoinHandle<()>)>,
+        waiters: &mut ApprovalWaiters,
     ) -> Result<(), ProviderError> {
         let full_access = Self::full_access(request);
         let approval_mode = if full_access {
@@ -1178,6 +1293,17 @@ impl MuseDriver {
         let mut interrupt_closed = false;
         let mut interrupt_deadline: Option<Instant> = None;
         let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<DecisionReply>();
+        let mut active_approvals: HashMap<String, MuseApproval> = HashMap::new();
+        let mut answered_approvals: HashMap<String, ApprovalDecision> = HashMap::new();
+        let mut turn_started = false;
+        let mut buffered_events = Vec::new();
+        let mut buffered_outcome: Option<MuseTurnOutcome> = None;
+        let broker_key = |approval_id: &str| {
+            format!(
+                "muse:{}:{}:{}",
+                request.thread_id, request.run_id, approval_id
+            )
+        };
 
         if rpc
             .request(
@@ -1190,7 +1316,7 @@ impl MuseDriver {
             .await
             .is_err()
         {
-            return closed(process, events, interrupted);
+            return closed(process, events, interrupted).await;
         }
 
         let stop = loop {
@@ -1229,15 +1355,11 @@ impl MuseDriver {
                                     let backoff = Duration::from_millis(50 << pending.attempt.min(5));
                                     tokio::time::sleep(backoff).await;
                                     if rpc.retry(process, pending).await.is_err() {
-                                        break Stop::Failed(String::new());
+                                        break transport_stop(interrupted);
                                     }
                                     continue;
                                 }
                                 Err(error) => {
-                                    if matches!(pending.step, Step::Other) {
-                                        tracing::debug!(method = pending.method, error = error.message, "muse request failed");
-                                        continue;
-                                    }
                                     if interrupted {
                                         break Stop::Interrupted;
                                     }
@@ -1252,7 +1374,9 @@ impl MuseDriver {
                                     if value.pointer("/schema/version").and_then(Value::as_i64) != Some(1) {
                                         break Stop::Failed("Muse SDK returned an unsupported protocol envelope version.".to_owned());
                                     }
-                                    process.send(&json!({"jsonrpc": "2.0", "method": "initialized"})).await?;
+                                    if process.send(&json!({"jsonrpc": "2.0", "method": "initialized"})).await.is_err() {
+                                        break transport_stop(interrupted);
+                                    }
                                     let session_id = request.resume.clone().unwrap_or_else(mint_uuid_v7);
                                     rpc.session_id = Some(session_id);
                                     let params = if request.resume.is_some() {
@@ -1270,7 +1394,9 @@ impl MuseDriver {
                                         params
                                     };
                                     let method = if request.resume.is_some() { "session/resume" } else { "session/start" };
-                                    rpc.request(process, method, Step::OpenSession, as_map(params), None).await?;
+                                    if rpc.request(process, method, Step::OpenSession, as_map(params), None).await.is_err() {
+                                        break transport_stop(interrupted);
+                                    }
                                 }
                                 Step::OpenSession => {
                                     let session_id = rpc.session_id.clone().unwrap_or_default();
@@ -1282,10 +1408,14 @@ impl MuseDriver {
                                     }
                                     emit(events, ProviderRuntimeEvent::SessionReady { native_thread_id: session_id })?;
                                     if request.resume.is_some() {
-                                        rpc.request(process, "session/setApprovalMode", Step::SetApprovalMode, as_map(json!({"mode": approval_mode})), None).await?;
+                                        if rpc.request(process, "session/setApprovalMode", Step::SetApprovalMode, as_map(json!({"mode": approval_mode})), None).await.is_err() {
+                                            break transport_stop(interrupted);
+                                        }
                                         let current = value.pointer("/session/modelId").and_then(Value::as_str);
-                                        if let Some(model) = request.model.as_deref().filter(|model| Some(*model) != current) {
-                                            rpc.request(process, "session/setModel", Step::SetModel, as_map(json!({"model": {"modelId": model, "providerId": "meta"}})), None).await?;
+                                        if let Some(model) = request.model.as_deref().filter(|model| Some(*model) != current)
+                                            && rpc.request(process, "session/setModel", Step::SetModel, as_map(json!({"model": {"modelId": model, "providerId": "meta"}})), None).await.is_err()
+                                        {
+                                            break transport_stop(interrupted);
                                         }
                                     }
                                 }
@@ -1297,6 +1427,13 @@ impl MuseDriver {
                                     break Stop::Failed("Muse admitted an unowned turn".to_owned());
                                 }
                                 emit(events, ProviderRuntimeEvent::TurnStarted { native_turn_id: turn_id })?;
+                                turn_started = true;
+                                for event in buffered_events.drain(..) {
+                                    emit(events, event)?;
+                                }
+                                if let Some(outcome) = buffered_outcome.take() {
+                                    return emit(events, muse_terminal_event(outcome, interrupted));
+                                }
                             }
                             // The turn starts once the session is open and configured.
                             let configuring = rpc.pending.values().any(|pending| matches!(pending.step, Step::Initialize | Step::OpenSession | Step::SetApprovalMode | Step::SetModel));
@@ -1316,11 +1453,14 @@ impl MuseDriver {
                                     "workspaceRoots": [workspace_root],
                                     "ifBusy": "queue",
                                 });
-                                rpc.request(process, "turn/start", Step::StartTurn, as_map(params), Some(turn_id)).await?;
+                                if rpc.request(process, "turn/start", Step::StartTurn, as_map(params), Some(turn_id)).await.is_err() {
+                                    break transport_stop(interrupted);
+                                }
                             }
                         }
                         MuseFrame::ServerRequest { id, method, .. } => {
-                            let reply = if method == "approval/request" || method == "userInput/request" {
+                            let user_input = method == "userInput/request";
+                            let reply = if method == "approval/request" {
                                 json!({"jsonrpc": "2.0", "id": id, "result": {}})
                             } else {
                                 json!({"jsonrpc": "2.0", "id": id, "error": {
@@ -1328,65 +1468,130 @@ impl MuseDriver {
                                     "message": format!("Unsupported Muse server request: {method}"),
                                 }})
                             };
-                            let _ = process.send(&reply).await;
+                            if process.send(&reply).await.is_err() {
+                                break transport_stop(interrupted);
+                            }
+                            if user_input {
+                                break Stop::Failed("Muse requested user input, which this client does not support".to_owned());
+                            }
                         }
                         MuseFrame::Notification { method, params } => {
+                            if method == "userInput/requested" {
+                                break Stop::Failed("Muse requested user input, which this client does not support".to_owned());
+                            }
                             let Some(turn) = projector.as_mut() else { continue };
                             let apply = turn.apply(&method, &params);
-                            for event in apply.events {
-                                emit(events, event)?;
-                            }
-                            if let Some((approval_id, decision)) = apply.resolved_approval {
-                                self.approvals.forget(&approval_id);
-                                if let Some(at) = waiters.iter().position(|(id, _)| *id == approval_id) {
-                                    waiters.remove(at).1.abort();
-                                }
-                                emit(events, ProviderRuntimeEvent::ApprovalResolved {
-                                    request_id: approval_id,
-                                    decision: decision.unwrap_or(ApprovalDecision::Cancel),
-                                })?;
-                            }
                             if let Some(approval) = apply.approval {
-                                let receiver = self.approvals.register(&approval.approval_id);
-                                let reply_tx = reply_tx.clone();
                                 let approval_id = approval.approval_id.clone();
-                                let handle = tokio::spawn(async move {
-                                    let decision = receiver.await.unwrap_or(ApprovalDecision::Cancel);
-                                    let _ = reply_tx.send(DecisionReply { approval, decision });
-                                });
-                                waiters.push((approval_id, handle));
+                                let key = broker_key(&approval_id);
+                                let prompted = apply.events.iter().any(|event| matches!(
+                                    event,
+                                    ProviderRuntimeEvent::ApprovalRequested { request_id, .. }
+                                        if *request_id == approval_id
+                                ));
+                                active_approvals.insert(approval_id.clone(), approval);
+                                if prompted && !waiters.contains(&key) {
+                                    // Register before the request reaches the client: an immediate answer can
+                                    // never race the broker entry into existence.
+                                    let receiver = self.approvals.register(&key);
+                                    let reply_tx = reply_tx.clone();
+                                    let task_id = approval_id.clone();
+                                    let task_key = key.clone();
+                                    let handle = tokio::spawn(async move {
+                                        if let Ok(decision) = receiver.await {
+                                            let _ = reply_tx.send(DecisionReply {
+                                                approval_id: task_id,
+                                                broker_key: task_key,
+                                                decision,
+                                            });
+                                        }
+                                    });
+                                    waiters.insert(key, handle);
+                                }
+                            }
+                            for event in &apply.events {
+                                if let ProviderRuntimeEvent::ApprovalRequested { request_id, .. } = event {
+                                    answered_approvals.remove(request_id);
+                                }
+                            }
+                            for event in apply.events {
+                                let event = match event {
+                                    ProviderRuntimeEvent::ApprovalRequested {
+                                        request_id,
+                                        kind,
+                                        title,
+                                        detail,
+                                    } => ProviderRuntimeEvent::ApprovalRequested {
+                                        request_id: broker_key(&request_id),
+                                        kind,
+                                        title,
+                                        detail,
+                                    },
+                                    event => event,
+                                };
+                                if turn_started {
+                                    emit(events, event)?;
+                                } else {
+                                    buffered_events.push(event);
+                                }
+                            }
+                            for (approval_id, decision) in apply.resolved_approvals {
+                                active_approvals.remove(&approval_id);
+                                let answered_by_client = answered_approvals.remove(&approval_id).is_some();
+                                let key = broker_key(&approval_id);
+                                if let Some(handle) = waiters.remove(&key) {
+                                    handle.abort();
+                                }
+                                self.approvals.forget(&key);
+                                if !answered_by_client {
+                                    let event = ProviderRuntimeEvent::ApprovalResolved {
+                                        request_id: key,
+                                        decision: decision.unwrap_or(ApprovalDecision::Cancel),
+                                    };
+                                    if turn_started {
+                                        emit(events, event)?;
+                                    } else {
+                                        buffered_events.push(event);
+                                    }
+                                }
                             }
                             if let Some(outcome) = apply.outcome {
-                                let event = match outcome {
-                                    MuseTurnOutcome::Completed => ProviderRuntimeEvent::TurnCompleted { stop_reason: "completed".to_owned() },
-                                    MuseTurnOutcome::Interrupted => ProviderRuntimeEvent::TurnInterrupted,
-                                    MuseTurnOutcome::Failed(_) if interrupted => ProviderRuntimeEvent::TurnInterrupted,
-                                    MuseTurnOutcome::Failed(message) => ProviderRuntimeEvent::TurnFailed { message },
-                                };
-                                return emit(events, event);
+                                if turn_started {
+                                    return emit(events, muse_terminal_event(outcome, interrupted));
+                                }
+                                buffered_outcome = Some(outcome);
                             }
                         }
                         MuseFrame::Invalid(_) => {}
                     }
                 }
                 reply = reply_rx.recv() => {
-                    let Some(DecisionReply { approval, decision }) = reply else { continue };
-                    waiters.retain(|(id, _)| *id != approval.approval_id);
+                    let Some(DecisionReply { approval_id, broker_key, decision }) = reply else { continue };
+                    drop(waiters.remove(&broker_key));
+                    let Some(approval) = active_approvals.get(&approval_id).cloned() else { continue };
                     if let Some(turn) = projector.as_mut() {
-                        turn.approval_answered(&approval.approval_id);
+                        turn.approval_answered(&approval_id);
                     }
+                    answered_approvals.insert(approval_id.clone(), decision);
                     if let Some(choice) = approval.choice_for(decision) {
                         let params = json!({
                             "approvalId": approval.approval_id,
                             "requirementId": approval.requirement_id,
                             "choiceId": choice.choice_id,
                         });
-                        rpc.request(process, "approval/decide", Step::Other, as_map(params), None).await?;
+                        if rpc.request(process, "approval/decide", Step::Other, as_map(params), None).await.is_err() {
+                            break transport_stop(interrupted);
+                        }
                     }
-                    emit(events, ProviderRuntimeEvent::ApprovalResolved {
-                        request_id: approval.approval_id,
+                    let event = ProviderRuntimeEvent::ApprovalResolved {
+                        request_id: broker_key,
                         decision,
-                    })?;
+                    };
+                    if turn_started {
+                        emit(events, event)?;
+                    } else {
+                        buffered_events.push(event);
+                    }
                 }
                 changed = interrupt.changed(), if !interrupt_closed && !interrupted => {
                     if changed.is_err() {
@@ -1401,7 +1606,9 @@ impl MuseDriver {
                         // No turn was asked for yet: nothing runs.
                         break Stop::Interrupted;
                     };
-                    rpc.request(process, "turn/interrupt", Step::Other, as_map(json!({"turnId": turn_id})), None).await?;
+                    if rpc.request(process, "turn/interrupt", Step::Other, as_map(json!({"turnId": turn_id})), None).await.is_err() {
+                        break transport_stop(interrupted);
+                    }
                     interrupt_deadline = Some(Instant::now() + REQUEST_TIMEOUT);
                 }
                 () = timer => {
@@ -1423,21 +1630,24 @@ impl MuseDriver {
         };
         match stop {
             Stop::Interrupted => emit(events, ProviderRuntimeEvent::TurnInterrupted),
-            Stop::Failed(message) if message.is_empty() => closed(process, events, interrupted),
+            Stop::Failed(message) if message.is_empty() => {
+                closed(process, events, interrupted).await
+            }
             Stop::Failed(message) => emit(events, ProviderRuntimeEvent::TurnFailed { message }),
         }
     }
 }
 
 /// The connection closed before the turn settled.
-fn closed(
-    process: &BoundedNdjsonProcess,
+async fn closed(
+    process: &mut BoundedNdjsonProcess,
     events: &mpsc::UnboundedSender<ProviderRuntimeEvent>,
     interrupted: bool,
 ) -> Result<(), ProviderError> {
     if interrupted {
         return emit(events, ProviderRuntimeEvent::TurnInterrupted);
     }
+    process.stderr_finished_within(STDERR_FLUSH_WAIT).await;
     let mut message = "Muse connection closed unexpectedly".to_owned();
     let tail = process.stderr_tail();
     if !tail.is_empty() {
@@ -1465,9 +1675,23 @@ impl ProviderDriver for MuseDriver {
         events: mpsc::UnboundedSender<ProviderRuntimeEvent>,
         interrupt: watch::Receiver<bool>,
     ) -> Result<(), ProviderError> {
+        if Self::plan_mode(&request) {
+            return emit(
+                &events,
+                ProviderRuntimeEvent::TurnFailed {
+                    message: "Muse does not support dedicated Plan mode".to_owned(),
+                },
+            );
+        }
         let mut args = self.config.launch_args.clone();
         args.extend(muse_serve_args(Self::full_access(&request)));
-        let mut env = self.config.env.clone();
+        let mut env: Vec<(String, String)> = self
+            .config
+            .env
+            .iter()
+            .filter(|(key, _)| !key.eq_ignore_ascii_case("META_API_KEY"))
+            .cloned()
+            .collect();
         env.push(("MUSE_NO_AUTO_UPDATE".to_owned(), "1".to_owned()));
         let (mut process, mut lines) = BoundedNdjsonProcess::spawn(&BoundedSpawn {
             program: &self.config.program,
@@ -1478,7 +1702,7 @@ impl ProviderDriver for MuseDriver {
             env_remove: &["META_API_KEY"],
             max_frame_bytes: self.config.max_frame_bytes,
         })?;
-        let mut waiters = Vec::new();
+        let mut waiters = ApprovalWaiters::new(self.approvals.clone());
         let outcome = self
             .drive(
                 &mut process,
@@ -1489,10 +1713,7 @@ impl ProviderDriver for MuseDriver {
                 &mut waiters,
             )
             .await;
-        for (approval_id, handle) in waiters {
-            self.approvals.forget(&approval_id);
-            handle.abort();
-        }
+        drop(waiters);
         process.shutdown(SHUTDOWN_GRACE).await;
         outcome
     }

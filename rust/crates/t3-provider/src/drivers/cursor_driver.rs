@@ -183,6 +183,18 @@ impl BoundedNdjsonProcess {
         String::from_utf8_lossy(&tail).trim().to_owned()
     }
 
+    /// Waits up to `grace` for the stderr reader to reach EOF, so a crash message written just
+    /// before stdout closed is not missed.
+    pub async fn stderr_finished_within(&mut self, grace: Duration) {
+        let Some(stderr) = self.stderr.as_mut() else {
+            return;
+        };
+        let finished = tokio::time::timeout(grace, stderr).await;
+        if matches!(finished, Ok(Ok(()))) {
+            self.stderr = None;
+        }
+    }
+
     /// Sends `signal` to the child's whole process group.
     pub fn signal_group(&self, signal: nix::sys::signal::Signal) {
         if let Some(pid) = self.pid.and_then(|pid| i32::try_from(pid).ok()) {
@@ -232,8 +244,9 @@ impl Drop for BoundedNdjsonProcess {
     }
 }
 
-/// Splits `stdout` into lines of at most `max` bytes; a longer line is skipped to its newline and
-/// reported as [`BoundedLine::Oversized`]. The sender closes at EOF.
+/// Splits `stdout` into lines of at most `max` bytes. The first byte beyond the limit reports
+/// [`BoundedLine::Oversized`] immediately; the rest of that line is skipped to its newline without
+/// waiting for EOF. The sender closes at EOF.
 async fn read_bounded_lines(
     stdout: tokio::process::ChildStdout,
     max: usize,
@@ -252,30 +265,30 @@ async fn read_bounded_lines(
         };
         stdout.consume(piece.len() + usize::from(newline));
         if let Some(length) = oversized.as_mut() {
-            *length += piece.len();
-        } else if line.len() + piece.len() > max {
-            oversized = Some(line.len() + piece.len());
-            line = Vec::new();
+            *length = length.saturating_add(piece.len());
         } else {
-            line.extend_from_slice(&piece);
-        }
-        if newline {
-            let next = match oversized.take() {
-                Some(length) => Some(BoundedLine::Oversized(length)),
-                None => decode_line(&std::mem::take(&mut line)),
-            };
-            if let Some(next) = next
-                && lines.send(next).is_err()
-            {
-                return;
+            let length = line.len().saturating_add(piece.len());
+            if length > max {
+                oversized = Some(length);
+                line = Vec::new();
+                if lines.send(BoundedLine::Oversized(length)).is_err() {
+                    return;
+                }
+            } else {
+                line.extend_from_slice(&piece);
             }
         }
+        if newline
+            && oversized.take().is_none()
+            && let Some(next) = decode_line(&std::mem::take(&mut line))
+            && lines.send(next).is_err()
+        {
+            return;
+        }
     }
-    let last = match oversized {
-        Some(length) => Some(BoundedLine::Oversized(length)),
-        None => decode_line(&line),
-    };
-    if let Some(last) = last {
+    if oversized.is_none()
+        && let Some(last) = decode_line(&line)
+    {
         let _ = lines.send(last);
     }
 }
@@ -790,6 +803,10 @@ const POST_TURN_RETRY_ERRORS: [&str; 2] = [
     "Connection failed repeatedly",
 ];
 
+/// Cursor shell results can omit output; retain more streamed fallback than the persisted tail
+/// (`MAX_CURSOR_STREAMED_OUTPUT_CHARS`, bounded here in UTF-8 bytes).
+const MAX_CURSOR_STREAMED_OUTPUT_BYTES: usize = 256 * 1024;
+
 /// Turns a run's `InteractionUpdate`s into runtime events: assistant and reasoning segments
 /// (a new segment after any other activity, like `appendTextSegment`), tool calls, the todo plan,
 /// subagent tasks and the summed `turn-ended` usage.
@@ -800,8 +817,65 @@ pub struct CursorTurnProjector {
     assistant: Option<String>,
     reasoning: Option<String>,
     tools: HashMap<String, Value>,
+    tool_order: Vec<String>,
+    shell_outputs: HashMap<String, String>,
     usage: Option<CursorUsage>,
     turn_ended: bool,
+}
+
+/// Keeps only the bounded tail of streamed shell output without splitting a UTF-8 character.
+fn streamed_output_tail(output: &str) -> String {
+    if output.len() <= MAX_CURSOR_STREAMED_OUTPUT_BYTES {
+        return output.to_owned();
+    }
+    let mut start = output.len() - MAX_CURSOR_STREAMED_OUTPUT_BYTES;
+    while !output.is_char_boundary(start) {
+        start += 1;
+    }
+    output[start..].to_owned()
+}
+
+fn append_streamed_output(output: &mut String, chunk: &str) {
+    output.push_str(chunk);
+    // Trimming on every chunk would copy the whole tail each time, like the TS adapter.
+    if output.len() > 2 * MAX_CURSOR_STREAMED_OUTPUT_BYTES {
+        *output = streamed_output_tail(output);
+    }
+}
+
+/// Whether a shell result carries no stdout/stderr text; streamed deltas are its fallback output.
+fn shell_result_is_empty(tool_call: &Value) -> bool {
+    if tool_call.get("type").and_then(Value::as_str) != Some("shell") {
+        return false;
+    }
+    let Some(result) = tool_call.get("result") else {
+        return true;
+    };
+    if result.get("status").and_then(Value::as_str) != Some("success") {
+        return false;
+    }
+    let value = result.get("value").unwrap_or(&Value::Null);
+    ["stdout", "stderr"].iter().all(|key| {
+        value
+            .get(*key)
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+    })
+}
+
+fn cursor_completion_output(
+    shell_outputs: &HashMap<String, String>,
+    call_id: &str,
+    tool_call: &Value,
+) -> Value {
+    let output = cursor_tool_output(tool_call);
+    if shell_result_is_empty(tool_call)
+        && let Some(streamed) = shell_outputs.get(call_id)
+        && !streamed.is_empty()
+    {
+        return Value::String(streamed_output_tail(streamed));
+    }
+    output
 }
 
 /// How a run settled, after the projector closed its open items.
@@ -829,6 +903,29 @@ impl CursorTurnProjector {
     #[must_use]
     pub fn usage(&self) -> Option<CursorUsage> {
         self.usage
+    }
+
+    /// Appends live shell output to its call's bounded tail. Like TS, an unaddressed delta goes
+    /// to the most recently started shell still open.
+    fn record_shell_output(&mut self, call_id: Option<&str>, chunk: &str) {
+        if chunk.is_empty() {
+            return;
+        }
+        let call_id = call_id.map(str::to_owned).or_else(|| {
+            self.tool_order.iter().rev().find_map(|call_id| {
+                let tool_call = self.tools.get(call_id)?;
+                (tool_call.get("type").and_then(Value::as_str) == Some("shell"))
+                    .then(|| call_id.clone())
+            })
+        });
+        let Some(call_id) = call_id else {
+            return;
+        };
+        if !self.tools.contains_key(&call_id) {
+            return;
+        }
+        let output = self.shell_outputs.entry(call_id).or_default();
+        append_streamed_output(output, chunk);
     }
 
     fn close_assistant(&mut self, out: &mut Vec<ProviderRuntimeEvent>) {
@@ -906,9 +1003,10 @@ impl CursorTurnProjector {
                     });
                 }
             }
-            CursorUpdate::ShellOutput { .. }
-            | CursorUpdate::SummaryCompleted { .. }
-            | CursorUpdate::Other(_) => {}
+            CursorUpdate::ShellOutput { call_id, chunk } => {
+                self.record_shell_output(call_id.as_deref(), chunk);
+            }
+            CursorUpdate::SummaryCompleted { .. } | CursorUpdate::Other(_) => {}
         }
         out
     }
@@ -953,6 +1051,7 @@ impl CursorTurnProjector {
             } else {
                 cursor_tool_name(tool_call)
             };
+            self.tool_order.push(call_id.to_owned());
             out.push(ProviderRuntimeEvent::ToolCallStarted {
                 item_key: call_id.to_owned(),
                 title,
@@ -961,10 +1060,12 @@ impl CursorTurnProjector {
             });
         }
         if completed {
+            let output = cursor_completion_output(&self.shell_outputs, call_id, tool_call);
             self.tools.remove(call_id);
+            self.tool_order.retain(|open| open != call_id);
             out.push(ProviderRuntimeEvent::ToolCallCompleted {
                 item_key: call_id.to_owned(),
-                output: cursor_tool_output(tool_call),
+                output,
                 success: !cursor_tool_failed(tool_call),
             });
         } else {
@@ -985,12 +1086,14 @@ impl CursorTurnProjector {
         let mut open: Vec<(String, Value)> = self.tools.drain().collect();
         open.sort_by(|left, right| left.0.cmp(&right.0));
         for (item_key, tool_call) in open {
+            let output = cursor_completion_output(&self.shell_outputs, &item_key, &tool_call);
             out.push(ProviderRuntimeEvent::ToolCallCompleted {
                 item_key,
-                output: cursor_tool_output(&tool_call),
+                output,
                 success: false,
             });
         }
+        self.tool_order.clear();
         let outcome = if interrupted {
             CursorTurnOutcome::Interrupted
         } else {
@@ -1060,6 +1163,8 @@ const WORKER_CLOSE_TIMEOUT: Duration = Duration::from_secs(3);
 const CANCEL_WAIT: Duration = Duration::from_secs(3);
 /// How long the driver waits for a dead worker's exit code.
 const EXIT_CODE_WAIT: Duration = Duration::from_millis(500);
+/// How long crash handling waits for the stderr pipe to drain before reading its tail.
+pub(crate) const STDERR_FLUSH_WAIT: Duration = Duration::from_millis(200);
 
 /// The driver.
 #[derive(Debug, Clone, Default)]
@@ -1218,6 +1323,9 @@ impl CursorDriver {
         let mut interrupted = false;
         let mut interrupt_closed = false;
         let mut cancel_deadline: Option<tokio::time::Instant> = None;
+        let mut turn_started = false;
+        let mut buffered_events = Vec::new();
+        let mut buffered_outcome: Option<CursorTurnOutcome> = None;
         loop {
             let deadline = async {
                 match cancel_deadline {
@@ -1273,6 +1381,13 @@ impl CursorDriver {
                                 emit(events, ProviderRuntimeEvent::TurnStarted {
                                     native_turn_id: run_id,
                                 })?;
+                                turn_started = true;
+                                for event in buffered_events.drain(..) {
+                                    emit(events, event)?;
+                                }
+                                if let Some(outcome) = buffered_outcome.take() {
+                                    return emit(events, outcome_event(outcome));
+                                }
                                 phase = Phase::Running;
                             }
                             Err(_) if interrupted => {
@@ -1286,15 +1401,23 @@ impl CursorDriver {
                         },
                         CursorFrame::Delta { send_id: id, update } if id == send_id => {
                             for event in projector.apply(&update) {
-                                emit(events, event)?;
+                                if turn_started {
+                                    emit(events, event)?;
+                                } else {
+                                    buffered_events.push(event);
+                                }
                             }
                         }
                         CursorFrame::RunDone { send_id: id, result } if id == send_id => {
                             let (closing, outcome) = projector.finish(&result, interrupted, model);
-                            for event in closing {
-                                emit(events, event)?;
+                            if turn_started {
+                                for event in closing {
+                                    emit(events, event)?;
+                                }
+                                return emit(events, outcome_event(outcome));
                             }
-                            return emit(events, outcome_event(outcome));
+                            buffered_events.extend(closing);
+                            buffered_outcome = Some(outcome);
                         }
                         _ => {}
                     }
@@ -1369,6 +1492,7 @@ async fn fail_on_exit(
     method: &str,
 ) -> Result<(), ProviderError> {
     let code = process.exit_code_within(EXIT_CODE_WAIT).await;
+    process.stderr_finished_within(STDERR_FLUSH_WAIT).await;
     let mut message = match code {
         Some(code) => format!("Cursor SDK worker exited unexpectedly (code {code})."),
         None => "Cursor SDK worker exited unexpectedly.".to_owned(),
