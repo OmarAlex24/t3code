@@ -308,7 +308,6 @@ fn terminal_failure(error: &ManagerError) -> RpcFailure {
 
 #[cfg(test)]
 mod tests {
-    use futures_util::StreamExt as _;
     use serde_json::{Value, json};
 
     use super::*;

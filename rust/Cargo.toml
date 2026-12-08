@@ -14,6 +14,8 @@ members = [
   "crates/t3-pty",
   "crates/t3-mcp",
   "crates/t3-cli",
+  "crates/t3-client-runtime",
+  "crates/t3-ui-rune",
 ]
 
 [workspace.package]
@@ -36,6 +38,7 @@ t3-provider = { path = "crates/t3-provider" }
 t3-pty = { path = "crates/t3-pty" }
 t3-mcp = { path = "crates/t3-mcp" }
 t3-server = { path = "crates/t3-server" }
+t3-client-runtime = { path = "crates/t3-client-runtime" }
 
 serde = { version = "1", features = ["derive"] }
 # Wire JSON keeps insertion order so re-encoded objects match the TS output key-for-key.
@@ -44,6 +47,9 @@ thiserror = "2"
 regex = "1"
 ryu-js = "1.0.4"
 url = "2"
+# Already in the tree through `url`'s IDNA: NFKC and script data for project monograms.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "2", default-features = false, features = ["compiled_data"] }
 # Pinned to the digest-0.10 RustCrypto line, which all of these share.
 base64 = "0.22"
 hex = "0.4"
@@ -73,6 +79,10 @@ command-fds = "0.3"
 portable-pty = "0.9"
 # Gitignore semantics for workspace listing when the folder is not a git repository.
 ignore = "0.4"
+# The native desktop UI framework, pinned to one `dev` rev (Rune rewrites nothing on `dev`).
+# `tooling` keeps `--snap` / `--tree` (the headless snapshots) in release builds too.
+rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac", features = ["tooling"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac", default-features = false, features = ["markdown"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -88,3 +98,18 @@ missing_panics_doc = "allow"
 doc_markdown = "allow"
 # Wire fields distinguish an omitted key (None) from an explicit null (Some(None)).
 option_option = "allow"
+# New in clippy 1.99 (the Rune toolchain); the ported test suites assert emptiness this way.
+assert_is_empty = "allow"
+
+# Rune builds patched copies of these crates; Cargo only applies `[patch]` from the workspace root,
+# so every entry of Rune's own `[patch.crates-io]` is repeated here at the same rev.
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }

@@ -1,0 +1,4 @@
+# Rune (crates/t3-ui-rune) needs Rust 1.99; the pin matches the Rune rev in Cargo.toml.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]
