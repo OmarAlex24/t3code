@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use t3_contracts::ThreadId;
+use t3_contracts::base::NonNegativeInt;
+use t3_contracts::forward_compat::optional_key;
 use t3_git::checkpoint::{
     CheckpointStore, DiffFormat, DiffInput, checkpoint_ref_for_scope_ordinal,
 };
@@ -54,7 +56,7 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
                     let range = TurnDiffInput {
                         thread_id: input.thread_id,
                         from_turn_count: 0,
-                        to_turn_count: input.to_turn_count,
+                        to_turn_count: input.to_turn_count.get(),
                         ignore_whitespace: input.ignore_whitespace,
                     };
                     turn_diff(&ctx, range)
@@ -79,8 +81,9 @@ pub struct TurnDiffInput {
 #[serde(rename_all = "camelCase")]
 struct RawTurnDiffInput {
     thread_id: ThreadId,
-    from_turn_count: u64,
-    to_turn_count: u64,
+    from_turn_count: NonNegativeInt,
+    to_turn_count: NonNegativeInt,
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
     ignore_whitespace: Option<bool>,
 }
 
@@ -88,13 +91,13 @@ impl TryFrom<RawTurnDiffInput> for TurnDiffInput {
     type Error = &'static str;
 
     fn try_from(raw: RawTurnDiffInput) -> Result<Self, Self::Error> {
-        if raw.from_turn_count > raw.to_turn_count {
+        if raw.from_turn_count.get() > raw.to_turn_count.get() {
             return Err("fromTurnCount must be less than or equal to toTurnCount");
         }
         Ok(Self {
             thread_id: raw.thread_id,
-            from_turn_count: raw.from_turn_count,
-            to_turn_count: raw.to_turn_count,
+            from_turn_count: raw.from_turn_count.get(),
+            to_turn_count: raw.to_turn_count.get(),
             ignore_whitespace: raw.ignore_whitespace,
         })
     }
@@ -105,7 +108,8 @@ impl TryFrom<RawTurnDiffInput> for TurnDiffInput {
 #[serde(rename_all = "camelCase")]
 pub struct FullThreadDiffInput {
     thread_id: ThreadId,
-    to_turn_count: u64,
+    to_turn_count: NonNegativeInt,
+    #[serde(default, deserialize_with = "optional_key::deserialize")]
     ignore_whitespace: Option<bool>,
 }
 
@@ -235,20 +239,21 @@ fn read_context(
     conn: &rusqlite::Connection,
     thread_id: &str,
 ) -> Result<Option<CheckpointContext>, SqliteError> {
-    let found = conn
+    let transaction = conn.unchecked_transaction()?;
+    let found = transaction
         .prepare("SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ?1 LIMIT 1")?
         .exists([thread_id])?;
     if !found {
         return Ok(None);
     }
-    let turn_run_ids = conn
+    let turn_run_ids = transaction
         .prepare(
             "SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = ?1 \
              AND status IN ('completed', 'interrupted', 'cancelled') ORDER BY ordinal ASC",
         )?
         .query_map([thread_id], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    let scopes = conn
+    let scopes = transaction
         .prepare(
             "SELECT scope_id, kind, json_extract(payload_json, '$.cwd'), \
                json_extract(payload_json, '$.label'), \
@@ -266,7 +271,7 @@ fn read_context(
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let checkpoints = conn
+    let checkpoints = transaction
         .prepare(
             "SELECT scope_id, run_id, ordinal_within_scope, app_run_ordinal, status, \
                json_extract(payload_json, '$.ref') \
@@ -440,7 +445,10 @@ fn from_checkpoint_ref(
         .or_else(|| {
             context.checkpoints.iter().find(|checkpoint| {
                 checkpoint.status == "ready"
-                    && checkpoint.run_id.is_some()
+                    && checkpoint
+                        .run_id
+                        .as_ref()
+                        .is_some_and(|run| context.turn_run_ids.contains(run))
                     && checkpoint.app_run_ordinal == Some(input.from_turn_count)
             })
         })
@@ -467,7 +475,7 @@ fn patch_between(
     max_bytes: usize,
 ) -> Result<String, DiffError> {
     let patch = store
-        .diff_checkpoints(
+        .diff_checkpoints_with_limit(
             cwd,
             &DiffInput {
                 from: from.to_owned(),
@@ -476,6 +484,7 @@ fn patch_between(
                 format: DiffFormat::Patch,
                 file_paths: None,
             },
+            max_bytes.saturating_add(1),
         )
         .map_err(|error| DiffError::Vcs(error.to_string()))?;
     Ok(truncate_patch(patch, max_bytes))
@@ -531,6 +540,9 @@ fn repository_diffs(
     let mut remaining = max_bytes;
     let mut repositories = Vec::new();
     for scope in &context.scopes {
+        if remaining == 0 {
+            break;
+        }
         let Some(repository_path) = &scope.repository_path else {
             continue;
         };
@@ -596,6 +608,7 @@ fn relative_path(from: &Path, to: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use t3_contracts::base::WireString as _;
 
     #[test]
     fn a_reversed_range_is_rejected_when_decoding() {
@@ -624,5 +637,57 @@ mod tests {
         );
         assert_eq!(relative_path(Path::new("/a/b"), Path::new("/a/x")), "../x");
         assert_eq!(relative_path(Path::new("/a"), Path::new("/a")), "");
+    }
+
+    #[test]
+    fn turn_inputs_reject_negative_counts_floats_and_explicit_null() {
+        for payload in [
+            json!({"threadId":"thread-1","fromTurnCount":-1,"toTurnCount":1}),
+            json!({"threadId":"thread-1","fromTurnCount":0.5,"toTurnCount":1}),
+            json!({"threadId":"thread-1","fromTurnCount":0,"toTurnCount":1,"ignoreWhitespace":null}),
+        ] {
+            assert!(
+                serde_json::from_value::<TurnDiffInput>(payload.clone()).is_err(),
+                "case {payload}"
+            );
+        }
+        assert!(
+            serde_json::from_value::<FullThreadDiffInput>(json!({
+                "threadId":"thread-1","toTurnCount":-1
+            }))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_failed_runs_checkpoint_is_not_the_non_adjacent_from_ref() {
+        let input = TurnDiffInput {
+            thread_id: ThreadId::decode("thread-1").expect("thread id"),
+            from_turn_count: 1,
+            to_turn_count: 3,
+            ignore_whitespace: None,
+        };
+        let to = Checkpoint {
+            scope_id: "scope".to_owned(),
+            run_id: Some("run-completed".to_owned()),
+            ordinal_within_scope: 3,
+            app_run_ordinal: Some(3),
+            status: "ready".to_owned(),
+            reference: "refs/to".to_owned(),
+        };
+        let failed = Checkpoint {
+            scope_id: "scope".to_owned(),
+            run_id: Some("run-failed".to_owned()),
+            ordinal_within_scope: 1,
+            app_run_ordinal: Some(1),
+            status: "ready".to_owned(),
+            reference: "refs/failed".to_owned(),
+        };
+        let context = CheckpointContext {
+            turn_run_ids: vec!["run-completed".to_owned()],
+            scopes: Vec::new(),
+            checkpoints: vec![failed, to.clone()],
+        };
+        assert_eq!(from_checkpoint_ref(&input, &context, &to), None);
     }
 }

@@ -12,7 +12,9 @@ use serde_json::{Map, Value, json};
 use t3_rpc::server::RpcRouter;
 
 use crate::handlers::ServerContext;
-use crate::handlers_settings::{SettingsError, current_settings};
+use t3_contracts::server::default_server_settings;
+
+use crate::handlers_settings::SettingsError;
 
 /// `mcpGateway.servers`.
 pub const MCP_GATEWAY_SERVERS: &str = "mcpGateway.servers";
@@ -50,8 +52,42 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
         )
 }
 
+fn read_gateway_settings(ctx: &ServerContext) -> Result<Map<String, Value>, SettingsError> {
+    let path = ctx.paths.state_dir.join("settings.json");
+    let defaults = default_server_settings().map_err(|cause| SettingsError::SettingsIo {
+        path: path.clone(),
+        operation: "read-file",
+        cause: std::io::Error::new(std::io::ErrorKind::InvalidData, cause.to_string()),
+    })?;
+    let Value::Object(mut settings) = defaults else {
+        return Err(SettingsError::SettingsIo {
+            path: path.clone(),
+            operation: "read-file",
+            cause: std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "the settings value is not an object",
+            ),
+        });
+    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            // As in TS, malformed JSON falls back to defaults; an I/O failure does not.
+            if let Ok(Value::Object(saved)) = serde_json::from_str::<Value>(&text) {
+                settings.extend(saved);
+            }
+            Ok(settings)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(settings),
+        Err(cause) => Err(SettingsError::SettingsIo {
+            path,
+            operation: "read-file",
+            cause,
+        }),
+    }
+}
+
 async fn read_settings(ctx: Arc<ServerContext>) -> Result<Map<String, Value>, SettingsError> {
-    tokio::task::spawn_blocking(move || current_settings(&ctx))
+    tokio::task::spawn_blocking(move || read_gateway_settings(&ctx))
         .await
         .map_err(|error| SettingsError::SettingsIo {
             path: "settings.json".into(),

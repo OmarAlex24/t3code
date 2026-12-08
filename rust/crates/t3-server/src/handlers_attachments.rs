@@ -22,6 +22,8 @@ use hmac::{Hmac, Mac as _};
 use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
+use t3_contracts::assets::{AssetResource, AttachmentDisposition};
+use t3_contracts::forward_compat::optional_key;
 use t3_contracts::js::js_trim;
 use t3_rpc::server::{RpcFailure, RpcRouter};
 
@@ -69,13 +71,15 @@ static ATTACHMENT_ID: LazyLock<regex::Regex> = LazyLock::new(|| {
     .expect("the attachment id pattern compiles")
 });
 static MIME_TYPE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"^[\w!#$&^.+-]+/[\w!#$&^.+-]+$").expect("the MIME type pattern compiles")
+    regex::Regex::new(r"^[A-Za-z0-9_!#$&^.+-]+/[A-Za-z0-9_!#$&^.+-]+$")
+        .expect("the MIME type pattern compiles")
 });
 static XML_DOCUMENT_MIME_TYPE: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"(?i)(?:/xml(?:$|-)|\+xml$)").expect("the XML MIME pattern compiles")
 });
 static VIDEO_MIME_TYPE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"(?i)^video/[\w!#$&^.+-]+$").expect("the video MIME pattern compiles")
+    regex::Regex::new(r"(?i)^video/[A-Za-z0-9_!#$&^.+-]+$")
+        .expect("the video MIME pattern compiles")
 });
 
 /// Registers the attachment and asset RPCs.
@@ -149,7 +153,11 @@ pub struct UploadUrlInput {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawUploadUrlInput {
-    #[serde(rename = "type")]
+    #[serde(
+        rename = "type",
+        default,
+        deserialize_with = "optional_key::deserialize"
+    )]
     kind: Option<String>,
     name: String,
     mime_type: String,
@@ -189,15 +197,32 @@ impl TryFrom<RawUploadUrlInput> for UploadUrlInput {
 
 /// TS `AttachmentDeleteInput`.
 #[derive(Debug, Clone, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(try_from = "RawDeleteInput")]
 pub struct DeleteInput {
     attachment_id: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawDeleteInput {
+    attachment_id: String,
+}
+
+impl TryFrom<RawDeleteInput> for DeleteInput {
+    type Error = String;
+
+    fn try_from(raw: RawDeleteInput) -> Result<Self, Self::Error> {
+        trimmed_non_empty(&raw.attachment_id, 256, "attachmentId")?;
+        Ok(Self {
+            attachment_id: raw.attachment_id,
+        })
+    }
 }
 
 /// TS `AssetCreateUrlInput`; only the `attachment` resource is served.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct AssetUrlInput {
-    resource: Value,
+    resource: AssetResource,
 }
 
 fn trimmed_non_empty(value: &str, max_chars: usize, field: &str) -> Result<(), String> {
@@ -211,34 +236,177 @@ fn trimmed_non_empty(value: &str, max_chars: usize, field: &str) -> Result<(), S
 
 // ── Signing ──────────────────────────────────────────────────────────
 
-/// The `asset-access-signing-key` TS `ServerSecretStore` keeps, created on first use.
-fn signing_key(ctx: &ServerContext) -> std::io::Result<[u8; SIGNING_KEY_BYTES]> {
-    let dir = crate::auth::secrets_dir(&ctx.paths.state_dir);
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(SIGNING_KEY_FILE);
+const SIGNING_KEY_LOCK_FILE: &str = "asset-access-signing-key.lock";
+
+enum StoredSigningKey {
+    Missing,
+    Empty,
+    Invalid(usize),
+    Key([u8; SIGNING_KEY_BYTES]),
+}
+
+fn read_stored_signing_key(path: &Path) -> std::io::Result<StoredSigningKey> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(StoredSigningKey::Missing);
+        }
+        Err(error) => return Err(error),
+    };
+    if bytes.is_empty() {
+        return Ok(StoredSigningKey::Empty);
+    }
+    if bytes.len() != SIGNING_KEY_BYTES {
+        return Ok(StoredSigningKey::Invalid(bytes.len()));
+    }
     let mut key = [0u8; SIGNING_KEY_BYTES];
-    getrandom::fill(&mut key).map_err(|error| std::io::Error::other(error.to_string()))?;
+    key.copy_from_slice(&bytes);
+    Ok(StoredSigningKey::Key(key))
+}
+
+fn create_secrets_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn sync_directory(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+    }
+    Ok(())
+}
+
+/// Writes a candidate key beside the final path, then atomically publishes it with a hard link.
+/// `Ok(false)` means another process won the publish race.
+fn write_signing_key_candidate(
+    dir: &Path,
+    path: &Path,
+    key: &[u8; SIGNING_KEY_BYTES],
+) -> std::io::Result<bool> {
+    for _ in 0..4 {
+        let temp = dir.join(format!(".{SIGNING_KEY_FILE}.{}.tmp", new_uuid()?));
+        let write = (|| {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let mut file = options.open(&temp)?;
+            file.write_all(key)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::hard_link(&temp, path)
+        })();
+        let cleanup = std::fs::remove_file(&temp);
+        match write {
+            Ok(()) => {
+                cleanup?;
+                sync_directory(dir)?;
+                return Ok(true);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                // The temp name itself collided only after a crash; try a fresh random name when
+                // the final path is still absent. Usually this is the publish race's winner.
+                if path.exists() {
+                    let _ = cleanup;
+                    return Ok(false);
+                }
+            }
+            Err(error) => {
+                let _ = cleanup;
+                return Err(error);
+            }
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no free signing-key temporary file name",
+    ))
+}
+
+fn load_or_create_signing_key(state_dir: &Path) -> std::io::Result<[u8; SIGNING_KEY_BYTES]> {
+    let dir = crate::auth::secrets_dir(state_dir);
+    create_secrets_dir(&dir)?;
+    let path = dir.join(SIGNING_KEY_FILE);
+    let lock_path = dir.join(SIGNING_KEY_LOCK_FILE);
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
+    options.read(true).write(true).create(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    match options.open(&path) {
-        Ok(mut file) => {
-            file.write_all(&key)?;
-            file.sync_all()?;
-            Ok(key)
-        }
-        // Another request created it first; its key is the one every URL is signed with.
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            std::fs::read(&path)?.try_into().map_err(|bytes: Vec<u8>| {
-                std::io::Error::new(
+    let lock_file = options.open(&lock_path)?;
+    let _lock = nix::fcntl::Flock::lock(lock_file, nix::fcntl::FlockArg::LockExclusive)
+        .map_err(|(_, error)| std::io::Error::other(error.to_string()))?;
+
+    for _ in 0..2 {
+        match read_stored_signing_key(&path)? {
+            StoredSigningKey::Key(key) => return Ok(key),
+            StoredSigningKey::Invalid(length) => {
+                return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
-                    format!("{} holds {} bytes, not 32", path.display(), bytes.len()),
-                )
-            })
+                    format!(
+                        "{} holds {length} bytes, not {SIGNING_KEY_BYTES}",
+                        path.display()
+                    ),
+                ));
+            }
+            StoredSigningKey::Empty => match std::fs::remove_file(&path) {
+                Ok(()) | Err(_) => {}
+            },
+            StoredSigningKey::Missing => {}
         }
-        Err(error) => Err(error),
+
+        let mut key = [0u8; SIGNING_KEY_BYTES];
+        getrandom::fill(&mut key).map_err(|error| std::io::Error::other(error.to_string()))?;
+        if write_signing_key_candidate(&dir, &path, &key)? {
+            return Ok(key);
+        }
+        // The winner is read on the next loop turn. The lock makes this path external-only, but
+        // reading it is still the correct hard-link race recovery.
     }
+    match read_stored_signing_key(&path)? {
+        StoredSigningKey::Key(key) => Ok(key),
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{} could not be repaired", path.display()),
+        )),
+    }
+}
+
+/// The `asset-access-signing-key` TS `ServerSecretStore` keeps, created on first use and cached
+/// in the server context afterwards.
+fn signing_key(ctx: &ServerContext) -> std::io::Result<[u8; SIGNING_KEY_BYTES]> {
+    if let Some(key) = ctx.asset_signing_key.get() {
+        return Ok(*key);
+    }
+    let key = load_or_create_signing_key(&ctx.paths.state_dir)?;
+    let _ = ctx.asset_signing_key.set(key);
+    Ok(ctx.asset_signing_key.get().copied().unwrap_or(key))
+}
+
+async fn signing_key_async(ctx: &Arc<ServerContext>) -> std::io::Result<[u8; SIGNING_KEY_BYTES]> {
+    if let Some(key) = ctx.asset_signing_key.get() {
+        return Ok(*key);
+    }
+    let blocking_ctx = Arc::clone(ctx);
+    tokio::task::spawn_blocking(move || signing_key(&blocking_ctx))
+        .await
+        .map_err(|error| std::io::Error::other(error.to_string()))?
 }
 
 fn hmac(key: &[u8], payload: &str) -> Hmac<Sha256> {
@@ -256,15 +424,14 @@ fn sign_claims(ctx: &ServerContext, claims: &Value) -> std::io::Result<String> {
 }
 
 /// The claims of a well-formed, correctly signed, unexpired token of `kind`; `None` otherwise.
-fn verify_token(ctx: &ServerContext, token: &str, kind: &str) -> Option<Value> {
+fn verify_token(key: &[u8; SIGNING_KEY_BYTES], token: &str, kind: &str) -> Option<Value> {
     let mut parts = token.split('.');
     let (payload, signature) = (parts.next()?, parts.next()?);
     if parts.next().is_some() || payload.is_empty() {
         return None;
     }
-    let key = signing_key(ctx).ok()?;
     let signature = URL_SAFE_NO_PAD.decode(signature).ok()?;
-    hmac(&key, payload).verify_slice(&signature).ok()?;
+    hmac(key, payload).verify_slice(&signature).ok()?;
     let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
     let valid = claims.get("version") == Some(&json!(1))
         && claims.get("kind").and_then(Value::as_str) == Some(kind)
@@ -436,27 +603,39 @@ fn create_upload_url(ctx: &ServerContext, input: &UploadUrlInput) -> Result<Valu
 }
 
 /// TS `issueAssetUrl` for an `attachment` resource.
-fn create_asset_url(ctx: &ServerContext, resource: &Value) -> Result<Value, RpcFailure> {
-    if resource.get("_tag").and_then(Value::as_str) != Some("attachment") {
+fn create_asset_url(ctx: &ServerContext, resource: &AssetResource) -> Result<Value, RpcFailure> {
+    let AssetResource::Attachment {
+        attachment_id,
+        file_name,
+        mime_type: claimed_mime_type,
+        disposition,
+        ..
+    } = resource
+    else {
         return Err(RpcFailure::Die(json!({
             "message": "assets.createUrl serves only attachment resources on this server yet.",
         })));
-    }
-    let text = |key: &str| resource.get(key).and_then(Value::as_str);
-    let attachment_id = text("attachmentId").unwrap_or("");
-    let not_found = || {
-        RpcFailure::Fail(json!({ "_tag": "AssetAttachmentNotFoundError", "resource": resource }))
     };
-    if trimmed_non_empty(attachment_id, 256, "attachmentId").is_err() {
-        return Err(not_found());
-    }
+    let resource_value = serde_json::to_value(resource).unwrap_or(Value::Null);
+    let attachment_id = attachment_id.as_str();
+    let claimed_mime_type = claimed_mime_type
+        .as_ref()
+        .map(t3_contracts::assets::AttachmentMimeType::as_str);
+    let file_name = file_name
+        .as_ref()
+        .map(t3_contracts::assets::AttachmentFileName::as_str);
+    let not_found = || {
+        RpcFailure::Fail(
+            json!({ "_tag": "AssetAttachmentNotFoundError", "resource": resource_value }),
+        )
+    };
     let path = resolve_attachment(&attachments_dir(ctx), attachment_id).ok_or_else(not_found)?;
     let extension = parse_attachment_id(attachment_id).and_then(|(_, extension)| extension);
-    let video_mime_type = text("mimeType")
+    let video_mime_type = claimed_mime_type
         .and_then(|mime| mime.split(';').next())
         .map_or("", str::trim);
     let is_video = VIDEO_MIME_TYPE.is_match(video_mime_type);
-    let inline_preview = (text("disposition") == Some("inline"))
+    let inline_preview = matches!(disposition, Some(AttachmentDisposition::Inline))
         .then(|| extension.as_deref().and_then(inline_preview_mime_type))
         .flatten();
     let download = extension.is_some() && !is_video && inline_preview.is_none();
@@ -464,7 +643,7 @@ fn create_asset_url(ctx: &ServerContext, resource: &Value) -> Result<Value, RpcF
         if is_video {
             Some(video_mime_type.to_owned())
         } else if download {
-            text("mimeType").map(str::to_owned)
+            claimed_mime_type.map(str::to_owned)
         } else {
             None
         }
@@ -484,16 +663,17 @@ fn create_asset_url(ctx: &ServerContext, resource: &Value) -> Result<Value, RpcF
         if download {
             object.insert("download".to_owned(), Value::Bool(true));
         }
-        if let Some(file_name) = text("fileName") {
+        if let Some(file_name) = file_name {
             object.insert("fileName".to_owned(), Value::from(file_name));
         }
         if let Some(mime_type) = mime_type {
             object.insert("mimeType".to_owned(), Value::from(mime_type));
         }
     }
-    let token = sign_claims(ctx, &claims)
-        .map_err(|error| signing_failure(&error, "AssetSigningKeyLoadError", Some(resource)))?;
-    let file_name = text("fileName").map_or_else(
+    let token = sign_claims(ctx, &claims).map_err(|error| {
+        signing_failure(&error, "AssetSigningKeyLoadError", Some(&resource_value))
+    })?;
+    let file_name = file_name.map_or_else(
         || {
             path.file_name()
                 .map(|name| name.to_string_lossy().into_owned())
@@ -521,6 +701,38 @@ fn text_response(status: StatusCode, text: &str) -> Response {
         .into_response()
 }
 
+/// Removes an unfinished `.part` upload when its future is dropped or cancelled.
+struct PartFileGuard(Option<PathBuf>);
+
+impl PartFileGuard {
+    fn new(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    fn disarm(&mut self) {
+        let _ = self.0.take();
+    }
+}
+
+impl Drop for PartFileGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+fn prepare_upload_paths(
+    dir: &Path,
+    relative: &str,
+    attachment_id: &str,
+) -> Option<(PathBuf, PathBuf)> {
+    parse_attachment_id(attachment_id)?;
+    std::fs::create_dir_all(dir).ok()?;
+    let part_name = format!("{relative}.{}.part", new_uuid().ok()?);
+    Some((confined(dir, relative)?, confined(dir, &part_name)?))
+}
+
 /// `POST /api/attachments/upload/<token>`: TS `storeAttachmentUpload`. The body is cut off one
 /// byte past the size the token names, so a client can't store more than it was granted.
 async fn upload(
@@ -528,7 +740,13 @@ async fn upload(
     RoutePath(token): RoutePath<String>,
     request: Request,
 ) -> Response {
-    let Some(claims) = verify_token(&ctx, &token, "attachment-upload") else {
+    let Ok(key) = signing_key_async(&ctx).await else {
+        return text_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load the attachment signing key.",
+        );
+    };
+    let Some(claims) = verify_token(&key, &token, "attachment-upload") else {
         return text_response(StatusCode::NOT_FOUND, "Not Found");
     };
     let size = claims.get("sizeBytes").and_then(Value::as_u64).unwrap_or(0);
@@ -557,18 +775,20 @@ async fn upload(
     }
     let dir = attachments_dir(&ctx);
     let relative = format!("{attachment_id}{extension}");
-    let paths = (|| {
-        parse_attachment_id(&attachment_id)?;
-        std::fs::create_dir_all(&dir).ok()?;
-        let part_name = format!("{relative}.{}.part", new_uuid().ok()?);
-        Some((confined(&dir, &relative)?, confined(&dir, &part_name)?))
-    })();
+    let path_input = (dir, relative, attachment_id);
+    let paths = tokio::task::spawn_blocking(move || {
+        prepare_upload_paths(&path_input.0, &path_input.1, &path_input.2)
+    })
+    .await
+    .ok()
+    .flatten();
     let Some((final_path, part_path)) = paths else {
         return text_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to resolve attachment path.",
         );
     };
+    let mut part_guard = PartFileGuard::new(part_path.clone());
     let limit = usize::try_from(size).unwrap_or(usize::MAX);
     let body = http_body_util::Limited::new(request.into_body(), limit);
     let stored = receive(body, &part_path, size).await;
@@ -587,6 +807,7 @@ async fn upload(
         Err(failure) => Err(failure),
     };
     let _ = tokio::fs::remove_file(&part_path).await;
+    part_guard.disarm();
     match result {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err((status, detail)) => text_response(status, &detail),
@@ -637,6 +858,39 @@ async fn receive(
     file.sync_all().await.map_err(|_| persist_failure())
 }
 
+/// Opens a regular file without following a final-component symlink or blocking on a FIFO.
+fn open_regular_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        nix::fcntl::OFlag::O_NOFOLLOW.bits() | nix::fcntl::OFlag::O_NONBLOCK.bits(),
+    );
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+    Ok(file)
+}
+
+fn file_digest(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut file = open_regular_file(path)?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher)?;
+    Ok(hasher.finalize().to_vec())
+}
+
+fn same_file_contents(part_path: &Path, final_path: &Path) -> bool {
+    match (file_digest(part_path), file_digest(final_path)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
 /// Publishes without replacing: an upload stays immutable, and a retry of the same bytes passes.
 fn publish(part_path: &Path, final_path: &Path) -> Result<(), UploadFailure> {
     let conflict = || {
@@ -648,35 +902,42 @@ fn publish(part_path: &Path, final_path: &Path) -> Result<(), UploadFailure> {
     match std::fs::hard_link(part_path, final_path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            let existing = std::fs::symlink_metadata(final_path).map_err(|_| conflict())?;
-            if !existing.is_file() {
-                return Err(conflict());
-            }
-            match (file_digest(part_path), file_digest(final_path)) {
-                (Ok(left), Ok(right)) if left == right => Ok(()),
-                _ => Err(conflict()),
+            if same_file_contents(part_path, final_path) {
+                Ok(())
+            } else {
+                Err(conflict())
             }
         }
         Err(_) => {
+            let mut created_target = false;
             let copied = (|| -> std::io::Result<()> {
-                let mut source = std::fs::File::open(part_path)?;
+                let mut source = open_regular_file(part_path)?;
                 let mut target = std::fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(final_path)?;
+                created_target = true;
                 std::io::copy(&mut source, &mut target)?;
                 target.sync_all()
             })();
-            copied.map_err(|_| conflict())
+            match copied {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if same_file_contents(part_path, final_path) {
+                        Ok(())
+                    } else {
+                        Err(conflict())
+                    }
+                }
+                Err(_) => {
+                    if created_target {
+                        let _ = std::fs::remove_file(final_path);
+                    }
+                    Err(conflict())
+                }
+            }
         }
     }
-}
-
-fn file_digest(path: &Path) -> std::io::Result<Vec<u8>> {
-    let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    std::io::copy(&mut file, &mut hasher)?;
-    Ok(hasher.finalize().to_vec())
 }
 
 /// `GET`/`HEAD /api/assets/<token>/<name>` for attachment claims.
@@ -684,26 +945,45 @@ async fn serve_asset(
     State(ctx): State<Arc<ServerContext>>,
     RoutePath((token, _name)): RoutePath<(String, String)>,
 ) -> Response {
-    let Some(claims) = verify_token(&ctx, &token, "attachment") else {
+    let Ok(key) = signing_key_async(&ctx).await else {
+        return text_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to load the asset signing key.",
+        );
+    };
+    let Some(claims) = verify_token(&key, &token, "attachment") else {
         return text_response(StatusCode::NOT_FOUND, "Not Found");
     };
     let attachment_id = claims
         .get("attachmentId")
         .and_then(Value::as_str)
-        .unwrap_or("");
-    let Some(path) = resolve_attachment(&attachments_dir(&ctx), attachment_id) else {
+        .unwrap_or("")
+        .to_owned();
+    let dir = attachments_dir(&ctx);
+    let path = tokio::task::spawn_blocking(move || resolve_attachment(&dir, &attachment_id))
+        .await
+        .ok()
+        .flatten();
+    let Some(path) = path else {
         return text_response(StatusCode::NOT_FOUND, "Not Found");
     };
-    // The path was checked to be a regular file; refusing symlinks here closes the swap window.
+    // The open fd itself proves the target is a regular file: O_NOFOLLOW closes the symlink swap
+    // window and O_NONBLOCK keeps a planted FIFO from stopping a Tokio worker's filesystem thread.
     let opened = tokio::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits())
+        .custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits() | nix::fcntl::OFlag::O_NONBLOCK.bits())
         .open(&path)
         .await;
     let Ok(file) = opened else {
         return text_response(StatusCode::NOT_FOUND, "Not Found");
     };
-    let length = file.metadata().await.map(|metadata| metadata.len()).ok();
+    let Ok(metadata) = file.metadata().await else {
+        return text_response(StatusCode::NOT_FOUND, "Not Found");
+    };
+    if !metadata.is_file() {
+        return text_response(StatusCode::NOT_FOUND, "Not Found");
+    }
+    let length = Some(metadata.len());
     let text = |key: &str| claims.get(key).and_then(Value::as_str);
     let mut headers = asset_response_headers(
         &path,
@@ -729,6 +1009,18 @@ async fn serve_asset(
     (StatusCode::OK, headers, Body::from_stream(stream)).into_response()
 }
 
+/// A `Content-Type` value never fails open: an invalid wire value becomes opaque bytes.
+fn content_type_header(value: &str) -> HeaderValue {
+    HeaderValue::from_str(value)
+        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"))
+}
+
+fn insert_valid_header(headers: &mut HeaderMap, name: header::HeaderName, value: &str) {
+    if let Ok(value) = HeaderValue::from_str(value) {
+        headers.insert(name, value);
+    }
+}
+
 /// TS `assetResponseHeaders`: never sniffed, downloads sandboxed as opaque bytes, and documents
 /// that render (HTML, SVG, XML) sandboxed so they can't script this origin.
 #[must_use]
@@ -739,44 +1031,49 @@ pub fn asset_response_headers(
     mime_type: Option<&str>,
 ) -> HeaderMap {
     let mut headers = HeaderMap::new();
-    let mut set = |name: header::HeaderName, value: &str| {
-        if let Ok(value) = HeaderValue::from_str(value) {
-            headers.insert(name, value);
-        }
-    };
-    set(header::CACHE_CONTROL, "private, max-age=3600");
-    set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    insert_valid_header(&mut headers, header::CACHE_CONTROL, "private, max-age=3600");
+    insert_valid_header(&mut headers, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     if download {
-        set(
+        insert_valid_header(
+            &mut headers,
             header::CONTENT_DISPOSITION,
             &download_content_disposition(file_name),
         );
-        set(
+        insert_valid_header(
+            &mut headers,
             header::CONTENT_SECURITY_POLICY,
             DOWNLOAD_CONTENT_SECURITY_POLICY,
         );
         let safe = mime_type.filter(|mime| is_safe_download_mime_type(mime));
-        set(
+        headers.insert(
             header::CONTENT_TYPE,
-            safe.unwrap_or("application/octet-stream"),
+            content_type_header(safe.unwrap_or("application/octet-stream")),
         );
         return headers;
     }
     let mime = inline_asset_mime_type(path, mime_type);
     if mime.starts_with("audio/") || mime.starts_with("video/") {
-        set(header::CACHE_CONTROL, "private, no-store");
+        insert_valid_header(&mut headers, header::CACHE_CONTROL, "private, no-store");
     }
     if mime == "text/html" {
-        set(header::CONTENT_TYPE, "text/html; charset=utf-8");
-        set(
+        headers.insert(
+            header::CONTENT_TYPE,
+            content_type_header("text/html; charset=utf-8"),
+        );
+        insert_valid_header(
+            &mut headers,
             header::CONTENT_SECURITY_POLICY,
             HTML_CONTENT_SECURITY_POLICY,
         );
         return headers;
     }
-    set(header::CONTENT_TYPE, &mime);
+    headers.insert(header::CONTENT_TYPE, content_type_header(&mime));
     if XML_DOCUMENT_MIME_TYPE.is_match(&mime) {
-        set(header::CONTENT_SECURITY_POLICY, SVG_CONTENT_SECURITY_POLICY);
+        insert_valid_header(
+            &mut headers,
+            header::CONTENT_SECURITY_POLICY,
+            SVG_CONTENT_SECURITY_POLICY,
+        );
     }
     headers
 }
@@ -950,5 +1247,94 @@ mod tests {
                 "case {mime}"
             );
         }
+    }
+
+    #[test]
+    fn mime_patterns_are_ascii_only_and_invalid_content_types_fail_closed() {
+        assert!(!VIDEO_MIME_TYPE.is_match("video/mp4é"));
+        assert!(!MIME_TYPE.is_match("image/pngé"));
+        assert_eq!(
+            content_type_header("video/mp4é"),
+            HeaderValue::from_static("application/octet-stream")
+        );
+    }
+
+    #[test]
+    fn concurrent_first_signing_key_uses_one_atomic_key() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let ctx = crate::test_support::test_context(home.path());
+        let mut threads = Vec::new();
+        for _ in 0..32 {
+            let ctx = Arc::clone(&ctx);
+            threads.push(std::thread::spawn(move || {
+                signing_key(&ctx).expect("signing key")
+            }));
+        }
+        let keys: Vec<[u8; SIGNING_KEY_BYTES]> = threads
+            .into_iter()
+            .map(|thread| thread.join().expect("signing thread"))
+            .collect();
+        assert!(keys.iter().all(|key| *key == keys[0]), "all 32 keys match");
+        let key_path = crate::auth::secrets_dir(&ctx.paths.state_dir).join(SIGNING_KEY_FILE);
+        assert_eq!(
+            std::fs::read(key_path).expect("stored key"),
+            keys[0],
+            "the stored key matches the cached key"
+        );
+    }
+
+    #[test]
+    fn an_empty_signing_key_file_is_repaired() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let ctx = crate::test_support::test_context(home.path());
+        let secrets = crate::auth::secrets_dir(&ctx.paths.state_dir);
+        std::fs::create_dir_all(&secrets).expect("secrets dir");
+        let path = secrets.join(SIGNING_KEY_FILE);
+        std::fs::write(&path, []).expect("empty key");
+        let key = signing_key(&ctx).expect("repair key");
+        assert_eq!(std::fs::read(&path).expect("stored key"), key);
+    }
+
+    #[test]
+    fn publish_retries_are_idempotent_and_conflicting_bytes_still_conflict() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let part = dir.path().join("part");
+        let final_path = dir.path().join("final");
+        std::fs::write(&part, b"same").expect("part");
+        std::fs::write(&final_path, b"same").expect("final");
+        publish(&part, &final_path).expect("same bytes pass");
+        std::fs::write(&final_path, b"different").expect("replace final");
+        let error = publish(&part, &final_path).expect_err("different bytes conflict");
+        assert_eq!(error.0, StatusCode::CONFLICT);
+    }
+
+    #[test]
+    fn a_part_guard_removes_unfinished_uploads() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let part = dir.path().join("upload.part");
+        std::fs::write(&part, b"partial").expect("part");
+        {
+            let _guard = PartFileGuard::new(part.clone());
+        }
+        assert!(!part.exists(), "dropping the guard removes the part file");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn secure_open_rejects_a_fifo_without_blocking() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let fifo = dir.path().join("fifo");
+        nix::unistd::mkfifo(
+            std::ffi::CString::new(fifo.as_os_str().as_bytes())
+                .expect("fifo path")
+                .as_c_str(),
+            nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
+        )
+        .expect("mkfifo");
+        assert!(
+            open_regular_file(&fifo).is_err(),
+            "a FIFO is not a regular file"
+        );
     }
 }

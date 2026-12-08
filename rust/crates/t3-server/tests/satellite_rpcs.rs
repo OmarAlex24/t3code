@@ -201,6 +201,7 @@ async fn start() -> Server {
         shell_bus: Arc::new(t3_server::shell_bus::ShellBus::new()),
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         effects_available: Arc::new(tokio::sync::Notify::new()),
+        asset_signing_key: Arc::new(std::sync::OnceLock::new()),
         web_dist: None,
     });
     let rpc = RpcState {
@@ -633,6 +634,28 @@ async fn an_uploaded_file_round_trips_with_safe_headers() {
         Some("default-src 'none'; sandbox")
     );
 
+    // A non-ASCII Unicode suffix must never satisfy the video MIME pattern and skip download
+    // hardening.
+    let unicode_video = asset_url(
+        &mut ws,
+        json!({ "_tag": "attachment", "attachmentId": id, "fileName": "page.html", "mimeType": "video/mp4é" }),
+    )
+    .await;
+    let reply = http(server.addr, "GET", &unicode_video, b"", false).await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        reply.header("content-type"),
+        Some("application/octet-stream")
+    );
+    assert_eq!(
+        reply.header("content-disposition"),
+        Some("attachment; filename=\"page.html\"")
+    );
+    assert_eq!(
+        reply.header("content-security-policy"),
+        Some("default-src 'none'; sandbox")
+    );
+
     let inline = asset_url(
         &mut ws,
         json!({ "_tag": "attachment", "attachmentId": id, "disposition": "inline" }),
@@ -767,6 +790,24 @@ async fn oversized_and_mismatched_bodies_are_refused() {
     )
     .await;
     assert_eq!(failure(&svg_image)["_tag"], "Die", "case {svg_image}");
+
+    let explicit_null_type = call(
+        &mut ws,
+        "attachments.createUploadUrl",
+        json!({ "type": null, "name": "x.png", "mimeType": "image/png", "sizeBytes": 1 }),
+    )
+    .await;
+    assert_eq!(
+        explicit_null_type["_tag"], "Failure",
+        "case {explicit_null_type}"
+    );
+    let blank_delete = call(
+        &mut ws,
+        "attachments.delete",
+        json!({ "attachmentId": "  " }),
+    )
+    .await;
+    assert_eq!(blank_delete["_tag"], "Failure", "case {blank_delete}");
 }
 
 /// Signs claims with the server's own asset key, to forge what only a bug could produce.
@@ -879,6 +920,77 @@ async fn forged_expired_and_traversing_requests_are_refused() {
             .status,
         404
     );
+}
+
+#[tokio::test]
+async fn asset_resources_are_typed_and_first_use_signing_is_concurrency_safe() {
+    let server = start().await;
+    let mut ws = connect(&server, &server.full).await;
+    for resource in [
+        json!({ "_tag": "not-a-resource" }),
+        json!({ "_tag": "attachment" }),
+        json!({ "_tag": "attachment", "attachmentId": null }),
+    ] {
+        let invalid = call(&mut ws, "assets.createUrl", json!({ "resource": resource })).await;
+        assert_eq!(invalid["_tag"], "Failure", "case {invalid}");
+    }
+
+    let mut tasks = Vec::new();
+    for _ in 0..32 {
+        let server_full = server.full.clone();
+        let addr = server.addr;
+        tasks.push(tokio::spawn(async move {
+            let mut ws = connect_async(format!(
+                "ws://{addr}/ws?orchestrationProtocol=2&wsTicket={server_full}"
+            ))
+            .await
+            .expect("connect")
+            .0;
+            let issued = call(
+                &mut ws,
+                "attachments.createUploadUrl",
+                json!({ "name": "a.png", "mimeType": "image/png", "sizeBytes": 1 }),
+            )
+            .await;
+            assert_eq!(issued["_tag"], "Success", "case {issued}");
+        }));
+    }
+    for task in tasks {
+        task.await.expect("upload url task");
+    }
+    let key = std::fs::read(
+        server
+            .state_dir
+            .join("secrets/asset-access-signing-key.bin"),
+    )
+    .expect("asset signing key");
+    assert_eq!(key.len(), 32);
+}
+
+#[tokio::test]
+async fn unreadable_gateway_settings_are_not_silently_swallowed() {
+    let server = start().await;
+    write_mcp_settings(&server.state_dir);
+    let path = server.state_dir.join("settings.json");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    }
+    let mut ws = connect(&server, &server.read_only).await;
+    for method in ["mcpGateway.servers", "mcpGateway.serverIcons"] {
+        let result = call(&mut ws, method, json!({})).await;
+        assert_eq!(result["_tag"], "Failure", "case {method}: {result}");
+        assert!(
+            result.to_string().contains("ServerSettingsError"),
+            "case {method} propagates the I/O failure: {result}"
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("restore");
+    }
 }
 
 #[tokio::test]

@@ -52,6 +52,8 @@ pub struct ServerContext {
     pub terminals: Arc<t3_pty::manager::TerminalManager>,
     /// Wakes the EffectWorker loops when a commit enqueued outbox effects.
     pub effects_available: Arc<tokio::sync::Notify>,
+    /// The asset URL signing key, loaded once for this server.
+    pub asset_signing_key: Arc<std::sync::OnceLock<[u8; 32]>>,
     /// The built web app `--web-dist` names; `None` serves no static files.
     pub web_dist: Option<std::path::PathBuf>,
 }
@@ -1891,6 +1893,7 @@ mod tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
         });
         (dir, ctx)
@@ -2341,6 +2344,7 @@ mod shell_tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
         });
         (dir, ctx)
@@ -2638,6 +2642,7 @@ mod dispatch_tests {
             shell_bus: Arc::new(crate::shell_bus::ShellBus::new()),
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
+            asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
         });
         (dir, ctx)

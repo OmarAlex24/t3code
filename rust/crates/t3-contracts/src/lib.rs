@@ -1,5 +1,6 @@
 //! Wire contracts ported from `packages/contracts`.
 
+pub mod assets;
 pub mod auth;
 pub mod base;
 pub mod datetime;

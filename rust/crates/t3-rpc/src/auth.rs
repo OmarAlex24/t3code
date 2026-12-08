@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use t3_contracts::DateTimeUtc;
+use t3_contracts::assets::AssetResource;
 use t3_contracts::auth::{
     AUTH_ADMINISTRATIVE_CLIENT_SCOPES, AuthEnvironmentScope, AuthWebSocketTicketUse,
     ServerAuthSessionMethod, auth_scope_required_response,
@@ -1775,18 +1776,9 @@ pub fn required_scopes_for_call(
 
 /// TS `assets.createUrl`: a resource read from the filesystem needs `filesystem:read`.
 fn asset_url_scopes(payload: &Value) -> Option<Vec<AuthEnvironmentScope>> {
-    let resource = payload.get("resource")?.as_object()?;
-    let tag = resource.get("_tag")?.as_str()?;
-    let app_path = resource
-        .get("app")
-        .and_then(|app| app.get("_tag"))
-        .and_then(Value::as_str)
-        == Some("app-path");
-    let reads_files = matches!(
-        tag,
-        "workspace-file" | "media-file" | "draft-workspace-file"
-    ) || (tag == "native-app-icon" && app_path);
-    Some(vec![if reads_files {
+    let resource = payload.get("resource")?;
+    let resource = serde_json::from_value::<AssetResource>(resource.clone()).ok()?;
+    Some(vec![if resource.reads_filesystem() {
         AuthEnvironmentScope::FilesystemRead
     } else {
         AuthEnvironmentScope::OrchestrationRead
@@ -2345,6 +2337,20 @@ mod tests {
                 "invalid input for assets.createUrl".to_owned()
             ))
         );
+        for resource in [
+            json!({ "_tag": "not-a-resource" }),
+            json!({ "_tag": "attachment" }),
+            json!({ "_tag": "workspace-file", "threadId": "t" }),
+            json!({ "_tag": "attachment", "attachmentId": "a", "mimeType": null }),
+        ] {
+            assert!(
+                matches!(
+                    required_scopes_for_call("assets.createUrl", &asset(resource.clone())),
+                    Err(AuthorizationError::InvalidPayload(_))
+                ),
+                "case {resource}"
+            );
+        }
         assert_eq!(
             required_scopes_for_call("nope", &json!(null)),
             Err(AuthorizationError::UnknownMethod("nope".to_owned()))

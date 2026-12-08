@@ -162,6 +162,7 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
         shell_bus: Arc::new(shell_bus::ShellBus::new()),
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         effects_available: Arc::new(tokio::sync::Notify::new()),
+        asset_signing_key: Arc::new(std::sync::OnceLock::new()),
         web_dist: cli.web_dist.clone(),
     });
     let rpc = RpcState {
