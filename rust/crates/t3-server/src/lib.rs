@@ -6,16 +6,20 @@ pub mod fs_ops;
 pub mod handlers;
 pub mod handlers_attachments;
 pub mod handlers_checkpoints;
+pub mod handlers_device;
+pub mod handlers_guest;
 pub mod handlers_issues;
 pub mod handlers_launch;
 pub mod handlers_lifecycle;
 pub mod handlers_mcp_config;
 pub mod handlers_orch_queries;
+pub mod handlers_peer_links;
+pub mod handlers_preview;
 pub mod handlers_projects_extra;
 pub mod handlers_projects_fs;
+pub mod handlers_pull_requests;
 pub mod handlers_scheduled_tasks;
 pub mod handlers_server_diag;
-pub mod handlers_pull_requests;
 pub mod handlers_settings;
 pub mod handlers_source_control;
 pub mod handlers_terminal;
@@ -180,6 +184,10 @@ async fn start(prepared: Prepared) -> Result<i32, BootstrapError> {
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         effects_available: Arc::new(tokio::sync::Notify::new()),
         asset_signing_key: Arc::new(std::sync::OnceLock::new()),
+        preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
+        device_state: Arc::new(crate::handlers_device::DeviceState::default()),
+        guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+        peer_http: Arc::new(crate::handlers_peer_links::PeerHttp::default()),
         web_dist: cli.web_dist.clone(),
     });
     let rpc = RpcState {

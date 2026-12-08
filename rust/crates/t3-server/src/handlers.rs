@@ -54,6 +54,14 @@ pub struct ServerContext {
     pub effects_available: Arc<tokio::sync::Notify>,
     /// The asset URL signing key, loaded once for this server.
     pub asset_signing_key: Arc<std::sync::OnceLock<[u8; 32]>>,
+    /// Preview sessions and browser-profile state behind `preview.*`.
+    pub preview_state: Arc<crate::handlers_preview::PreviewState>,
+    /// Device host/session state behind `device.*`.
+    pub device_state: Arc<crate::handlers_device::DeviceState>,
+    /// The guest-share signing key, loaded or created once for this server.
+    pub guest_signing_key: Arc<std::sync::OnceLock<[u8; 32]>>,
+    /// The one TLS-capable client every peer-link request reuses.
+    pub peer_http: Arc<crate::handlers_peer_links::PeerHttp>,
     /// The built web app `--web-dist` names; `None` serves no static files.
     pub web_dist: Option<std::path::PathBuf>,
 }
@@ -454,7 +462,10 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let router = crate::handlers_workflows::register(router, ctx);
     let router = crate::handlers_source_control::register(router, ctx);
     let router = crate::handlers_pull_requests::register(router, ctx);
-    crate::handlers_issues::register(router, ctx)
+    let router = crate::handlers_issues::register(router, ctx);
+    let router = crate::handlers_peer_links::register(router, ctx);
+    let router = crate::handlers_preview::register(router, ctx);
+    crate::handlers_device::register(router, ctx)
 }
 
 /// `orchestration.getArchivedShellSnapshot`.
@@ -1907,6 +1918,10 @@ mod tests {
             effects_available: Arc::new(tokio::sync::Notify::new()),
             asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
+            preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
+            device_state: Arc::new(crate::handlers_device::DeviceState::default()),
+            guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+            peer_http: Arc::new(crate::handlers_peer_links::PeerHttp::default()),
         });
         (dir, ctx)
     }
@@ -2022,6 +2037,16 @@ mod tests {
         "assets.persistChatAttachments",
         "attachments.createUploadUrl",
         "attachments.delete",
+        "device.action",
+        "device.close",
+        "device.configure",
+        "device.detail",
+        "device.easAccount",
+        "device.list",
+        "device.open",
+        "device.shutdown",
+        "device.simlockIdentity",
+        "device.testHost",
         "filesystem.browse",
         "filesystem.getMetadata",
         "issues.candidates",
@@ -2056,6 +2081,25 @@ mod tests {
         "orchestration.subscribeCommandOutput",
         "orchestration.subscribeShell",
         "orchestration.subscribeThread",
+        "peerLinks.answerRequest",
+        "peerLinks.link",
+        "peerLinks.list",
+        "peerLinks.names",
+        "peerLinks.pairClient",
+        "peerLinks.pairLink",
+        "peerLinks.subscribeThread",
+        "peerLinks.threadHistoryPage",
+        "peerLinks.threadItem",
+        "peerLinks.unlink",
+        "preview.adjust",
+        "preview.clearProfile",
+        "preview.close",
+        "preview.list",
+        "preview.open",
+        "preview.reportProfiles",
+        "preview.reportStatus",
+        "preview.resize",
+        "preview.stopLocalServer",
         "projects.createFromThread",
         "projects.createNew",
         "projects.ensureScratch",
@@ -2459,6 +2503,10 @@ mod shell_tests {
             effects_available: Arc::new(tokio::sync::Notify::new()),
             asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
+            preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
+            device_state: Arc::new(crate::handlers_device::DeviceState::default()),
+            guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+            peer_http: Arc::new(crate::handlers_peer_links::PeerHttp::default()),
         });
         (dir, ctx)
     }
@@ -2757,6 +2805,10 @@ mod dispatch_tests {
             effects_available: Arc::new(tokio::sync::Notify::new()),
             asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
+            preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
+            device_state: Arc::new(crate::handlers_device::DeviceState::default()),
+            guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+            peer_http: Arc::new(crate::handlers_peer_links::PeerHttp::default()),
         });
         (dir, ctx)
     }

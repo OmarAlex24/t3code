@@ -147,7 +147,9 @@ fn dpop_scheme(headers: &HeaderMap) -> bool {
         .is_some_and(|value| has_scheme_prefix(value, "DPoP "))
 }
 
-fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+/// The token an `Authorization: Bearer` header carries; the scheme matches in any case.
+#[must_use]
+pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())

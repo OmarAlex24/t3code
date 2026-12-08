@@ -346,6 +346,8 @@ pub struct AuthenticatedSession {
     pub session: Arc<AuthSession>,
     /// How the session authenticates, as its row records it.
     pub method: ServerAuthSessionMethod,
+    /// The signed `plk: 1` claim: a peer link's own session, never inferred from its label.
+    pub peer_link: bool,
 }
 
 /// The result of a successful WebSocket ticket issue.
@@ -1025,6 +1027,26 @@ impl AuthStore {
         Ok(self.repository.consume_pairing_link(credential, now_ms)?)
     }
 
+    /// TS `EnvironmentAuth.revokeConnectDevice`: stops trusting a device key in one transaction
+    /// (its unspent links, its device row, the sessions it holds) and announces each revoked
+    /// session; true when a device row or a live session went.
+    ///
+    /// # Errors
+    /// [`AuthError::Storage`] when the repository refuses the revoke.
+    pub fn revoke_connect_device(
+        &self,
+        proof_key_thumbprint: &str,
+        now_ms: i64,
+    ) -> Result<bool, AuthError> {
+        let (device_removed, revoked) = self
+            .repository
+            .revoke_connect_device(proof_key_thumbprint, now_ms)?;
+        for session_id in &revoked {
+            let _ = self.invalidations.send(session_id.clone());
+        }
+        Ok(device_removed || !revoked.is_empty())
+    }
+
     /// Revokes the unspent pairing link `id` names.
     ///
     /// # Errors
@@ -1163,6 +1185,7 @@ impl AuthStore {
             ServerAuthSessionMethod::BearerAccessToken,
             SESSION_TTL_MS,
             now_ms,
+            false,
         )
     }
 
@@ -1220,6 +1243,7 @@ impl AuthStore {
             ServerAuthSessionMethod::BrowserSessionCookie,
             SESSION_TTL_MS,
             now_ms,
+            false,
         )
     }
 
@@ -1243,6 +1267,29 @@ impl AuthStore {
             ServerAuthSessionMethod::BearerAccessToken,
             ttl_ms,
             now_ms,
+            false,
+        )
+    }
+
+    /// Issues the `mcp-client` bearer session a linked environment holds, signed with `plk: 1`
+    /// so the link routes can tell it from any other agent session (TS `peerLink: true`).
+    ///
+    /// # Errors
+    /// [`AuthError::Random`] when the random source fails and [`AuthError::Storage`] when the
+    /// repository fails.
+    pub fn issue_peer_link_session(
+        &self,
+        scopes: &[AuthEnvironmentScope],
+        ttl_ms: i64,
+        now_ms: i64,
+    ) -> Result<IssuedAccessToken, AuthError> {
+        self.issue_session_record(
+            MCP_CLIENT_SUBJECT,
+            scopes,
+            ServerAuthSessionMethod::BearerAccessToken,
+            ttl_ms,
+            now_ms,
+            true,
         )
     }
 
@@ -1272,6 +1319,7 @@ impl AuthStore {
         method: ServerAuthSessionMethod,
         ttl_ms: i64,
         now_ms: i64,
+        peer_link: bool,
     ) -> Result<IssuedAccessToken, AuthError> {
         let record = AuthSessionRecord {
             session_id: uuid_v4()?,
@@ -1285,7 +1333,7 @@ impl AuthStore {
             proof_key_thumbprint: None,
         };
         self.repository.create_session(&record)?;
-        let claims = session_claims(
+        let mut claims = session_claims(
             &record.session_id,
             &record.subject,
             &record.scopes,
@@ -1294,6 +1342,9 @@ impl AuthStore {
             record.expires_at_ms,
             record.proof_key_thumbprint.as_deref(),
         );
+        if peer_link && let Some(claims) = claims.as_object_mut() {
+            claims.insert("plk".to_owned(), json!(1));
+        }
         let access_token = self.sign_claims(&claims)?;
         Ok(IssuedAccessToken {
             access_token,
@@ -1337,6 +1388,7 @@ impl AuthStore {
         Ok(AuthenticatedSession {
             session: Arc::new(session_of(&record)),
             method: record.method,
+            peer_link: false,
         })
     }
 
@@ -1366,6 +1418,7 @@ impl AuthStore {
         Ok(AuthenticatedSession {
             session: Arc::new(session_of(&record)),
             method: record.method,
+            peer_link: claims.get("plk") == Some(&json!(1)),
         })
     }
 
@@ -1922,6 +1975,9 @@ fn payload_dependent_scopes(
             }
             Ok(Some(scopes))
         }
+        "device.list" | "device.easAccount" | "device.simlockIdentity" => {
+            device_scopes(method, payload).map(Some).ok_or_else(invalid)
+        }
         "orchestration.launchThread" => launch_thread_scopes(payload).map(Some).ok_or_else(invalid),
         "assets.createUrl" => asset_url_scopes(payload).map(Some).ok_or_else(invalid),
         "server.listTextGeneratorModels" => text_generator_scopes(method, payload).map(Some),
@@ -1951,6 +2007,30 @@ fn payload_dependent_scopes(
         }
         _ => Ok(None),
     }
+}
+
+/// Device inspection is read-only, but host retry/tool mutation is operation-level; credential
+/// checks are settings writes and secret-carrying checks also need provider authority.
+fn device_scopes(method: &str, payload: &Value) -> Option<Vec<AuthEnvironmentScope>> {
+    let input = payload.as_object()?;
+    if method == "device.list" {
+        let mutating = ["retryHostId", "updateTool"]
+            .iter()
+            .any(|key| input.get(*key).is_some_and(|value| !value.is_null()));
+        return Some(vec![if mutating {
+            AuthEnvironmentScope::OrchestrationOperate
+        } else {
+            AuthEnvironmentScope::OrchestrationRead
+        }]);
+    }
+    Some(if contains_secret_reference(payload) {
+        vec![
+            AuthEnvironmentScope::SettingsWrite,
+            AuthEnvironmentScope::ProvidersManage,
+        ]
+    } else {
+        vec![AuthEnvironmentScope::SettingsWrite]
+    })
 }
 
 /// `orchestration.launchThread`: `orchestration:operate`, plus `providers:manage` when the first
@@ -2049,6 +2129,34 @@ mod tests {
             desktop_bootstrap_secret: Some("rotating-secret".to_owned()),
         })
         .expect("auth store")
+    }
+
+    #[test]
+    fn only_a_signed_plk_claim_marks_a_peer_link_session() {
+        let store = store();
+        let scopes = [AuthEnvironmentScope::OrchestrationRead];
+        let link = store
+            .issue_peer_link_session(&scopes, 60_000, 1_000)
+            .expect("link");
+        let agent = store
+            .issue_session(MCP_CLIENT_SUBJECT, &scopes, 60_000, None, 1_000)
+            .expect("agent");
+        let verified = |token: &str| store.authenticate_mcp_bearer(token, 2_000).expect("mcp");
+        assert!(verified(&link.access_token).peer_link);
+        assert!(!verified(&agent.access_token).peer_link);
+        // Re-signing is the only way to add the claim; an edited payload fails verification.
+        let (payload, signature) = agent.access_token.split_once('.').expect("token");
+        let mut claims: Value =
+            serde_json::from_slice(&decode_lenient(payload).expect("payload")).expect("claims");
+        claims["plk"] = json!(1);
+        let forged = format!("{}.{signature}", encode(claims.to_string().as_bytes()));
+        assert!(store.authenticate_mcp_bearer(&forged, 2_000).is_err());
+        // An expired link session is refused like any other.
+        assert!(
+            store
+                .authenticate_mcp_bearer(&link.access_token, 90_000)
+                .is_err()
+        );
     }
 
     #[test]

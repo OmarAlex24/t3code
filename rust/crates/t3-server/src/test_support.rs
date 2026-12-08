@@ -37,6 +37,10 @@ pub(crate) fn test_context(home: &std::path::Path) -> Arc<ServerContext> {
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         effects_available: Arc::new(tokio::sync::Notify::new()),
         asset_signing_key: Arc::new(std::sync::OnceLock::new()),
+        preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
+        device_state: Arc::new(crate::handlers_device::DeviceState::default()),
+        guest_signing_key: Arc::new(std::sync::OnceLock::new()),
+        peer_http: Arc::new(crate::handlers_peer_links::PeerHttp::default()),
         web_dist: None,
     })
 }
