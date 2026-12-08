@@ -2,15 +2,15 @@
   "schemaVersion": 1,
   "source": "pipeline",
   "project": "Migrating T3 Code to Rust",
-  "updatedAt": "2026-12-08T03:07:40Z",
+  "updatedAt": "2026-12-08T09:58:00Z",
   "repo": {
     "upstream": "pingdotgg/t3code",
     "fork": "OmarAlex24/t3code",
     "branch": "feat/rust-migration",
-    "commit": "7d7140c8f4"
+    "commit": "c11dc62c23"
   },
   "current": {
-    "phase": "F4"
+    "phase": "F5"
   },
   "phases": [
     {
@@ -1611,9 +1611,9 @@
     },
     {
       "id": "F4",
-      "status": "in_progress",
-      "commit": "7d7140c8f4",
-      "summary": "Rune shell, client runtime and Phase 4C panels pass headless PNG and layout audits; 0 of 47 web routes are native yet.",
+      "status": "done",
+      "commit": "c11dc62c23",
+      "summary": "Phase 4 sealed by convergence merge #2: the Rune desktop shell, the Phase 4C git, MCP, keybindings and onboarding views, and the Phase 4D zero-config app (t3 ui auto-starts t3-server, build-macos-app.sh) pass 62 t3-ui-rune tests, including autostart_plugnplay 4/4 against the converged binaries. The 47 apps/web routes still render in apps/web; the Rune UI block keeps that gate at 0 / 47.",
       "deliverables": [
         {
           "title": "t3-client-runtime: reconnecting RPC client, store and view models",
@@ -1628,7 +1628,11 @@
           "status": "done"
         },
         {
-          "title": "apps/web routes rendered natively (0 / 47)",
+          "title": "Phase 4D plug-and-play: t3 ui / t3-ui-rune auto-start a local t3-server, build-macos-app.sh",
+          "status": "done"
+        },
+        {
+          "title": "apps/web routes rendered natively (0 / 47), tracked past F4 in the Rune UI block",
           "status": "pending"
         }
       ]
@@ -1637,7 +1641,7 @@
       "id": "F5",
       "status": "in_progress",
       "commit": "7d7140c8f4",
-      "summary": "Nightly releases, the upstream everdoc drift tracker and t3 update --check/--verify are merged; the 3h workflows are ready but only run once they reach the fork's default branch main, which does not carry them yet.",
+      "summary": "Nightly releases, the drift tracker and t3 update --check/--verify are merged; the 3h schedules start once the workflows reach the fork's main.",
       "deliverables": [
         {
           "title": "rust-nightly-release.yml and rust-upstream-drift.yml (every 3 hours)",
@@ -1694,25 +1698,25 @@
   ],
   "metrics": {
     "rustTests": {
-      "passed": 4042,
-      "total": 4042,
+      "passed": 4932,
+      "total": 4932,
       "ignored": 2,
-      "note": "All 15 crates on Rust 1.99.1: cargo test --workspace --exclude t3-contracts-generated 985 passed in 57 binaries, cargo test -p t3-contracts-generated 3057 passed (3,046 golden schemas + 11 regressions); 0 failed. The 2 real-pi tests are #[ignore]d (T3_REAL_PI_CLI=1) and not counted."
+      "note": "All 15 crates on Rust 1.99.1: cargo test --workspace --exclude t3-contracts-generated 1,229 passed in 77 binaries, cargo test -p t3-contracts-generated 3,703 passed (3,687 golden schemas + 16 regressions); 0 failed. 2 #[ignore]d tests are not counted."
     },
     "goldenVectors": {
-      "passed": 27912,
-      "total": 27912,
-      "note": "15,309 cases in the 22 hand-exported fixture files plus 12,603 vectors in golden/contracts/generated_schemas.json (6,519 byte-exact TS round-trips + 6,084 inputs the TS codec rejects, across 3,046 schemas), every one asserted by its test."
+      "passed": 30603,
+      "total": 30603,
+      "note": "15,309 cases in the 22 hand-exported fixture files, the 99 TS tools/list descriptors in golden/mcp/tools_list.json, and 15,195 vectors in golden/contracts/generated_schemas.json (7,831 byte-exact TS round-trips + 7,364 inputs the TS codec rejects, across 3,687 schemas), every one asserted by its test."
     },
-    "localShare": 0.28,
+    "localShare": 0.21,
     "e2eChecks": {
-      "passed": 155,
-      "total": 155,
+      "passed": 314,
+      "total": 314,
       "script": "rust/scripts/smoke-ts-client-vs-rust.ts"
     },
     "webE2eChecks": {
-      "passed": 18,
-      "total": 18,
+      "passed": 27,
+      "total": 27,
       "script": "rust/scripts/smoke-web-ui-vs-rust.ts"
     }
   },
@@ -1724,19 +1728,19 @@
     "upstreamBehind": null
   },
   "totals": {
-    "rustTestsPassing": 4042,
-    "rustTestBinaries": 59,
-    "goldenFixtureFiles": 23,
-    "goldenFixtureFilesVerified": 23,
-    "goldenCasesVerified": 27912,
-    "rustLinesInCrates": 332407,
+    "rustTestsPassing": 4932,
+    "rustTestBinaries": 80,
+    "goldenFixtureFiles": 24,
+    "goldenFixtureFilesVerified": 24,
+    "goldenCasesVerified": 30603,
+    "rustLinesInCrates": 444578,
     "rustLinesByPiWorkers": 93079,
     "rustLinesByCoordinator": 11011,
-    "piShareOfRustLines": 0.28,
+    "piShareOfRustLines": 0.21,
     "rustLinesGeneratedByPiTools": 6088,
     "rustCrates": 15,
-    "rustLinesFromConvergedBranches": 227870,
-    "rustLinesNote": "Every .rs line under rust/crates at 7d7140c8f4. The 93,079 pi-worker and 11,011 coordinator lines are the attributed Phase 0-3 lines; the 227,870 lines the convergence merge brought in (t3-contracts-generated 193,401 generated by rust/scripts/codegen-contracts.ts, t3-ui-rune 13,612, t3-client-runtime 9,082, t3-provider +6,239, t3-server +3,316, t3-cli +1,133, other +1,087) were not written by the local pi workers and are left out of the model attribution, so localShare is the pi share of all crate lines."
+    "rustLinesFromConvergedBranches": 340488,
+    "rustLinesNote": "Every .rs line under rust/crates at c11dc62c23. The 93,079 pi-worker and 11,011 coordinator lines are the attributed Phase 0-3 lines. Convergence merges #1 and #2 brought in the rest (t3-contracts-generated, the Rune UI and client runtime, Waves 4A-4F); no per-line pi attribution was recorded for them, so they are left out of the model attribution and localShare is the attributed pi share of all crate lines."
   },
   "telemetry": {
     "engine": "pi + Qwen4-35B-A3B (Splash, local)",
@@ -2824,17 +2828,33 @@
         "waveWallSeconds": 7245,
         "circuitBreakerTrips": 0,
         "note": "R3C-PROVIDER's attempt 1 hit the 75 min lane timeout (exit 124, its wall time recorded as 4500 s); attempt 2 finished on a continuation ticket, so the breaker (2 attempts) did not trip"
+      },
+      "wave-4a": {
+        "turns": 503,
+        "toolCalls": 548,
+        "inputTokens": 674860,
+        "outputTokens": 281737,
+        "cacheReadTokens": 30910432,
+        "source": "coordinator-reported from the Wave 4A and 4F pi --mode json logs (the raw logs are not in this repo)"
+      },
+      "wave-4f": {
+        "turns": 218,
+        "toolCalls": 253,
+        "inputTokens": 433263,
+        "outputTokens": 198585,
+        "cacheReadTokens": 10059456,
+        "source": "coordinator-reported from the Wave 4A and 4F pi --mode json logs (the raw logs are not in this repo)"
       }
     },
     "totals": {
       "tickets": 67,
       "attempts": 81,
-      "turns": 8805,
-      "toolCalls": 9391,
-      "inputTokens": 13976987,
-      "outputTokens": 4735513,
+      "turns": 9526,
+      "toolCalls": 10192,
+      "inputTokens": 15085110,
+      "outputTokens": 5215835,
       "reasoningTokens": 2142596,
-      "cacheReadTokens": 519541600,
+      "cacheReadTokens": 560511488,
       "workerWallSecondsSum": 205679,
       "waveWallSeconds": 80217,
       "circuitBreakerTrips": 6
@@ -3130,8 +3150,8 @@
     "pinnedBy": "rust/rust-toolchain.toml (anomalyco/rune needs 1.99)"
   },
   "parity": {
-    "measuredAt": "2026-12-08T03:07:40Z",
-    "commit": "7d7140c8f4",
+    "measuredAt": "2026-12-08T09:58:00Z",
+    "commit": "c11dc62c23",
     "baselineContentHash": "622a4d01b97f1fcfeb4deaf9bdaae42a",
     "rule": "A unit is ported when Rust reproduces it under golden tests. Types or codecs that nothing serves yet count as 0. Totals for everdoc surfaces come from upstreamBaseline.",
     "surfaces": [
@@ -3144,29 +3164,29 @@
       },
       {
         "id": "schemas",
-        "ported": 3064,
+        "ported": 3698,
         "criterion": "everdoc schema entities, matched by name and source file, whose golden samples Rust re-encodes byte for byte.",
-        "note": "3,064 of 4,296 everdoc schema entities (71.3%), 0 counted twice: the hand-written t3-contracts types plus the t3-contracts-generated crate, generated from the TS schemas by rust/scripts/codegen-contracts.ts with golden parity (3,046 generated schemas, 12,603 vectors, all passing). 14 keep some nested fields as opaque JSON; schemas with opaque custom transformations are skipped by design. t3-contracts never depends on t3-contracts-generated.",
+        "note": "3,698 of 4,296 everdoc schema entities (86.1%), 0 counted twice: the hand-written t3-contracts types plus the t3-contracts-generated crate (codegen wave 3: 3,687 generated schemas, 15,195 vectors, all passing). 14 keep some nested fields as opaque JSON; schemas with opaque custom transformations are skipped by design. t3-contracts never depends on t3-contracts-generated.",
         "evidence": "node rust/site/count-schemas.mjs"
       },
       {
         "id": "rpc",
-        "ported": 53,
-        "note": "Every method the Rust router registers is exercised end to end (53 of 53 served); an E2E line counts only when it invokes the method. The convergence merge adds orchestration.getTurnDiff and getFullThreadDiff (real patches between TS-named checkpoint refs, equal to the git diff TS runs), mcpGateway.servers and serverIcons (recomputed from the TS McpSignIn helpers, no secret answered), and attachments.createUploadUrl, attachments.delete and assets.createUrl (an upload served back through a signed asset URL, then deleted), all decoded by the TS RpcClient in smoke-ts-client-vs-rust.ts. assets.createUrl serves attachment resources only: the real apps/web also asks it for a project-favicon, which answers a not-served-yet defect the UI tolerates. The web app still calls 8 methods this port does not serve (scheduledTasks.subscribe, server.discoverSourceControl, server.getProviderRuntimeModeLimits, subscribeAuthAccess, subscribeDiscoveredLocalServers, subscribeProjectClones, subscribeTerminalMetadata, subscribeVcsStatus). server.reportClientActivity and subscribeDeviceState are served stubs: counted here, but their flows are not.",
+        "ported": 198,
+        "note": "The converged router registers 263 methods (53 + Waves 4A 25, 4B 18, 4C 55, 4D 29, 4E 83; no name registered twice). 198 are called end to end by a real TS client: the earlier smoke sections and Wave 4A's block assert behavior; the Wave 4A-4E sweep in smoke-ts-client-vs-rust.ts calls every other served method through the TS RpcClient with a payload sampled from its TS contract on a sandboxed server (53 decoded TS success values, 70 declared typed errors; pullRequests.subscribeRefreshes is driven by pullRequests.invalidate). Wave behavior is asserted by the wave integration tests. Not counted: 63 methods whose effects reach past the sandbox (editors, installers, clones, pushes, forge writes, provider sign-in/out, self-update) and 2 quiet streams (pullRequests.subscribeLinkedThreadRefreshes, subscribePreviewEvents: no Wave 4D preview change is published on the Wave 4E event hub yet).",
         "criterion": "RPC methods the Rust t3-server registers that a real TS client (the TS RpcClient in smoke-ts-client-vs-rust.ts, or the production apps/web in smoke-web-ui-vs-rust.ts) calls end to end, as counted by audit-everdoc-surfaces.mjs.",
         "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
         "id": "http",
-        "ported": 15,
-        "note": "15 routes matched to everdoc http-route entities by method and path, each with an E2E line. The convergence merge adds POST /api/attachments/upload/* and GET /api/assets/*: the auditor reads their format! paths and matches a TS wildcard route only to a Rust route whose tail is params. Both run live with a signed token, and forged tokens are refused. The web E2E adds the production bundle served by GET * and the HttpOnly cookie pairing.",
+        "ported": 39,
+        "note": "39 routes matched to everdoc http-route entities by method and path, each with an E2E line (61 matched routes are served). Convergence merge #2 drives the Wave 4F OAuth discovery/registration/token routes, Connect preferences and link state, the voice cloud-key round trip, the Wave 4A thread bounded/history/transcript routes, and the Wave 4B/4D hook, peer-link and connect-device routes on the sandboxed server. Routes that only answer a constant (voice models and transcription without a voice engine, Connect link proof, relay config, reachability, unlink) are served but not counted.",
         "criterion": "HTTP routes the Rust t3-server serves and the E2E drives with real TS clients and schemas.",
         "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
         "id": "mcp",
-        "ported": 4,
-        "note": "t3_thread_list, t3_thread_read, t3_project_list and orchestrator_capabilities over /mcp (Streamable HTTP JSON-RPC, Mcp-Session-Id, DELETE), called live with a `t3-cli auth session issue --subject mcp-client` token; ordinary user bearers get 401 and browser Origins 403.",
+        "ported": 30,
+        "note": "tools/list serves all 99 TS tools once each; 62 have a real handler (the rest answer a structured unavailable error: no browser, device or forge runtime here). 30 are called live with mcp-client tokens: Wave 4B's database-backed link, issue and scheduled-task tools (with the new live unlink_pull_request(s) and unlink_issue), Wave 4F's platform tools, the plan-mode ceiling, the writesEnvironment tier, and read-only refusals. The 4 Phase 3 core tools keep their stricter hand-written descriptors; the other 95 equal the TS goldens.",
         "criterion": "MCP tools the Rust /mcp endpoint serves and the E2E calls with an mcp-client credential.",
         "evidence": "node rust/scripts/smoke-ts-client-vs-rust.ts"
       },
@@ -3179,26 +3199,26 @@
       },
       {
         "id": "flows",
-        "ported": 76,
+        "ported": 270,
         "total": 767,
         "criterion": "everdoc flows whose trigger entity (an rpc, http-route, cli-command or mcp-tool) is in the verified sets above; ipc-channel flows never count. A flow counts by its trigger, not by every downstream step it touches.",
-        "note": "Shown beside the parity total, never added to it: each of these 76 flows has a single entity, its trigger, which the RPC/HTTP/MCP/CLI surfaces already count. By trigger: cli-command 6, http-route 15, mcp-tool 4, rpc 51. Flows triggered by stub handlers are excluded.",
+        "note": "Shown beside the parity total, never added to it: each of these 270 flows is counted by its trigger, which the RPC/HTTP/MCP/CLI surfaces already count. Flows triggered by stub handlers are excluded.",
         "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
         "id": "processes",
-        "ported": 2,
+        "ported": 3,
         "total": 72,
         "criterion": "everdoc external-process commands that non-test Rust code spawns (Command::new / CommandBuilder::new with a literal or const program), each with its file:line.",
-        "note": "claude and git; git also runs against the real binary in tests. pi, codex, opencode, muse, the Cursor SDK worker and the ACP agents are spawned too but are not everdoc external-process entities; the real pi CLI runs live in smoke-ts-client-vs-rust.ts with T3_REAL_PI_CLI=1.",
+        "note": "claude, gdbus (Wave 4E reveals a file in the desktop file manager over D-Bus) and git; git also runs against the real binary in tests. pi, codex, opencode, muse, the Cursor SDK worker and the ACP agents are spawned too but are not everdoc external-process entities; the real pi CLI runs live in smoke-ts-client-vs-rust.ts with T3_REAL_PI_CLI=1.",
         "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       },
       {
         "id": "env",
-        "ported": 2,
+        "ported": 4,
         "total": 348,
         "criterion": "everdoc env-var names that non-test Rust code reads (env::var / env::var_os, directly or through a const), each with its file:line.",
-        "note": "HOME and T3CODE_HOME. Variables Rust only passes to children (TERM) are not counted; the many TS build, desktop and integration variables have no Rust reader.",
+        "note": "HOME, PATH, T3CODE_HOME and T3CODE_WORKFLOWS (Wave 4B's workflows folder override). Variables Rust only passes to children (TERM) are not counted; the many TS build, desktop and integration variables have no Rust reader.",
         "evidence": "node rust/scripts/audit-everdoc-surfaces.mjs"
       }
     ],
@@ -3251,7 +3271,7 @@
         "title": "Native Rune UI",
         "phase": "F4",
         "status": "in_progress",
-        "body": "The client UI on anomalyco/rune (Rust 1.99.1). t3-client-runtime is a reconnecting RPC client with the store and view models; its live-server tests pass against the hardened t3-server. t3-ui-rune is the desktop shell with Phase 4B interaction and the Phase 4C git, MCP servers, keybindings and onboarding/environments panels. Verified headlessly: 7 Phase 4C scenes render to PNG in dark and light (14 renders), 42 layout audits pass (the 14 renders plus 1280x820 and 640x480 with normal and extreme text), and shell_layout passes 21 tests. None of the 47 apps/web routes is wired into a desktop router yet, so the gate stays 0 / 47.",
+        "body": "The client UI on anomalyco/rune (Rust 1.99.1). t3-client-runtime is a reconnecting RPC client with the store and view models. t3-ui-rune is the desktop shell with the Phase 4C git, MCP servers, keybindings and onboarding views and the Phase 4D zero-config app: `t3 ui` and the macOS bundle from build-macos-app.sh auto-start a local t3-server and connect, which autostart_plugnplay proves against the converged binaries (4/4). 62 t3-ui-rune tests pass, with the layout audits in phase4c_views. None of the 47 apps/web routes is wired into a desktop router yet, so the gate stays 0 / 47.",
         "gate": {
           "label": "web routes rendered natively",
           "passed": 0,
@@ -3296,5 +3316,17 @@
         "DateTimeUtc parity checked by a 161k-input differential fuzz against V8 (R1A-A)"
       ]
     }
-  ]
+  ],
+  "pricing": {
+    "rates": [
+      {
+        "model": "Qwen4-35B-A3B",
+        "input": 0.06,
+        "cacheRead": 0.003,
+        "output": 0.36,
+        "source": "OpenRouter list price for qwen/qwen4-35b-a3b",
+        "url": "https://openrouter.ai/qwen/qwen4-35b-a3b"
+      }
+    ]
+  }
 }
