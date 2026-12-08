@@ -27,6 +27,8 @@ bytes.workspace = true
 url.workspace = true
 sha2.workspace = true
 hex.workspace = true
+subtle.workspace = true
+nix.workspace = true
 tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "macros", "time", "net", "signal", "io-util", "fs", "process"] }
 
 [dev-dependencies]

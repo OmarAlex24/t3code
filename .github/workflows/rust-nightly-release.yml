@@ -35,13 +35,29 @@ jobs:
       build: ${{ steps.source.outputs.build }}
       commit: ${{ steps.source.outputs.commit }}
     steps:
-      - name: Compare feat/rust-migration with the published nightly
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            rust/crates
+            rust/Cargo.toml
+            rust/Cargo.lock
+            apps/server/package.json
+          sparse-checkout-cone-mode: false
+      - name: Compare Rust build inputs with the published nightly
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force }}
         run: |
-          commit="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SOURCE_REF}" --jq .sha)"
+          commit="$(git log -1 --format=%H -- \
+            rust/crates rust/Cargo.toml rust/Cargo.lock apps/server/package.json)"
+          if [ -z "$commit" ]; then
+            echo "no commit found for the Rust build inputs on ${SOURCE_REF}" >&2
+            exit 1
+          fi
           published="$(gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
             -p release-manifest.json -O - 2>/dev/null | jq -r '.commit // empty' || true)"
           build=true
@@ -56,17 +72,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.gate.outputs.commit }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
           shared-key: nightly-test
       - name: Rust test gate
-        working-directory: rust
-        run: cargo test --locked --workspace --exclude t3-contracts-generated --no-fail-fast
+        run: |
+          if [ -d rust/crates/t3-contracts-generated ]; then EXCLUDE="--exclude t3-contracts-generated"; else EXCLUDE=""; fi
+          cd rust
+          cargo test --locked --workspace $EXCLUDE --no-fail-fast
 
   build:
     needs: [gate, test]
@@ -81,13 +99,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.gate.outputs.commit }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust
           shared-key: nightly-${{ matrix.target }}
@@ -104,7 +122,7 @@ jobs:
           cp "rust/target/${{ matrix.target }}/release/t3-cli" "dist/${name}/t3"
           cp "rust/target/${{ matrix.target }}/release/t3-server" LICENSE "dist/${name}/"
           tar -C dist -czf "dist/${name}.tar.gz" "${name}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t3-rust-${{ matrix.target }}
           path: dist/t3-rust-${{ matrix.target }}.tar.gz
@@ -118,12 +136,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.gate.outputs.commit }}
           sparse-checkout: apps/server/package.json
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
@@ -135,8 +153,11 @@ jobs:
           sha256sum t3-rust-*.tar.gz > SHA256SUMS.txt
           base_version="$(jq -r .version ../apps/server/package.json)"
           built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          version="${base_version}-nightly.$(date -u +%Y%m%d%H%M).${COMMIT:0:7}"
-          download="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
+          stamp="$(date -u +%Y%m%d%H%M%S)"
+          short_sha="${COMMIT:0:7}"
+          version="${base_version}-nightly.$(date -u +%Y%m%d%H%M).${short_sha}"
+          immutable_tag="rust-nightly-${stamp}-${short_sha}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          download="https://github.com/${GITHUB_REPOSITORY}/releases/download/${immutable_tag}"
           assets="$(for file in t3-rust-*.tar.gz; do
             target="${file#t3-rust-}"; target="${target%.tar.gz}"
             jq -n --arg target "$target" --arg name "$file" --arg url "${download}/${file}" \
@@ -149,22 +170,61 @@ jobs:
             > release-manifest.json
           cat SHA256SUMS.txt release-manifest.json
           echo "VERSION=${version}" >> "$GITHUB_ENV"
-      - name: Publish the rolling nightly-rust release
+          echo "IMMUTABLE_TAG=${immutable_tag}" >> "$GITHUB_ENV"
+      - name: Publish the immutable versioned release
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.gate.outputs.commit }}
         run: |
-          notes="Rolling Rust build of ${SOURCE_REF} at ${COMMIT}. Check with \`t3 update --check\`."
-          if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" \
-              -f sha="$COMMIT" -F force=true > /dev/null
-          else
+          set -euo pipefail
+          notes="Immutable Rust build of ${SOURCE_REF} at ${COMMIT}. Check with \`t3 update --check\`."
+          if gh release view "$IMMUTABLE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "immutable release tag ${IMMUTABLE_TAG} already exists; refusing to overwrite it" >&2
+            exit 1
+          fi
+          gh release create "$IMMUTABLE_TAG" -R "$GITHUB_REPOSITORY" --target "$COMMIT" \
+            --draft --prerelease --title "Rust nightly ${VERSION}" --notes "$notes"
+          gh release upload "$IMMUTABLE_TAG" -R "$GITHUB_REPOSITORY" \
+            dist/t3-rust-*.tar.gz dist/SHA256SUMS.txt dist/release-manifest.json
+          gh release edit "$IMMUTABLE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --prerelease
+      - name: Point the rolling nightly-rust manifest at the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: |
+          set -euo pipefail
+          notes="Rolling Rust build of ${SOURCE_REF} at ${COMMIT}. Assets are published immutably in ${IMMUTABLE_TAG}. Check with \`t3 update --check\`."
+          if ! gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --target "$COMMIT" \
               --prerelease --title "Rust nightly" --notes "$notes"
           fi
-          # Tarballs first: the manifest must never point at an asset that is not uploaded yet.
-          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --clobber dist/t3-rust-*.tar.gz
-          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --clobber \
-            dist/SHA256SUMS.txt dist/release-manifest.json
+          staged="release-manifest-${IMMUTABLE_TAG}.json"
+          cp dist/release-manifest.json "dist/${staged}"
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "dist/${staged}"
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}")"
+          old_id="$(printf '%s' "$release_json" | jq -r '[.assets[]? | select(.name == "release-manifest.json") | .id][0] // empty')"
+          new_id="$(printf '%s' "$release_json" | jq -r --arg name "$staged" '[.assets[]? | select(.name == $name) | .id][0] // empty')"
+          if [ -z "$new_id" ]; then
+            echo "staged manifest asset ${staged} was not uploaded" >&2
+            exit 1
+          fi
           gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --prerelease \
             --title "Rust nightly ${VERSION}" --notes "$notes"
+          backup="release-manifest-previous-${IMMUTABLE_TAG}.json"
+          if [ -n "$old_id" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${old_id}" \
+              -f name="$backup" > /dev/null
+          fi
+          if ! gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${new_id}" \
+            -f name="release-manifest.json" > /dev/null; then
+            if [ -n "$old_id" ]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${old_id}" \
+                -f name="release-manifest.json" > /dev/null || true
+            fi
+            echo "could not move the staged manifest into place" >&2
+            exit 1
+          fi
+          if [ -n "$old_id" ]; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${old_id}" > /dev/null \
+              || echo "warning: previous manifest asset ${old_id} could not be removed" >&2
+          fi

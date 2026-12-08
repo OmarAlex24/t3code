@@ -62,7 +62,9 @@ export function indexSnapshot(snapshot) {
     throw new Error("snapshot has no entities or meta.commit");
   }
   const keyOf = new Map(Object.entries(KINDS).map(([key, kind]) => [kind, key]));
-  const kinds = Object.fromEntries(Object.keys(KINDS).map((key) => [key, {}]));
+  const kinds = Object.fromEntries(
+    Object.keys(KINDS).map((key) => [key, Object.create(null)]),
+  );
   for (const entity of snapshot.entities) {
     const key = keyOf.get(entity?.kind);
     if (!key || typeof entity.id !== "string") continue;
@@ -84,11 +86,9 @@ export function indexSnapshot(snapshot) {
 }
 
 function sortObject(object) {
-  return Object.fromEntries(
-    Object.keys(object)
-      .sort()
-      .map((key) => [key, object[key]]),
-  );
+  const sorted = Object.create(null);
+  for (const key of Object.keys(object).sort()) sorted[key] = object[key];
+  return sorted;
 }
 
 const display = (name) => {
@@ -117,14 +117,14 @@ export function diffIndexes(baseline, live, sampleLimit = SAMPLE_LIMIT) {
       unchanged: 0,
     };
     for (const name of Object.keys(after)) {
-      if (!(name in before)) {
+      if (!Object.hasOwn(before, name)) {
         row.added += 1;
         added.push(`${key}:${display(name)}`);
       } else if (before[name] !== after[name]) row.changed += 1;
       else row.unchanged += 1;
     }
     for (const name of Object.keys(before)) {
-      if (!(name in after)) {
+      if (!Object.hasOwn(after, name)) {
         row.removed += 1;
         removed.push(`${key}:${display(name)}`);
       }

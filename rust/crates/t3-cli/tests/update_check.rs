@@ -126,7 +126,7 @@ fn check_json(url: &str) -> Value {
 fn same_commit_reports_up_to_date() {
     let base = serve(vec![Reply::json(&manifest(
         BUILD_COMMIT,
-        &json!([asset("t3.tar.gz", "00")]),
+        &json!([asset("t3.tar.gz", &"0".repeat(64))]),
     ))]);
     let report = check_json(&format!("{base}/release-manifest.json"));
     assert_eq!(report["status"], "up-to-date");
@@ -143,8 +143,8 @@ fn newer_commit_reports_the_asset_for_this_target() {
     let base = serve(vec![Reply::json(&manifest(
         "0123456789abcdef0123456789abcdef01234567",
         &json!([
-            { "target": "other-target", "name": "x.tar.gz", "url": "u", "sha256": "11" },
-            asset("t3-nightly.tar.gz", "ab"),
+            { "target": "other-target", "name": "x.tar.gz", "url": "u", "sha256": "1".repeat(64) },
+            asset("t3-nightly.tar.gz", &"ab".repeat(32)),
         ]),
     ))]);
     let report = check_json(&format!("{base}/release-manifest.json"));
@@ -286,6 +286,7 @@ fn verify_checks_the_sha256_against_the_manifest() {
     let verified: Value = serde_json::from_str(&stdout).expect("case verify json");
     assert_eq!(verified["verified"], true);
     assert_eq!(verified["sha256"], digest.as_str());
+    assert_eq!(verified["target"], BUILD_TARGET);
 
     let bad = serve(vec![Reply::json(&manifest(
         BUILD_COMMIT,
@@ -304,5 +305,141 @@ fn verify_checks_the_sha256_against_the_manifest() {
     assert!(
         stderr.contains("has no asset named t3-nightly.tar.gz"),
         "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn manifests_reject_noncanonical_sha256_digests() {
+    let dir = tempfile::tempdir().expect("case tempdir");
+    let tarball = dir.path().join("t3-nightly.tar.gz");
+    std::fs::write(&tarball, b"abc").expect("case write tarball");
+    let path = tarball.to_string_lossy().into_owned();
+    let digest = hex::encode(Sha256::digest(b"abc"));
+    for (sha256, case) in [
+        ("0".repeat(10), "short"),
+        (digest.to_uppercase(), "uppercase"),
+        (format!(" {digest}"), "leading whitespace"),
+        (format!("{}g", &digest[..63]), "non-hex"),
+    ] {
+        let base = serve(vec![Reply::json(&manifest(
+            BUILD_COMMIT,
+            &json!([asset("t3-nightly.tar.gz", &sha256)]),
+        ))]);
+        let (code, _, stderr) = update(&["--manifest-url", &base, "--verify", &path]);
+        assert_eq!(code, 1, "case {case}");
+        assert!(
+            stderr.contains("exactly 64 lowercase ASCII hex characters"),
+            "case {case} stderr: {stderr}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_rejects_non_regular_files_before_reading() {
+    let mut null_asset = asset("null", &"0".repeat(64));
+    null_asset["size"] = json!(0);
+    let base = serve(vec![Reply::json(&manifest(
+        BUILD_COMMIT,
+        &json!([null_asset]),
+    ))]);
+    let (code, _, stderr) = update(&["--manifest-url", &base, "--verify", "/dev/null"]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("not a regular file"), "stderr: {stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_rejects_fifos_without_blocking() {
+    let dir = tempfile::tempdir().expect("case tempdir");
+    let fifo = dir.path().join("t3-nightly.tar.gz");
+    nix::unistd::mkfifo(
+        &fifo,
+        nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
+    )
+    .expect("case mkfifo");
+    let path = fifo.to_string_lossy().into_owned();
+    let mut fifo_asset = asset("t3-nightly.tar.gz", &"0".repeat(64));
+    fifo_asset["size"] = json!(0);
+    let base = serve(vec![Reply::json(&manifest(
+        BUILD_COMMIT,
+        &json!([fifo_asset]),
+    ))]);
+    let started = Instant::now();
+    let (code, _, stderr) = update(&["--manifest-url", &base, "--verify", &path]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("not a regular file"), "stderr: {stderr}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "fifo verification did not block"
+    );
+}
+
+#[test]
+fn verify_enforces_the_manifest_size_before_hashing() {
+    let dir = tempfile::tempdir().expect("case tempdir");
+    let tarball = dir.path().join("t3-nightly.tar.gz");
+    std::fs::write(&tarball, b"abc").expect("case write tarball");
+    let path = tarball.to_string_lossy().into_owned();
+    let digest = hex::encode(Sha256::digest(b"abc"));
+    let mut wrong_size = asset("t3-nightly.tar.gz", &digest);
+    wrong_size["size"] = json!(4);
+    let base = serve(vec![Reply::json(&manifest(
+        BUILD_COMMIT,
+        &json!([wrong_size]),
+    ))]);
+    let (code, _, stderr) = update(&["--manifest-url", &base, "--verify", &path]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("size mismatch") && stderr.contains("expected 4 bytes, got 3"),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn verify_rejects_foreign_targets_unless_target_is_overridden() {
+    let dir = tempfile::tempdir().expect("case tempdir");
+    let tarball = dir.path().join("t3-nightly.tar.gz");
+    std::fs::write(&tarball, b"abc").expect("case write tarball");
+    let path = tarball.to_string_lossy().into_owned();
+    let digest = hex::encode(Sha256::digest(b"abc"));
+    let mut foreign = asset("t3-nightly.tar.gz", &digest);
+    foreign["target"] = json!("other-target");
+    let base = serve(vec![Reply::json(&manifest(
+        BUILD_COMMIT,
+        &json!([foreign]),
+    ))]);
+
+    let (code, _, stderr) = update(&["--manifest-url", &base, "--verify", &path]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("target mismatch") && stderr.contains("asset targets other-target"),
+        "stderr: {stderr}"
+    );
+
+    let (code, stdout, stderr) = update(&[
+        "--manifest-url",
+        &base,
+        "--verify",
+        &path,
+        "--target",
+        "other-target",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    let verified: Value = serde_json::from_str(&stdout).expect("case verify json");
+    assert_eq!(verified["target"], "other-target");
+}
+
+#[test]
+fn manifest_urls_with_userinfo_are_rejected_and_redacted() {
+    let base = serve(vec![Reply::json(&manifest(BUILD_COMMIT, &json!([])))]);
+    let credentialed = base.replacen("http://", "http://user:pass@", 1);
+    let (code, _, stderr) = update(&["--manifest-url", &credentialed]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("userinfo"), "stderr: {stderr}");
+    assert!(
+        !stderr.contains("user:pass") && !stderr.contains("pass@"),
+        "stderr leaks credentials: {stderr}"
     );
 }

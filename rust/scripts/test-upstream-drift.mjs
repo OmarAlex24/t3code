@@ -126,6 +126,26 @@ test("diff counts added, removed, changed and unchanged per kind", () => {
     NodeAssert.equal(row.baseline + row.added - row.removed, row.live, "rows balance");
 });
 
+test("prototype property names are entity names, never inherited members", () => {
+  const before = indexSnapshot(snapshot("proto-a", [rpc("constructor"), rpc("toString")]));
+  const afterChanged = indexSnapshot(
+    snapshot("proto-b", [rpc("constructor", { transport: "http" }), rpc("toString")]),
+  );
+  const report = diffIndexes(before, afterChanged);
+  NodeAssert.deepEqual(report.byKind.rpc, {
+    baseline: 2,
+    live: 2,
+    added: 0,
+    removed: 0,
+    changed: 1,
+    unchanged: 1,
+  });
+  const afterMissing = indexSnapshot(snapshot("proto-c", [rpc("constructor")]));
+  const removed = diffIndexes(before, afterMissing);
+  NodeAssert.equal(removed.byKind.rpc.removed, 1);
+  NodeAssert.deepEqual(removed.sample.removed, ["rpc:toString"]);
+});
+
 test("identical snapshots have zero drift and samples cap cleanly", () => {
   const same = diffIndexes(indexSnapshot(base), indexSnapshot(base));
   NodeAssert.equal(same.added + same.removed + same.changed, 0);

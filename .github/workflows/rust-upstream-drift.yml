@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ env.TARGET_BRANCH }}
           fetch-depth: 0
@@ -34,7 +34,7 @@ jobs:
             rust/scripts
             rust/status
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
 
@@ -48,16 +48,24 @@ jobs:
           INDEX: rust/status/everdoc-baseline-index.json
         run: |
           changed=false
-          if ! git cat-file -e "HEAD:${DRIFT}" 2>/dev/null; then
-            changed=true
-          elif ! diff -q <(git show "HEAD:${DRIFT}" | jq -S 'del(.checkedAt)') \
-                         <(jq -S 'del(.checkedAt)' "$DRIFT") > /dev/null; then
-            changed=true
+          if [ ! -f "$DRIFT" ]; then
+            echo "no drift report was written; nothing to commit"
+          elif jq -e '(.stable.stale == true) or (.nightly.stale == true)' "$DRIFT" > /dev/null; then
+            echo "a channel is stale after a fetch error; keeping the last committed drift"
+          else
+            if ! git cat-file -e "HEAD:${DRIFT}" 2>/dev/null; then
+              changed=true
+            elif ! diff -q \
+              <(git show "HEAD:${DRIFT}" | jq -S 'del(.checkedAt) | del(.stable.stale) | del(.stable.staleReason) | del(.nightly.stale) | del(.nightly.staleReason)') \
+              <(jq -S 'del(.checkedAt) | del(.stable.stale) | del(.stable.staleReason) | del(.nightly.stale) | del(.nightly.staleReason)' "$DRIFT") \
+              > /dev/null; then
+              changed=true
+            fi
+            if [ -n "$(git status --porcelain -- "$INDEX")" ]; then changed=true; fi
           fi
-          if [ -n "$(git status --porcelain -- "$INDEX")" ]; then changed=true; fi
           echo "changed=${changed}" >> "$GITHUB_OUTPUT"
           if [ "$changed" != "true" ]; then
-            echo "only checkedAt moved; nothing to commit"
+            echo "nothing durable to commit"
             exit 0
           fi
           git config user.name "github-actions[bot]"

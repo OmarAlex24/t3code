@@ -126,7 +126,7 @@ pub fn usage() -> String {
         "       t3 auth pairing list [--t3-home <dir>] [--json]",
         "       t3 auth pairing revoke <id> [--t3-home <dir>]",
         "       t3 update [--check] [--manifest-url <url>] [--timeout-ms <ms>] [--json] \
-[--verify <file>]",
+[--verify <file>] [--target <triple>]",
         "       t3 [--host <host>] [--port <port>] [--t3-home <dir>] [--web-dist <dir>]",
     ]
     .join("\n")
@@ -387,6 +387,7 @@ fn parse_update(mut cursor: Cursor) -> Result<UpdateArgs, ArgsError> {
         timeout_ms: DEFAULT_TIMEOUT_MS,
         json: false,
         verify: None,
+        target: None,
     };
     while let Some(arg) = cursor.args.next() {
         match arg.as_str() {
@@ -402,6 +403,7 @@ fn parse_update(mut cursor: Cursor) -> Result<UpdateArgs, ArgsError> {
             }
             "--json" => update.json = true,
             "--verify" => update.verify = Some(PathBuf::from(cursor.value("--verify")?)),
+            "--target" => update.target = Some(cursor.value("--target")?),
             other => return Err(ArgsError::usage(format!("unknown argument {other}"))),
         }
     }

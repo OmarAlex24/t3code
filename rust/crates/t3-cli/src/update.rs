@@ -13,6 +13,7 @@ use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 
 /// Where the nightly workflow publishes the manifest.
 pub const DEFAULT_MANIFEST_URL: &str =
@@ -39,6 +40,8 @@ pub struct UpdateArgs {
     pub json: bool,
     /// A downloaded release file to verify instead of reporting the update status.
     pub verify: Option<PathBuf>,
+    /// The target triple to accept when verifying, overriding the build target.
+    pub target: Option<String>,
 }
 
 /// `release-manifest.json`, as the nightly workflow writes it.
@@ -143,6 +146,26 @@ pub enum UpdateError {
         /// The file's digest.
         actual: String,
     },
+    /// The file's size differs from the manifest's.
+    #[error("size mismatch for {path}: expected {expected} bytes, got {actual}")]
+    SizeMismatch {
+        /// The file.
+        path: PathBuf,
+        /// The manifest size.
+        expected: u64,
+        /// The file size.
+        actual: u64,
+    },
+    /// The matched asset is not for the target being verified.
+    #[error("target mismatch for {name}: asset targets {asset_target}, expected {expected_target}")]
+    TargetMismatch {
+        /// The file name.
+        name: String,
+        /// The manifest asset target.
+        asset_target: String,
+        /// The target accepted for this verification.
+        expected_target: String,
+    },
     /// The async runtime could not start.
     #[error("failed to start the async runtime: {0}")]
     Runtime(std::io::Error),
@@ -163,16 +186,21 @@ pub fn run(args: &UpdateArgs) -> Result<(), UpdateError> {
     ))?;
     match &args.verify {
         Some(path) => {
-            let asset = verify_release_file(&manifest, path)?;
+            let target = args.target.as_deref().unwrap_or(BUILD_TARGET);
+            let asset = verify_release_file(&manifest, path, target)?;
             if args.json {
                 print_json(&serde_json::json!({
                     "verified": true,
                     "name": asset.name,
                     "sha256": asset.sha256,
+                    "target": asset.target,
                     "version": manifest.version,
                 }));
             } else {
-                println!("ok {} sha256 {}", asset.name, asset.sha256);
+                println!(
+                    "ok {} sha256 {} target {}",
+                    asset.name, asset.sha256, asset.target
+                );
             }
         }
         None => report_status(&manifest, &args.manifest_url, args.json),
@@ -250,7 +278,10 @@ pub async fn fetch_manifest(url: &str, timeout: Duration) -> Result<ReleaseManif
     let body = tokio::time::timeout(timeout, fetch_limited(url))
         .await
         .map_err(|_| UpdateError::Timeout(deadline_ms))??;
-    serde_json::from_slice(&body).map_err(|error| UpdateError::InvalidManifest(error.to_string()))
+    let manifest: ReleaseManifest = serde_json::from_slice(&body)
+        .map_err(|error| UpdateError::InvalidManifest(error.to_string()))?;
+    validate_manifest(&manifest)?;
+    Ok(manifest)
 }
 
 async fn fetch_limited(url: &str) -> Result<Bytes, UpdateError> {
@@ -261,6 +292,7 @@ async fn fetch_limited(url: &str) -> Result<Bytes, UpdateError> {
         .build();
     let client = Client::builder(TokioExecutor::new()).build::<_, Empty<Bytes>>(connector);
     let mut current = parse_url(url)?;
+    let mut https_seen = current.scheme() == "https";
     for _ in 0..=MAX_REDIRECTS {
         let uri: Uri = current
             .as_str()
@@ -275,7 +307,7 @@ async fn fetch_limited(url: &str) -> Result<Bytes, UpdateError> {
             .request(request)
             .await
             .map_err(|error| UpdateError::Fetch {
-                url: current.to_string(),
+                url: redacted_url(&current),
                 reason: error.to_string(),
             })?;
         let status = response.status();
@@ -285,20 +317,17 @@ async fn fetch_limited(url: &str) -> Result<Bytes, UpdateError> {
                 .get(LOCATION)
                 .and_then(|value| value.to_str().ok())
                 .ok_or_else(|| UpdateError::Status {
-                    url: current.to_string(),
+                    url: redacted_url(&current),
                     status: status.as_u16(),
                 })?;
-            current = current
-                .join(location)
-                .map_err(|error| invalid_url(&current, error))?;
-            if !matches!(current.scheme(), "http" | "https") {
-                return Err(invalid_url(&current, "redirect left http(s)"));
-            }
+            let (next, seen) = redirect_target(&current, location, https_seen)?;
+            current = next;
+            https_seen = seen;
             continue;
         }
         if !status.is_success() {
             return Err(UpdateError::Status {
-                url: current.to_string(),
+                url: redacted_url(&current),
                 status: status.as_u16(),
             });
         }
@@ -322,7 +351,7 @@ async fn fetch_limited(url: &str) -> Result<Bytes, UpdateError> {
                     }
                 } else {
                     UpdateError::Fetch {
-                        url: current.to_string(),
+                        url: redacted_url(&current),
                         reason: error.to_string(),
                     }
                 }
@@ -332,45 +361,138 @@ async fn fetch_limited(url: &str) -> Result<Bytes, UpdateError> {
     Err(UpdateError::TooManyRedirects)
 }
 
+fn redirect_target(
+    current: &url::Url,
+    location: &str,
+    https_seen: bool,
+) -> Result<(url::Url, bool), UpdateError> {
+    let next = current
+        .join(location)
+        .map_err(|error| invalid_url(current, error))?;
+    validate_url(&next)?;
+    if https_seen && next.scheme() != "https" {
+        return Err(invalid_url(
+            &next,
+            "redirect downgraded from https to plaintext http",
+        ));
+    }
+    let https_seen = https_seen || next.scheme() == "https";
+    Ok((next, https_seen))
+}
+
 fn parse_url(raw: &str) -> Result<url::Url, UpdateError> {
     let parsed = url::Url::parse(raw).map_err(|error| UpdateError::InvalidUrl {
-        url: raw.to_owned(),
+        url: redact_userinfo_text(raw),
         reason: error.to_string(),
     })?;
-    if matches!(parsed.scheme(), "http" | "https") {
-        Ok(parsed)
-    } else {
-        Err(invalid_url(&parsed, "only http and https are supported"))
+    validate_url(&parsed)?;
+    Ok(parsed)
+}
+
+fn validate_url(url: &url::Url) -> Result<(), UpdateError> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(invalid_url(url, "only http and https are supported"));
     }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(invalid_url(url, "URL userinfo is not supported"));
+    }
+    Ok(())
 }
 
 fn invalid_url(url: &url::Url, reason: impl std::fmt::Display) -> UpdateError {
     UpdateError::InvalidUrl {
-        url: url.to_string(),
+        url: redacted_url(url),
         reason: reason.to_string(),
     }
 }
 
-/// The lowercase hex SHA-256 of the file at `path`.
+fn redacted_url(url: &url::Url) -> String {
+    let mut redacted = url.clone();
+    let _ = redacted.set_username("");
+    let _ = redacted.set_password(None);
+    redacted.to_string()
+}
+
+fn redact_userinfo_text(raw: &str) -> String {
+    if let Ok(parsed) = url::Url::parse(raw) {
+        return redacted_url(&parsed);
+    }
+    if raw.contains('@') {
+        "<redacted URL>".to_owned()
+    } else {
+        raw.to_owned()
+    }
+}
+
+#[cfg(unix)]
+fn open_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_file(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(path)
+}
+
+/// The SHA-256 of the regular file at `path`, optionally capped and checked against `expected_size`.
 ///
 /// # Errors
 /// [`UpdateError::Io`] when the file cannot be read.
-pub fn sha256_file(path: &Path) -> Result<String, UpdateError> {
+fn sha256_file(path: &Path, expected_size: Option<u64>) -> Result<[u8; 32], UpdateError> {
     let io = |source| UpdateError::Io {
         path: path.to_owned(),
         source,
     };
-    let mut file = std::fs::File::open(path).map_err(io)?;
+    let mut file = open_file(path).map_err(io)?;
+    let metadata = file.metadata().map_err(io)?;
+    if !metadata.is_file() {
+        return Err(io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        )));
+    }
+    if let Some(expected) = expected_size {
+        let actual = metadata.len();
+        if actual != expected {
+            return Err(UpdateError::SizeMismatch {
+                path: path.to_owned(),
+                expected,
+                actual,
+            });
+        }
+    }
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 64 * 1024];
+    let mut remaining = expected_size.unwrap_or(u64::MAX);
+    let mut total = 0_u64;
     loop {
-        let read = file.read(&mut buffer).map_err(io)?;
+        if remaining == 0 {
+            break;
+        }
+        let capacity = usize::try_from(remaining.min(buffer.len() as u64)).unwrap_or(buffer.len());
+        let read = file.read(&mut buffer[..capacity]).map_err(io)?;
         if read == 0 {
             break;
         }
         hasher.update(&buffer[..read]);
+        total += read as u64;
+        remaining = remaining.saturating_sub(read as u64);
     }
-    Ok(hex::encode(hasher.finalize()))
+    if let Some(expected) = expected_size
+        && total != expected
+    {
+        return Err(UpdateError::SizeMismatch {
+            path: path.to_owned(),
+            expected,
+            actual: total,
+        });
+    }
+    Ok(hasher.finalize().into())
 }
 
 /// Checks the file at `path` against the manifest asset of the same file name.
@@ -380,7 +502,9 @@ pub fn sha256_file(path: &Path) -> Result<String, UpdateError> {
 pub fn verify_release_file<'a>(
     manifest: &'a ReleaseManifest,
     path: &Path,
+    expected_target: &str,
 ) -> Result<&'a ReleaseAsset, UpdateError> {
+    validate_manifest(manifest)?;
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -393,14 +517,92 @@ pub fn verify_release_file<'a>(
             version: manifest.version.clone(),
             name: name.clone(),
         })?;
-    let actual = sha256_file(path)?;
-    if actual.eq_ignore_ascii_case(asset.sha256.trim()) {
+    if asset.target != expected_target {
+        return Err(UpdateError::TargetMismatch {
+            name,
+            asset_target: asset.target.clone(),
+            expected_target: expected_target.to_owned(),
+        });
+    }
+    let actual = sha256_file(path, asset.size)?;
+    let expected = hex::decode(&asset.sha256).map_err(|error| {
+        UpdateError::InvalidManifest(format!(
+            "asset {} sha256 is not valid lowercase hex: {error}",
+            asset.name
+        ))
+    })?;
+    let matches: bool = expected.as_slice().ct_eq(actual.as_slice()).into();
+    if matches {
         Ok(asset)
     } else {
         Err(UpdateError::DigestMismatch {
             name,
             expected: asset.sha256.clone(),
-            actual,
+            actual: hex::encode(actual),
         })
+    }
+}
+
+fn validate_manifest(manifest: &ReleaseManifest) -> Result<(), UpdateError> {
+    for asset in &manifest.assets {
+        if !is_lowercase_sha256(&asset.sha256) {
+            return Err(UpdateError::InvalidManifest(format!(
+                "asset {} sha256 must be exactly 64 lowercase ASCII hex characters",
+                asset.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn is_lowercase_sha256(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn https_redirects_to_http_are_rejected() {
+        let current = url::Url::parse("https://example.com/release-manifest.json")
+            .expect("case parse https url");
+        let error = match redirect_target(&current, "http://example.com/manifest.json", true) {
+            Err(error) => error,
+            Ok((next, _)) => panic!("case downgrade unexpectedly accepted: {next}"),
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("redirect downgraded from https to plaintext http"),
+            "error: {error}"
+        );
+    }
+
+    #[test]
+    fn upgrading_to_https_makes_later_downgrades_fail() {
+        let current = url::Url::parse("http://example.com/start").expect("case parse http url");
+        let (secure, https_seen) = redirect_target(&current, "https://example.com/next", false)
+            .expect("case upgrade redirect");
+        assert!(https_seen, "case upgrade marks https as seen");
+        assert!(
+            redirect_target(&secure, "http://example.com/final", https_seen).is_err(),
+            "case later downgrade rejected"
+        );
+    }
+
+    #[test]
+    fn userinfo_urls_are_rejected_without_echoing_credentials() {
+        let error = match parse_url("https://user:pass@example.com/manifest.json") {
+            Err(error) => error,
+            Ok(url) => panic!("case userinfo unexpectedly accepted: {url}"),
+        };
+        let text = error.to_string();
+        assert!(text.contains("userinfo"), "error: {text}");
+        assert!(!text.contains("user:pass"), "error: {text}");
+        assert!(!text.contains("pass@"), "error: {text}");
     }
 }

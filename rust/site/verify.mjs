@@ -215,7 +215,14 @@ async function open(url, viewport, theme, opts = {}) {
     await page.waitForFunction(() => document.documentElement.classList.contains("is-ready"));
     // Let the one-shot rule fill transition and the first sync settle before measuring.
     if (opts.clock) await page.clock.runFor(1000);
-    else await page.waitForTimeout(1000);
+    else {
+      await page.evaluate(() =>
+        Promise.race([
+          Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {}))),
+          new Promise((resolve) => setTimeout(resolve, 2500)),
+        ]),
+      );
+    }
   }
   return { context, page, errors, requests };
 }
