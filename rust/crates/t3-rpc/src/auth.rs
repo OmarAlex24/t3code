@@ -1922,6 +1922,9 @@ fn payload_dependent_scopes(
             }
             Ok(Some(scopes))
         }
+        "device.list" | "device.easAccount" | "device.simlockIdentity" => {
+            device_scopes(method, payload).map(Some).ok_or_else(invalid)
+        }
         "orchestration.launchThread" => launch_thread_scopes(payload).map(Some).ok_or_else(invalid),
         "assets.createUrl" => asset_url_scopes(payload).map(Some).ok_or_else(invalid),
         "server.listTextGeneratorModels" => text_generator_scopes(method, payload).map(Some),
@@ -1951,6 +1954,30 @@ fn payload_dependent_scopes(
         }
         _ => Ok(None),
     }
+}
+
+/// Device inspection is read-only, but host retry/tool mutation is operation-level; credential
+/// checks are settings writes and secret-carrying checks also need provider authority.
+fn device_scopes(method: &str, payload: &Value) -> Option<Vec<AuthEnvironmentScope>> {
+    let input = payload.as_object()?;
+    if method == "device.list" {
+        let mutating = ["retryHostId", "updateTool"]
+            .iter()
+            .any(|key| input.get(*key).is_some_and(|value| !value.is_null()));
+        return Some(vec![if mutating {
+            AuthEnvironmentScope::OrchestrationOperate
+        } else {
+            AuthEnvironmentScope::OrchestrationRead
+        }]);
+    }
+    Some(if contains_secret_reference(payload) {
+        vec![
+            AuthEnvironmentScope::SettingsWrite,
+            AuthEnvironmentScope::ProvidersManage,
+        ]
+    } else {
+        vec![AuthEnvironmentScope::SettingsWrite]
+    })
 }
 
 /// `orchestration.launchThread`: `orchestration:operate`, plus `providers:manage` when the first

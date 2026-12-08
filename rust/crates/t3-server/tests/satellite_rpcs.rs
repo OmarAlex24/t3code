@@ -202,6 +202,8 @@ async fn start() -> Server {
         terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
         effects_available: Arc::new(tokio::sync::Notify::new()),
         asset_signing_key: Arc::new(std::sync::OnceLock::new()),
+        preview_state: Arc::new(t3_server::handlers_preview::PreviewState::default()),
+        device_state: Arc::new(t3_server::handlers_device::DeviceState::default()),
         web_dist: None,
     });
     let rpc = RpcState {

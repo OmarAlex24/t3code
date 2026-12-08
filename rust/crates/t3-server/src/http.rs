@@ -318,6 +318,14 @@ pub fn app(ctx: Arc<ServerContext>, rpc: t3_rpc::ws::RpcState) -> axum::Router {
         .with_state(state.clone())
         .merge(crate::http_pairing::routes(rpc.clone()))
         .merge(crate::handlers_attachments::routes(Arc::clone(&state.ctx)))
+        .merge(crate::handlers_peer_links::routes(
+            rpc.clone(),
+            Arc::clone(&state.ctx),
+        ))
+        .merge(crate::handlers_guest::routes(
+            rpc.clone(),
+            Arc::clone(&state.ctx),
+        ))
         .merge(t3_mcp::router(mcp_state(&state)))
         .merge(t3_rpc::ws::rpc_routes(rpc))
         .fallback_service(
@@ -440,6 +448,8 @@ mod tests {
             terminals: Arc::new(t3_pty::manager::TerminalManager::new()),
             effects_available: Arc::new(tokio::sync::Notify::new()),
             asset_signing_key: Arc::new(std::sync::OnceLock::new()),
+            preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
+            device_state: Arc::new(crate::handlers_device::DeviceState::default()),
             web_dist: None,
         })
     }

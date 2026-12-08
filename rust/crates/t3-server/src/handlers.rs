@@ -54,6 +54,10 @@ pub struct ServerContext {
     pub effects_available: Arc<tokio::sync::Notify>,
     /// The asset URL signing key, loaded once for this server.
     pub asset_signing_key: Arc<std::sync::OnceLock<[u8; 32]>>,
+    /// Preview sessions and browser-profile state behind `preview.*`.
+    pub preview_state: Arc<crate::handlers_preview::PreviewState>,
+    /// Device host/session state behind `device.*`.
+    pub device_state: Arc<crate::handlers_device::DeviceState>,
     /// The built web app `--web-dist` names; `None` serves no static files.
     pub web_dist: Option<std::path::PathBuf>,
 }
@@ -446,6 +450,9 @@ pub fn rpc_router(ctx: &Arc<ServerContext>) -> RpcRouter {
     let router = crate::handlers_checkpoints::register(router, ctx);
     let router = crate::handlers_mcp_config::register(router, ctx);
     let router = crate::handlers_attachments::register(router, ctx);
+    let router = crate::handlers_peer_links::register(router, ctx);
+    let router = crate::handlers_preview::register(router, ctx);
+    let router = crate::handlers_device::register(router, ctx);
     crate::handlers_projects_fs::register(router, ctx)
 }
 
@@ -1899,6 +1906,8 @@ mod tests {
             effects_available: Arc::new(tokio::sync::Notify::new()),
             asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
+            preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
+            device_state: Arc::new(crate::handlers_device::DeviceState::default()),
         });
         (dir, ctx)
     }
@@ -2027,6 +2036,16 @@ mod tests {
                 "assets.createUrl",
                 "attachments.createUploadUrl",
                 "attachments.delete",
+                "device.action",
+                "device.close",
+                "device.configure",
+                "device.detail",
+                "device.easAccount",
+                "device.list",
+                "device.open",
+                "device.shutdown",
+                "device.simlockIdentity",
+                "device.testHost",
                 "filesystem.browse",
                 "filesystem.getMetadata",
                 "mcpGateway.serverIcons",
@@ -2040,6 +2059,25 @@ mod tests {
                 "orchestration.launchThread",
                 "orchestration.subscribeShell",
                 "orchestration.subscribeThread",
+                "peerLinks.answerRequest",
+                "peerLinks.link",
+                "peerLinks.list",
+                "peerLinks.names",
+                "peerLinks.pairClient",
+                "peerLinks.pairLink",
+                "peerLinks.subscribeThread",
+                "peerLinks.threadHistoryPage",
+                "peerLinks.threadItem",
+                "peerLinks.unlink",
+                "preview.adjust",
+                "preview.clearProfile",
+                "preview.close",
+                "preview.list",
+                "preview.open",
+                "preview.reportProfiles",
+                "preview.reportStatus",
+                "preview.resize",
+                "preview.stopLocalServer",
                 "projects.listEntries",
                 "projects.listIgnoredFiles",
                 "projects.mutate",
@@ -2350,6 +2388,8 @@ mod shell_tests {
             effects_available: Arc::new(tokio::sync::Notify::new()),
             asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
+            preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
+            device_state: Arc::new(crate::handlers_device::DeviceState::default()),
         });
         (dir, ctx)
     }
@@ -2648,6 +2688,8 @@ mod dispatch_tests {
             effects_available: Arc::new(tokio::sync::Notify::new()),
             asset_signing_key: Arc::new(std::sync::OnceLock::new()),
             web_dist: None,
+            preview_state: Arc::new(crate::handlers_preview::PreviewState::default()),
+            device_state: Arc::new(crate::handlers_device::DeviceState::default()),
         });
         (dir, ctx)
     }
