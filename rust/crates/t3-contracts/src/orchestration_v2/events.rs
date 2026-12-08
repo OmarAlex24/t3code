@@ -109,18 +109,10 @@ pub struct OrchestrationV2ProviderThreadForkedFrom {
     /// The provider thread forked from.
     pub provider_thread_id: ProviderThreadId,
     /// The provider turn forked from, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_turn_id: Option<ProviderTurnId>,
     /// The checkpoint forked from, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint_id: Option<CheckpointId>,
 }
 

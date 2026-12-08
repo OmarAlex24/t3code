@@ -1,14 +1,15 @@
 //! Golden parity tests for `contracts/orchestration_v2.json`.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use t3_contracts::orchestration_v2::{
-    COMMAND_TAGS, DOMAIN_EVENT_TAGS, OrchestrationProjectShell, OrchestrationV2AppThread,
-    OrchestrationV2Checkpoint, OrchestrationV2CheckpointFileSummary, OrchestrationV2Command,
+    COMMAND_TAGS, CommandExecutionItem, DOMAIN_EVENT_TAGS, DynamicToolItem,
+    OrchestrationProjectShell, OrchestrationV2AppThread, OrchestrationV2Checkpoint,
+    OrchestrationV2CheckpointFileSummary, OrchestrationV2Command,
     OrchestrationV2ConversationMessage, OrchestrationV2DomainEvent,
     OrchestrationV2OlderSettledThreads, OrchestrationV2ProviderTurn, OrchestrationV2Run,
     OrchestrationV2ShellSnapshot, OrchestrationV2ThreadDetailSnapshot,
     OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell, OrchestrationV2TurnItem,
-    TURN_ITEM_TAGS,
+    SubagentItem, TURN_ITEM_TAGS,
 };
 use t3_parity_harness::VectorReport;
 
@@ -106,5 +107,143 @@ fn orchestration_v2_golden() {
     assert_eq!(
         DOMAIN_EVENT_TAGS,
         fixture_tags(&golden, "OrchestrationV2DomainEvent").as_slice()
+    );
+}
+
+fn turn_item_base(kind: &str) -> Value {
+    json!({
+        "id": format!("item-{kind}"),
+        "threadId": "thread-1",
+        "runId": null,
+        "nodeId": null,
+        "providerThreadId": null,
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 0,
+        "status": "completed",
+        "title": null,
+        "startedAt": null,
+        "completedAt": null,
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "type": kind,
+    })
+}
+
+fn subagent_item_with_null_optionals() -> Value {
+    let mut item = turn_item_base("subagent");
+    item["subagentId"] = json!("node-subagent");
+    item["origin"] = json!("app_owned");
+    item["driver"] = json!("codex");
+    item["providerInstanceId"] = json!("codex");
+    item["childThreadId"] = json!(null);
+    item["remoteChild"] = json!(null);
+    item["prompt"] = json!("inspect the thread");
+    item["progress"] = json!(null);
+    item["result"] = json!(null);
+    item["promptOmitted"] = json!(null);
+    item["resultOmitted"] = json!(null);
+    item
+}
+
+fn command_item_with_null_optionals() -> Value {
+    let mut item = turn_item_base("command_execution");
+    item["input"] = json!("echo hi");
+    item["output"] = json!(null);
+    item["exitCode"] = json!(null);
+    item
+}
+
+#[test]
+fn schema_optional_turn_item_fields_accept_wire_null_and_encode_as_absent() {
+    let subagent: SubagentItem = serde_json::from_value(subagent_item_with_null_optionals())
+        .expect("subagent null optional fields decode");
+    assert!(subagent.remote_child.is_none());
+    assert!(subagent.progress.is_none());
+    assert!(subagent.prompt_omitted.is_none());
+    assert!(subagent.result_omitted.is_none());
+    let encoded = serde_json::to_value(&subagent).expect("subagent encodes");
+    for key in ["remoteChild", "progress", "promptOmitted", "resultOmitted"] {
+        assert!(
+            !encoded.as_object().expect("object").contains_key(key),
+            "{key} is omitted after decoding null"
+        );
+    }
+
+    let command: CommandExecutionItem = serde_json::from_value(command_item_with_null_optionals())
+        .expect("command null optional fields decode");
+    assert!(command.output.is_none());
+    assert!(command.exit_code.is_none());
+    let encoded = serde_json::to_value(&command).expect("command encodes");
+    assert!(!encoded.as_object().expect("object").contains_key("output"));
+    assert!(
+        !encoded
+            .as_object()
+            .expect("object")
+            .contains_key("exitCode")
+    );
+
+    let mut dynamic = turn_item_base("dynamic_tool");
+    dynamic["toolName"] = json!(null);
+    dynamic["input"] = json!({ "query": "hi" });
+    dynamic["output"] = json!(null);
+    let dynamic: DynamicToolItem =
+        serde_json::from_value(dynamic).expect("dynamic tool null output decodes");
+    assert!(dynamic.output.is_none());
+    let encoded = serde_json::to_value(&dynamic).expect("dynamic tool encodes");
+    assert!(!encoded.as_object().expect("object").contains_key("output"));
+}
+
+#[test]
+fn schema_optional_turn_item_fields_still_reject_wrong_types() {
+    let mut subagent = subagent_item_with_null_optionals();
+    subagent["progress"] = json!(123);
+    assert!(
+        serde_json::from_value::<SubagentItem>(subagent).is_err(),
+        "a numeric progress is not a string"
+    );
+}
+
+#[test]
+fn schema_optional_key_checkpoint_files_total_still_rejects_wire_null() {
+    let mut checkpoint = turn_item_base("checkpoint");
+    checkpoint["checkpointId"] = json!("checkpoint-1");
+    checkpoint["scopeId"] = json!("scope-1");
+    checkpoint["files"] = json!([]);
+    checkpoint["filesTotal"] = json!(null);
+    assert!(
+        serde_json::from_value::<t3_contracts::orchestration_v2::turn_items::CheckpointItem>(
+            checkpoint
+        )
+        .is_err(),
+        "filesTotal is optionalKey, so null is outside the contract"
+    );
+}
+
+#[test]
+fn thread_detail_snapshot_preserves_items_whose_optional_fields_are_wire_null() {
+    let golden = golden();
+    let mut snapshot =
+        golden["schemas"]["OrchestrationV2ThreadDetailSnapshot"]["samples"][0]["input"].clone();
+    snapshot["projection"]["turnItems"] = json!([
+        subagent_item_with_null_optionals(),
+        command_item_with_null_optionals(),
+    ]);
+    let decoded: OrchestrationV2ThreadDetailSnapshot =
+        serde_json::from_value(snapshot).expect("snapshot decodes with null optional fields");
+    assert_eq!(decoded.projection.turn_items.len(), 2);
+    assert!(
+        matches!(
+            decoded.projection.turn_items[0],
+            OrchestrationV2TurnItem::Subagent(_)
+        ),
+        "the subagent item is preserved, not dropped"
+    );
+    assert!(
+        matches!(
+            decoded.projection.turn_items[1],
+            OrchestrationV2TurnItem::CommandExecution(_)
+        ),
+        "the command item is preserved, not dropped"
     );
 }

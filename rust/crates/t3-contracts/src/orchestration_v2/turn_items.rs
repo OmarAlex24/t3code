@@ -70,32 +70,16 @@ pub struct NotificationItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -144,18 +128,10 @@ pub struct NotificationItem {
     /// The notification summary.
     pub summary: TrimmedNonEmptyString,
     /// The notification detail, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// Whether the detail was truncated.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail_truncated: Option<bool>,
 }
 
@@ -181,32 +157,16 @@ pub struct UserMessageItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -255,73 +215,37 @@ pub struct UserMessageItem {
     /// The message id.
     pub message_id: MessageId,
     /// The scheduled task that produced the message, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled_task_id: Option<ScheduledTaskId>,
     /// The sender thread id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender_thread_id: Option<ThreadId>,
     /// The linked sender payload, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_sender: Option<Map<String, Value>>,
     /// The idle-compaction marker, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_compaction: Option<OrchestrationV2IdleCompaction>,
     /// The workflow script marker, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_script: Option<bool>,
     /// Whether the message opens a fresh context.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh_context: Option<bool>,
     /// The input intent.
     pub input_intent: OrchestrationV2UserMessageInputIntent,
     /// The message text.
     pub text: String,
     /// Whether the text was omitted.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_omitted: Option<OrchestrationV2LiteralTrue>,
     /// The message context, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Map<String, Value>>,
     /// The message attachments.
     pub attachments: Vec<Map<String, Value>>,
     /// The model switch marker, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_switch: Option<Map<String, Value>>,
 }
 
@@ -347,32 +271,16 @@ pub struct AssistantMessageItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -415,36 +323,20 @@ pub struct AssistantMessageItem {
     #[serde(rename = "type")]
     pub kind: AssistantMessageTag,
     /// The assistant phase, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<OrchestrationV2AssistantMessagePhase>,
     /// The delivery intent, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<OrchestrationV2LiteralAsync>,
     /// The message id.
     pub message_id: MessageId,
     /// The message text.
     pub text: String,
     /// Whether the text was omitted.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_omitted: Option<OrchestrationV2LiteralTrue>,
     /// The message attachments, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<Map<String, Value>>>,
     /// Whether the message is still streaming.
     pub streaming: bool,
@@ -472,32 +364,16 @@ pub struct ReasoningItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -567,32 +443,16 @@ pub struct ProposedPlanItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -664,32 +524,16 @@ pub struct TodoListItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -736,11 +580,7 @@ pub struct TodoListItem {
     /// The todo steps, kept opaque.
     pub steps: Vec<Value>,
     /// The todo explanation, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explanation: Option<String>,
 }
 
@@ -766,32 +606,16 @@ pub struct UserInputRequestItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -838,18 +662,10 @@ pub struct UserInputRequestItem {
     /// The questions, kept opaque.
     pub questions: Vec<Value>,
     /// The answered payload, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question_answer: Option<Map<String, Value>>,
     /// The response mode, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_mode: Option<OrchestrationV2UserInputResponseMode>,
 }
 
@@ -875,32 +691,16 @@ pub struct FileChangeItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -945,46 +745,22 @@ pub struct FileChangeItem {
     /// The changed file name.
     pub file_name: TrimmedNonEmptyString,
     /// The added line count, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additions: Option<NonNegativeInt>,
     /// The deleted line count, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deletions: Option<NonNegativeInt>,
     /// The unified diff, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff_str: Option<String>,
     /// The pre-change text, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub old_str: Option<String>,
     /// The post-change text, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_str: Option<String>,
     /// The structured changes, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changes: Option<Vec<Value>>,
 }
 
@@ -1010,32 +786,16 @@ pub struct CommandExecutionItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -1080,46 +840,22 @@ pub struct CommandExecutionItem {
     /// The command input.
     pub input: String,
     /// The command output, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
     /// Whether the output was omitted.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_omitted: Option<bool>,
     /// Whether the output indicates failure.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_indicates_failure: Option<bool>,
     /// The process exit code, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<SafeInt>,
     /// Whether the command is a monitor.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monitor: Option<bool>,
     /// The completion wake marker, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completion_wake: Option<OrchestrationV2LiteralAlways>,
 }
 
@@ -1145,32 +881,16 @@ pub struct FileSearchItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -1213,18 +933,10 @@ pub struct FileSearchItem {
     #[serde(rename = "type")]
     pub kind: FileSearchTag,
     /// The search pattern, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<String>,
     /// The search results, kept opaque.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub results: Option<Vec<Value>>,
 }
 
@@ -1250,32 +962,16 @@ pub struct WebSearchItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -1318,18 +1014,10 @@ pub struct WebSearchItem {
     #[serde(rename = "type")]
     pub kind: WebSearchTag,
     /// The search patterns, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub patterns: Option<Vec<String>>,
     /// The search results, kept opaque.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub results: Option<Vec<Value>>,
 }
 
@@ -1355,32 +1043,16 @@ pub struct ApprovalRequestItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -1427,46 +1099,22 @@ pub struct ApprovalRequestItem {
     /// The request kind.
     pub request_kind: OrchestrationV2ProviderRequestKind,
     /// The approval prompt, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
     /// The approval reason, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// The full-access override, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_access_override: Option<OrchestrationV2ApprovalFullAccessOverride>,
     /// The app name for the approval, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_name: Option<String>,
     /// The push hooks, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_hooks: Option<Map<String, Value>>,
     /// The approval options, kept opaque.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<Value>>,
 }
 
@@ -1492,32 +1140,16 @@ pub struct CheckpointItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -1573,11 +1205,7 @@ pub struct CheckpointItem {
     )]
     pub files_total: Option<Map<String, Value>>,
     /// Whether the files were omitted.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files_omitted: Option<OrchestrationV2LiteralTrue>,
 }
 
@@ -1603,32 +1231,16 @@ pub struct RunInterruptRequestItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -1703,32 +1315,16 @@ pub struct RunInterruptResultItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -1796,32 +1392,16 @@ pub struct SystemNoticeItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -1866,18 +1446,10 @@ pub struct SystemNoticeItem {
     /// The notice message.
     pub message: String,
     /// The notice level, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<OrchestrationV2SystemNoticeLevel>,
     /// The MCP sign-in payload, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_sign_in: Option<Map<String, Value>>,
 }
 
@@ -1903,32 +1475,16 @@ pub struct ErrorItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -1973,11 +1529,7 @@ pub struct ErrorItem {
     /// The failure payload.
     pub failure: Map<String, Value>,
     /// The retry detail, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<Map<String, Value>>,
 }
 
@@ -2003,32 +1555,16 @@ pub struct CompactionItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -2074,25 +1610,13 @@ pub struct CompactionItem {
     #[serde(with = "crate::forward_compat::required_nullable")]
     pub driver: Option<ProviderDriverKind>,
     /// The compaction summary, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     /// The token count before compaction, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_token_count: Option<NonNegativeInt>,
     /// The token count after compaction, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_token_count: Option<NonNegativeInt>,
 }
 
@@ -2118,32 +1642,16 @@ pub struct HandoffItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -2196,27 +1704,15 @@ pub struct HandoffItem {
     /// The provider instance id the handoff went to.
     pub to_provider_instance_id: ProviderInstanceId,
     /// The model selections before the handoff, kept opaque.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_model_selections: Option<Vec<Value>>,
     /// The model after the handoff, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_model: Option<String>,
     /// The handoff strategy.
     pub strategy: OrchestrationV2HandoffStrategy,
     /// The handoff summary, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
 }
 
@@ -2242,32 +1738,16 @@ pub struct ForkItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -2311,11 +1791,7 @@ pub struct ForkItem {
     /// The target thread id.
     pub target_thread_id: ThreadId,
     /// The provider thread id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_thread_id: Option<ProviderThreadId>,
 }
 
@@ -2341,32 +1817,16 @@ pub struct ThreadCreatedItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -2441,32 +1901,16 @@ pub struct SecretRequestItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -2513,32 +1957,16 @@ pub struct SecretRequestItem {
     /// The secret reason.
     pub reason: String,
     /// The secret URL, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// The secret placeholder, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<String>,
     /// The secret delivery, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<OrchestrationV2SecretRequestDelivery>,
     /// The secret fields, kept opaque.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fields: Option<Vec<Value>>,
     /// The secret status.
     pub secret_status: OrchestrationV2SecretRequestStatus,
@@ -2566,32 +1994,16 @@ pub struct LinkRequestItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -2634,71 +2046,35 @@ pub struct LinkRequestItem {
     #[serde(rename = "type")]
     pub kind: LinkRequestTag,
     /// The link URL, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<TrimmedNonEmptyString>,
     /// The link reason.
     pub reason: String,
     /// The requested environment id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment_id: Option<EnvironmentId>,
     /// The link label, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The link hint, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
     /// The requested access payload, kept opaque.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_access: Option<Map<String, Value>>,
     /// The link status.
     pub link_status: OrchestrationV2LinkRequestStatus,
     /// The linked environment id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_environment_id: Option<EnvironmentId>,
     /// The linked label, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_label: Option<String>,
     /// The linked access payload, kept opaque.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_access: Option<Map<String, Value>>,
     /// The failure text, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
 }
 
@@ -2724,32 +2100,16 @@ pub struct FeedbackRequestItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -2826,32 +2186,16 @@ pub struct HandoffRequestItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -2894,48 +2238,24 @@ pub struct HandoffRequestItem {
     #[serde(rename = "type")]
     pub kind: HandoffRequestTag,
     /// The environment id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment_id: Option<EnvironmentId>,
     /// The handoff label, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The project id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<ProjectId>,
     /// The continuation prompt, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continuation_prompt: Option<String>,
     /// The handoff status.
     pub handoff_status: OrchestrationV2HandoffRequestStatus,
     /// The accepted environment id, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_environment_id: Option<EnvironmentId>,
     /// The accepted label, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_label: Option<String>,
 }
 
@@ -2961,32 +2281,16 @@ pub struct SubagentItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -3040,37 +2344,21 @@ pub struct SubagentItem {
     #[serde(with = "crate::forward_compat::required_nullable")]
     pub child_thread_id: Option<ThreadId>,
     /// The remote child payload, kept opaque.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_child: Option<Map<String, Value>>,
     /// The subagent prompt.
     pub prompt: String,
     /// The subagent progress, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<String>,
     /// The subagent result, when any.
     #[serde(with = "crate::forward_compat::required_nullable")]
     pub result: Option<String>,
     /// Whether the prompt was omitted.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_omitted: Option<OrchestrationV2LiteralTrue>,
     /// Whether the result was omitted.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_omitted: Option<OrchestrationV2LiteralTrue>,
 }
 
@@ -3096,32 +2384,16 @@ pub struct DynamicToolItem {
     )]
     pub deferred_work: Option<Map<String, Value>>,
     /// The tool's non-execution kind, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_non_execution_kind: Option<String>,
     /// The tool activity surface, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_surface: Option<OrchestrationV2ToolActivitySurface>,
     /// The tool icon, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_icon: Option<Map<String, Value>>,
     /// The tool source, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Map<String, Value>>,
     /// The turn item id.
     pub id: TurnItemId,
@@ -3167,27 +2439,15 @@ pub struct DynamicToolItem {
     #[serde(with = "crate::forward_compat::required_nullable")]
     pub tool_name: Option<TrimmedNonEmptyString>,
     /// The viewed image path, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewed_image_path: Option<TrimmedNonEmptyString>,
     /// The tool input, kept as a JSON value.
     pub input: Value,
     /// The tool output, when any.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<Value>,
     /// Whether the output was omitted.
-    #[serde(
-        default,
-        with = "crate::forward_compat::optional_key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_omitted: Option<bool>,
 }
 

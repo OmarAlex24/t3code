@@ -1317,6 +1317,51 @@ mod tests {
     }
 
     #[test]
+    fn a_history_page_preserves_a_subagent_row_with_null_optional_fields() {
+        use crate::store::tests::page_json;
+
+        let mut page = page_json("t1", &["i1"], "user_message", None);
+        page["items"][0]["item"] = json!({
+            "id": "i1",
+            "threadId": "t1",
+            "runId": null,
+            "nodeId": null,
+            "providerThreadId": null,
+            "providerTurnId": null,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": 1,
+            "status": "completed",
+            "title": null,
+            "startedAt": null,
+            "completedAt": null,
+            "updatedAt": "2026-12-07T10:00:00.000Z",
+            "type": "subagent",
+            "subagentId": "agent-i1",
+            "origin": "app_owned",
+            "driver": "codex",
+            "providerInstanceId": "codex",
+            "childThreadId": null,
+            "remoteChild": null,
+            "prompt": "inspect the thread",
+            "progress": null,
+            "result": null,
+            "promptOmitted": null,
+            "resultOmitted": null,
+        });
+        let page: ThreadHistoryPage =
+            serde_json::from_value(page).expect("history page with null optional fields decodes");
+        assert_eq!(page.items.len(), 1, "the subagent row is preserved");
+        let OrchestrationV2TurnItem::Subagent(item) = &page.items[0].item else {
+            panic!("the row stays a subagent item");
+        };
+        assert!(item.remote_child.is_none());
+        assert!(item.progress.is_none());
+        assert!(item.prompt_omitted.is_none());
+        assert!(item.result_omitted.is_none());
+    }
+
+    #[test]
     fn a_history_page_decodes_and_drops_rows_of_unknown_item_types() {
         use crate::store::tests::{page_json, rows_json};
         let mut page = page_json("t1", &["i1", "i2"], "user_message", Some("cur-2"));
