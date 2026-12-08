@@ -76,6 +76,78 @@ where
     tokio::task::spawn_blocking(task).await.map_err(defect)
 }
 
+/// The wall-clock limit of one helper process (`git`, `gh`, `--version`).
+pub(crate) const PROCESS_TIMEOUT: Duration = Duration::from_secs(60);
+/// The most stdout or stderr bytes kept from one helper process; the rest is drained unread.
+pub(crate) const PROCESS_OUTPUT_MAX: usize = 32 * 1024 * 1024;
+
+async fn read_capped<R>(reader: Option<R>, cap: usize) -> std::io::Result<Vec<u8>>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    use tokio::io::AsyncReadExt as _;
+    let mut kept = Vec::new();
+    let Some(reader) = reader else {
+        return Ok(kept);
+    };
+    let mut limited = reader.take(u64::try_from(cap).unwrap_or(u64::MAX));
+    limited.read_to_end(&mut kept).await?;
+    // Draining keeps a chatty child from blocking on a full pipe until the deadline.
+    tokio::io::copy(&mut limited.into_inner(), &mut tokio::io::sink()).await?;
+    Ok(kept)
+}
+
+/// Runs `command` to completion with no stdin, each stream capped at `cap` bytes. The child is
+/// killed when `timeout` passes or the caller's future is dropped.
+pub(crate) async fn run_bounded(
+    mut command: tokio::process::Command,
+    timeout: Duration,
+    cap: usize,
+) -> std::io::Result<std::process::Output> {
+    use std::process::Stdio;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = command.spawn()?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let run = async move {
+        let (stdout, stderr, status) = tokio::join!(
+            read_capped(stdout, cap),
+            read_capped(stderr, cap),
+            child.wait()
+        );
+        Ok(std::process::Output {
+            status: status?,
+            stdout: stdout?,
+            stderr: stderr?,
+        })
+    };
+    tokio::time::timeout(timeout, run).await.map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("the command did not finish within {}s", timeout.as_secs()),
+        )
+    })?
+}
+
+/// [`run_bounded`] for synchronous code on the blocking pool (or outside any runtime).
+pub(crate) fn run_bounded_blocking(
+    command: tokio::process::Command,
+    timeout: Duration,
+    cap: usize,
+) -> std::io::Result<std::process::Output> {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => handle.block_on(run_bounded(command, timeout, cap)),
+        Err(_) => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(run_bounded(command, timeout, cap)),
+    }
+}
+
 /// The host clock as an ISO instant.
 pub(crate) fn iso_now() -> String {
     t3_pty::manager::now_iso()
@@ -551,18 +623,16 @@ pub fn register(router: RpcRouter, ctx: &Arc<ServerContext>, hub: &Arc<Wave4eHub
 
 /// The `AuthAccessSnapshot` of active pairing links and client sessions.
 fn auth_access_snapshot(
-    repository: &crate::auth::SqliteAuthRepository,
+    conn: &rusqlite::Connection,
     current_session: &str,
-) -> Result<Value, String> {
-    use t3_rpc::auth::SessionRepository as _;
-    let now = now_millis();
-    let links = repository
-        .list_active_pairing_links(now)
-        .map_err(|error| error.to_string())?;
-    let sessions = repository
-        .list_active_sessions(now)
-        .map_err(|error| error.to_string())?;
-    let iso = |millis: i64| iso_from_millis(millis).map_or(Value::Null, Value::from);
+) -> Result<Value, t3_sqlite::error::SqliteError> {
+    use t3_sqlite::queries::auth;
+    let now = iso_from_millis(now_millis()).unwrap_or_default();
+    let links = auth::list_active_auth_pairing_links(conn, &now)?;
+    let sessions = auth::list_active_auth_sessions(conn, &now, &[])?;
+    let iso = |raw: &str| {
+        DateTimeUtc::parse(raw).map_or(Value::Null, |at| Value::from(at.to_iso_string()))
+    };
     let pairing_links: Vec<Value> = links
         .iter()
         .map(|link| {
@@ -570,13 +640,11 @@ fn auth_access_snapshot(
                 "id": link.id,
                 "scopes": link.scopes,
                 "subject": link.subject,
+                "createdAt": iso(&link.created_at),
+                "expiresAt": iso(&link.expires_at),
             });
             if let (Some(label), Value::Object(object)) = (&link.label, &mut entry) {
                 object.insert("label".to_owned(), Value::from(label.clone()));
-            }
-            if let Value::Object(object) = &mut entry {
-                object.insert("createdAt".to_owned(), iso(link.created_at_ms));
-                object.insert("expiresAt".to_owned(), iso(link.expires_at_ms));
             }
             entry
         })
@@ -591,9 +659,9 @@ fn auth_access_snapshot(
                 "scopes": session.scopes,
                 "method": session.method,
                 "client": { "deviceType": "unknown" },
-                "issuedAt": iso(session.issued_at_ms),
-                "expiresAt": iso(session.expires_at_ms),
-                "lastConnectedAt": session.last_connected_at_ms.map_or(Value::Null, iso),
+                "issuedAt": iso(&session.issued_at),
+                "expiresAt": iso(&session.expires_at),
+                "lastConnectedAt": session.last_connected_at.as_deref().map_or(Value::Null, iso),
                 "connected": current,
                 "current": current,
             })
@@ -606,29 +674,14 @@ fn subscribe_auth_access(
     ctx: &ServerContext,
     session_id: String,
 ) -> impl Stream<Item = Result<Value, RpcFailure>> + Send + use<> {
-    let db_path = ctx.paths.db_path.clone();
-    let repository: Arc<std::sync::OnceLock<Arc<crate::auth::SqliteAuthRepository>>> =
-        Arc::new(std::sync::OnceLock::new());
+    let pool = Arc::clone(&ctx.pool);
     let read = move || {
-        let db_path = db_path.clone();
+        let pool = Arc::clone(&pool);
         let session_id = session_id.clone();
-        let repository = Arc::clone(&repository);
         async move {
-            tokio::task::spawn_blocking(move || {
-                let repository = if let Some(repository) = repository.get() {
-                    Arc::clone(repository)
-                } else {
-                    let opened = Arc::new(
-                        crate::auth::SqliteAuthRepository::open(&db_path)
-                            .map_err(|error| error.to_string())?,
-                    );
-                    Arc::clone(repository.get_or_init(|| opened))
-                };
-                auth_access_snapshot(&repository, &session_id)
-            })
-            .await
-            .ok()
-            .and_then(Result::ok)
+            pool.read(move |conn| auth_access_snapshot(conn, &session_id))
+                .await
+                .ok()
         }
     };
     futures_util::stream::once(async move {
@@ -993,7 +1046,8 @@ struct ProcSample {
     pid: u32,
     ppid: u32,
     name: String,
-    command: String,
+    /// The fixed provider label of a script runtime (`node`, `bun`, `deno`); never raw argv.
+    provider_label: Option<&'static str>,
     status: String,
     cpu_ticks: u64,
     start_ticks: u64,
@@ -1004,6 +1058,8 @@ struct ProcSample {
 }
 
 const CLOCK_TICKS_PER_SECOND: u64 = 100;
+/// The most processes one telemetry sample retains.
+const TELEMETRY_PROCESS_MAX: usize = 2048;
 
 fn read_proc_sample(pid: u32) -> Option<ProcSample> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -1035,22 +1091,18 @@ fn read_proc_sample(pid: u32) -> Option<ProcSample> {
             };
             Some((value("read_bytes:")?, value("write_bytes:")?))
         });
-    let command = std::fs::read(format!("/proc/{pid}/cmdline"))
-        .ok()
-        .map(|bytes| {
-            bytes
-                .split(|byte| *byte == 0)
-                .filter(|part| !part.is_empty())
-                .map(|part| String::from_utf8_lossy(part).into_owned())
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .unwrap_or_default();
+    let provider_label = if is_script_runtime(&name) {
+        std::fs::read(format!("/proc/{pid}/cmdline"))
+            .ok()
+            .and_then(|bytes| provider_group(&String::from_utf8_lossy(&bytes)))
+    } else {
+        None
+    };
     Some(ProcSample {
         pid,
         ppid: parent,
         name,
-        command,
+        provider_label,
         status: status_letter,
         cpu_ticks,
         start_ticks,
@@ -1059,6 +1111,37 @@ fn read_proc_sample(pid: u32) -> Option<ProcSample> {
         virtual_bytes: kib("VmSize:"),
         io,
     })
+}
+
+/// `node`, `bun` or `deno` (TS `SCRIPT_RUNTIME`): their name hides which provider they run.
+fn is_script_runtime(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let base = lower.strip_suffix(".exe").unwrap_or(&lower);
+    matches!(base, "node" | "bun" | "deno")
+}
+
+/// The fixed provider label a script runtime's command line matches (TS `PROVIDER_GROUPS`).
+fn provider_group(command: &str) -> Option<&'static str> {
+    let lower = command.to_lowercase();
+    [
+        ("codex", "codex"),
+        ("claude", "claude"),
+        ("cursor", "cursor"),
+        ("opencode", "opencode"),
+        ("grok", "grok"),
+        ("antigravity", "antigravity"),
+        ("gemini", "antigravity"),
+    ]
+    .into_iter()
+    .find_map(|(needle, label)| lower.contains(needle).then_some(label))
+}
+
+/// The wire `command`: the process name, or a script runtime's fixed provider label. Raw
+/// arguments never leave the server; they can carry tokens and API keys.
+fn redacted_command(sample: &ProcSample) -> String {
+    sample
+        .provider_label
+        .map_or_else(|| sample.name.clone(), str::to_owned)
 }
 
 /// The parent pid `/proc/<pid>/stat` names.
@@ -1097,8 +1180,12 @@ fn sample_process_tree(root: u32) -> (Vec<(ProcSample, u64)>, usize, usize) {
         }
     }
     let mut tree = Vec::new();
+    let mut visited = std::collections::HashSet::new();
     let mut frontier = vec![(root, 0_u64)];
     while let Some((pid, depth)) = frontier.pop() {
+        if tree.len() >= TELEMETRY_PROCESS_MAX || !visited.insert(pid) {
+            continue;
+        }
         let Some(sample) = read_proc_sample(pid) else {
             inaccessible += 1;
             continue;
@@ -1230,7 +1317,7 @@ fn telemetry_snapshot(state: &mut TelemetryState, terminal_pids: &[i64]) -> Valu
             "childPids": child_pids,
             "depth": depth,
             "name": sample.name,
-            "command": sample.command,
+            "command": redacted_command(sample),
             "status": sample.status,
             "category": category,
             "cpuPercent": cpu_percent,
@@ -1456,20 +1543,22 @@ fn status_halves(cwd: &Path) -> Result<(Value, Value), RpcFailure> {
         return Err(defect("the status is not an object"));
     };
     merged.remove("refsDigest");
-    if !merged
+    let is_repo = merged
         .get("isRepo")
         .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        return Ok((Value::Object(merged), Value::Null));
-    }
+        .unwrap_or(false);
     let mut remote = Map::new();
     for key in ["hasUpstream", "aheadCount", "behindCount", "pr"] {
         if let Some(value) = merged.remove(key) {
             remote.insert(key.to_owned(), value);
         }
     }
-    Ok((Value::Object(merged), Value::Object(remote)))
+    let remote = if is_repo {
+        Value::Object(remote)
+    } else {
+        Value::Null
+    };
+    Ok((Value::Object(merged), remote))
 }
 
 fn subscribe_vcs_branch(
@@ -1611,5 +1700,64 @@ mod tests {
         assert_eq!(snapshot["stages"][0]["status"], "done");
         assert_eq!(snapshot["stages"][1]["status"], "skipped");
         assert!(!hub.cancel_worktree_setup("thread-1"));
+    }
+
+    #[test]
+    fn telemetry_commands_never_carry_arguments() {
+        let sample = |name: &str, provider_label| ProcSample {
+            pid: 1,
+            ppid: 0,
+            name: name.to_owned(),
+            provider_label,
+            status: "S".to_owned(),
+            cpu_ticks: 0,
+            start_ticks: 0,
+            resident_bytes: 0,
+            peak_resident_bytes: 0,
+            virtual_bytes: 0,
+            io: None,
+        };
+        assert!(is_script_runtime("node") && is_script_runtime("Bun.exe"));
+        assert!(!is_script_runtime("nodemon"));
+        assert_eq!(
+            provider_group("node\0/opt/claude-code/cli.js\0--api-key=sk-secret"),
+            Some("claude")
+        );
+        assert_eq!(provider_group("node\0server.js\0--token=x"), None);
+        assert_eq!(redacted_command(&sample("node", Some("claude"))), "claude");
+        assert_eq!(redacted_command(&sample("node", None)), "node");
+        assert_eq!(redacted_command(&sample("python3", None)), "python3");
+    }
+
+    #[tokio::test]
+    async fn bounded_runs_time_out_cap_output_and_kill() {
+        let mut slow = tokio::process::Command::new("sh");
+        slow.args(["-c", "sleep 30"]);
+        let started = std::time::Instant::now();
+        let error = run_bounded(slow, Duration::from_millis(200), 1024)
+            .await
+            .expect_err("timed out");
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        let mut loud = tokio::process::Command::new("sh");
+        loud.args(["-c", "head -c 1000000 /dev/zero; echo done >&2"]);
+        let output = run_bounded(loud, Duration::from_secs(30), 10)
+            .await
+            .expect("ran");
+        assert!(
+            output.status.success(),
+            "case the drained child still exits"
+        );
+        assert_eq!(output.stdout.len(), 10);
+        assert_eq!(output.stderr, b"done\n");
+    }
+
+    #[test]
+    fn bounded_runs_work_outside_a_runtime() {
+        let mut echo = tokio::process::Command::new("sh");
+        echo.args(["-c", "printf ok"]);
+        let output = run_bounded_blocking(echo, Duration::from_secs(30), 64).expect("ran");
+        assert_eq!(output.stdout, b"ok");
     }
 }

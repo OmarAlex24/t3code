@@ -25,6 +25,8 @@ const ACP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const ACP_REGISTRY_MAX_AGENTS: usize = 512;
 const ACP_REGISTRY_DEFAULT_SEARCH_LIMIT: usize = 50;
 const ACP_SEARCH_QUERY_MAX: usize = 120;
+const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const VERSION_PROBE_OUTPUT_MAX: usize = 64 * 1024;
 
 // ── Provider instances ───────────────────────────────────────────────
 
@@ -172,11 +174,14 @@ fn parse_version(text: &str) -> Option<String> {
 }
 
 fn executable_version(executable: &Path) -> Option<String> {
-    let output = std::process::Command::new(executable)
-        .arg("--version")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()?;
+    let mut command = tokio::process::Command::new(executable);
+    command.arg("--version");
+    let output = crate::handlers_subscriptions::run_bounded_blocking(
+        command,
+        VERSION_PROBE_TIMEOUT,
+        VERSION_PROBE_OUTPUT_MAX,
+    )
+    .ok()?;
     parse_version(&String::from_utf8_lossy(&output.stdout))
         .or_else(|| parse_version(&String::from_utf8_lossy(&output.stderr)))
 }
@@ -822,7 +827,92 @@ fn platform_targets() -> Vec<String> {
         other => other,
     };
     let arch = std::env::consts::ARCH;
-    vec![format!("{os}-{arch}")]
+    let libc = if cfg!(target_env = "musl") {
+        "-musl"
+    } else {
+        ""
+    };
+    vec![format!("{os}-{arch}{libc}")]
+}
+
+/// A `<tools>/<agentId>/<version>/<entry>` folder name the managed binary cache owns.
+fn is_platform_target_dir(name: &str) -> bool {
+    let Some((os, rest)) = name.split_once('-') else {
+        return false;
+    };
+    let arch = rest.strip_suffix("-musl").unwrap_or(rest);
+    matches!(os, "darwin" | "linux" | "windows") && matches!(arch, "aarch64" | "x86_64")
+}
+
+/// `<tools>/<agentId>/<version>/<platform-target>`: where a prepared binary agent lives.
+fn binary_install_root(ctx: &ServerContext, agent_id: &str, version: &str) -> PathBuf {
+    let version_root = t3_home(ctx)
+        .join("tools")
+        .join(agent_id)
+        .join(urlencode(version));
+    let targets = platform_targets();
+    targets
+        .iter()
+        .map(|target| version_root.join(target))
+        .find(|root| root.is_dir())
+        .unwrap_or_else(|| version_root.join(targets.first().map_or("", String::as_str)))
+}
+
+/// Whether a saved registry-managed provider instance still runs `agent_id`.
+fn agent_is_referenced(settings: &Map<String, Value>, agent_id: &str) -> bool {
+    settings
+        .get("providerInstances")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|instances| instances.values())
+        .filter(|instance| instance.get("driver").and_then(Value::as_str) == Some("acpRegistry"))
+        .filter_map(|instance| instance.get("config").and_then(Value::as_object))
+        .any(|config| {
+            config.get("source").and_then(Value::as_str) != Some("local")
+                && config
+                    .get("agentId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| t3_contracts::js::js_trim(id) == agent_id)
+        })
+}
+
+/// Removes the agent's platform binaries and the folders they leave empty; `true` when any went.
+fn remove_managed_binaries(agent_root: &Path) -> std::io::Result<bool> {
+    let is_real_dir = |path: &Path| {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
+    };
+    if !is_real_dir(agent_root) {
+        return Ok(false);
+    }
+    let is_empty =
+        |path: &Path| std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none());
+    let mut removed = false;
+    for version in std::fs::read_dir(agent_root)?.flatten() {
+        let version_root = version.path();
+        if !is_real_dir(&version_root) {
+            continue;
+        }
+        for entry in std::fs::read_dir(&version_root)?.flatten() {
+            let name = entry.file_name();
+            if !name.to_str().is_some_and(is_platform_target_dir) {
+                continue;
+            }
+            let path = entry.path();
+            if is_real_dir(&path) {
+                std::fs::remove_dir_all(&path)?;
+            } else {
+                std::fs::remove_file(&path)?;
+            }
+            removed = true;
+        }
+        if is_empty(&version_root) {
+            std::fs::remove_dir(&version_root)?;
+        }
+    }
+    if is_empty(agent_root) {
+        std::fs::remove_dir(agent_root)?;
+    }
+    Ok(removed)
 }
 
 /// The registry agents the cached index lists.
@@ -1003,10 +1093,7 @@ fn prepare_agent(ctx: &ServerContext, agent_id: &str) -> Result<Value, RpcFailur
         )
     })?;
     if kind == "binary" {
-        let installed = t3_home(ctx)
-            .join("tools")
-            .join(agent_id)
-            .join(urlencode(&version));
+        let installed = binary_install_root(ctx, agent_id, &version);
         if !installed.is_dir() {
             return Err(acp_error(
                 "download_failed",
@@ -1123,14 +1210,13 @@ fn agent_command(
                 .get("cmd")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let root = t3_home(ctx)
-                .join("tools")
-                .join(&agent_id)
-                .join(urlencode(version));
+            let root = binary_install_root(ctx, &agent_id, version);
             let executable = root.join(cmd.trim_start_matches("./"));
-            let confined = std::fs::canonicalize(&executable)
-                .ok()
-                .filter(|real| crate::fs_ops::is_within_root_inclusive(&root, real));
+            let confined = std::fs::canonicalize(&root).ok().and_then(|root| {
+                std::fs::canonicalize(&executable)
+                    .ok()
+                    .filter(|real| crate::fs_ops::is_within_root_inclusive(&root, real))
+            });
             let executable = if command_path.is_empty() {
                 confined
                     .ok_or_else(|| {
@@ -1600,18 +1686,19 @@ fn register_acp_registry(
                 if !is_agent_id(&input.agent_id) {
                     return Err(defect("Invalid payload: agentId"));
                 }
-                let tools = t3_home(&ctx).join("tools");
-                let target = tools.join(&input.agent_id);
+                // A saved instance still runs this agent, so its binary stays (TS parity).
+                if agent_is_referenced(&settings(&ctx).await?, &input.agent_id) {
+                    return Ok(json!({ "agentId": input.agent_id, "removed": false }));
+                }
+                let agent_root = t3_home(&ctx).join("tools").join(&input.agent_id);
                 blocking(move || {
-                    let Ok(metadata) = std::fs::symlink_metadata(&target) else {
-                        return Ok(json!({ "agentId": input.agent_id, "removed": false }));
-                    };
-                    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                        std::fs::remove_file(&target).map_err(|error| acp_error("install_failed", &error.to_string()))?;
-                    } else {
-                        std::fs::remove_dir_all(&target).map_err(|error| acp_error("install_failed", &error.to_string()))?;
-                    }
-                    Ok::<_, RpcFailure>(json!({ "agentId": input.agent_id, "removed": true }))
+                    let removed = remove_managed_binaries(&agent_root).map_err(|error| {
+                        acp_error(
+                            "install_failed",
+                            &format!("Could not remove the managed binary of {}: {error}", input.agent_id),
+                        )
+                    })?;
+                    Ok::<_, RpcFailure>(json!({ "agentId": input.agent_id, "removed": removed }))
                 })
                 .await?
             }

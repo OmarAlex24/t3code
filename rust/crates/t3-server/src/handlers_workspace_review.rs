@@ -6,9 +6,10 @@
 //! payload value can become a `git` option or reach outside the checkout.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
 use serde_json::{Map, Value, json};
@@ -19,8 +20,8 @@ use tokio::sync::Notify;
 
 use crate::handlers::ServerContext;
 use crate::handlers_subscriptions::{
-    TrackedClone, Wave4eHub, blocking, clamp_text, defect, iso_now, read_project, read_thread,
-    tagged_fail,
+    PROCESS_OUTPUT_MAX, PROCESS_TIMEOUT, TrackedClone, Wave4eHub, blocking, clamp_text, defect,
+    iso_now, read_project, read_thread, run_bounded_blocking, tagged_fail,
 };
 
 const REVIEW_COMMITS_MAX: usize = 100;
@@ -31,7 +32,19 @@ const PROJECT_CLONE_DETAIL_MAX: usize = 200;
 const PROJECT_CLONE_ERROR_MAX: usize = 1000;
 const CLONE_DONE_RETENTION: std::time::Duration = std::time::Duration::from_secs(30);
 const AGENT_SESSION_FILES_MAX: usize = 4000;
+const AGENT_SESSION_LINE_MAX: usize = 64 * 1024;
 const WORKSPACE_SCAN_CHILDREN_MAX: usize = 500;
+const REVIEW_UNTRACKED_FILES_MAX: usize = 2000;
+const REVIEW_UNTRACKED_TOTAL_BYTES_MAX: u64 = 64 * 1024 * 1024;
+const CONFIG_FILE_MAX_BYTES: u64 = 1024 * 1024;
+const CLONE_TIMEOUT: Duration = Duration::from_secs(120);
+const CLONE_STALL_AFTER: Duration = Duration::from_secs(20);
+const CLONE_FAILED_RETENTION: Duration = Duration::from_secs(10 * 60);
+const CLONE_STDERR_LINE_MAX: usize = 8 * 1024;
+const CLONE_TRACKED_MAX: usize = 64;
+/// The longest `git` step this module runs: a commit whose hooks run tests (TS `COMMIT_TIMEOUT_MS`).
+const GIT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const EDITOR_REVEAL_TIMEOUT: Duration = Duration::from_secs(2);
 
 // ── Shared plumbing ──────────────────────────────────────────────────
 
@@ -54,17 +67,36 @@ async fn call_registered(
     }
 }
 
-/// Runs `git` in `cwd` without a shell or prompts.
+/// Runs `git` in `cwd` without a shell or prompts, bounded in time and output.
 fn git_output(cwd: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
-    Command::new("git")
+    git_output_capped(cwd, args, PROCESS_OUTPUT_MAX)
+}
+
+/// [`git_output`] keeping at most `cap` bytes of each stream.
+fn git_output_capped(
+    cwd: &Path,
+    args: &[&str],
+    cap: usize,
+) -> std::io::Result<std::process::Output> {
+    let mut command = tokio::process::Command::new("git");
+    command
         .arg("-c")
         .arg("core.quotepath=off")
         .args(args)
         .current_dir(cwd)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(std::process::Stdio::null())
-        .output()
+        .env("GIT_OPTIONAL_LOCKS", "0");
+    run_bounded_blocking(command, GIT_TIMEOUT, cap)
+}
+
+/// Runs `gh` in `cwd` without prompts, bounded in time and output.
+fn gh_output(gh: &Path, cwd: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
+    let mut command = tokio::process::Command::new(gh);
+    command
+        .args(args)
+        .current_dir(cwd)
+        .env("GH_PROMPT_DISABLED", "1");
+    run_bounded_blocking(command, PROCESS_TIMEOUT, PROCESS_OUTPUT_MAX)
 }
 
 /// A failed `git` run as the `GitCommandError` wire object.
@@ -137,6 +169,15 @@ fn checked_relative_path(value: &str) -> Option<&str> {
     safe.then_some(value)
 }
 
+/// The `detail` a typed failure carries, for re-tagging it as another error.
+fn failure_detail(failure: &RpcFailure) -> String {
+    let (RpcFailure::Fail(cause) | RpcFailure::Die(cause)) = failure;
+    cause
+        .get("detail")
+        .and_then(Value::as_str)
+        .map_or_else(|| cause.to_string(), str::to_owned)
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
@@ -176,23 +217,83 @@ fn executable_on_path(command: &str) -> Option<PathBuf> {
         })
 }
 
-/// Writes `contents` to `path` owner-only, through a temporary file and rename.
-fn write_private(path: &Path, contents: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+/// Creates `dir` (and missing parents) and holds it to `0o700`, refusing a symlink or a file.
+fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    let metadata = std::fs::symlink_metadata(dir)?;
+    if !metadata.file_type().is_dir() {
+        return Err(std::io::Error::other(format!(
+            "{} is not a real folder",
+            dir.display()
+        )));
     }
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&temporary)?;
-    file.write_all(contents)?;
-    file.sync_all()?;
-    std::fs::rename(temporary, path)
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
+/// Writes `contents` to `path` owner-only through a fresh temporary file and rename. Every
+/// folder from `private_root` down to `path`'s parent is held to `0o700`.
+fn write_private(private_root: &Path, path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    let parent = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("the secret has no folder"))?;
+    let below = parent
+        .strip_prefix(private_root)
+        .map_err(|_| std::io::Error::other("the secret is outside its private folder"))?;
+    let mut dir = private_root.to_path_buf();
+    ensure_private_dir(&dir)?;
+    for component in below.components() {
+        dir.push(component);
+        ensure_private_dir(&dir)?;
+    }
+    let mut suffix = [0_u8; 16];
+    getrandom::fill(&mut suffix).map_err(std::io::Error::other)?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("the secret has no file name"))?;
+    let temporary = parent.join(format!(
+        ".{}.{}.tmp",
+        name.to_string_lossy(),
+        hex::encode(suffix)
+    ));
+    let written = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(nix::libc::O_NOFOLLOW)
+            .open(&temporary)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
+/// A regular file's text, `None` for a symlink, a non-file, unreadable or oversized contents.
+fn read_regular_capped(path: &Path, max: u64) -> Option<String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.file_type().is_file() || metadata.len() > max {
+        return None;
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    let mut text = String::new();
+    file.take(max + 1).read_to_string(&mut text).ok()?;
+    (u64::try_from(text.len()).unwrap_or(u64::MAX) <= max).then_some(text)
 }
 
 /// Registers every module method.
@@ -359,6 +460,8 @@ fn list_folders(row: &t3_sqlite::queries::projects::ProjectRow) -> Value {
     json!({ "folders": folders })
 }
 
+static TRAILING_COMMA: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+
 /// Strips `//` and `/* */` comments and trailing commas outside strings, for `.code-workspace`.
 fn strip_jsonc(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -402,10 +505,13 @@ fn strip_jsonc(text: &str) -> String {
             _ => out.push(ch),
         }
     }
-    let trailing = regex::Regex::new(r",(\s*[}\]])").ok();
-    trailing.map_or(out.clone(), |pattern| {
-        pattern.replace_all(&out, "$1").into_owned()
-    })
+    TRAILING_COMMA
+        .get_or_init(|| regex::Regex::new(r",(\s*[}\]])").ok())
+        .as_ref()
+        .map_or_else(
+            || out.clone(),
+            |pattern| pattern.replace_all(&out, "$1").into_owned(),
+        )
 }
 
 fn scan_folders(workspace_root: &str) -> Result<Value, RpcFailure> {
@@ -616,17 +722,26 @@ async fn add_task_folder_repository(
             "That folder is not one of the project's tracked Git folders.",
         ));
     }
-    let repository_path = PathBuf::from(&repository);
-    let project_root = PathBuf::from(&project.workspace_root);
+    let outside = || {
+        task_folder_error(
+            "add-repository",
+            "Only repositories inside the project folder can join its task folder.",
+        )
+    };
+    // Both sides are resolved so a symlinked repository cannot escape the project folder.
+    let repository_path = std::fs::canonicalize(&repository).map_err(|_| outside())?;
+    let project_root = std::fs::canonicalize(&project.workspace_root).map_err(|_| outside())?;
     let relative = repository_path
         .strip_prefix(&project_root)
-        .map_err(|_| {
-            task_folder_error(
-                "add-repository",
-                "Only repositories inside the project folder can join its task folder.",
-            )
-        })?
+        .map_err(|_| outside())?
         .to_path_buf();
+    if relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return Err(outside());
+    }
     let root = PathBuf::from(
         folder
             .get("root")
@@ -651,7 +766,8 @@ async fn add_task_folder_repository(
             .ok_or_else(|| {
                 task_folder_error("add-repository", "The thread has no branch to check out.")
             })?;
-        checked_ref("TaskFolders.addRepository", &repository_path, &branch)?;
+        checked_ref("TaskFolders.addRepository", &repository_path, &branch)
+            .map_err(|failure| task_folder_error("add-repository", &failure_detail(&failure)))?;
         let target = worktree_path.display().to_string();
         let repository_for_git = repository_path.clone();
         blocking(move || -> Result<(), RpcFailure> {
@@ -681,7 +797,9 @@ async fn add_task_folder_repository(
             if existing {
                 args.push(branch.as_str());
             }
-            git_text("TaskFolders.addRepository", &repository_for_git, &args).map(drop)
+            git_text("TaskFolders.addRepository", &repository_for_git, &args)
+                .map(drop)
+                .map_err(|failure| task_folder_error("add-repository", &failure_detail(&failure)))
         })
         .await??;
         let entry = json!({
@@ -711,8 +829,7 @@ async fn add_task_folder_repository(
 }
 
 fn worktree_layout(project_root: &Path) -> BTreeMap<String, String> {
-    std::fs::read_to_string(project_root.join("t3.json"))
-        .ok()
+    read_regular_capped(&project_root.join("t3.json"), CONFIG_FILE_MAX_BYTES)
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|config| config.get("worktreeLayout").cloned())
         .and_then(|layout| layout.as_object().cloned())
@@ -970,6 +1087,18 @@ async fn assert_review_cwd(
     subject: &str,
     cwd: &str,
 ) -> Result<PathBuf, RpcFailure> {
+    assert_workspace_cwd(ctx, operation, subject, cwd, repository_detection_error).await
+}
+
+/// The canonical `cwd` when it is the server's folder or a known workspace; `reject` builds the
+/// caller's own error otherwise.
+async fn assert_workspace_cwd(
+    ctx: &Arc<ServerContext>,
+    operation: &str,
+    subject: &str,
+    cwd: &str,
+    reject: fn(&str, &str, &str) -> RpcFailure,
+) -> Result<PathBuf, RpcFailure> {
     let requested = non_blank(cwd, "cwd")?;
     let candidate = crate::fs_ops::canonicalize_or_lexical(Path::new(&requested));
     let server_root = crate::fs_ops::canonicalize_or_lexical(Path::new(ctx.config.cwd.as_str()));
@@ -978,7 +1107,7 @@ async fn assert_review_cwd(
     {
         return Ok(candidate);
     }
-    Err(repository_detection_error(
+    Err(reject(
         operation,
         cwd,
         &format!("Review {subject} cwd must stay within the configured workspace root."),
@@ -1170,26 +1299,62 @@ fn cap_diff(diff: String) -> (String, bool) {
     (diff[..end].to_owned(), true)
 }
 
-/// Untracked files as new-file entries with their line counts.
+/// The newlines in the first [`REVIEW_FILE_MAX_BYTES`] of a regular file, read in chunks.
+fn bounded_line_count(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    let mut limited = file.take(u64::try_from(REVIEW_FILE_MAX_BYTES).unwrap_or(u64::MAX));
+    let mut chunk = [0_u8; 8 * 1024];
+    let (mut lines, mut bytes) = (0_u64, 0_u64);
+    loop {
+        let count = limited.read(&mut chunk).ok()?;
+        if count == 0 {
+            return Some((lines, bytes));
+        }
+        bytes += u64::try_from(count).unwrap_or_default();
+        for byte in &chunk[..count] {
+            lines += u64::from(*byte == b'\n');
+        }
+    }
+}
+
+/// Untracked files as new-file entries with their line counts. Symlinks are never followed (they
+/// count as one line, their target), and the listing stops at a file count and byte budget.
 fn untracked_files(cwd: &Path) -> Vec<(String, u64)> {
     let Some(bytes) = git_bytes(cwd, &["ls-files", "--others", "--exclude-standard", "-z"]) else {
         return Vec::new();
     };
-    String::from_utf8_lossy(&bytes)
+    let mut budget = REVIEW_UNTRACKED_TOTAL_BYTES_MAX;
+    let mut files = Vec::new();
+    for path in String::from_utf8_lossy(&bytes)
         .split('\0')
-        .filter(|path| !path.is_empty())
-        .filter_map(|path| {
-            let contents = std::fs::read(cwd.join(path)).ok()?;
-            let lines = u64::try_from(
-                contents
-                    .split(|byte| *byte == b'\n')
-                    .count()
-                    .saturating_sub(1),
-            )
-            .unwrap_or_default();
-            Some((path.to_owned(), lines))
-        })
-        .collect()
+        .filter(|path| checked_relative_path(path).is_some())
+    {
+        if files.len() >= REVIEW_UNTRACKED_FILES_MAX || budget == 0 {
+            break;
+        }
+        let full = cwd.join(path);
+        let Ok(metadata) = std::fs::symlink_metadata(&full) else {
+            continue;
+        };
+        let lines = if metadata.file_type().is_symlink() {
+            1
+        } else if metadata.file_type().is_file() {
+            let Some((lines, read)) = bounded_line_count(&full) else {
+                continue;
+            };
+            budget = budget.saturating_sub(read);
+            lines
+        } else {
+            continue;
+        };
+        files.push((path.to_owned(), lines));
+    }
+    files
 }
 
 struct DiffSourceRequest<'a> {
@@ -1232,12 +1397,6 @@ fn build_source(
         args.extend(file_filter.iter().cloned());
         args
     };
-    let as_refs = |args: &[String]| {
-        args.iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join("\u{0}")
-    };
     let names_args = with(&request.stat_args, &["--name-status", "-z", "-M"]);
     let count_args = with(&request.stat_args, &["--numstat", "-z", "-M"]);
     let mut entries = name_status(cwd, &borrowed(&names_args));
@@ -1257,6 +1416,7 @@ fn build_source(
                 continue;
             }
             if !metadata_only
+                && diff.len() <= REVIEW_DIFF_MAX_BYTES
                 && let Some(bytes) = git_output(
                     cwd,
                     &["diff", "--no-color", "--no-index", "--", "/dev/null", &path],
@@ -1276,7 +1436,6 @@ fn build_source(
             entries.push(("new".to_owned(), path, None));
         }
     }
-    let _ = as_refs;
     let (diff, truncated) = cap_diff(diff);
     let hash_input = if metadata_only {
         serde_json::to_string(&files).unwrap_or_default()
@@ -1479,14 +1638,15 @@ fn diff_preview(
 /// A file's contents at a revision, `""` when it does not exist there.
 fn contents_at(cwd: &Path, revision: &str, path: &str) -> Result<String, RpcFailure> {
     let spec = format!("{revision}:{path}");
-    let output = git_output(cwd, &["cat-file", "blob", &spec]).map_err(|error| {
-        git_error(
-            "ReviewService.getDiffFileContents",
-            &["cat-file"],
-            cwd,
-            &error.to_string(),
-        )
-    })?;
+    let output = git_output_capped(cwd, &["cat-file", "blob", &spec], REVIEW_FILE_MAX_BYTES + 1)
+        .map_err(|error| {
+            git_error(
+                "ReviewService.getDiffFileContents",
+                &["cat-file"],
+                cwd,
+                &error.to_string(),
+            )
+        })?;
     if !output.status.success() {
         return Ok(String::new());
     }
@@ -1507,7 +1667,8 @@ fn working_contents(root: &Path, path: &str) -> Result<String, RpcFailure> {
     let Ok(real) = std::fs::canonicalize(&target) else {
         return Ok(String::new());
     };
-    if !crate::fs_ops::is_within_root_inclusive(root, &real) {
+    let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if !crate::fs_ops::is_within_root_inclusive(&real_root, &real) {
         return Err(git_error(
             "ReviewService.getDiffFileContents",
             &["show"],
@@ -1515,7 +1676,12 @@ fn working_contents(root: &Path, path: &str) -> Result<String, RpcFailure> {
             "The file resolves outside the repository.",
         ));
     }
-    let bytes = std::fs::read(&real).unwrap_or_default();
+    let mut bytes = Vec::new();
+    if let Ok(file) = std::fs::File::open(&real) {
+        let _ = file
+            .take(u64::try_from(REVIEW_FILE_MAX_BYTES + 1).unwrap_or(u64::MAX))
+            .read_to_end(&mut bytes);
+    }
     if bytes.len() > REVIEW_FILE_MAX_BYTES {
         return Err(git_error(
             "ReviewService.getDiffFileContents",
@@ -1768,21 +1934,20 @@ fn resolve_pull_request(cwd: &Path, display: &str, reference: &str) -> Result<Va
             "The GitHub CLI (gh) is required to look up pull requests on this environment.",
         )
     })?;
-    let output = Command::new(gh)
-        .args([
+    let output = gh_output(
+        &gh,
+        cwd,
+        &[
             "pr",
             "view",
             &number.to_string(),
             "--json",
             "number,title,url,baseRefName,headRefName,state",
-        ])
-        .current_dir(cwd)
-        .env("GH_PROMPT_DISABLED", "1")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|error| {
-            git_manager_error("GitManager.resolvePullRequest", display, &error.to_string())
-        })?;
+        ],
+    )
+    .map_err(|error| {
+        git_manager_error("GitManager.resolvePullRequest", display, &error.to_string())
+    })?;
     if !output.status.success() {
         return Err(git_manager_error(
             "GitManager.resolvePullRequest",
@@ -1923,9 +2088,9 @@ fn branch_slug(message: &str) -> String {
 #[allow(clippy::too_many_lines)]
 fn run_stacked_action(
     input: &RunStackedActionInput,
+    cwd: &Path,
     emit: &dyn Fn(Value),
 ) -> Result<Value, (Option<&'static str>, String, Option<String>)> {
-    let cwd = PathBuf::from(t3_contracts::js::js_trim(&input.cwd));
     let feature_branch = input.feature_branch == Some(true);
     let phases = action_phases(&input.action, feature_branch)
         .ok_or_else(|| (None, format!("Unknown action {}.", input.action), None))?;
@@ -1938,13 +2103,13 @@ fn run_stacked_action(
     };
     emit(with(base("action_started"), json!({ "phases": phases })));
     let failed = |phase: Option<&'static str>, message: String| (phase, message, None);
-    if repository_root(&cwd).is_none() {
+    if repository_root(cwd).is_none() {
         return Err(failed(
             None,
             "This folder is not a Git repository.".to_owned(),
         ));
     }
-    let mut branch = current_branch(&cwd);
+    let mut branch = current_branch(cwd);
     if let Some(expected) = &input.expected_branch
         && branch.as_deref() != Some(expected.as_str())
     {
@@ -1970,7 +2135,7 @@ fn run_stacked_action(
         "pr": { "status": "skipped_not_requested" },
     });
     let git = |phase: &'static str, args: &[&str]| {
-        git_text("GitManager.runStackedAction", &cwd, args).map_err(|failure| match failure {
+        git_text("GitManager.runStackedAction", cwd, args).map_err(|failure| match failure {
             RpcFailure::Fail(cause) | RpcFailure::Die(cause) => (
                 Some(phase),
                 cause.get("detail").and_then(Value::as_str).map_or_else(
@@ -1990,7 +2155,7 @@ fn run_stacked_action(
             "t3/{}",
             branch_slug(message.as_deref().unwrap_or("changes"))
         );
-        checked_ref("GitManager.runStackedAction", &cwd, &name).map_err(|_| {
+        checked_ref("GitManager.runStackedAction", cwd, &name).map_err(|_| {
             failed(
                 Some("branch"),
                 format!("{name} is not a valid branch name."),
@@ -2029,7 +2194,7 @@ fn run_stacked_action(
                 git("commit", &["add", "--all"])?;
             }
         }
-        let staged = git_output(&cwd, &["diff", "--cached", "--quiet"])
+        let staged = git_output(cwd, &["diff", "--cached", "--quiet"])
             .is_ok_and(|output| !output.status.success());
         if staged {
             let mut args = vec!["commit", "--message", message.as_str()];
@@ -2057,7 +2222,7 @@ fn run_stacked_action(
             ));
         };
         let has_upstream = git_bytes(
-            &cwd,
+            cwd,
             &[
                 "rev-parse",
                 "--abbrev-ref",
@@ -2067,7 +2232,7 @@ fn run_stacked_action(
         )
         .is_some();
         let ahead = has_upstream
-            && git_bytes(&cwd, &["rev-list", "--count", "@{upstream}..HEAD"])
+            && git_bytes(cwd, &["rev-list", "--count", "@{upstream}..HEAD"])
                 .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
                 .is_some_and(|count| count == "0");
         if ahead {
@@ -2106,12 +2271,7 @@ fn run_stacked_action(
                 "The GitHub CLI (gh) is required to open pull requests.".to_owned(),
             )
         })?;
-        let output = Command::new(gh)
-            .args(["pr", "create", "--fill"])
-            .current_dir(&cwd)
-            .env("GH_PROMPT_DISABLED", "1")
-            .stdin(std::process::Stdio::null())
-            .output()
+        let output = gh_output(&gh, cwd, &["pr", "create", "--fill"])
             .map_err(|error| failed(Some("pr"), error.to_string()))?;
         if !output.status.success() {
             return Err(failed(
@@ -2154,6 +2314,7 @@ fn run_stacked_action(
 
 fn run_stacked_action_stream(
     input: RunStackedActionInput,
+    cwd: PathBuf,
 ) -> impl Stream<Item = Result<Value, RpcFailure>> + Send {
     let (sender, receiver) = tokio::sync::mpsc::unbounded_channel::<Value>();
     tokio::task::spawn_blocking(move || {
@@ -2161,7 +2322,7 @@ fn run_stacked_action_stream(
             let _ = sender.send(event);
         };
         let base = json!({ "actionId": input.action_id, "cwd": input.cwd, "action": input.action });
-        let finished = match run_stacked_action(&input, &emit) {
+        let finished = match run_stacked_action(&input, &cwd, &emit) {
             Ok(result) => json!({ "kind": "action_finished", "result": result }),
             Err((phase, message, created_branch)) => {
                 let mut failed =
@@ -2193,11 +2354,12 @@ fn register_git(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             move |_context, input: PullRequestRefInput| {
                 let ctx = Arc::clone(&resolve_ctx);
                 async move {
-                    let cwd = assert_review_cwd(
+                    let cwd = assert_workspace_cwd(
                         &ctx,
                         "GitManager.resolvePullRequest",
                         "pull request",
                         &input.cwd,
+                        git_manager_error,
                     )
                     .await?;
                     let display = input.cwd.clone();
@@ -2213,11 +2375,12 @@ fn register_git(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             move |_context, input: PreparePullRequestThreadInput| {
                 let ctx = Arc::clone(&prepare_ctx);
                 async move {
-                    let cwd = assert_review_cwd(
+                    let cwd = assert_workspace_cwd(
                         &ctx,
                         "GitManager.preparePullRequestThread",
                         "pull request",
                         &input.cwd,
+                        git_manager_error,
                     )
                     .await?;
                     let worktrees = crate::handlers_vcs::managed_worktrees_root(&ctx);
@@ -2240,17 +2403,18 @@ fn register_git(router: RpcRouter, ctx: &Arc<ServerContext>) -> RpcRouter {
             move |_context, input: RunStackedActionInput| {
                 let ctx = Arc::clone(&action_ctx);
                 futures_util::stream::once(async move {
-                    assert_review_cwd(
+                    assert_workspace_cwd(
                         &ctx,
                         "GitManager.runStackedAction",
                         "git action",
                         &input.cwd,
+                        git_manager_error,
                     )
                     .await
-                    .map(|_| input)
+                    .map(|cwd| (input, cwd))
                 })
                 .flat_map(|checked| match checked {
-                    Ok(input) => run_stacked_action_stream(input).boxed(),
+                    Ok((input, cwd)) => run_stacked_action_stream(input, cwd).boxed(),
                     Err(failure) => futures_util::stream::once(async move { Err(failure) }).boxed(),
                 })
             },
@@ -2867,14 +3031,60 @@ fn is_account_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
+/// A Jira Cloud site, `team.atlassian.net` or its `https://` origin, as its host.
+fn jira_site_host(raw: &str) -> Option<String> {
+    let trimmed = t3_contracts::js::js_trim(raw);
+    let with_scheme = if trimmed.contains("://") {
+        trimmed.to_owned()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let parsed = url::Url::parse(&with_scheme).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let origin_only = parsed.scheme() == "https"
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+        && parsed.port().is_none()
+        && matches!(parsed.path(), "" | "/")
+        && parsed.query().is_none()
+        && parsed.fragment().is_none();
+    let team = host.strip_suffix(".atlassian.net")?;
+    let team_ok = !team.is_empty()
+        && team
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.')
+        && !team.starts_with(['-', '.']);
+    (origin_only && team_ok).then_some(host)
+}
+
+async fn tracker_account_exists(
+    ctx: &ServerContext,
+    tracker: &'static str,
+    account: &str,
+) -> Result<bool, RpcFailure> {
+    let account = account.to_owned();
+    ctx.pool
+        .read(move |conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM issue_tracker_accounts WHERE tracker = ?1 AND account_id = ?2)",
+                rusqlite::params![tracker, account],
+                |row| row.get::<_, bool>(0),
+            )?)
+        })
+        .await
+        .map_err(|error| tracker_error(tracker, "failed", &error.to_string()))
+}
+
+fn secrets_dir(ctx: &ServerContext) -> PathBuf {
+    ctx.paths.state_dir.join("secrets")
+}
+
 fn credential_path(ctx: &ServerContext, tracker: &str, account: Option<&str>) -> PathBuf {
     let name = account.map_or_else(
         || tracker.to_owned(),
         |account| format!("{tracker}--{account}"),
     );
-    ctx.paths
-        .state_dir
-        .join("secrets")
+    secrets_dir(ctx)
         .join("issue-trackers")
         .join(format!("{name}.json"))
 }
@@ -3067,14 +3277,27 @@ async fn connect_tracker(
             ));
         }
     }
+    let mut fields = fields;
     if tracker == "jira"
-        && let Some(site) = fields.get("site")
-        && !site.trim().to_ascii_lowercase().ends_with(".atlassian.net")
+        && let Some(site) = fields.get_mut("site")
+    {
+        let Some(host) = jira_site_host(site) else {
+            return Err(tracker_error(
+                tracker,
+                "rejected",
+                "The site must be a Jira Cloud address ending in .atlassian.net.",
+            ));
+        };
+        *site = host;
+    }
+    if input.add_account != Some(true)
+        && let Some(account) = &input.account_id
+        && !tracker_account_exists(ctx, tracker, account).await?
     {
         return Err(tracker_error(
             tracker,
             "rejected",
-            "The site must be a Jira Cloud address ending in .atlassian.net.",
+            "That account is not connected. Add it again.",
         ));
     }
     let account = if input.add_account == Some(true) {
@@ -3104,7 +3327,8 @@ async fn connect_tracker(
         .collect();
     let stored = json!({ "token": token, "fields": saved_fields }).to_string();
     let path = credential_path(ctx, tracker, account.as_deref());
-    blocking(move || write_private(&path, stored.as_bytes()))
+    let private_root = secrets_dir(ctx);
+    blocking(move || write_private(&private_root, &path, stored.as_bytes()))
         .await?
         .map_err(|error| {
             tracker_error(
@@ -3121,6 +3345,19 @@ async fn bind_tracker_project(
     ctx: &Arc<ServerContext>,
     input: IssueTrackerBindProjectInput,
 ) -> Result<Value, RpcFailure> {
+    let binding_account = input
+        .binding
+        .as_ref()
+        .and_then(|binding| binding.account_id.as_deref());
+    if input
+        .account_id
+        .iter()
+        .map(String::as_str)
+        .chain(binding_account)
+        .any(|account| !is_account_id(account))
+    {
+        return Err(defect("Invalid payload: accountId is not an account id"));
+    }
     read_project(ctx, &input.project_id).await?.ok_or_else(|| {
         tracker_error(
             "linear",
@@ -3290,10 +3527,51 @@ pub(crate) fn validate_clone_url(raw: &str) -> Result<String, &'static str> {
     if host.is_empty() || host.starts_with('-') {
         return Err("The repository address names no host.");
     }
+    // ssh reads a `-` user as an option (`ssh://-oProxyCommand=...@host`).
+    if parsed.username().starts_with('-') {
+        return Err("The repository address is not a clone URL.");
+    }
     if parsed.path().split('/').any(|part| part == "..") {
         return Err("The repository address is not a clone URL.");
     }
     Ok(url.to_owned())
+}
+
+/// A clone URL for clients: userinfo and the query (a token when present) removed. Git still
+/// gets the original (TS `redactRemoteUrl`).
+pub(crate) fn redact_remote_url(remote: &str) -> String {
+    let Ok(mut parsed) = url::Url::parse(remote) else {
+        return remote.to_owned();
+    };
+    if parsed.username().is_empty() && parsed.password().is_none() && parsed.query().is_none() {
+        return remote.to_owned();
+    }
+    let _ = parsed.set_username("");
+    let _ = parsed.set_password(None);
+    parsed.set_query(None);
+    parsed.to_string()
+}
+
+/// Removes URL userinfo and queries from git output before it reaches clients (TS
+/// `redactUrlCredentials`).
+pub(crate) fn redact_url_credentials(text: &str) -> String {
+    static PATTERNS: std::sync::OnceLock<Option<[regex::Regex; 3]>> = std::sync::OnceLock::new();
+    let Some([quoted_query, query, userinfo]) = PATTERNS
+        .get_or_init(|| {
+            Some([
+                regex::Regex::new(r#"(?i)(['"])([a-z][a-z0-9+.-]*://[^\s?'"]*)\?[^'"]*(['"])"#)
+                    .ok()?,
+                regex::Regex::new(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s?]*)\?\S*").ok()?,
+                regex::Regex::new(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/?#]+@").ok()?,
+            ])
+        })
+        .as_ref()
+    else {
+        return String::from("git reported an error.");
+    };
+    let text = quoted_query.replace_all(text, "$1$2$3");
+    let text = query.replace_all(&text, "$1");
+    userinfo.replace_all(&text, "$1").into_owned()
 }
 
 /// The clone URL, display URL and repository info a start resolves to.
@@ -3306,7 +3584,8 @@ fn resolve_clone_source(
         .unwrap_or_else(|| "unknown".to_owned());
     if let Some(remote) = &input.remote_url {
         let url = validate_clone_url(remote).map_err(|detail| clone_error(&provider, detail))?;
-        return Ok((url.clone(), url, Value::Null));
+        let display = redact_remote_url(&url);
+        return Ok((url, display, Value::Null));
     }
     let repository = input
         .repository
@@ -3506,8 +3785,13 @@ fn launch_clone(hub: &Arc<Wave4eHub>, project_id: &str) {
                 snapshot.insert("percent".to_owned(), Value::from(100));
             }
         });
-        if updated && phase == "done" {
-            tokio::time::sleep(CLONE_DONE_RETENTION).await;
+        if updated {
+            let retention = if phase == "done" {
+                CLONE_DONE_RETENTION
+            } else {
+                CLONE_FAILED_RETENTION
+            };
+            tokio::time::sleep(retention).await;
             hub.with_clones(|clones| {
                 if clones
                     .get(&project_id)
@@ -3518,6 +3802,58 @@ fn launch_clone(hub: &Arc<Wave4eHub>, project_id: &str) {
             });
         }
     });
+}
+
+/// Publishes the complete stderr lines in `buffer` (redacted) as clone progress, keeping the last
+/// one for a failure. `clear_stall` publishes `stalled: false` even without a progress line.
+fn publish_clone_lines(
+    hub: &Wave4eHub,
+    project_id: &str,
+    attempt: u64,
+    buffer: &mut Vec<u8>,
+    mut clear_stall: bool,
+    last_line: &mut String,
+) {
+    let mut lines = Vec::new();
+    while let Some(end) = buffer
+        .iter()
+        .position(|byte| *byte == b'\r' || *byte == b'\n')
+    {
+        lines.push(buffer.drain(..=end).collect::<Vec<u8>>());
+    }
+    // A line that never ends is cut, so git cannot grow the buffer without bound.
+    if buffer.len() > CLONE_STDERR_LINE_MAX {
+        lines.push(std::mem::take(buffer));
+    }
+    for line in lines {
+        let line = redact_url_credentials(String::from_utf8_lossy(&line).trim());
+        if line.is_empty() {
+            continue;
+        }
+        *last_line = clamp_text(&line, PROJECT_CLONE_ERROR_MAX);
+        let progress = clone_progress(&line);
+        if progress.is_none() && !clear_stall {
+            continue;
+        }
+        clear_stall = false;
+        let detail = clamp_text(&line, PROJECT_CLONE_DETAIL_MAX);
+        update_clone(hub, project_id, attempt, |snapshot| {
+            if let Some((stage, percent)) = progress {
+                snapshot.insert("stage".to_owned(), Value::from(stage));
+                snapshot.insert(
+                    "percent".to_owned(),
+                    percent.map_or(Value::Null, Value::from),
+                );
+                snapshot.insert("detail".to_owned(), Value::from(detail));
+            }
+            snapshot.insert("stalled".to_owned(), Value::Bool(false));
+        });
+    }
+    if clear_stall {
+        update_clone(hub, project_id, attempt, |snapshot| {
+            snapshot.insert("stalled".to_owned(), Value::Bool(false));
+        });
+    }
 }
 
 enum CloneOutcome {
@@ -3564,6 +3900,16 @@ async fn run_git_clone(
     let mut chunk = [0_u8; 4096];
     let cancelled = cancel.notified();
     tokio::pin!(cancelled);
+    let deadline = tokio::time::sleep(CLONE_TIMEOUT);
+    tokio::pin!(deadline);
+    let mut last_activity = tokio::time::Instant::now();
+    let mut stalled = false;
+    let timed_out = || {
+        CloneOutcome::Failed(format!(
+            "The clone did not finish within {} seconds.",
+            CLONE_TIMEOUT.as_secs()
+        ))
+    };
     loop {
         let read = async {
             match stderr.as_mut() {
@@ -3571,32 +3917,29 @@ async fn run_git_clone(
                 None => std::future::pending().await,
             }
         };
+        let stall = tokio::time::sleep_until(last_activity + CLONE_STALL_AFTER);
         tokio::select! {
             () = &mut cancelled => {
                 let _ = child.kill().await;
                 return CloneOutcome::Cancelled;
             }
+            () = &mut deadline => {
+                let _ = child.kill().await;
+                return timed_out();
+            }
+            () = stall, if !stalled => {
+                stalled = true;
+                update_clone(hub, project_id, attempt, |snapshot| {
+                    snapshot.insert("stalled".to_owned(), Value::Bool(true));
+                });
+            }
             read = read => match read {
                 Ok(0) | Err(_) => break,
                 Ok(count) => {
+                    last_activity = tokio::time::Instant::now();
+                    let clear_stall = std::mem::take(&mut stalled);
                     buffer.extend_from_slice(&chunk[..count]);
-                    while let Some(end) = buffer.iter().position(|byte| *byte == b'\r' || *byte == b'\n') {
-                        let line: Vec<u8> = buffer.drain(..=end).collect();
-                        let line = String::from_utf8_lossy(&line).trim().to_owned();
-                        if line.is_empty() {
-                            continue;
-                        }
-                        last_line.clone_from(&line);
-                        if let Some((stage, percent)) = clone_progress(&line) {
-                            let detail = clamp_text(&line, PROJECT_CLONE_DETAIL_MAX);
-                            update_clone(hub, project_id, attempt, |snapshot| {
-                                snapshot.insert("stage".to_owned(), Value::from(stage));
-                                snapshot.insert("percent".to_owned(), percent.map_or(Value::Null, Value::from));
-                                snapshot.insert("detail".to_owned(), Value::from(detail));
-                                snapshot.insert("stalled".to_owned(), Value::Bool(false));
-                            });
-                        }
-                    }
+                    publish_clone_lines(hub, project_id, attempt, &mut buffer, clear_stall, &mut last_line);
                 }
             }
         }
@@ -3605,6 +3948,10 @@ async fn run_git_clone(
         () = &mut cancelled => {
             let _ = child.kill().await;
             return CloneOutcome::Cancelled;
+        }
+        () = &mut deadline => {
+            let _ = child.kill().await;
+            return timed_out();
         }
         status = child.wait() => status,
     };
@@ -3677,10 +4024,24 @@ async fn start_clone(
             })
         });
         if running {
-            return false;
+            return Err("A clone into this destination is already in progress.");
         }
         for stale in overlapping {
             clones.remove(&stale);
+        }
+        let finished: Vec<String> = clones
+            .iter()
+            .filter(|(_, tracked)| {
+                tracked.snapshot.get("phase").and_then(Value::as_str) != Some("running")
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        let excess = (clones.len() + 1).saturating_sub(CLONE_TRACKED_MAX);
+        for evicted in finished.into_iter().take(excess) {
+            clones.remove(&evicted);
+        }
+        if clones.len() >= CLONE_TRACKED_MAX {
+            return Err("Too many clones are running. Wait for one to finish.");
         }
         clones.insert(
             project_id.clone(),
@@ -3692,13 +4053,10 @@ async fn start_clone(
                 attempt: sequence,
             },
         );
-        true
+        Ok(())
     });
-    if !claimed {
-        return Err(clone_error(
-            &provider,
-            "A clone into this destination is already in progress.",
-        ));
+    if let Err(detail) = claimed {
+        return Err(clone_error(&provider, detail));
     }
     let created = call_registered(
         projects_mutate,
@@ -3859,24 +4217,42 @@ fn modified_ms(path: &Path) -> Option<i64> {
         .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
 }
 
-/// The `cwd` the first lines of a JSONL session name.
+/// The `cwd` the first lines of a JSONL session name. Symlinks are not followed, and a line
+/// longer than [`AGENT_SESSION_LINE_MAX`] ends the read.
 fn session_cwd(path: &Path, pointer: &[&str]) -> Option<String> {
     use std::io::BufRead as _;
-    let file = std::fs::File::open(path).ok()?;
-    std::io::BufReader::new(file)
-        .lines()
-        .take(20)
-        .map_while(Result::ok)
-        .find_map(|line| {
-            let value: Value = serde_json::from_str(&line).ok()?;
-            pointer.iter().find_map(|pointer| {
-                value
-                    .pointer(pointer)
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            })
-        })
-        .filter(|cwd| Path::new(cwd).is_absolute())
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    let mut reader = std::io::BufReader::new(file);
+    let line_max = u64::try_from(AGENT_SESSION_LINE_MAX).unwrap_or(u64::MAX);
+    let mut line = Vec::new();
+    for _ in 0..20 {
+        line.clear();
+        let read = (&mut reader)
+            .take(line_max + 1)
+            .read_until(b'\n', &mut line)
+            .ok()?;
+        if read == 0 || line.len() > AGENT_SESSION_LINE_MAX {
+            return None;
+        }
+        let Ok(value) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        let cwd = pointer.iter().find_map(|pointer| {
+            value
+                .pointer(pointer)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
+        if let Some(cwd) = cwd {
+            return Path::new(&cwd).is_absolute().then_some(cwd);
+        }
+    }
+    None
 }
 
 fn collect_jsonl(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
@@ -4131,7 +4507,10 @@ async fn tools_list(ctx: &Arc<ServerContext>, input: ToolsListInput) -> Result<V
     let project_servers = project
         .as_ref()
         .and_then(|project| {
-            std::fs::read_to_string(Path::new(&project.workspace_root).join("t3.json")).ok()
+            read_regular_capped(
+                &Path::new(&project.workspace_root).join("t3.json"),
+                CONFIG_FILE_MAX_BYTES,
+            )
         })
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|config| config.get("mcpServers").and_then(Value::as_object).cloned())
@@ -4177,7 +4556,7 @@ async fn tools_list(ctx: &Arc<ServerContext>, input: ToolsListInput) -> Result<V
             };
             for entry in entries.flatten() {
                 let manifest = entry.path().join("SKILL.md");
-                let Ok(text) = std::fs::read_to_string(&manifest) else {
+                let Some(text) = read_regular_capped(&manifest, CONFIG_FILE_MAX_BYTES) else {
                     continue;
                 };
                 let name = entry.file_name().to_string_lossy().into_owned();
@@ -4610,8 +4989,6 @@ struct LaunchEditorInput {
     #[serde(default)]
     position: Option<EditorPosition>,
     #[serde(default)]
-    #[allow(dead_code)]
-    // reason: JetBrains project routing needs the IDE's own CLI protocol, which `--line` covers.
     project_root: Option<String>,
     #[serde(default)]
     reveal: Option<bool>,
@@ -4695,6 +5072,108 @@ fn editor_commands(
     })
 }
 
+/// TS `expandHomePath`: clients send `~/` host paths as written, and launches run without a shell.
+fn expand_home_path(value: &str) -> PathBuf {
+    match (value, home_dir()) {
+        ("~", Some(home)) => home,
+        (value, Some(home)) if value.starts_with("~/") => home.join(&value[2..]),
+        (value, _) => PathBuf::from(value),
+    }
+}
+
+/// An absolute, existing local path for an editor launch. URLs (`https://`, `file://`, ...),
+/// relative paths and anything that could read as an option are refused.
+fn launch_target(raw: &str) -> Option<PathBuf> {
+    if raw.is_empty() || raw.contains(['\n', '\r', '"', '\0']) || raw.contains("://") {
+        return None;
+    }
+    let path = expand_home_path(raw);
+    let text = path.to_str()?;
+    if !path.is_absolute() || text.starts_with('-') || !path.exists() {
+        return None;
+    }
+    Some(path)
+}
+
+/// Shows `target` selected in the desktop file manager; `false` when no file manager answered.
+fn reveal_in_file_manager(target: &Path) -> bool {
+    if cfg!(target_os = "macos") {
+        let mut command = tokio::process::Command::new("open");
+        command.arg("-R").arg(target);
+        return run_bounded_blocking(command, EDITOR_REVEAL_TIMEOUT, 4096)
+            .is_ok_and(|output| output.status.success());
+    }
+    let (Some(_), Ok(uri)) = (
+        executable_on_path("gdbus"),
+        url::Url::from_file_path(target),
+    ) else {
+        return false;
+    };
+    let mut command = tokio::process::Command::new("gdbus");
+    command.args([
+        "call",
+        "--session",
+        "--dest",
+        "org.freedesktop.FileManager1",
+        "--object-path",
+        "/org/freedesktop/FileManager1",
+        "--method",
+        "org.freedesktop.FileManager1.ShowItems",
+        // File URLs percent-encode the quotes and backslashes GVariant would interpret.
+        &format!("[\"{uri}\"]"),
+        "",
+    ]);
+    run_bounded_blocking(command, EDITOR_REVEAL_TIMEOUT, 4096)
+        .is_ok_and(|output| output.status.success())
+}
+
+/// What the file manager opens when no reveal API answered: the target's folder. Never the file
+/// itself, which `xdg-open` would hand to its default handler (running a script, say).
+fn reveal_fallback_target(target: &Path) -> &Path {
+    target.parent().unwrap_or(target)
+}
+
+/// The editor arguments after its base args (TS `resolveCommandEditorArgs`).
+fn editor_target_args(
+    style: &str,
+    target: &str,
+    is_directory: bool,
+    project_root: Option<&str>,
+    position: Option<&EditorPosition>,
+) -> Vec<String> {
+    let line = position.and_then(|position| position.line);
+    let column = position.and_then(|position| position.column);
+    let positioned = |line: u64| match column {
+        Some(column) => format!("{target}:{line}:{column}"),
+        None => format!("{target}:{line}"),
+    };
+    match (style, line) {
+        // An existing folder wins over a position, in a new window so the last one is kept.
+        ("goto", _) if is_directory => vec!["--new-window".to_owned(), target.to_owned()],
+        // VS Code splits every numeric colon segment, including ones inside the file name.
+        ("goto", Some(_))
+            if target
+                .split(':')
+                .any(|segment| segment.parse::<f64>().is_ok()) =>
+        {
+            vec![target.to_owned()]
+        }
+        ("goto", Some(line)) => vec!["--goto".to_owned(), positioned(line)],
+        ("line-column", Some(line)) => {
+            let mut args: Vec<String> = project_root.map(str::to_owned).into_iter().collect();
+            args.extend(["--line".to_owned(), line.to_string()]);
+            // JetBrains IDEs count `--column` from 0; targets count columns from 1.
+            if let Some(column) = column {
+                args.extend(["--column".to_owned(), column.saturating_sub(1).to_string()]);
+            }
+            args.push(target.to_owned());
+            args
+        }
+        ("direct-path", Some(line)) => vec![positioned(line)],
+        _ => vec![target.to_owned()],
+    }
+}
+
 fn open_in_editor(input: &LaunchEditorInput) -> Result<Value, RpcFailure> {
     let Some((commands, base_args, style)) = editor_commands(&input.editor) else {
         return Err(tagged_fail(
@@ -4702,19 +5181,52 @@ fn open_in_editor(input: &LaunchEditorInput) -> Result<Value, RpcFailure> {
             json!({ "editor": input.editor }),
         ));
     };
-    if input.cwd.contains(['\n', '\r', '"', '\0']) {
-        return Err(tagged_fail(
+    let unsupported = || {
+        tagged_fail(
             "ExternalLauncherUnsupportedTargetError",
             json!({ "editor": input.editor }),
-        ));
+        )
+    };
+    let reveal = input.editor == "file-manager" && input.reveal == Some(true);
+    let Some(target) = launch_target(&input.cwd) else {
+        if reveal && !input.cwd.contains("://") {
+            return Err(tagged_fail(
+                "ExternalLauncherRevealTargetMissingError",
+                json!({ "editor": input.editor, "target": input.cwd }),
+            ));
+        }
+        return Err(unsupported());
+    };
+    let project_root = match input.project_root.as_deref() {
+        Some(raw) => Some(launch_target(raw).ok_or_else(unsupported)?),
+        None => None,
+    };
+    let target_text = target.display().to_string();
+    if reveal {
+        if reveal_in_file_manager(&target) {
+            return Ok(Value::Null);
+        }
+        let folder = reveal_fallback_target(&target).display().to_string();
+        return spawn_editor(input, &target_text, commands, &[folder]);
     }
-    let target = Path::new(&input.cwd);
-    if input.reveal == Some(true) && !target.exists() {
-        return Err(tagged_fail(
-            "ExternalLauncherRevealTargetMissingError",
-            json!({ "editor": input.editor, "target": input.cwd }),
-        ));
-    }
+    let mut args: Vec<String> = base_args.iter().map(|arg| (*arg).to_owned()).collect();
+    args.extend(editor_target_args(
+        style,
+        &target_text,
+        style == "goto" && target.is_dir(),
+        project_root.as_ref().and_then(|root| root.to_str()),
+        input.position.as_ref(),
+    ));
+    spawn_editor(input, &target_text, commands, &args)
+}
+
+/// Starts the first installed `commands` entry with `args`, detached from this request.
+fn spawn_editor(
+    input: &LaunchEditorInput,
+    target: &str,
+    commands: &[&str],
+    args: &[String],
+) -> Result<Value, RpcFailure> {
     let Some(command) = commands
         .iter()
         .find_map(|command| executable_on_path(command))
@@ -4724,36 +5236,8 @@ fn open_in_editor(input: &LaunchEditorInput) -> Result<Value, RpcFailure> {
             json!({ "editor": input.editor, "command": commands.first().copied().unwrap_or_default() }),
         ));
     };
-    let mut args: Vec<String> = base_args.iter().map(|arg| (*arg).to_owned()).collect();
-    let line = input.position.as_ref().and_then(|position| position.line);
-    let column = input.position.as_ref().and_then(|position| position.column);
-    match (style, line) {
-        ("goto", Some(line)) => {
-            args.push("--goto".to_owned());
-            args.push(match column {
-                Some(column) => format!("{}:{line}:{column}", input.cwd),
-                None => format!("{}:{line}", input.cwd),
-            });
-        }
-        ("line-column", Some(line)) => {
-            args.extend(["--line".to_owned(), line.to_string()]);
-            if let Some(column) = column {
-                args.extend(["--column".to_owned(), column.to_string()]);
-            }
-            args.push(input.cwd.clone());
-        }
-        _ => {
-            // A leading '-' would read as an option; `./` keeps a relative path a path.
-            let path = if input.cwd.starts_with('-') {
-                format!("./{}", input.cwd)
-            } else {
-                input.cwd.clone()
-            };
-            args.push(path);
-        }
-    }
-    Command::new(&command)
-        .args(&args)
+    let mut child = std::process::Command::new(&command)
+        .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -4766,10 +5250,12 @@ fn open_in_editor(input: &LaunchEditorInput) -> Result<Value, RpcFailure> {
                     "args": args,
                     "cause": error.to_string(),
                     "editor": input.editor,
-                    "target": input.cwd,
+                    "target": target,
                 }),
             )
         })?;
+    // Reaped off-thread so a long-lived editor process never lingers as a zombie.
+    std::thread::spawn(move || child.wait());
     Ok(Value::Null)
 }
 
@@ -5271,5 +5757,139 @@ mod tests {
         ))
         .expect("jsonc");
         assert_eq!(parsed, json!({ "a": "//x", "c": [1] }));
+    }
+
+    #[test]
+    fn editor_args_match_the_ts_launch_styles() {
+        let at = |line, column| EditorPosition {
+            line: Some(line),
+            column,
+        };
+        assert_eq!(
+            editor_target_args(
+                "line-column",
+                "/p/a.rs",
+                false,
+                Some("/p"),
+                Some(&at(4, Some(1)))
+            ),
+            ["/p", "--line", "4", "--column", "0", "/p/a.rs"],
+            "case JetBrains columns count from 0 and get the project root"
+        );
+        assert_eq!(
+            editor_target_args("line-column", "/p/a.rs", false, None, Some(&at(4, Some(9)))),
+            ["--line", "4", "--column", "8", "/p/a.rs"]
+        );
+        assert_eq!(
+            editor_target_args("goto", "/p", true, None, Some(&at(4, None))),
+            ["--new-window", "/p"],
+            "case a folder opens in a new window"
+        );
+        assert_eq!(
+            editor_target_args("goto", "/p/a.rs", false, None, Some(&at(4, Some(2)))),
+            ["--goto", "/p/a.rs:4:2"]
+        );
+        assert_eq!(
+            editor_target_args("goto", "/p/notes:12", false, None, Some(&at(4, None))),
+            ["/p/notes:12"],
+            "case VS Code would split the numeric segment, so the path stays literal"
+        );
+        assert_eq!(
+            editor_target_args("direct-path", "/p/a.rs", false, None, None),
+            ["/p/a.rs"]
+        );
+    }
+
+    #[test]
+    fn launch_targets_are_absolute_existing_local_paths() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let file = folder.path().join("a.sh");
+        std::fs::write(&file, "#!/bin/sh\n").expect("file");
+        assert_eq!(
+            launch_target(&file.display().to_string()),
+            Some(file.clone())
+        );
+        for refused in [
+            "https://evil.example/x",
+            "file:///etc/passwd",
+            "vscode://open?x",
+            "relative",
+            "-rf",
+            "--goto",
+            "/definitely/missing/t3",
+            "",
+        ] {
+            assert_eq!(launch_target(refused), None, "case {refused}");
+        }
+        if let Some(home) = home_dir().filter(|home| home.is_dir()) {
+            assert_eq!(launch_target("~"), Some(home));
+        }
+        assert_eq!(reveal_fallback_target(&file), folder.path());
+    }
+
+    #[test]
+    fn clone_urls_are_redacted_for_clients_and_git_output() {
+        assert_eq!(
+            redact_remote_url("https://user:pass@github.com/o/r.git?token=x"),
+            "https://github.com/o/r.git"
+        );
+        assert_eq!(
+            redact_remote_url("git@github.com:o/r.git"),
+            "git@github.com:o/r.git"
+        );
+        let line = redact_url_credentials(
+            "fatal: unable to access 'https://u:p@host/r.git/?t=secret': 403",
+        );
+        assert!(
+            !line.contains("u:p") && !line.contains("secret"),
+            "case {line}"
+        );
+        assert!(validate_clone_url("ssh://-oProxyCommand=x@host/o/r").is_err());
+        assert!(validate_clone_url("ssh://git@host/o/r").is_ok());
+    }
+
+    #[test]
+    fn jira_sites_are_parsed_as_origins() {
+        assert_eq!(
+            jira_site_host("team.atlassian.net").as_deref(),
+            Some("team.atlassian.net")
+        );
+        assert_eq!(
+            jira_site_host("https://Team.atlassian.net/").as_deref(),
+            Some("team.atlassian.net")
+        );
+        for refused in [
+            "https://evil.example/.atlassian.net",
+            "https://evil.example?.atlassian.net",
+            "https://u@team.atlassian.net",
+            "http://team.atlassian.net",
+            "https://team.atlassian.net:8443",
+            ".atlassian.net",
+            "https://team.atlassian.net.evil.example",
+        ] {
+            assert_eq!(jira_site_host(refused), None, "case {refused}");
+        }
+    }
+
+    #[test]
+    fn private_writes_hold_folders_owner_only_and_leave_no_temp() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let state = tempfile::tempdir().expect("tempdir");
+        let root = state.path().join("secrets");
+        let path = root.join("issue-trackers").join("linear.json");
+        write_private(&root, &path, b"{}").expect("write");
+        write_private(&root, &path, b"{\"v\":2}").expect("overwrite");
+        let mode =
+            |path: &Path| std::fs::metadata(path).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode(&root), 0o700);
+        assert_eq!(mode(&root.join("issue-trackers")), 0o700);
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(
+            std::fs::read_dir(root.join("issue-trackers"))
+                .expect("list")
+                .count(),
+            1
+        );
+        assert!(write_private(&root, &state.path().join("elsewhere.json"), b"x").is_err());
     }
 }

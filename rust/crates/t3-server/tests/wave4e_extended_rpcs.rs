@@ -458,6 +458,47 @@ async fn review_rpcs_read_real_git_history_and_reject_injection() {
             .contains("+++ b/other.txt")
     );
 
+    // P1-3: an untracked symlink is never followed out of the repository, and an oversized
+    // untracked file is only read up to the review file cap.
+    let outside_secret = server.home.path().join("outside-secret.txt");
+    std::fs::write(&outside_secret, "TOP-SECRET-OUTSIDE\nsecond\nthird\n").expect("secret");
+    std::os::unix::fs::symlink(&outside_secret, server.repo.join("leak.txt")).expect("symlink");
+    let huge = vec![b'\n'; 5 * 1024 * 1024];
+    std::fs::write(server.repo.join("huge.txt"), &huge).expect("huge");
+    let guarded = call(
+        &mut ws,
+        "review.getDiffPreview",
+        json!({ "cwd": cwd, "sourceKind": "working-tree" }),
+    )
+    .await;
+    let guarded = success(&guarded);
+    let working = &guarded["sources"][0];
+    let file = |name: &str| {
+        working["files"]
+            .as_array()
+            .expect("files")
+            .iter()
+            .find(|file| file["path"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("case {name} listed: {working}"))
+    };
+    assert_eq!(
+        file("leak.txt")["additions"],
+        1,
+        "case the symlink is its target path"
+    );
+    assert_eq!(
+        file("huge.txt")["additions"],
+        4 * 1024 * 1024,
+        "case reads stop at the cap"
+    );
+    assert!(
+        !guarded.to_string().contains("TOP-SECRET-OUTSIDE"),
+        "case the symlink target's contents never leave the server"
+    );
+    std::fs::remove_file(server.repo.join("leak.txt")).expect("cleanup");
+    std::fs::remove_file(server.repo.join("huge.txt")).expect("cleanup");
+
     let metadata = call(
         &mut ws,
         "review.getDiffPreview",
@@ -754,6 +795,51 @@ async fn workspace_folders_task_folders_and_layout_approvals_persist() {
     )
     .await;
     assert_eq!(failure(&foreign)["_tag"], "TaskFolderError");
+
+    // P1-2: a tracked folder that is a symlink out of the project is resolved before the prefix
+    // check, so no worktree of the outside repository is made.
+    let outside_repo = server.home.path().join("outside-repo");
+    init_repo(&outside_repo);
+    let linked = root.join("linked");
+    std::os::unix::fs::symlink(&outside_repo, &linked).expect("symlink");
+    db(&server)
+        .execute(
+            "UPDATE projection_projects SET tracked_folders_json = ?1 WHERE project_id = 'project-multi'",
+            [json!([{ "path": linked.display().to_string() }]).to_string()],
+        )
+        .expect("tracked folders");
+    let escaped = call(
+        &mut ws,
+        "workspace.addTaskFolderRepository",
+        json!({ "threadId": "thread-task", "repositoryPath": linked.display().to_string() }),
+    )
+    .await;
+    let escaped = failure(&escaped);
+    assert_eq!(escaped["_tag"], "TaskFolderError", "case {escaped}");
+    assert_eq!(escaped["operation"], "add-repository");
+    assert!(
+        !task_root.join("linked").exists(),
+        "case no outside worktree"
+    );
+    std::fs::remove_file(&linked).expect("cleanup");
+
+    // P1-2: ref and git failures are the task folder's own error, not a git command error.
+    seed_thread(
+        &server,
+        "thread-badref",
+        "project-multi",
+        &json!({ "worktreePath": task_root.join("project").display().to_string(), "branch": "bad..ref" }),
+    );
+    let bad_ref = call(
+        &mut ws,
+        "workspace.addTaskFolderRepository",
+        json!({ "threadId": "thread-badref", "repositoryPath": root.join("repo-b").display().to_string() }),
+    )
+    .await;
+    let bad_ref = failure(&bad_ref);
+    assert_eq!(bad_ref["_tag"], "TaskFolderError", "case {bad_ref}");
+    assert_eq!(bad_ref["operation"], "add-repository");
+
     std::fs::write(root.join("repo-a/a.txt"), "a\n").expect("write");
     git(&root.join("repo-a"), &["add", "."]);
     git(&root.join("repo-a"), &["commit", "--quiet", "-m", "a"]);
@@ -874,6 +960,7 @@ async fn project_clone_runs_real_git_and_rejects_unsafe_sources() {
         ("file:///etc", "local file scheme"),
         ("/srv/repo.git", "bare local path"),
         ("git@-oProxyCommand=x:o/r", "ssh option host"),
+        ("ssh://-oProxyCommand=x@host/o/r", "ssh option user"),
     ] {
         let exit = call(
             &mut ws,
@@ -979,20 +1066,30 @@ async fn project_clone_runs_real_git_and_rejects_unsafe_sources() {
         "case a finished clone cannot be cancelled"
     );
 
-    // An unreachable remote fails, empties its folder, and can be retried.
+    // An unreachable remote fails, empties its folder, and can be retried. P0-2: the
+    // credentials in its address reach git but never a client.
     let failing = parent.join("failing");
     let started = call(
         &mut ws,
         "projectClone.start",
         json!({
             "projectId": "project-fail", "title": "Fail", "createdAt": AT,
-            "remoteUrl": "http://127.0.0.1:9/missing.git",
+            "remoteUrl": "http://alice:s3cr3t-pass@127.0.0.1:9/missing.git?access_token=q-t0ken",
             "destinationPath": failing.display().to_string(),
         }),
     )
     .await;
-    success(&started);
+    let started = success(&started);
+    assert_eq!(started["remoteUrl"], "http://127.0.0.1:9/missing.git");
     let failed = wait_for_clone_phase(&mut watcher, &mut clones, "project-fail", "failed").await;
+    assert_eq!(failed["remoteUrl"], "http://127.0.0.1:9/missing.git");
+    for frame in &clones.values {
+        let text = frame.to_string();
+        assert!(
+            !text.contains("s3cr3t-pass") && !text.contains("alice") && !text.contains("q-t0ken"),
+            "case a clone frame carries credentials: {text}"
+        );
+    }
     assert!(
         failed["error"]
             .as_str()
@@ -1123,6 +1220,44 @@ async fn subscriptions_answer_snapshot_frames_and_stay_live() {
     );
     assert_eq!(telemetry["health"]["native"]["status"], "healthy");
     assert_eq!(telemetry["speedLimitPercent"]["_tag"], "None");
+
+    // P0-1: a child's argv (tokens, API keys) never reaches the wire; only its name does.
+    let mut child = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "echo ready; sleep 30",
+            "--api-key=t3-wave4e-argv-secret",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("child");
+    // `ready` means `sh` has exec'd, so its argv is the one under test.
+    let mut ready = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(child.stdout.take().expect("stdout")),
+        &mut ready,
+    )
+    .expect("ready");
+    let cmdline = std::fs::read(format!("/proc/{}/cmdline", child.id())).expect("cmdline");
+    assert!(
+        String::from_utf8_lossy(&cmdline).contains("t3-wave4e-argv-secret"),
+        "case the secret is really in the child's argv"
+    );
+    let (_, sampled) = first_value(&mut ws, "subscribeResourceTelemetry", json!({})).await;
+    let sampled_child = sampled["processes"]
+        .as_array()
+        .expect("processes")
+        .iter()
+        .find(|process| process["identity"]["pid"] == child.id())
+        .cloned()
+        .unwrap_or_else(|| panic!("case the child is sampled: {sampled}"));
+    assert_eq!(sampled_child["command"], sampled_child["name"]);
+    assert!(
+        !sampled.to_string().contains("t3-wave4e-argv-secret"),
+        "case argv leaked: {sampled_child}"
+    );
+    let _ = child.kill();
+    let _ = child.wait();
     assert_eq!(
         telemetry["groups"]["backend"]["processCount"],
         telemetry["processes"].as_array().expect("processes").len()
@@ -1475,7 +1610,9 @@ async fn provider_setup_acp_registry_and_updates_answer_like_ts() {
     )
     .await;
     assert!(is_defect(&traversal), "case {traversal}");
-    let tools = server.home.path().join("tools").join("devin").join("1.0.0");
+    // TS layout: `<tools>/<agentId>/<version>/<platform-target>`.
+    let agent_root = server.home.path().join("tools").join("devin");
+    let tools = agent_root.join("1.0.0").join(&target);
     std::fs::create_dir_all(&tools).expect("tools");
     let prepared = call(
         &mut ws,
@@ -1484,6 +1621,25 @@ async fn provider_setup_acp_registry_and_updates_answer_like_ts() {
     )
     .await;
     assert_eq!(success(&prepared)["prepared"], true);
+
+    // P1-4: a saved instance that still runs the agent keeps its binary.
+    write_settings(
+        &server,
+        &json!({ "providerInstances": { "acpDevin": { "driver": "acpRegistry", "config": { "agentId": " devin " } } } }),
+    );
+    let referenced = call(
+        &mut ws,
+        "server.uninstallAcpRegistryManagedBinary",
+        json!({ "agentId": "devin" }),
+    )
+    .await;
+    assert_eq!(success(&referenced)["removed"], false);
+    assert!(tools.is_dir(), "a referenced agent's binary stays");
+    write_settings(&server, &json!({}));
+
+    // P1-4: only platform-target folders go; anything else under the version stays.
+    let keep = agent_root.join("1.0.0").join("npm");
+    std::fs::create_dir_all(&keep).expect("npm install");
     let uninstalled = call(
         &mut ws,
         "server.uninstallAcpRegistryManagedBinary",
@@ -1492,6 +1648,29 @@ async fn provider_setup_acp_registry_and_updates_answer_like_ts() {
     .await;
     assert_eq!(success(&uninstalled)["removed"], true);
     assert!(!tools.exists());
+    assert!(
+        keep.is_dir(),
+        "non-platform folders are not the binary cache"
+    );
+    std::fs::remove_dir(&keep).expect("cleanup");
+    std::fs::remove_dir(agent_root.join("1.0.0")).expect("cleanup");
+
+    // P1-4: an agent id equal to a managed provider folder never wipes that provider's install.
+    let codex_install = server.home.path().join("tools").join("codex").join("bin");
+    std::fs::create_dir_all(&codex_install).expect("codex install");
+    std::fs::write(codex_install.join("codex"), "#!/bin/sh\n").expect("codex binary");
+    let codex = call(
+        &mut ws,
+        "server.uninstallAcpRegistryManagedBinary",
+        json!({ "agentId": "codex" }),
+    )
+    .await;
+    assert_eq!(success(&codex)["removed"], false);
+    assert!(
+        codex_install.join("codex").is_file(),
+        "managed codex survives"
+    );
+    std::fs::remove_dir_all(server.home.path().join("tools").join("codex")).expect("cleanup");
     let again = call(
         &mut ws,
         "server.uninstallAcpRegistryManagedBinary",
@@ -1768,12 +1947,81 @@ async fn tools_trackers_apps_and_standalone_requests_persist_state() {
         "rejected",
         "case binding before connecting"
     );
+    // P2-1: the Jira site is parsed as an origin, not matched as a suffix.
+    let suffix_trick = call(&mut ws, "issueTrackers.connect", json!({ "tracker": "jira", "token": "x", "fields": { "site": "https://evil.example/.atlassian.net", "email": "a@b.c" } })).await;
+    assert_eq!(failure(&suffix_trick)["reason"], "rejected");
+    let ghost_account = call(
+        &mut ws,
+        "issueTrackers.connect",
+        json!({ "tracker": "linear", "accountId": "a0badf00d", "token": "x" }),
+    )
+    .await;
+    assert_eq!(
+        failure(&ghost_account)["reason"],
+        "rejected",
+        "case unknown accounts get no secret"
+    );
+    assert!(
+        !server
+            .state_dir
+            .join("secrets/issue-trackers/linear--a0badf00d.json")
+            .exists()
+    );
+    let bad_account = call(
+        &mut ws,
+        "issueTrackers.bindProject",
+        json!({ "projectId": "project-tools", "accountId": "../x", "binding": null }),
+    )
+    .await;
+    assert!(is_defect(&bad_account), "case {bad_account}");
+
+    // P0-4: the secret folders are forced owner-only, and a planted symlink is replaced, not
+    // followed.
+    let secrets = server.state_dir.join("secrets");
+    let tracker_secrets = secrets.join("issue-trackers");
+    std::fs::create_dir_all(&tracker_secrets).expect("secrets");
+    for dir in [&secrets, &tracker_secrets] {
+        std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .expect("loosen");
+    }
+    let decoy = server.home.path().join("decoy.txt");
+    std::fs::write(&decoy, "untouched").expect("decoy");
+    std::os::unix::fs::symlink(&decoy, tracker_secrets.join("linear.json")).expect("plant");
     let linear = call(
         &mut ws,
         "issueTrackers.connect",
         json!({ "tracker": "linear", "token": "lin_api_secret" }),
     )
     .await;
+    let mode_of = |path: &Path| {
+        std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::symlink_metadata(path)
+                .expect("metadata")
+                .permissions(),
+        ) & 0o777
+    };
+    assert_eq!(mode_of(&secrets), 0o700, "case secrets/ is owner-only");
+    assert_eq!(
+        mode_of(&tracker_secrets),
+        0o700,
+        "case issue-trackers/ is owner-only"
+    );
+    assert_eq!(std::fs::read_to_string(&decoy).expect("decoy"), "untouched");
+    assert!(
+        !std::fs::symlink_metadata(tracker_secrets.join("linear.json"))
+            .expect("credential")
+            .file_type()
+            .is_symlink()
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&tracker_secrets)
+        .expect("list")
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "case no temporary file is left behind"
+    );
     let linear = success(&linear);
     assert_eq!(linear["connected"], true);
     assert!(
@@ -1835,6 +2083,48 @@ async fn tools_trackers_apps_and_standalone_requests_persist_state() {
     assert_eq!(
         failure(&quoted)["_tag"],
         "ExternalLauncherUnsupportedTargetError"
+    );
+    // P0-3: only absolute, existing local paths launch; URLs, relative paths and option-like
+    // targets are refused for every launch style.
+    for (cwd, editor) in [
+        ("https://evil.example/payload", "vscode"),
+        ("file:///etc/passwd", "file-manager"),
+        ("relative/dir", "zed"),
+        ("-rf", "idea"),
+        ("--goto=/etc/passwd", "vscode"),
+        ("/definitely/not/here/t3", "cursor"),
+    ] {
+        let refused = call(
+            &mut ws,
+            "shell.openInEditor",
+            json!({ "cwd": cwd, "editor": editor, "position": { "line": 3, "column": 2 } }),
+        )
+        .await;
+        assert_eq!(
+            failure(&refused)["_tag"],
+            "ExternalLauncherUnsupportedTargetError",
+            "case {cwd} with {editor}"
+        );
+    }
+    let project_root = call(
+        &mut ws,
+        "shell.openInEditor",
+        json!({ "cwd": "/tmp", "editor": "idea", "projectRoot": "-Dx=y" }),
+    )
+    .await;
+    assert_eq!(
+        failure(&project_root)["_tag"],
+        "ExternalLauncherUnsupportedTargetError"
+    );
+    let reveal_missing = call(
+        &mut ws,
+        "shell.openInEditor",
+        json!({ "cwd": "/definitely/not/here/t3", "editor": "file-manager", "reveal": true }),
+    )
+    .await;
+    assert_eq!(
+        failure(&reveal_missing)["_tag"],
+        "ExternalLauncherRevealTargetMissingError"
     );
     let moved = call(
         &mut ws,
@@ -2036,7 +2326,24 @@ async fn git_stacked_actions_commit_for_real_and_refuse_moved_checkouts() {
         json!({ "cwd": "/", "reference": "1", "mode": "local" }),
     )
     .await;
-    assert_eq!(failure(&outside)["_tag"], "VcsRepositoryDetectionError");
+    // P1-1: git workflow boundary refusals are the GitManager's own error.
+    assert_eq!(failure(&outside)["_tag"], "GitManagerError");
+    let refused = call(
+        &mut ws,
+        "git.resolvePullRequest",
+        json!({ "cwd": "/", "reference": "1" }),
+    )
+    .await;
+    assert_eq!(failure(&refused)["_tag"], "GitManagerError");
+    let mut outside_action = subscribe(
+        &mut ws,
+        "git.runStackedAction",
+        json!({ "actionId": "a-0", "cwd": "/", "action": "commit", "commitMessage": "x" }),
+    )
+    .await;
+    pump(&mut ws, &mut outside_action, 1, Duration::from_secs(30)).await;
+    let exit = outside_action.exit.clone().expect("refused action exits");
+    assert_eq!(failure(&exit)["_tag"], "GitManagerError");
 
     let mut action = subscribe(
         &mut ws,
