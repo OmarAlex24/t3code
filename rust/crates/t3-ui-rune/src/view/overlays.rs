@@ -1,14 +1,14 @@
 //! Window overlays: the command palette, the Add project form and the notice toast.
 
-use rune::{Align, El, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, text};
+use rune::{Align, El, Key, KeyEvent, ScrollSpec, Side, Spring, Tx, col, el, row, text};
 use rune_kit::TextInput;
 use t3_client_runtime::store::NoticeTone;
 use t3_client_runtime::view_model::palette::{PaletteAction, PaletteItem};
 
 use crate::app::App;
-use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::{ButtonLook, MAC, button, glyph, parts, shortcut_label};
+use crate::{icons, motion};
 
 fn action_glyph(action: &PaletteAction) -> &'static rune::Icon {
     match action {
@@ -41,7 +41,6 @@ fn palette_row(index: usize, item: &PaletteItem, active: bool, palette: &Palette
         .gap(8.0)
         .center_y()
         .radius(metrics::CONTROL_RADIUS)
-        .hover_fill(palette.wash(0.09))
         .on_press(move |app: &mut App| {
             app.palette_index = index;
             app.run_palette_action(&action);
@@ -76,9 +75,10 @@ fn palette_row(index: usize, item: &PaletteItem, active: bool, palette: &Palette
         );
     }
     if active {
-        entry = entry.fill(palette.accent).hover_fill(palette.accent);
+        motion::hover_surface(entry.fill(palette.accent), palette.accent)
+    } else {
+        motion::hover_surface(entry, palette.wash(0.09))
     }
-    entry
 }
 
 fn palette_keys(app: &mut App, event: &KeyEvent, _: &mut Tx) -> bool {
@@ -91,8 +91,13 @@ fn palette_keys(app: &mut App, event: &KeyEvent, _: &mut Tx) -> bool {
     true
 }
 
+/// The highlight follows the arrow keys at once, as the web's `data-highlighted` row does.
 fn palette_results(app: &App, palette: &Palette) -> El {
-    let mut results = col().key("palette/results").w_full().padding(8.0);
+    let mut results = col()
+        .key("palette/results")
+        .w_full()
+        .padding(8.0)
+        .motion(Spring::NONE);
     let mut section = None;
     for (index, item) in app.palette_items.iter().enumerate() {
         if section != Some(item.section) {
@@ -171,7 +176,8 @@ fn palette_footer(palette: &Palette) -> El {
 
 /// The command palette (`ui/command.tsx`): the glass dialog a quarter of the way down
 /// (`CommandDialogViewport`: `max(min(25vh, 90vh - 26.25rem), 10vh)`), a borderless search
-/// field, grouped results and the keycap footer.
+/// field, grouped results and the keycap footer. Its layer wraps the dialog, so the dialog's
+/// scale-in pivots on the dialog's own centre.
 pub fn palette(app: &App, palette: &Palette, window_height: f32) -> Vec<El> {
     let kit = palette.kit();
     let search = TextInput::new(&app.palette_query)
@@ -217,24 +223,26 @@ pub fn palette(app: &App, palette: &Palette, window_height: f32) -> Vec<El> {
                 .min_h(0.0),
         )
         .child(palette_footer(palette));
+    let top = (window_height * 0.25)
+        .min(window_height * 0.9 - 420.0)
+        .max(window_height * 0.1);
     vec![
-        palette.backdrop("palette/scrim"),
-        col()
-            .key("palette/layer")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .items_center()
-            .px(16.0)
-            .pt((window_height * 0.25)
-                .min(window_height * 0.9 - 420.0)
-                .max(window_height * 0.1))
-            .child(panel),
+        motion::dialog_backdrop(palette.backdrop("palette/scrim")),
+        motion::dialog_surface(
+            col()
+                .key("palette/layer")
+                .absolute(0.0, top)
+                .w_full()
+                .items_center()
+                .px(16.0)
+                .child(panel),
+        ),
     ]
 }
 
 /// The Add project form, under its sidebar button.
 pub fn add_project(app: &App, palette: &Palette) -> El {
+    let (side, align) = (Side::Bottom, Align::Start);
     let kit = palette.kit();
     let field = TextInput::new(&app.project_path)
         .placeholder("/home/you/code/project")
@@ -254,7 +262,7 @@ pub fn add_project(app: &App, palette: &Palette) -> El {
                 .padding(16.0)
                 .gap(8.0),
         )
-        .anchored_fit("sidebar/add-project", Side::Bottom, Align::Start, 8.0)
+        .anchored_fit("sidebar/add-project", side, align, 8.0)
         .modal(true, App::close_overlay)
         .child(
             text("Add project")
@@ -278,7 +286,7 @@ pub fn add_project(app: &App, palette: &Palette) -> El {
                 .wrap(),
         );
     }
-    form.child(
+    let form = form.child(
         row()
             .w_full()
             .gap(8.0)
@@ -297,7 +305,8 @@ pub fn add_project(app: &App, palette: &Palette) -> El {
                 )
                 .on_press(App::submit_project),
             ),
-    )
+    );
+    motion::popover_surface(form, side, align)
 }
 
 /// The notice toast at the bottom right, while there is one.
@@ -336,5 +345,9 @@ pub fn notice(app: &App, palette: &Palette) -> Option<El> {
             crate::view::icon_button("notice/dismiss", "Dismiss", &icons::X, palette)
                 .on_press(App::dismiss_notice),
         );
-    Some(toast.pin(None, None, Some(20.0), Some(20.0)))
+    let inset = 20.0;
+    Some(motion::toast_surface(
+        toast.pin(None, None, Some(inset), Some(inset)),
+        inset,
+    ))
 }

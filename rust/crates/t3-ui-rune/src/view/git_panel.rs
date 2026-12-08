@@ -1,15 +1,17 @@
 //! The git panel: the checkout's branch and upstream, the branches to switch to, the working tree
 //! split into staged and unstaged changes, a commit composer and the branch's pull request.
 
-use rune::{El, ScrollSpec, TextEdit, col, row, text};
+use std::collections::BTreeSet;
 
-use crate::icons;
+use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, col, el, oklch, row, text};
+
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{
     self, Badge, Bind, GIT_COMMIT, GIT_PULL_REQUEST, Tone, action_button, badge, banner, dot_badge,
-    empty_state, fade, glyph_button, group, heading, line_counts, section,
+    empty_state, fade, glyph_button, group, line_counts,
 };
-use crate::view::{ButtonLook, glyph};
+use crate::view::{ButtonLook, button_chrome, glyph};
+use crate::{icons, motion};
 
 /// A changed path's state in the index or the working tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +98,65 @@ pub enum Mergeable {
     Blocked,
 }
 
+/// Where a pull request stands (`PULL_REQUEST_STATE_PRESENTATION`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PullRequestState {
+    /// Open for review.
+    #[default]
+    Open,
+    /// Open as a draft.
+    Draft,
+    /// Merged into its base.
+    Merged,
+    /// Closed without merging.
+    Closed,
+}
+
+impl PullRequestState {
+    /// The badge's word.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Open",
+            Self::Draft => "Draft",
+            Self::Merged => "Merged",
+            Self::Closed => "Closed",
+        }
+    }
+
+    /// Its tone: Tailwind's `-600` on light, `-300` at 90% (`zinc-400` at 80%) on dark.
+    #[must_use]
+    pub fn ink(self, palette: &Palette) -> Color {
+        let (light, dark, alpha) = match self {
+            Self::Open => (
+                oklch(0.596, 0.145, 163.225),
+                oklch(0.845, 0.143, 164.978),
+                0.9,
+            ),
+            Self::Draft => (
+                oklch(0.552, 0.016, 285.938),
+                oklch(0.705, 0.015, 286.067),
+                0.8,
+            ),
+            Self::Merged => (
+                oklch(0.541, 0.281, 293.009),
+                oklch(0.811, 0.111, 293.571),
+                0.9,
+            ),
+            Self::Closed => (
+                oklch(0.577, 0.245, 27.325),
+                oklch(0.808, 0.114, 19.571),
+                0.9,
+            ),
+        };
+        if palette.dark {
+            dark.alpha(alpha)
+        } else {
+            light
+        }
+    }
+}
+
 /// The pull request open for the current branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequest {
@@ -103,6 +164,8 @@ pub struct PullRequest {
     pub number: u32,
     /// Its title.
     pub title: String,
+    /// Open, draft, merged or closed.
+    pub state: PullRequestState,
     /// Its checks.
     pub checks: Checks,
     /// Checks that passed.
@@ -169,7 +232,16 @@ pub struct GitPanel {
     /// The server reads status, switches branches and pulls, but serves no staging, commit or
     /// push: those controls are left out rather than shown failing.
     pub read_only: bool,
+    /// The sections folded shut ([`STAGED`], [`CHANGES`], [`PULL_REQUEST`]).
+    pub collapsed: BTreeSet<String>,
 }
+
+/// The `Staged changes` section's key.
+pub const STAGED: &str = "git/staged";
+/// The `Changes` section's key.
+pub const CHANGES: &str = "git/unstaged";
+/// The `Pull request` section's key.
+pub const PULL_REQUEST: &str = "git/pr-section";
 
 /// What the panel asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +294,19 @@ impl GitPanel {
                 .is_some_and(|repo| !repo.staged.is_empty())
     }
 
+    /// Whether the section keyed `section` shows its rows.
+    #[must_use]
+    pub fn is_open(&self, section: &str) -> bool {
+        !self.collapsed.contains(section)
+    }
+
+    /// Folds the section keyed `section` open or shut.
+    pub fn toggle(&mut self, section: &str) {
+        if !self.collapsed.remove(section) {
+            self.collapsed.insert(section.to_owned());
+        }
+    }
+
     /// Applies what the panel handles itself; returns whether the host has work to do.
     pub fn reduce(&mut self, action: &GitAction) -> bool {
         match action {
@@ -262,10 +347,14 @@ fn file_row<S: 'static>(
         None => (file.path.clone(), String::new()),
     };
     let side = if staged { "staged" } else { "unstaged" };
-    let (verb, action) = if staged {
-        ("Unstage", GitAction::Unstage(file.path.clone()))
+    let (verb, quick_icon, action) = if staged {
+        (
+            "Unstage",
+            &icons::MINUS,
+            GitAction::Unstage(file.path.clone()),
+        )
     } else {
-        ("Stage", GitAction::Stage(file.path.clone()))
+        ("Stage", &icons::PLUS, GitAction::Stage(file.path.clone()))
     };
     let ink = status_ink(file.status, palette);
     row()
@@ -276,7 +365,8 @@ fn file_row<S: 'static>(
         .px(12.0)
         .gap(10.0)
         .center_y()
-        .hover(palette.row_hover)
+        .hover_group()
+        .hover_fill(palette.row_hover)
         .child(
             row()
                 .w(12.0)
@@ -305,37 +395,96 @@ fn file_row<S: 'static>(
                 ),
         )
         .child(line_counts(file.additions, file.deletions, palette))
-        .children((!read_only).then(|| {
+        .children(
+            (!read_only).then(|| quick_action(file, side, verb, quick_icon, action, bind, palette)),
+        )
+}
+
+/// A file row's stage or unstage glyph: hidden until the row is hovered or focused (the web's
+/// `opacity-0 group-hover:opacity-100` row actions), fading on the 150 ms ease.
+fn quick_action<S: 'static>(
+    file: &GitFile,
+    side: &str,
+    verb: &str,
+    quick_icon: &'static Icon,
+    action: GitAction,
+    bind: Bind<S, GitPanel, GitAction>,
+    palette: &Palette,
+) -> El {
+    let control = el()
+        .key(format!("git/{side}/{}/toggle", file.path))
+        .role("button")
+        .label(format!("{verb} {}", file.path))
+        .help(verb.to_owned())
+        .size(24.0, 24.0)
+        .radius(6.0)
+        .center()
+        .child(glyph(quick_icon, 14.0, palette.icon_muted).group_color(palette.foreground));
+    button_chrome(control, ButtonLook::Ghost, palette)
+        .group_opacity(0.0, 1.0)
+        .group_motion(motion::TRANSITION, motion::TRANSITION)
+        .cursor(Cursor::Pointer)
+        .on_press(bind.send(action))
+}
+
+/// A section heading that folds its rows (`CollapsibleSectionHeader`): the chevron turning a
+/// quarter as it opens, the title and its count, and `trailing` beside it outside the toggle.
+#[allow(clippy::too_many_arguments)] // One heading and how it folds.
+fn fold_heading<S: 'static>(
+    section: &'static str,
+    title: El,
+    words: &str,
+    count: Option<El>,
+    trailing: Option<El>,
+    open: bool,
+    bind: Bind<S, GitPanel, GitAction>,
+    palette: &Palette,
+) -> El {
+    let chevron = motion::turn(
+        glyph(&icons::CHEVRON_RIGHT, 14.0, palette.icon_muted).group_color(palette.foreground),
+        open,
+    );
+    row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
             row()
-                .key(format!("git/{side}/{}/toggle", file.path))
+                .key(format!("{section}/toggle"))
                 .role("button")
-                .label(format!("{verb} {}", file.path))
-                .h(24.0)
-                .px(8.0)
-                .center()
+                .label(words.to_owned())
+                .expanded(open)
+                .grow(1.0)
+                .min_w(0.0)
+                .min_h(28.0)
+                .px(4.0)
+                .gap(6.0)
+                .center_y()
                 .radius(6.0)
-                .border(1.0, palette.input)
-                .hover(palette.accent)
-                .on_press(bind.send(action))
-                .child(
-                    text(verb)
-                        .font(type_::SMALL_MEDIUM)
-                        .color(palette.foreground),
-                )
-        }))
+                .hover_group()
+                .hover_fill(palette.row_hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut S| (bind.model)(state).toggle(section))
+                .child(el().size(16.0, 16.0).center().child(chevron))
+                .child(title.truncate().min_w(0.0).shrink())
+                .children(count),
+        )
+        .children(trailing)
 }
 
 #[allow(clippy::too_many_arguments)] // One section of the working tree and how it reads.
 fn changes<S: 'static>(
-    key: &str,
+    model: &GitPanel,
+    key: &'static str,
     title: &str,
     files: &[GitFile],
     staged: bool,
-    read_only: bool,
     trailing: Option<El>,
     bind: Bind<S, GitPanel, GitAction>,
     palette: &Palette,
 ) -> El {
+    let read_only = model.read_only;
+    let open = model.is_open(key);
     let count = badge(
         None,
         &files.len().to_string(),
@@ -361,17 +510,24 @@ fn changes<S: 'static>(
     for file in files {
         rows.push(file_row(file, staged, read_only, bind, palette));
     }
+    let heading = fold_heading(
+        key,
+        text(title.to_owned())
+            .font(type_::TITLE)
+            .color(palette.foreground),
+        &format!("{title} ({})", files.len()),
+        Some(count),
+        trailing,
+        open,
+        bind,
+        palette,
+    );
     col()
         .key(key.to_owned())
         .w_full()
         .gap(8.0)
-        .child(heading(
-            title,
-            None,
-            Some(row().gap(8.0).center_y().child(count).children(trailing)),
-            palette,
-        ))
-        .child(group(format!("{key}/files"), rows, palette))
+        .child(col().w_full().px(12.0).child(heading))
+        .children(open.then(|| motion::fold(group(format!("{key}/files"), rows, palette))))
 }
 
 fn composer<S: 'static>(
@@ -447,19 +603,26 @@ fn pull_request<S: 'static>(
         Mergeable::Conflicts => ("Conflicts", palette.error),
         Mergeable::Blocked => ("Blocked", palette.warning),
     };
+    let state_ink = pr.state.ink(palette);
+    let open = matches!(pr.state, PullRequestState::Open | PullRequestState::Draft);
     group("git/pr".to_owned(), Vec::new(), palette)
         .role("button")
-        .label(format!("Pull request #{}", pr.number))
+        .label(format!(
+            "Pull request #{} ({})",
+            pr.number,
+            pr.state.label()
+        ))
         .padding(12.0)
         .gap(8.0)
-        .hover(palette.accent)
+        .hover_fill(fade(palette.accent, 0.8))
+        .cursor(Cursor::Pointer)
         .on_press(bind.send(GitAction::OpenPullRequest(pr.number)))
         .child(
             row()
                 .w_full()
                 .gap(8.0)
                 .center_y()
-                .child(glyph(&GIT_PULL_REQUEST, 14.0, palette.success))
+                .child(glyph(&GIT_PULL_REQUEST, 14.0, state_ink))
                 .child(
                     text(format!("#{}", pr.number))
                         .font(type_::SMALL_MEDIUM)
@@ -476,20 +639,32 @@ fn pull_request<S: 'static>(
         )
         .child(
             row()
-                .gap(6.0)
+                .w_full()
+                .flex_wrap()
+                .gaps(6.0, 6.0)
                 .center_y()
-                .child(dot_badge(
-                    Some("git/pr/checks".to_owned()),
-                    &checks,
-                    checks_ink,
+                .child(badge(
+                    Some("git/pr/state".to_owned()),
+                    pr.state.label(),
+                    Badge::Tint(state_ink),
                     palette,
                 ))
-                .child(badge(
-                    Some("git/pr/mergeable".to_owned()),
-                    merge,
-                    Badge::Tint(merge_ink),
-                    palette,
-                )),
+                .children(open.then(|| {
+                    dot_badge(
+                        Some("git/pr/checks".to_owned()),
+                        &checks,
+                        checks_ink,
+                        palette,
+                    )
+                }))
+                .children(open.then(|| {
+                    badge(
+                        Some("git/pr/mergeable".to_owned()),
+                        merge,
+                        Badge::Tint(merge_ink),
+                        palette,
+                    )
+                })),
         )
 }
 
@@ -557,7 +732,8 @@ fn branches<S: 'static>(
             item.fill(palette.accent)
                 .child(glyph(&icons::CHECK, 14.0, palette.primary))
         } else {
-            item.hover(palette.row_hover)
+            item.hover_fill(palette.row_hover)
+                .cursor(Cursor::Pointer)
                 .on_press(bind.send(GitAction::Checkout(branch.name.clone())))
         };
         list = list.child(item);
@@ -571,7 +747,11 @@ fn branches<S: 'static>(
         .py(16.0)
         .gap(10.0)
         .border_sides([0.0, 1.0, 0.0, 0.0], palette.border)
-        .child(section("Branches", Some(repo.branches.len()), palette))
+        .child(parts::section(
+            "Branches",
+            Some(repo.branches.len()),
+            palette,
+        ))
         .child(row().key("git/branch-filter").w_full().child(filter))
         .child(
             col()
@@ -583,11 +763,37 @@ fn branches<S: 'static>(
                 .child(list),
         );
     if let Some(pr) = &repo.pull_request {
-        side = side
-            .child(section("Pull request", None, palette))
-            .child(pull_request(pr, bind, palette));
+        side = side.children(pull_request_section(model, pr, bind, palette));
     }
     side
+}
+
+/// The side column's `Pull request` heading, folding the branch's pull request under it.
+fn pull_request_section<S: 'static>(
+    model: &GitPanel,
+    pr: &PullRequest,
+    bind: Bind<S, GitPanel, GitAction>,
+    palette: &Palette,
+) -> Vec<El> {
+    let open = model.is_open(PULL_REQUEST);
+    let heading = fold_heading(
+        PULL_REQUEST,
+        text("Pull request")
+            .font(type_::LABEL)
+            .color(palette.muted)
+            .group_color(palette.foreground),
+        "Pull request",
+        None,
+        None,
+        open,
+        bind,
+        palette,
+    );
+    let mut section = vec![heading];
+    if open {
+        section.push(motion::fold(pull_request(pr, bind, palette)));
+    }
+    section
 }
 
 fn summary(repo: &Repo, palette: &Palette) -> Vec<El> {
@@ -829,11 +1035,11 @@ run in the terminal drawer (Ctrl J).",
             palette,
         ));
         return main.child(changes(
-            "git/unstaged",
+            model,
+            CHANGES,
             "Changes",
             &repo.unstaged,
             false,
-            true,
             None,
             bind,
             palette,
@@ -841,11 +1047,11 @@ run in the terminal drawer (Ctrl J).",
     }
     main = main.child(composer(model, bind, palette));
     main = main.child(changes(
-        "git/staged",
+        model,
+        STAGED,
         "Staged changes",
         &repo.staged,
         true,
-        false,
         None,
         bind,
         palette,
@@ -861,10 +1067,10 @@ run in the terminal drawer (Ctrl J).",
         )
     });
     main.child(changes(
-        "git/unstaged",
+        model,
+        CHANGES,
         "Changes",
         &repo.unstaged,
-        false,
         false,
         stage_all,
         bind,

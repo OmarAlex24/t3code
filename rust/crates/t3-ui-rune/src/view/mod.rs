@@ -1,6 +1,7 @@
 //! The workspace shell's views: pure functions of the [`crate::app::App`] state.
 
 pub mod composer;
+pub mod composer_mentions;
 pub mod diff;
 pub mod git_panel;
 pub mod inspector;
@@ -12,16 +13,17 @@ pub mod overlays;
 pub mod parts;
 pub mod settings;
 pub mod sidebar;
+pub mod syntax;
 pub mod terminal;
 pub mod timeline;
 pub mod workspace;
 
-use rune::{Anim, Color, Cursor, Curve, Cx, Easing, El, Icon, Shadow, el, icon, row, text};
+use rune::{Anim, Color, Cursor, Cx, Edge, El, Icon, Shadow, el, icon, row, text};
 use t3_client_runtime::view_model::{ProjectBadge, RowStatus};
 
 use crate::app::{App, Overlay};
-use crate::icons;
 use crate::theme::{Palette, metrics, type_};
+use crate::{icons, motion};
 
 /// The window: sidebar, workspace and details panel, with the open overlay above them.
 pub fn root(app: &App, cx: &mut Cx<App>) -> El {
@@ -35,23 +37,29 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         .w_full()
         .h_full()
         .fill(palette.background);
-    if sidebar_visible {
-        shell = shell.child(sidebar::sidebar(app, &palette, titlebar_inset));
-    }
     let sidebar_width = if sidebar_visible {
-        crate::theme::metrics::SIDEBAR_WIDTH
+        shell = shell.child(motion::panel_slide(
+            sidebar::sidebar(app, &palette, titlebar_inset),
+            Edge::Leading,
+        ));
+        app.sidebar_width()
     } else {
         0.0
     };
-    shell = shell.child(workspace::workspace(
+    let inspector = app.vm.inspector.as_ref().filter(|_| app.panel.is_none());
+    let inspector_width = inspector.map_or(0.0, |_| app.timeline_ui.inspector_width());
+    shell = shell.child(motion::layout_glide(workspace::workspace(
         app,
         &palette,
         sidebar_visible,
         titlebar_inset,
-        width - sidebar_width,
-    ));
-    if let Some(model) = app.vm.inspector.as_ref().filter(|_| app.panel.is_none()) {
-        shell = shell.child(inspector::inspector(model, &palette));
+        width - sidebar_width - inspector_width,
+    )));
+    if let Some(model) = inspector {
+        shell = shell.child(motion::panel_slide(
+            inspector::inspector(model, &palette, inspector_width),
+            Edge::Trailing,
+        ));
     }
     let mut layers = vec![shell];
     match app.overlay {
@@ -65,7 +73,14 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     if let Some(toast) = overlays::notice(app, &palette) {
         layers.push(toast);
     }
-    el().key("root").w_full().h_full().children(layers)
+    // Hover and every other change land the way CSS does by default; surfaces that transition
+    // on the web set their own curves (`crate::motion`).
+    el().key("root")
+        .w_full()
+        .h_full()
+        .motion(motion::SPRING)
+        .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
+        .children(layers)
 }
 
 /// The web's cursors on every view: the pointing hand over anything pressable (`cursor-pointer`
@@ -75,16 +90,13 @@ pub fn web_cursors<S>(cx: &mut Cx<S>) {
     cx.disabled_cursor(Cursor::NotAllowed);
 }
 
-/// Tailwind's default transition: 150 ms on `cubic-bezier(0.4, 0, 0.2, 1)`.
-pub const TRANSITION: Curve = Curve::tween(0.15, Easing::cubic(0.4, 0.0, 0.2, 1.0));
-
 /// A control's interaction as `ui/button.tsx` has it: hover colours land and leave at once (it
 /// transitions only its shadow and scale), and the press scales to 97% and back over 150 ms.
 pub fn control_feel(control: El) -> El {
     control
         .hover_motion(Anim::INSTANT, Anim::INSTANT)
         .press_scale(0.97)
-        .press_motion(TRANSITION, TRANSITION)
+        .press_motion(motion::TRANSITION, motion::TRANSITION)
 }
 
 /// The leading padding of a top bar that starts at the window's left edge: Rune Kit's 8 points
@@ -310,7 +322,173 @@ pub fn kbd(keys: &str, palette: &Palette) -> El {
 
 #[cfg(test)]
 mod tests {
+    use rune::{Env, Runtime};
+
     use super::shortcut_label;
+    use crate::app::{App, Overlay};
+    use crate::view::settings::SettingsSection;
+
+    const DT: f64 = 1.0 / 60.0;
+
+    fn window() -> Runtime<App> {
+        let mut runtime = crate::app()
+            .init(App::default)
+            .headless_runtime((1440.0, 900.0), Env::new(true, 2.0));
+        runtime.frame(0.0);
+        run(&mut runtime, 0.5);
+        runtime
+    }
+
+    /// Frames for `seconds`; whether the last one still animated.
+    fn run(runtime: &mut Runtime<App>, seconds: f64) -> bool {
+        let (mut animating, mut elapsed) = (false, 0.0);
+        while elapsed < seconds - 1e-9 {
+            animating = runtime.frame(DT);
+            elapsed += DT;
+        }
+        animating
+    }
+
+    /// `change` as a press or key would make it, then its first frame.
+    fn act(runtime: &mut Runtime<App>, change: impl FnOnce(&mut App) + 'static) {
+        runtime.update(move |app, tx| {
+            change(app);
+            tx.animated();
+        });
+        runtime.frame(DT);
+    }
+
+    fn pose(runtime: &Runtime<App>, key: &str) -> (f32, f32) {
+        let opacity = runtime.presented(key).expect("on screen").1;
+        (
+            runtime.presented_pose(key).expect("on screen").scale(),
+            opacity,
+        )
+    }
+
+    #[test]
+    fn the_palette_opens_like_the_web_dialog_and_comes_to_rest() {
+        let mut runtime = window();
+        act(&mut runtime, |app| app.open_overlay(Overlay::Palette));
+        let (scale, opacity) = pose(&runtime, "palette/layer");
+        assert!(
+            scale < 0.99 && opacity < 0.3,
+            "scales in from 98%: {scale} {opacity}"
+        );
+        assert!(
+            runtime.presented("palette/scrim").expect("scrim").1 < 0.3,
+            "the scrim fades in with it"
+        );
+        let panel = runtime.presented("palette").expect("dialog").0;
+        let layer = runtime.presented("palette/layer").expect("layer").0;
+        assert!(
+            (panel[1] + panel[3] / 2.0 - (layer[1] + layer[3] / 2.0)).abs() < 0.5,
+            "the layer is the dialog's own height, so it pivots on the dialog: {panel:?} {layer:?}"
+        );
+        assert!(!run(&mut runtime, 0.25), "at rest after 200 ms");
+        assert_eq!(pose(&runtime, "palette/layer"), (1.0, 1.0));
+
+        let next = format!("palette/{}", runtime.state.palette_items[1].key);
+        act(&mut runtime, |app| app.palette_move(1));
+        let highlighted = runtime
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(&next));
+        assert!(
+            highlighted.is_some_and(|row| row.fill.a > 0.0),
+            "the highlight is on the next row in the first frame"
+        );
+        assert!(!runtime.frame(DT), "and nothing fades after it");
+
+        act(&mut runtime, App::close_overlay);
+        assert!(pose(&runtime, "palette/layer").1 < 1.0, "fades out");
+        assert!(!run(&mut runtime, 0.25), "at rest after 200 ms");
+        assert!(runtime.presented("palette/layer").is_none());
+        assert!(runtime.presented("palette/scrim").is_none());
+    }
+
+    #[test]
+    fn settings_opens_on_the_route_modal_curve_and_its_menus_cut() {
+        let mut runtime = window();
+        act(&mut runtime, |app| app.open_overlay(Overlay::Settings));
+        let (scale, opacity) = pose(&runtime, "settings/layer");
+        assert!(
+            scale < 1.0 && opacity < 0.5,
+            "scales in from 98.5%: {scale} {opacity}"
+        );
+        assert!(!run(&mut runtime, 0.2), "at rest after 150 ms");
+        assert_eq!(pose(&runtime, "settings/layer"), (1.0, 1.0));
+
+        act(&mut runtime, |app| {
+            app.settings_ui.menu = Some(crate::view::settings::general::NAVIGATION_MENU);
+        });
+        let menu = format!(
+            "settings/{}/menu",
+            crate::view::settings::general::NAVIGATION_MENU
+        );
+        assert_eq!(
+            pose(&runtime, &menu),
+            (1.0, 1.0),
+            "a select list opens whole"
+        );
+        act(&mut runtime, |app| app.settings_ui.menu = None);
+        assert!(
+            runtime.presented(&menu).is_none(),
+            "and closes in one frame"
+        );
+        assert!(
+            !run(&mut runtime, 0.4),
+            "the trigger's ring fades back and rests"
+        );
+
+        act(&mut runtime, |app| {
+            app.open_settings_section(SettingsSection::Appearance);
+        });
+        assert!(
+            runtime.presented("settings/section/general").is_none(),
+            "the old page leaves whole"
+        );
+        assert_eq!(
+            runtime
+                .presented("settings/section/appearance")
+                .expect("the new page")
+                .1,
+            1.0,
+            "and the new one is there at once"
+        );
+    }
+
+    #[test]
+    fn hiding_the_sidebar_glides_the_workspace_over_and_rests() {
+        let mut runtime = window();
+        let header = runtime.presented("header").expect("header").0;
+        assert_eq!(header[0], 256.0);
+        act(&mut runtime, App::hide_sidebar);
+        assert_eq!(
+            runtime.presented("header/sidebar").expect("Show sidebar").1,
+            1.0,
+            "the header's Show sidebar is there whole at once"
+        );
+        let gliding = runtime.presented("header").expect("header").0[0];
+        assert!(0.0 < gliding && gliding < 256.0, "on its way: {gliding}");
+        let sidebar = runtime.presented("sidebar").expect("sliding out").0;
+        assert_eq!(sidebar[2], 256.0, "slides out whole: {sidebar:?}");
+        assert!(
+            (sidebar[0] + sidebar[2] - gliding).abs() < 1.0,
+            "the workspace rides the sidebar's edge: {sidebar:?} {gliding}"
+        );
+        run(&mut runtime, 0.22);
+        let landed = runtime.presented("header").expect("header").0[0];
+        assert!(landed < 1.0, "in place within a quarter second: {landed}");
+        assert!(!run(&mut runtime, 1.0), "at rest");
+        assert_eq!(runtime.presented("header").expect("header").0[0], 0.0);
+        assert!(runtime.presented("sidebar").is_none());
+
+        act(&mut runtime, App::show_sidebar);
+        assert!(runtime.presented("sidebar").expect("sliding in").0[0] < 0.0);
+        assert!(!run(&mut runtime, 1.0), "at rest");
+        assert_eq!(runtime.presented("header").expect("header").0[0], 256.0);
+    }
 
     #[test]
     fn shortcuts_read_the_way_each_platform_writes_them() {

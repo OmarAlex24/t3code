@@ -2,7 +2,9 @@
 //! dock and the collapsible terminal drawer.
 
 use rune::tok::{TextStyle, motion};
-use rune::{Anim, Cursor, El, ScrollSpec, col, el, row, text};
+use rune::{
+    Anim, Color, Cursor, Curve, Easing, Edge, El, ScrollSpec, Transition, Tx, col, el, row, text,
+};
 use rune_kit::Kit;
 use t3_client_runtime::store::ConnectionStatus;
 use t3_client_runtime::view_model::ConversationModel;
@@ -22,6 +24,9 @@ const CONTROLS_LEFT: f32 = 12.0;
 
 /// The `sm` workspace gutter (1.25rem).
 const GUTTER: f32 = 20.0;
+
+/// How far above its end the timeline sits before "Scroll to end" shows.
+const SCROLL_TO_END_GAP: f32 = 48.0;
 
 /// What every control in the workspace does under the pointer: the pointing hand, and a hover
 /// that lands at once and lets go over the web's `transition-colors` exit.
@@ -180,7 +185,7 @@ fn topbar(sidebar_visible: bool, titlebar_inset: f32, hairline: bool, palette: &
         bar.pl(GUTTER)
     } else {
         bar.pl(super::titlebar_lead(titlebar_inset, CONTROLS_LEFT))
-            .child(
+            .child(crate::motion::cut(
                 titlebar_button(
                     "header/sidebar",
                     "Show sidebar",
@@ -189,7 +194,7 @@ fn topbar(sidebar_visible: bool, titlebar_inset: f32, hairline: bool, palette: &
                     palette,
                 )
                 .on_press(App::show_sidebar),
-            )
+            ))
     }
 }
 
@@ -453,7 +458,7 @@ fn timeline_view(app: &App, conversation: &ConversationModel, kit: &Kit, palette
         .pb(24.0)
         .children(timeline::rows(app, &conversation.entries, kit, palette));
     // The viewport's own child is the full-height content, so it overflows and can scroll.
-    col()
+    let viewport = col()
         .key("timeline")
         .w_full()
         .grow(1.0)
@@ -461,7 +466,63 @@ fn timeline_view(app: &App, conversation: &ConversationModel, kit: &Kit, palette
         .scroll(ScrollSpec::stick_bottom())
         // The web's `--workspace-titlebar-scroll-fade-height`: turns fade out under the header.
         .scroll_edge_fade(24.0)
-        .child(chat_column(entries))
+        .on_scroll_tail_gap_if(SCROLL_TO_END_GAP, |app: &mut App, far| {
+            app.timeline_ui.set_scrolled_up(far)
+        })
+        .child(chat_column(entries));
+    let mut frame = col()
+        .key("timeline/frame")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(viewport);
+    if app.timeline_ui.shows_scroll_to_end() {
+        frame = frame.child(scroll_to_end(palette));
+    }
+    frame
+}
+
+/// `ScrollToEndButton`: the glass `xs` pill floating over the timeline's foot while it sits
+/// above its end, rising into place as it fades in; a press glides back to the end.
+fn scroll_to_end(palette: &Palette) -> El {
+    const ENTER: Curve = Curve::tween(0.18, Easing::EASE_OUT);
+    const EXIT: Curve = Curve::tween(0.12, Easing::EASE_IN);
+    let pill = pointer(
+        row()
+            .key("timeline/scroll-to-end")
+            .role("button")
+            .label("Scroll to end")
+            .h(24.0)
+            .pl(7.0)
+            .pr(9.0)
+            .gap(6.0)
+            .center_y()
+            .radius(12.0)
+            .fill(palette.background.alpha(0.8))
+            .backdrop_blur(12.0)
+            .border(1.0, palette.border.alpha(palette.border.a * 0.6))
+            .hover_border(palette.border)
+            .shadow(1.0, 3.0, Color::BLACK.alpha(0.1))
+            .hover_group()
+            .press_scale(0.97)
+            .on_press_tx(|app: &mut App, tx: &mut Tx| {
+                tx.scroll_to_bottom("timeline");
+                app.timeline_ui.set_scrolled_up(false);
+            })
+            .child(glyph(&icons::CHEVRON_DOWN, 14.0, palette.muted).group_color(palette.foreground))
+            .child(
+                text("Scroll to end")
+                    .font(type_::SMALL_MEDIUM)
+                    .color(palette.foreground),
+            ),
+    );
+    row()
+        .key("timeline/scroll-to-end/lane")
+        .pin(Some(0.0), None, Some(0.0), Some(10.0))
+        .justify_center()
+        .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
+        .transition_motion(ENTER, EXIT)
+        .child(pill)
 }
 
 fn placeholder(message: &str, palette: &Palette) -> El {
@@ -621,7 +682,7 @@ fn connection_banner(
     Some(chat_column(strip).pt(8.0).pb(4.0))
 }
 
-/// The workspace column, `width` points wide.
+/// The workspace column, `width` points wide: what the sidebar and details panel leave.
 pub fn workspace(
     app: &App,
     palette: &Palette,
@@ -633,7 +694,7 @@ pub fn workspace(
         let mut column = col()
             .key("workspace")
             .role("main")
-            .grow(1.0)
+            .w(width.max(0.0))
             .h_full()
             .min_w(0.0)
             .child(panel_header(
@@ -657,7 +718,7 @@ pub fn workspace(
     let mut column = col()
         .key("workspace")
         .role("main")
-        .grow(1.0)
+        .w(width.max(0.0))
         .h_full()
         .min_w(0.0)
         .child(header(app, palette, sidebar_visible, titlebar_inset, width));
@@ -668,7 +729,294 @@ pub fn workspace(
         .child(body)
         .child(composer::composer(app, &kit, palette));
     if app.ui.terminal_open {
-        column = column.child(terminal::drawer(app, palette));
+        column = column.child(crate::motion::panel_slide(
+            terminal::drawer(app, palette),
+            Edge::Bottom,
+        ));
     }
     column
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rune::{Env, Runtime};
+    use t3_client_runtime::view_model::{
+        ConversationModel, InspectorModel, ProjectBadge, ProjectColor, RowStatus, TimelineEntry,
+    };
+
+    use crate::app::App;
+
+    fn conversation(turns: usize) -> ConversationModel {
+        let entries = (0..turns)
+            .flat_map(|turn| {
+                [
+                    TimelineEntry::User {
+                        id: format!("ask{turn}"),
+                        text: format!("Question number {turn}"),
+                    },
+                    TimelineEntry::Assistant {
+                        id: format!("reply{turn}"),
+                        text: "A reply long enough to take a few lines of the timeline, \
+                            so that forty of them overflow any window."
+                            .into(),
+                        streaming: false,
+                    },
+                ]
+            })
+            .collect();
+        ConversationModel {
+            thread_id: "t1".into(),
+            title: "Share links".into(),
+            project_title: "postplan".into(),
+            badge: ProjectBadge {
+                monogram: "PP".into(),
+                color: ProjectColor::Orange,
+            },
+            cwd: Some("/w/postplan".into()),
+            status: RowStatus::Idle,
+            entries: Arc::new(entries),
+            loaded: true,
+            vcs: None,
+            worktree: false,
+        }
+    }
+
+    fn inspector_model() -> InspectorModel {
+        InspectorModel {
+            cwd: Some("/w/postplan".into()),
+            worktree: false,
+            loaded: true,
+            is_repo: true,
+            branch: Some("main".into()),
+            ahead: 0,
+            behind: 0,
+            insertions: 0,
+            deletions: 0,
+            files: Vec::new(),
+            diff: None,
+        }
+    }
+
+    fn shell(app: App, size: (f32, f32)) -> Runtime<App> {
+        let mut runtime = crate::app()
+            .init(move || app)
+            .headless_runtime(size, Env::new(true, 1.0));
+        settle(&mut runtime);
+        runtime
+    }
+
+    fn settle(runtime: &mut Runtime<App>) {
+        for _ in 0..60 {
+            runtime.frame(1.0 / 60.0);
+        }
+    }
+
+    fn rect(runtime: &Runtime<App>, key: &str) -> [f32; 4] {
+        runtime
+            .presented(key)
+            .unwrap_or_else(|| panic!("{key} is on screen"))
+            .0
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.5
+    }
+
+    fn drag(runtime: &mut Runtime<App>, from: (f32, f32), by: (f32, f32)) {
+        runtime.pointer_move(from.0, from.1);
+        runtime.frame(1.0 / 60.0);
+        runtime.pointer_down(from.0, from.1);
+        runtime.frame(1.0 / 60.0);
+        for step in 1..=4_u8 {
+            let t = f32::from(step) / 4.0;
+            runtime.pointer_move(from.0 + by.0 * t, from.1 + by.1 * t);
+            runtime.frame(1.0 / 60.0);
+        }
+        runtime.pointer_up(from.0 + by.0, from.1 + by.1);
+        settle(runtime);
+    }
+
+    #[test]
+    fn scroll_to_end_floats_in_while_scrolled_up_and_glides_back() {
+        let mut app = App::default();
+        app.vm.conversation = Some(conversation(40));
+        let mut runtime = shell(app, (1100.0, 700.0));
+        assert!(
+            runtime.presented("timeline/scroll-to-end").is_none(),
+            "a timeline at its end offers nothing"
+        );
+        let [x, y, w, h] = rect(&runtime, "timeline");
+        runtime.wheel(x + w / 2.0, y + h / 2.0, 600.0);
+        runtime.frame(1.0 / 60.0);
+        runtime.frame(1.0 / 60.0);
+        assert!(runtime.state.timeline_ui.scrolled_up());
+        let lane = |runtime: &Runtime<App>| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some("timeline/scroll-to-end/lane"))
+                .map(|element| (element.opacity, element.rect[1]))
+        };
+        let mut entering = lane(&runtime);
+        for _ in 0..4 {
+            if entering.is_some() {
+                break;
+            }
+            runtime.frame(1.0 / 60.0);
+            entering = lane(&runtime);
+        }
+        let (shown, top) = entering.expect("the pill mounts on the next poll");
+        settle(&mut runtime);
+        let (_, rest) = lane(&runtime).expect("the pill rests");
+        assert!(
+            shown < 1.0 && top > rest,
+            "it fades and rises in: {shown}, {top} → {rest}"
+        );
+        let pill = rect(&runtime, "timeline/scroll-to-end");
+        assert!(
+            close(pill[0] + pill[2] / 2.0, x + w / 2.0),
+            "centred over the timeline"
+        );
+        assert!(
+            pill[1] + pill[3] < y + h && pill[1] + pill[3] > y + h - 40.0,
+            "floating at its foot: {pill:?} in {:?}",
+            [x, y, w, h]
+        );
+        runtime.pointer_move(pill[0] + pill[2] / 2.0, pill[1] + pill[3] / 2.0);
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(runtime.cursor(), rune::Cursor::Pointer);
+
+        // The lane around the pill lets the wheel through to the timeline.
+        runtime.wheel(x + 40.0, pill[1] + pill[3] / 2.0, -30.0);
+        settle(&mut runtime);
+        assert!(
+            runtime.state.timeline_ui.scrolled_up(),
+            "still above the end"
+        );
+
+        runtime.click("timeline/scroll-to-end");
+        settle(&mut runtime);
+        settle(&mut runtime);
+        assert!(!runtime.state.timeline_ui.scrolled_up(), "back at the end");
+        assert!(runtime.presented("timeline/scroll-to-end").is_none());
+    }
+
+    #[test]
+    fn the_details_panel_slides_in_and_its_edge_drags_between_bounds() {
+        let mut app = App::default();
+        app.vm.conversation = Some(conversation(2));
+        let mut runtime = shell(app, (1440.0, 900.0));
+        // `App::toggle_inspector` derives the panel from the store; this one has no thread, so
+        // the model arrives the way the toggle's commit brings it.
+        runtime.update(|app, tx| {
+            tx.animated();
+            app.ui.inspector_open = true;
+            app.vm.inspector = Some(inspector_model());
+        });
+        runtime.frame(1.0 / 60.0);
+        runtime.frame(1.0 / 60.0);
+        let entering = rect(&runtime, "inspector");
+        settle(&mut runtime);
+        let panel = rect(&runtime, "inspector");
+        assert!(
+            close(panel[0] + panel[2], 1440.0) && close(panel[2], 380.0),
+            "a 380pt panel at the window's edge: {panel:?}"
+        );
+        assert!(
+            entering[0] > panel[0] + 1.0,
+            "it slid in from the edge: {entering:?}"
+        );
+        let workspace = rect(&runtime, "workspace");
+        assert!(
+            close(workspace[0] + workspace[2], panel[0]),
+            "the workspace ends where it starts"
+        );
+
+        let handle = rect(&runtime, "inspector/resize");
+        let grip = (handle[0] + handle[2] / 2.0, handle[1] + handle[3] / 2.0);
+        runtime.pointer_move(grip.0, grip.1);
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(runtime.cursor(), rune::Cursor::ResizeColumn);
+        drag(&mut runtime, grip, (-100.0, 0.0));
+        assert!(close(runtime.state.timeline_ui.inspector_width(), 480.0));
+        let panel = rect(&runtime, "inspector");
+        assert!(
+            close(panel[2], 480.0) && close(panel[0] + panel[2], 1440.0),
+            "{panel:?}"
+        );
+        let workspace = rect(&runtime, "workspace");
+        assert!(close(workspace[0] + workspace[2], panel[0]));
+
+        let grip = (panel[0] + 4.0, grip.1);
+        drag(&mut runtime, grip, (-400.0, 0.0));
+        assert!(
+            close(rect(&runtime, "inspector")[2], 600.0),
+            "no wider than 600pt"
+        );
+        let grip = (rect(&runtime, "inspector")[0] + 4.0, grip.1);
+        drag(&mut runtime, grip, (500.0, 0.0));
+        assert!(
+            close(rect(&runtime, "inspector")[2], 260.0),
+            "no narrower than 260pt"
+        );
+
+        runtime.click("inspector/close");
+        runtime.frame(1.0 / 60.0);
+        runtime.frame(1.0 / 60.0);
+        assert!(
+            runtime.presented("inspector").is_some(),
+            "it slides out, not off"
+        );
+        settle(&mut runtime);
+        assert!(runtime.presented("inspector").is_none());
+    }
+
+    #[test]
+    fn the_terminal_slides_up_and_its_top_edge_drags_between_bounds() {
+        let mut app = App::default();
+        app.vm.conversation = Some(conversation(2));
+        let mut runtime = shell(app, (1280.0, 900.0));
+        runtime.click("header/terminal");
+        runtime.frame(1.0 / 60.0);
+        runtime.frame(1.0 / 60.0);
+        let entering = rect(&runtime, "terminal");
+        settle(&mut runtime);
+        let drawer = rect(&runtime, "terminal");
+        assert!(
+            close(drawer[3], 280.0) && close(drawer[1] + drawer[3], 900.0),
+            "a 280pt drawer at the foot: {drawer:?}"
+        );
+        assert!(entering[1] > drawer[1] + 1.0, "it slid up: {entering:?}");
+
+        let handle = rect(&runtime, "terminal/resize");
+        let grip = (handle[0] + handle[2] / 2.0, handle[1] + handle[3] / 2.0);
+        runtime.pointer_move(grip.0, grip.1);
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(runtime.cursor(), rune::Cursor::ResizeRow);
+        drag(&mut runtime, grip, (0.0, -100.0));
+        let drawer = rect(&runtime, "terminal");
+        assert!(
+            close(drawer[3], 380.0) && close(drawer[1] + drawer[3], 900.0),
+            "{drawer:?}"
+        );
+        let composer = rect(&runtime, "composer");
+        assert!(
+            composer[1] + composer[3] <= drawer[1] + 0.5,
+            "the composer rides above it"
+        );
+
+        drag(&mut runtime, (grip.0, drawer[1] + 3.0), (0.0, -600.0));
+        assert!(
+            close(rect(&runtime, "terminal")[3], 520.0),
+            "no taller than 520pt"
+        );
+        let top = rect(&runtime, "terminal")[1];
+        drag(&mut runtime, (grip.0, top + 3.0), (0.0, 600.0));
+        assert!(
+            close(rect(&runtime, "terminal")[3], 140.0),
+            "no shorter than 140pt"
+        );
+    }
 }

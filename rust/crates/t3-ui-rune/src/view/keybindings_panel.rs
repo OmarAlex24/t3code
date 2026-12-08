@@ -2,14 +2,14 @@
 //! conflicts called out, recording a new chord in place, and a broken config file reported
 //! without losing the defaults.
 
-use rune::{El, ScrollSpec, TextEdit, col, row, text};
+use rune::{Cursor, El, ScrollSpec, TextEdit, Transition, col, row, text};
 
-use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{
     self, Badge, Bind, KEYBOARD, Tone, action_button, badge, banner, fade, group, heading,
 };
 use crate::view::{ButtonLook, glyph, icon_button};
+use crate::{icons, motion};
 
 /// A group of commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -436,6 +436,31 @@ pub fn key_cap(key: &str, palette: &Palette) -> El {
         )
 }
 
+/// A key being pressed, as `Kbd variant="outline"` draws a physical key (a deeper bottom edge)
+/// so it stands apart inside the capture banner; each one pops in as it is pressed.
+fn pressed_cap(index: usize, key: &str, palette: &Palette) -> El {
+    row()
+        .key(format!("keys/recording/key/{index}"))
+        .min_w(20.0)
+        .h(20.0)
+        .px(6.0)
+        .center()
+        .radius(4.0)
+        .fill(palette.background)
+        .border_sides([1.0, 1.0, 2.0, 1.0], palette.foreground.alpha(0.15))
+        .transition(
+            Transition::scale(0.8)
+                .allow_small_scale()
+                .combined(Transition::opacity()),
+        )
+        .transition_motion(motion::SLIDE, motion::TRANSITION)
+        .child(
+            text(key.to_owned())
+                .font(type_::SMALL_MEDIUM)
+                .color(palette.foreground),
+        )
+}
+
 fn chord(key: String, keys: &[String], palette: &Palette) -> El {
     let mut caps = row()
         .key(key)
@@ -458,7 +483,8 @@ fn chord(key: String, keys: &[String], palette: &Palette) -> El {
     caps
 }
 
-/// The category filter as a segmented control: neutral, the chosen one raised.
+/// The category filter as a segmented control: neutral, the chosen one raised on a pill that
+/// slides from the segment it leaves to the one picked (one matched element, so it flies).
 fn category_pills<S: 'static>(
     model: &KeybindingsPanel,
     bind: Bind<S, KeybindingsPanel, KeybindingAction>,
@@ -480,35 +506,41 @@ fn category_pills<S: 'static>(
         .border(1.0, fade(palette.border, 0.6));
     for category in Category::ALL {
         let selected = model.category == category;
+        let label = text(category.label().to_owned())
+            .font(type_::SMALL_MEDIUM)
+            .color(if selected {
+                palette.foreground
+            } else {
+                palette.muted
+            });
+        let face = row().h(26.0).px(10.0).center().radius(6.0);
+        let face = if selected {
+            face.key("keys/category/pill")
+                .matched("keys/category/pill")
+                .matched_motion(motion::SLIDE)
+                .fill(if palette.dark {
+                    palette.foreground.alpha(0.1)
+                } else {
+                    palette.card
+                })
+                .shadow(0.0, 1.0, rune::Color::BLACK.alpha(0.08))
+        } else {
+            face.group_fill(fade(palette.accent, 0.8))
+        };
         let mut item = row()
             .key(format!("keys/category/{}", category.label()))
             .role("radio")
             .checked(selected)
             .label(category.label().to_owned())
             .h(26.0)
-            .px(10.0)
-            .center()
             .radius(6.0)
-            .on_press(bind.send(KeybindingAction::SelectCategory(category)))
-            .child(
-                text(category.label().to_owned())
-                    .font(type_::SMALL_MEDIUM)
-                    .color(if selected {
-                        palette.foreground
-                    } else {
-                        palette.muted
-                    }),
-            );
-        item = if selected {
-            item.fill(if palette.dark {
-                palette.foreground.alpha(0.1)
-            } else {
-                palette.card
-            })
-            .shadow(0.0, 1.0, rune::Color::BLACK.alpha(0.08))
-        } else {
-            item.hover(palette.accent)
-        };
+            .child(face.child(label));
+        if !selected {
+            item = item
+                .hover_group()
+                .cursor(Cursor::Pointer)
+                .on_press(bind.send(KeybindingAction::SelectCategory(category)));
+        }
         segments = segments.child(item);
     }
     segments
@@ -528,13 +560,21 @@ fn recording_card<S: 'static>(
                 .color(palette.muted),
         )
     } else {
-        chord(
-            "keys/recording/chord".to_owned(),
-            &recording.captured,
-            palette,
-        )
+        row()
+            .key("keys/recording/chord")
+            .min_w(0.0)
+            .flex_wrap()
+            .gaps(4.0, 4.0)
+            .center_y()
+            .children(
+                recording
+                    .captured
+                    .iter()
+                    .enumerate()
+                    .map(|(index, key)| pressed_cap(index, key, palette)),
+            )
     };
-    row()
+    motion::fold(row())
         .key("keys/recording")
         .role("status")
         .w_full()

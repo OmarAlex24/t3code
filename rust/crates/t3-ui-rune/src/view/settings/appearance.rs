@@ -1,6 +1,7 @@
 //! Settings → Appearance (`AppearanceSettingsPanel`): this window's light, dark or the system's
-//! as miniature windows, the theme library (the built-in themes and those the server publishes),
-//! then the interface's contrast, widths and type sizes, all kept on this device.
+//! as miniature windows, the theme library (the built-in themes, the theme files in
+//! `<state home>/themes` and those the server publishes), then the interface's contrast, widths
+//! and type sizes, all kept on this device.
 
 use rune::{Color, Cursor, El, Icon, Shadow, col, el, row, text};
 use rune_kit::Slider;
@@ -12,7 +13,8 @@ use super::controls::{
 use super::state::Scope;
 use crate::app::{App, ThemeChoice};
 use crate::theme::{
-    EnvironmentTheme, Palette, ThemePreset, metrics, mix_srgb, resolve, srgb, type_,
+    AppearanceTuning, EnvironmentTheme, Palette, ThemePreset, metrics, mix_srgb, resolve, srgb,
+    type_,
 };
 use crate::view::glyph;
 use crate::view::parts::{MOON, SUN};
@@ -131,8 +133,8 @@ fn wireframe_width(window_width: f32) -> f32 {
 /// One of the System / Light / Dark tiles: the theme drawn in that mode, its name under it.
 fn mode_tile(mode: ThemeChoice, app: &App, palette: &Palette, width: f32) -> El {
     let size = (width, WIREFRAME_HEIGHT);
-    let light = resolve(&app.theme_id, false, &app.environment_themes);
-    let dark = resolve(&app.theme_id, true, &app.environment_themes);
+    let light = resolve(&app.theme_id, false, app.themes());
+    let dark = resolve(&app.theme_id, true, app.themes());
     let picture = match mode {
         ThemeChoice::Light => wireframe(&light, size),
         ThemeChoice::Dark => wireframe(&dark, size),
@@ -431,11 +433,18 @@ fn themes(app: &App, palette: &Palette, window_width: f32) -> El {
             )
         }))
         .children(
-            app.environment_themes
-                .iter()
+            app.themes()
                 .map(|theme| environment_card(theme, app, palette)),
         );
-    let published = app.environment_themes.len();
+    let custom = app.custom_themes.len();
+    let published = app.themes().count() - custom;
+    let mut sources = vec![format!("{} built in", ThemePreset::ALL.len())];
+    if custom > 0 {
+        sources.push(format!("{custom} custom"));
+    }
+    if published > 0 {
+        sources.push(format!("{published} from the server"));
+    }
     col()
         .key("settings/row/theme")
         .w_full()
@@ -458,13 +467,9 @@ fn themes(app: &App, palette: &Palette, window_width: f32) -> El {
                                 .grow(1.0),
                         )
                         .child(
-                            text(if published == 0 {
-                                "6 built in".to_owned()
-                            } else {
-                                format!("6 built in · {published} from the server")
-                            })
-                            .font(type_::SMALL)
-                            .color(palette.muted),
+                            text(sources.join(" · "))
+                                .font(type_::SMALL)
+                                .color(palette.muted),
                         ),
                 )
                 .child(library),
@@ -490,6 +495,29 @@ pub struct SliderSetting {
     pub default: f32,
     /// The unit after the value.
     pub unit: &'static str,
+}
+
+impl SliderSetting {
+    /// Its value on this device, its default until one is set.
+    #[must_use]
+    pub fn value(&self, app: &App) -> f32 {
+        #[allow(clippy::cast_possible_truncation)] // reason: settings values are small integers.
+        app.setting(self.key, Scope::Device, &json!(self.default))
+            .as_f64()
+            .map_or(self.default, |value| value as f32)
+    }
+}
+
+/// The device's contrast and type sizes as the palette and type scale apply them.
+#[must_use]
+pub fn tuning(app: &App) -> AppearanceTuning {
+    let [interface, code, terminal] = &FONT_SIZES;
+    AppearanceTuning::from_settings(
+        CONTRAST.value(app),
+        interface.value(app),
+        code.value(app),
+        terminal.value(app),
+    )
 }
 
 /// `Contrast`.
@@ -540,12 +568,7 @@ pub static FONT_SIZES: [SliderSetting; 3] = [
 
 /// A slider setting's row: the value in a chip, the slider beside it (`sm:w-52`).
 fn slider_row(app: &App, setting: &'static SliderSetting, palette: &Palette) -> El {
-    let default = json!(setting.default);
-    #[allow(clippy::cast_possible_truncation)] // reason: settings values are small integers.
-    let value = app
-        .setting(setting.key, Scope::Device, &default)
-        .as_f64()
-        .map_or(setting.default, |value| value as f32);
+    let value = setting.value(app);
     let kit = palette.kit();
     let slider = Slider::new(format!("settings/{}", setting.id), value)
         .range(setting.range.0..=setting.range.1)

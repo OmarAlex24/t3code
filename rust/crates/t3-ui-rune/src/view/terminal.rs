@@ -1,11 +1,11 @@
 //! The terminal drawer: ANSI-coloured scrollback, keyboard input to the shell, clear and resize.
 
-use rune::{Cursor, El, KeyEvent, ScrollSpec, Span, Tx, col, el, row, text};
+use rune::{Cursor, Drag, El, KeyEvent, Phase, ScrollSpec, Span, Tx, col, el, row, text};
 use t3_client_runtime::ansi::{CellStyle, StyledLine};
 
 use crate::app::App;
 use crate::icons;
-use crate::theme::{Palette, metrics, rgb8, type_};
+use crate::theme::{Palette, rgb8, type_};
 use crate::view::workspace::pointer;
 use crate::view::{glyph, mod_key};
 
@@ -109,7 +109,28 @@ fn drawer_actions(palette: &Palette) -> El {
         )
 }
 
-/// The drawer.
+/// The drawer's top edge (`ThreadTerminalDrawer`'s resize handle): a strip under the
+/// row-resize cursor whose rule firms on hover, dragging the drawer between
+/// [`crate::view::timeline::TERMINAL_HEIGHTS`].
+fn resize_handle(palette: &Palette) -> El {
+    el().key("terminal/resize")
+        .role("separator")
+        .label("Resize terminal")
+        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+        .h(6.0)
+        .cursor(Cursor::ResizeRow)
+        .hover_group()
+        .on_drag(|app: &mut App, drag: &mut Drag, _: &mut Tx| {
+            if drag.phase == Phase::Down {
+                drag.data = app.timeline_ui.terminal_height();
+            } else {
+                app.timeline_ui.set_terminal_height(drag.data - drag.dy);
+            }
+        })
+        .child(el().w_full().h(2.0).group_fill(palette.border))
+}
+
+/// The drawer, as tall as its top edge was dragged.
 pub fn drawer(app: &App, palette: &Palette) -> El {
     let terminal = app.vm.terminal.as_ref();
     let can_start = app
@@ -180,9 +201,10 @@ pub fn drawer(app: &App, palette: &Palette) -> El {
         .role("region")
         .label("Terminal")
         .w_full()
-        .h(metrics::TERMINAL_HEIGHT)
+        .h(app.timeline_ui.terminal_height())
         .fill(palette.terminal)
         .border_sides([1.0, 0.0, 0.0, 0.0], palette.border.alpha(0.8))
+        .child(resize_handle(palette))
         .child(head)
         .child(
             lines

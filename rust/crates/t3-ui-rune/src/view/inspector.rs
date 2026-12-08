@@ -1,7 +1,7 @@
 //! The thread details panel: the checkout, its branch and upstream, the changed files and the
 //! diff this thread's edits recorded for the selected one.
 
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx, col, el, row, text};
 use t3_client_runtime::view_model::{InspectorFile, InspectorModel};
 
 use crate::app::App;
@@ -274,8 +274,28 @@ fn header(palette: &Palette) -> El {
         ))
 }
 
-/// The panel, at the right of the workspace.
-pub fn inspector(model: &InspectorModel, palette: &Palette) -> El {
+/// The panel's left edge (`SidebarRail`): a strip under the column-resize cursor whose 2-point
+/// rule shows on hover, dragging the panel between [`crate::view::timeline::INSPECTOR_WIDTHS`].
+fn resize_handle(palette: &Palette) -> El {
+    el().key("inspector/resize")
+        .role("separator")
+        .label("Resize thread details")
+        .pin(Some(0.0), Some(0.0), None, Some(0.0))
+        .w(8.0)
+        .cursor(Cursor::ResizeColumn)
+        .hover_group()
+        .on_drag(|app: &mut App, drag: &mut Drag, _: &mut Tx| {
+            if drag.phase == Phase::Down {
+                drag.data = app.timeline_ui.inspector_width();
+            } else {
+                app.timeline_ui.set_inspector_width(drag.data - drag.dx);
+            }
+        })
+        .child(el().w(2.0).h_full().group_fill(palette.border))
+}
+
+/// The panel, `width` points wide (where its edge was dragged) at the right of the workspace.
+pub fn inspector(model: &InspectorModel, palette: &Palette, width: f32) -> El {
     let mut body = col()
         .w_full()
         .px(16.0)
@@ -291,7 +311,7 @@ pub fn inspector(model: &InspectorModel, palette: &Palette) -> El {
     };
     if let Some((path, diff)) = &model.diff {
         body = body.child(section_title(path, palette)).child(match diff {
-            Some(diff) => diff_block("inspector/diff", diff, palette),
+            Some(diff) => diff_block("inspector/diff", diff, Some(path), palette),
             None => {
                 text("This thread recorded no edit of this file; its change came from elsewhere.")
                     .key("inspector/diff")
@@ -305,7 +325,7 @@ pub fn inspector(model: &InspectorModel, palette: &Palette) -> El {
         .key("inspector")
         .role("complementary")
         .label("Thread details")
-        .w(metrics::INSPECTOR_WIDTH)
+        .w(width)
         .h_full()
         .fill(palette.sidebar)
         .border_sides([0.0, 0.0, 0.0, 1.0], palette.border)
@@ -319,4 +339,5 @@ pub fn inspector(model: &InspectorModel, palette: &Palette) -> El {
                 .scroll(ScrollSpec::default())
                 .child(body),
         )
+        .child(resize_handle(palette))
 }

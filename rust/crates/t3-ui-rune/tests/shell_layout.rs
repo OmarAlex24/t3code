@@ -1619,3 +1619,312 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
     settle(&mut runtime);
     assert_eq!(runtime.state.panel, None, "the connection pill toggles it");
 }
+
+fn centre(runtime: &Runtime<App>, key: &str) -> (f32, f32) {
+    let [x, y, w, h] = rect(runtime, key);
+    (x + w / 2.0, y + h / 2.0)
+}
+
+fn right_click(runtime: &mut Runtime<App>, key: &str) -> (f32, f32) {
+    let (x, y) = centre(runtime, key);
+    runtime.secondary_down(x, y);
+    runtime.secondary_up(x, y);
+    settle(runtime);
+    (x, y)
+}
+
+fn menu_open(runtime: &Runtime<App>) -> bool {
+    runtime.presented("thread-menu").is_some()
+}
+
+#[test]
+fn the_thread_menu_opens_by_right_click_or_its_trigger_and_runs_each_action() {
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    let clipboard = rune::clipboard::memory();
+    runtime.use_clipboard(&clipboard);
+    settle(&mut runtime);
+
+    let (x, y) = right_click(&mut runtime, "thread/t1");
+    assert!(menu_open(&runtime), "a right-click opens the thread menu");
+    let menu = rect(&runtime, "thread-menu");
+    assert_eq!(
+        (menu[0].round(), menu[1].round()),
+        (x.round(), y.round()),
+        "it hangs from the pointer"
+    );
+    assert!(drain(&mut commands).is_empty(), "opening sends nothing");
+    runtime.click("thread-menu/pin");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::SetPinned {
+            thread_id: "t1".into(),
+            pinned: true,
+        }
+    );
+    assert!(!menu_open(&runtime), "an item closes the menu");
+
+    runtime.click("thread/t1/menu");
+    settle(&mut runtime);
+    assert!(menu_open(&runtime), "the hover ⋯ opens it too");
+    let trigger = rect(&runtime, "thread/t1/menu");
+    let menu = rect(&runtime, "thread-menu");
+    assert!(
+        menu[1] >= trigger[1] + trigger[3]
+            && (menu[0] + menu[2] - trigger[0] - trigger[2]).abs() < 0.5,
+        "under the trigger, flush with its right edge: {menu:?} {trigger:?}"
+    );
+    runtime.click("thread-menu/copy-thread-id");
+    settle(&mut runtime);
+    assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("t1"));
+    assert!(drain(&mut commands).is_empty(), "copying is local");
+
+    right_click(&mut runtime, "thread/t1");
+    runtime.click("thread-menu/archive");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::ArchiveThread {
+            thread_id: "t1".into(),
+            archived: true,
+        },
+        "archiving asks nothing by default"
+    );
+
+    right_click(&mut runtime, "thread/t1");
+    runtime.click("thread-menu/delete");
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("thread-confirm").is_some() && drain(&mut commands).is_empty(),
+        "deleting asks first by default"
+    );
+    runtime.click("thread-confirm/cancel");
+    settle(&mut runtime);
+    assert!(runtime.presented("thread-confirm").is_none());
+    assert!(drain(&mut commands).is_empty(), "Cancel keeps the thread");
+    right_click(&mut runtime, "thread/t1");
+    runtime.click("thread-menu/delete");
+    settle(&mut runtime);
+    runtime.click("thread-confirm/confirm");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::DeleteThread {
+            thread_id: "t1".into(),
+        }
+    );
+
+    let row = rect(&runtime, "thread/t1");
+    let (x, y) = (row[0] + row[2] - 12.0, row[1] + 12.0);
+    runtime.secondary_down(x, y);
+    runtime.secondary_up(x, y);
+    settle(&mut runtime);
+    let menu = rect(&runtime, "thread-menu");
+    let sidebar = rect(&runtime, "sidebar")[2];
+    assert!(
+        menu[0] + menu[2] > sidebar + 40.0,
+        "near the edge it runs over the workspace"
+    );
+    let over_workspace = runtime
+        .element_at(sidebar + 20.0, menu[1] + 14.0)
+        .expect("something is drawn there");
+    assert!(
+        over_workspace.path().contains("thread-menu"),
+        "and paints above it: {}",
+        over_workspace.path()
+    );
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert!(!menu_open(&runtime), "Escape closes the menu");
+}
+
+#[test]
+fn the_confirmation_settings_decide_what_asks_first() {
+    let store = store();
+    let mut pinned = thread("pin", "Pinned plan", "idle");
+    pinned["pinnedAt"] = json!("2026-12-07T09:00:00.000Z");
+    store.update(|state| {
+        state.apply_shell_item(
+            ShellStreamItem::decode(&json!({ "kind": "thread.updated", "sequence": 4, "location": "active", "thread": pinned }))
+                .expect("an upsert"),
+        );
+    });
+    let (mut runtime, mut commands) = shell_over(store, (1440.0, 900.0));
+    settle(&mut runtime);
+
+    right_click(&mut runtime, "thread/pin");
+    runtime.click("thread-menu/unpin");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::SetPinned {
+            thread_id: "pin".into(),
+            pinned: false,
+        },
+        "unpinning asks nothing by default"
+    );
+
+    let device = &mut runtime.state.settings_ui.device;
+    device.set("confirmThreadUnpin", json!(true), &json!(false));
+    device.set("confirmThreadArchive", json!(true), &json!(false));
+    device.set("confirmThreadDelete", json!(false), &json!(true));
+    right_click(&mut runtime, "thread/pin");
+    runtime.click("thread-menu/unpin");
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.presented("thread-confirm").map(|_| ()),
+        Some(()),
+        "Unpin confirmation on asks first"
+    );
+    assert!(drain(&mut commands).is_empty());
+    runtime.click("thread-confirm/confirm");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::SetPinned {
+            thread_id: "pin".into(),
+            pinned: false,
+        }
+    );
+
+    right_click(&mut runtime, "thread/t1");
+    runtime.click("thread-menu/archive");
+    settle(&mut runtime);
+    assert!(runtime.presented("thread-confirm").is_some());
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("thread-confirm").is_none() && drain(&mut commands).is_empty(),
+        "Escape cancels the confirmation"
+    );
+
+    right_click(&mut runtime, "thread/t1");
+    runtime.click("thread-menu/delete");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::DeleteThread {
+            thread_id: "t1".into(),
+        },
+        "Delete confirmation off deletes at once"
+    );
+}
+
+#[test]
+fn renaming_in_place_saves_on_enter_and_keeps_the_title_on_escape() {
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    settle(&mut runtime);
+    let start_rename = |runtime: &mut Runtime<App>| {
+        right_click(runtime, "thread/t1");
+        runtime.click("thread-menu/rename");
+        settle(runtime);
+        assert!(
+            runtime.presented("sidebar/rename").is_some(),
+            "the title turns into a field"
+        );
+    };
+
+    start_rename(&mut runtime);
+    type_text(&mut runtime, "Ship the share links");
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::RenameThread {
+            thread_id: "t1".into(),
+            title: "Ship the share links".into(),
+        },
+        "typing replaces the selected title and Enter saves it"
+    );
+    assert!(runtime.presented("sidebar/rename").is_none());
+
+    start_rename(&mut runtime);
+    type_text(&mut runtime, "Not this");
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert!(runtime.presented("sidebar/rename").is_none());
+    assert!(
+        drain(&mut commands).is_empty(),
+        "Escape keeps the old title"
+    );
+
+    start_rename(&mut runtime);
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert!(
+        drain(&mut commands).is_empty(),
+        "an unchanged title sends nothing"
+    );
+
+    start_rename(&mut runtime);
+    type_text(&mut runtime, "   ");
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert!(drain(&mut commands).is_empty(), "a blank title is refused");
+    assert_eq!(
+        runtime
+            .state
+            .store
+            .read(|state| state.notice().map(|notice| notice.text.clone())),
+        Some("Thread title cannot be empty".to_owned())
+    );
+}
+
+#[test]
+fn the_sidebar_edge_drags_its_width_between_its_bounds() {
+    let (mut runtime, _) = shell((1440.0, 900.0));
+    settle(&mut runtime);
+    let edge = |runtime: &Runtime<App>| rect(runtime, "sidebar")[2];
+    assert_eq!(edge(&runtime), 256.0);
+    let rail = rect(&runtime, "sidebar/resize");
+    assert_eq!(
+        (rail[0], rail[2]),
+        (252.0, 4.0),
+        "a 4pt grip that is the sidebar's edge"
+    );
+    assert_eq!(
+        rect(&runtime, "sidebar/search-bar")[2],
+        252.0,
+        "the grip takes the last points of each row's right inset"
+    );
+    runtime.pointer_move(254.0, 400.0);
+    runtime.frame(0.016);
+    assert_eq!(runtime.cursor(), rune::Cursor::ResizeColumn);
+
+    // From the grip's middle, two points in from the edge, to where the edge should land.
+    let drag = |runtime: &mut Runtime<App>, from: f32, to: f32| {
+        let (from, to) = (from - 2.0, to - 2.0);
+        runtime.pointer_down(from, 400.0);
+        runtime.frame(0.016);
+        runtime.pointer_move(f32::midpoint(from, to), 400.0);
+        runtime.frame(0.016);
+        runtime.pointer_move(to, 400.0);
+        runtime.frame(0.016);
+        runtime.pointer_up(to, 400.0);
+        settle(runtime);
+    };
+    drag(&mut runtime, 256.0, 330.0);
+    assert_eq!(edge(&runtime), 330.0, "the edge follows the pointer");
+    assert_eq!(
+        rect(&runtime, "header")[0],
+        330.0,
+        "and the workspace with it"
+    );
+    drag(&mut runtime, 330.0, 900.0);
+    assert_eq!(edge(&runtime), 420.0, "no wider than 420pt");
+    drag(&mut runtime, 420.0, 40.0);
+    assert_eq!(edge(&runtime), 220.0, "no narrower than 220pt");
+    assert!(!runtime.state.sidebar_ui.resizing);
+    let (x, y) = centre(&runtime, "sidebar/resize");
+    for _ in 0..2 {
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(0.016);
+    }
+    settle(&mut runtime);
+    assert_eq!(
+        edge(&runtime),
+        256.0,
+        "a double-click puts the default width back"
+    );
+}

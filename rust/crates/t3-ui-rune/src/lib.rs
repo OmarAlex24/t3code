@@ -10,6 +10,7 @@ pub mod cli;
 pub mod error;
 pub mod headless;
 pub mod icons;
+pub mod motion;
 pub mod provider_icons;
 pub mod theme;
 pub mod view;

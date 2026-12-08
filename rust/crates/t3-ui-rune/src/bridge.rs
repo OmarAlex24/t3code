@@ -26,6 +26,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::app::{DRAWER_TERMINAL_ID, GitOp, Link, UiCommand};
 use crate::autostart::{self, AutoStart, ManagedServer, Plan};
+use crate::view::composer_mentions::{self, SearchTarget};
 
 /// Where the window's server is.
 #[derive(Clone, PartialEq, Eq)]
@@ -546,6 +547,15 @@ async fn preflight(store: &StoreHandle, next: Target) -> Option<Target> {
 
 /// Answers a command the server never got because the window is offline.
 fn refuse_offline(store: &StoreHandle, command: &UiCommand) {
+    // A keystroke after `@` is no error worth a notice; the drawer says it.
+    if let UiCommand::SearchProjectEntries { cwd, query, ticket } = command {
+        let target = SearchTarget {
+            cwd: cwd.clone(),
+            query: query.clone(),
+        };
+        ticket.answer(target, Err(ClientError::Closed));
+        return;
+    }
     store.update(|state| {
         state.push_notice(
             NoticeTone::Error,
@@ -781,12 +791,69 @@ async fn command_step(
         UiCommand::Send { .. }
         | UiCommand::Interrupt { .. }
         | UiCommand::SetSettled { .. }
+        | UiCommand::SetPinned { .. }
+        | UiCommand::RenameThread { .. }
+        | UiCommand::ArchiveThread { .. }
+        | UiCommand::DeleteThread { .. }
         | UiCommand::SetRuntimeMode { .. }
         | UiCommand::RespondRuntimeRequest { .. } => {
             dispatch_command(&client, store, &command_id, command);
         }
         command => request(&client, store, command_id, command),
     }
+}
+
+/// The sidebar's thread actions: what the notice says if the server refuses one, and its wire.
+fn thread_action(
+    command_id: &str,
+    command: UiCommand,
+) -> Option<(&'static str, serde_json::Value)> {
+    Some(match command {
+        UiCommand::SetSettled { thread_id, settled } => (
+            "Could not move the thread",
+            if settled {
+                commands::thread_settle(command_id, &thread_id)
+            } else {
+                commands::thread_unsettle(command_id, &thread_id)
+            },
+        ),
+        UiCommand::SetPinned { thread_id, pinned } => (
+            if pinned {
+                "Could not pin the thread"
+            } else {
+                "Could not unpin the thread"
+            },
+            if pinned {
+                commands::thread_pin(command_id, &thread_id)
+            } else {
+                commands::thread_unpin(command_id, &thread_id)
+            },
+        ),
+        UiCommand::RenameThread { thread_id, title } => (
+            "Failed to rename thread",
+            commands::thread_rename(command_id, &thread_id, &title),
+        ),
+        UiCommand::ArchiveThread {
+            thread_id,
+            archived,
+        } => (
+            if archived {
+                "Failed to archive thread"
+            } else {
+                "Failed to unarchive thread"
+            },
+            if archived {
+                commands::thread_archive(command_id, &thread_id)
+            } else {
+                commands::thread_unarchive(command_id, &thread_id)
+            },
+        ),
+        UiCommand::DeleteThread { thread_id } => (
+            "Failed to delete thread",
+            commands::thread_delete(command_id, &thread_id),
+        ),
+        _ => return None,
+    })
 }
 
 /// The orchestration commands: built and dispatched in the background; a refusal is a notice.
@@ -815,14 +882,16 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
             "Could not stop the run",
             commands::run_interrupt(command_id, &thread_id, &run_id),
         ),
-        UiCommand::SetSettled { thread_id, settled } => (
-            "Could not move the thread",
-            if settled {
-                commands::thread_settle(command_id, &thread_id)
-            } else {
-                commands::thread_unsettle(command_id, &thread_id)
-            },
-        ),
+        UiCommand::SetSettled { .. }
+        | UiCommand::SetPinned { .. }
+        | UiCommand::RenameThread { .. }
+        | UiCommand::ArchiveThread { .. }
+        | UiCommand::DeleteThread { .. } => {
+            let Some(thread_action) = thread_action(command_id, command) else {
+                return;
+            };
+            thread_action
+        }
         UiCommand::CreateThread {
             thread_id,
             project_id,
@@ -951,6 +1020,20 @@ fn request(client: &T3Client, store: &StoreHandle, command_id: String, command: 
                 if let Err(error) = client.terminal_clear(&thread_id, DRAWER_TERMINAL_ID).await {
                     notice(&store, "Could not clear the terminal", &error);
                 }
+            });
+        }
+        UiCommand::SearchProjectEntries { cwd, query, ticket } => {
+            let client = client.clone();
+            tokio::spawn(async move {
+                // Debounced: a newer keystroke's search replaces this one before it goes out.
+                tokio::time::sleep(composer_mentions::SEARCH_DEBOUNCE).await;
+                if !ticket.is_current() {
+                    return;
+                }
+                let result = client
+                    .search_project_entries(&cwd, &query, composer_mentions::SEARCH_LIMIT)
+                    .await;
+                ticket.answer(SearchTarget { cwd, query }, result);
             });
         }
         command @ (UiCommand::LoadGit { .. }

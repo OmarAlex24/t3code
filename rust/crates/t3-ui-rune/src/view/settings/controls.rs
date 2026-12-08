@@ -9,10 +9,10 @@ use serde_json::Value;
 
 use super::state::Scope;
 use crate::app::App;
-use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{self, toggle_switch};
 use crate::view::{ButtonLook, button, button_chrome, glyph};
+use crate::{icons, motion};
 
 /// A row's description (`text-xs leading-normal`).
 pub const DESCRIPTION: TextStyle = TextStyle::new(12.0, 400.0).lh(18.0);
@@ -305,15 +305,16 @@ pub fn setting_row_described(
 
 /// `SettingResetButton`: a 20-point ghost button with the undo arrow.
 pub fn reset_button(key: &str, label: &str, palette: &Palette) -> El {
-    el().key(key.to_owned())
+    let button = el()
+        .key(key.to_owned())
         .role("button")
         .label(label.to_owned())
         .size(20.0, 20.0)
         .radius(metrics::RADIUS_SM)
         .center()
         .cursor(Cursor::Pointer)
-        .hover_fill(palette.accent)
-        .child(glyph(&icons::UNDO_2, 12.0, palette.muted))
+        .child(glyph(&icons::UNDO_2, 12.0, palette.muted));
+    motion::hover_surface(button, palette.accent)
 }
 
 /// `row`, outlined while a search result points at it.
@@ -381,20 +382,22 @@ pub fn select_trigger(
 }
 
 /// `SelectPopup`: the menu of trigger `settings/<id>`, right-aligned under it, dismissed by
-/// Escape or a press outside.
+/// Escape or a press outside. Like the web's, it opens and closes without a transition.
 pub fn menu(id: &str, width: f32, items: Vec<El>, palette: &Palette) -> El {
-    palette
-        .popover(
-            col()
-                .key(format!("settings/{id}/menu"))
-                .role("listbox")
-                .min_w(width)
-                .padding(4.0)
-                .gap(1.0)
-                .children(items),
-        )
-        .anchored_fit(format!("settings/{id}"), Side::Bottom, Align::End, 4.0)
-        .modal(true, App::close_settings_menu)
+    motion::cut(
+        palette
+            .popover(
+                col()
+                    .key(format!("settings/{id}/menu"))
+                    .role("listbox")
+                    .min_w(width)
+                    .padding(4.0)
+                    .gap(1.0)
+                    .children(items),
+            )
+            .anchored_fit(format!("settings/{id}"), Side::Bottom, Align::End, 4.0)
+            .modal(true, App::close_settings_menu),
+    )
 }
 
 /// `SelectItem`: `label` in a 28-point row, the current one washed, hovered in the accent.
@@ -412,13 +415,13 @@ pub fn menu_item(key: String, label: &str, selected: bool, palette: &Palette) ->
         .center_y()
         .radius(metrics::RADIUS_SM)
         .cursor(Cursor::Pointer)
-        .hover_fill(palette.accent)
         .child(
             text(label.to_owned())
                 .font(type_::BODY)
                 .color(palette.foreground)
                 .grow(1.0),
         );
+    let item = motion::hover_surface(item, palette.accent);
     if selected {
         item.fill(palette.wash(0.08))
     } else {

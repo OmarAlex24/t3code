@@ -10,7 +10,7 @@ use rune::{AppSpec, Cx, El, Env, Runtime, TextEdit, el};
 use t3_ui_rune::theme::Palette;
 use t3_ui_rune::view::git_panel::{
     self as git, Branch, Checks, FileStatus, GitAction, GitFile, GitPanel, Mergeable, PullRequest,
-    RemoteOp, Repo,
+    PullRequestState, RemoteOp, Repo,
 };
 use t3_ui_rune::view::keybindings_panel::{
     self as keys, Category, Keybinding, KeybindingAction, KeybindingsPanel, Recording,
@@ -83,8 +83,12 @@ impl Scene {
                 "git/staged/src/links.ts",
                 "git/unstaged/scripts/seed-links.ts",
                 "git/pr",
+                "git/pr/state",
                 "git/pr/checks",
                 "git/pr/mergeable",
+                "git/staged/toggle",
+                "git/unstaged/toggle",
+                "git/pr-section/toggle",
             ],
             Self::GitEmpty => &["git/empty", "git/init"],
             Self::Mcp => &[
@@ -103,6 +107,7 @@ impl Scene {
                 "keys/conflicts",
                 "keys/search",
                 "keys/categories",
+                "keys/category/pill",
                 "keys/recording",
                 "keys/row/0/palette.toggle/conflict",
                 "keys/row/6/terminal.toggle/modified",
@@ -275,6 +280,7 @@ fn git_fixture() -> GitPanel {
             pull_request: Some(PullRequest {
                 number: 412,
                 title: "Add expiring draft share links".to_owned(),
+                state: PullRequestState::Open,
                 checks: Checks::Pending,
                 passed: 6,
                 total: 8,
@@ -288,6 +294,7 @@ fn git_fixture() -> GitPanel {
         subject: TextEdit::new("Add expiring share links"),
         busy: None,
         read_only: false,
+        collapsed: std::collections::BTreeSet::new(),
     }
 }
 
@@ -362,6 +369,8 @@ fn mcp_fixture() -> McpPanel {
         expanded: ["github".to_owned()].into(),
         collapsed: std::collections::BTreeSet::new(),
         filter: TextEdit::default(),
+        adding: false,
+        reloads: std::collections::BTreeMap::new(),
     }
 }
 
@@ -853,11 +862,29 @@ fn mcp_cards_toggle_locally_and_send_enable_reload_and_add() {
 
     click(&mut runtime, "mcp/server/github/enabled");
     click(&mut runtime, "mcp/server/linear/reload");
+    click(&mut runtime, "mcp/server/linear/reload");
+    assert_eq!(
+        runtime.state.mcp.reloads.get("linear"),
+        Some(&2),
+        "each reload turns the glyph once more"
+    );
+    assert!(runtime.presented("mcp/add-form").is_none());
     click(&mut runtime, "mcp/add");
+    assert!(runtime.state.mcp.adding, "Add server opens its card");
+    assert!(runtime.presented("mcp/add-form/example").is_some());
+    click(&mut runtime, "mcp/add-form/cancel");
+    assert!(
+        runtime.presented("mcp/add-form").is_none(),
+        "Cancel folds it"
+    );
+    click(&mut runtime, "mcp/add");
+    click(&mut runtime, "mcp/add-form/locate");
+    assert!(!runtime.state.mcp.adding);
     assert_eq!(
         sent(&mut runtime),
         [
             Sent::Mcp(McpAction::SetEnabled("github".to_owned(), false)),
+            Sent::Mcp(McpAction::Reload("linear".to_owned())),
             Sent::Mcp(McpAction::Reload("linear".to_owned())),
             Sent::Mcp(McpAction::AddServer),
         ]
@@ -865,6 +892,7 @@ fn mcp_cards_toggle_locally_and_send_enable_reload_and_add() {
 
     let mut empty = runtime_for_empty_mcp();
     click(&mut empty, "mcp/add");
+    click(&mut empty, "mcp/add-form/locate");
     assert_eq!(sent(&mut empty), [Sent::Mcp(McpAction::AddServer)]);
     assert!(empty.presented("mcp/summary").is_none());
 }
@@ -2318,4 +2346,187 @@ fn the_pairing_token_is_masked() {
         !shown,
         "the token's characters are never laid out or exposed"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Motion and polish: folds, pull request states, hover reveals, the sliding pill, captured keys
+
+/// Whether another frame would still move something: every transition here ends on its own.
+fn at_rest(runtime: &mut Runtime<Host>) -> bool {
+    !runtime.frame(1.0 / 60.0)
+}
+
+fn centre(runtime: &Runtime<Host>, key: &str) -> (f32, f32) {
+    let ([x, y, w, h], _) = runtime
+        .presented(key)
+        .unwrap_or_else(|| panic!("{key} is on screen"));
+    (x + w / 2.0, y + h / 2.0)
+}
+
+#[test]
+fn git_sections_fold_smoothly_and_their_rows_reveal_quick_actions_on_hover() {
+    let mut runtime = runtime(Scene::Git, true);
+    assert!(at_rest(&mut runtime), "nothing moves at rest");
+    runtime.click("git/staged/toggle");
+    for _ in 0..4 {
+        runtime.frame(1.0 / 60.0);
+    }
+    let (_, fading) = runtime
+        .presented("git/staged/files")
+        .expect("the rows fold out, not vanish");
+    assert!(fading > 0.0 && fading < 1.0, "mid-fold opacity {fading}");
+    settle(&mut runtime);
+    assert!(at_rest(&mut runtime), "the fold ends on its own");
+    assert!(runtime.presented("git/staged/files").is_none());
+    assert!(runtime.presented("git/staged/src/links.ts").is_none());
+    assert!(!runtime.state.git.is_open(git::STAGED));
+    click(&mut runtime, "git/staged/toggle");
+    assert!(runtime.presented("git/staged/src/links.ts").is_some());
+
+    click(&mut runtime, "git/pr-section/toggle");
+    assert!(runtime.presented("git/pr").is_none());
+    click(&mut runtime, "git/pr-section/toggle");
+    assert!(runtime.presented("git/pr").is_some());
+    assert!(sent(&mut runtime).is_empty(), "folding is the panel's own");
+
+    let quick = "git/unstaged/README.md/toggle";
+    assert_eq!(
+        runtime.presented(quick).map(|(_, opacity)| opacity),
+        Some(0.0),
+        "hidden until the row is hovered"
+    );
+    let (x, y) = centre(&runtime, "git/unstaged/README.md");
+    runtime.pointer_move(x, y);
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.presented(quick).map(|(_, opacity)| opacity),
+        Some(1.0),
+        "shown while the row is hovered"
+    );
+    click(&mut runtime, quick);
+    assert_eq!(
+        sent(&mut runtime),
+        [Sent::Git(GitAction::Stage("README.md".to_owned()))]
+    );
+}
+
+#[test]
+fn pull_request_states_badge_and_tint_as_the_web_does() {
+    let mut runtime = runtime(Scene::Git, false);
+    for state in [
+        PullRequestState::Draft,
+        PullRequestState::Merged,
+        PullRequestState::Closed,
+        PullRequestState::Open,
+    ] {
+        runtime.update(move |host, _| {
+            host.git
+                .repo
+                .as_mut()
+                .and_then(|repo| repo.pull_request.as_mut())
+                .expect("a pull request")
+                .state = state;
+        });
+        settle(&mut runtime);
+        assert!(presented_text(&runtime, state.label()), "{state:?} badge");
+        let live = matches!(state, PullRequestState::Open | PullRequestState::Draft);
+        assert_eq!(
+            runtime.presented("git/pr/checks").is_some(),
+            live,
+            "{state:?}: checks only while it can still merge"
+        );
+        assert_eq!(runtime.presented("git/pr/mergeable").is_some(), live);
+    }
+    let (light, dark) = (Palette::new(false), Palette::new(true));
+    let inks: HashSet<String> = [
+        PullRequestState::Open,
+        PullRequestState::Draft,
+        PullRequestState::Merged,
+        PullRequestState::Closed,
+    ]
+    .iter()
+    .flat_map(|state| [state.ink(&light).hex(), state.ink(&dark).hex()])
+    .collect();
+    assert_eq!(
+        inks.len(),
+        8,
+        "each state has its own tone in each appearance"
+    );
+}
+
+#[test]
+fn the_category_pill_slides_to_the_segment_picked() {
+    let mut runtime = runtime(Scene::Keys, true);
+    let start = runtime.presented("keys/category/pill").expect("the pill").0;
+    let all = runtime.presented("keys/category/All").expect("All").0;
+    assert!((start[0] - all[0]).abs() < 0.5, "the pill starts on All");
+    runtime.click("keys/category/Terminal");
+    for _ in 0..3 {
+        runtime.frame(1.0 / 60.0);
+    }
+    let target = runtime
+        .presented("keys/category/Terminal")
+        .expect("Terminal")
+        .0;
+    let flying = runtime.presented("keys/category/pill").expect("the pill").0;
+    assert!(
+        flying[0] > start[0] + 0.5 && flying[0] < target[0] - 0.5,
+        "mid-flight: {start:?} → {flying:?} → {target:?}"
+    );
+    settle(&mut runtime);
+    assert!(at_rest(&mut runtime));
+    let landed = runtime.presented("keys/category/pill").expect("the pill").0;
+    assert!((landed[0] - target[0]).abs() < 0.5, "it lands on Terminal");
+    assert_eq!(runtime.state.keys.category, Category::Terminal);
+}
+
+#[test]
+fn captured_keys_pop_into_the_capture_banner_as_physical_keys() {
+    let mut runtime = runtime(Scene::Keys, false);
+    assert!(presented_text(&runtime, "⌥") && presented_text(&runtime, "⌘"));
+    // The app captures from a key press; `animated` gives this update the motion such an input
+    // commit has (an unprompted commit mounts at once).
+    runtime.update(|host, tx| {
+        host.keys
+            .recording
+            .as_mut()
+            .expect("recording")
+            .captured
+            .push("K".to_owned());
+        tx.animated();
+    });
+    runtime.frame(1.0 / 60.0);
+    let size = runtime.presented("keys/recording/key/1").expect("⌘").0;
+    let (popping, opacity) = runtime
+        .presented("keys/recording/key/2")
+        .expect("the new key");
+    assert!(
+        opacity < 1.0 && popping[3] < size[3] - 0.5,
+        "it pops in: opacity {opacity}, {popping:?} beside {size:?}"
+    );
+    settle(&mut runtime);
+    let (landed, opacity) = runtime
+        .presented("keys/recording/key/2")
+        .expect("the new key");
+    assert!((opacity - 1.0).abs() < f32::EPSILON && (landed[3] - size[3]).abs() < 0.5);
+    assert!(at_rest(&mut runtime));
+}
+
+#[test]
+fn reloads_turn_once_and_settle_and_the_add_card_folds_away() {
+    let mut runtime = runtime(Scene::Mcp, false);
+    click(&mut runtime, "mcp/server/github/reload");
+    assert!(at_rest(&mut runtime), "a reload's turn ends on its own");
+    click(&mut runtime, "mcp/add");
+    let card = runtime.presented("mcp/add-form").expect("the card").0;
+    let summary = runtime.presented("mcp/summary").expect("the summary").0;
+    assert!(
+        summary[1] >= card[1] + card[3],
+        "the card opens above the summary"
+    );
+    let (_, rest) = audit(&runtime, SIZE);
+    assert!(rest.is_empty(), "{rest:?}");
+    click(&mut runtime, "mcp/add");
+    assert!(runtime.presented("mcp/add-form").is_none());
+    assert!(at_rest(&mut runtime));
 }

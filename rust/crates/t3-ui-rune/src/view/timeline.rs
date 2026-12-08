@@ -2,10 +2,14 @@
 
 use std::collections::HashSet;
 use std::f32::consts::FRAC_PI_2;
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use rune::tok::TextStyle;
-use rune::{Color, Cursor, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
+use rune::{
+    Color, Cursor, Curve, Easing, Edge, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row,
+    text,
+};
 use rune_kit::{CodeFrame, Kit, Markdown, MarkdownStyle, TextInput};
 use t3_client_runtime::commands::ApprovalDecision;
 use t3_client_runtime::view_model::requests::{
@@ -19,14 +23,27 @@ use crate::app::App;
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::diff::diff_block;
+use crate::view::syntax;
 use crate::view::workspace::pointer;
 use crate::view::{ButtonLook, button, glyph};
 
 /// How long a code block's Copy button reads "Copied" (`useCopyToClipboard`'s `timeout`).
 pub const COPIED_FOR: f64 = 1.2;
 
+/// The widths the details panel's left edge drags between.
+pub const INSPECTOR_WIDTHS: RangeInclusive<f32> = 260.0..=600.0;
+
+/// The heights the terminal drawer's top edge drags between.
+pub const TERMINAL_HEIGHTS: RangeInclusive<f32> = 140.0..=520.0;
+
+/// A disclosure opening or shutting: its chevron's quarter turn, the rows below making room
+/// and the body's reveal, all on one 150 ms ease-out.
+pub const FOLD: Curve = Curve::tween(0.15, Easing::EASE_OUT);
+
 /// What the timeline remembers between frames. Work rows (tool calls, thoughts) and finished
-/// turns' "Worked for …" folds start closed, and code blocks start wrapped, as on the web.
+/// turns' "Worked for …" folds start closed, and code blocks start wrapped, as on the web. It
+/// also holds the sizes the user dragged the details panel and terminal drawer to, and whether
+/// the timeline is scrolled up from its end.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TimelineUiState {
     /// The work rows and turn folds the user opened, by entry id.
@@ -35,9 +52,65 @@ pub struct TimelineUiState {
     unwrapped: HashSet<(String, usize)>,
     /// The code block that copied last, and the clock it reads "Copied" until.
     copied: Option<(String, usize, f64)>,
+    /// The details panel's width, once its edge was dragged.
+    inspector_width: Option<f32>,
+    /// The terminal drawer's height, once its edge was dragged.
+    terminal_height: Option<f32>,
+    /// Whether the timeline sits far enough above its end to offer "Scroll to end".
+    scrolled_up: bool,
+    /// Whether "Scroll to end" shows: `scrolled_up` as of the last poll.
+    scroll_pill: bool,
 }
 
 impl TimelineUiState {
+    /// The details panel's width: `metrics::INSPECTOR_WIDTH` until its edge is dragged.
+    #[must_use]
+    pub fn inspector_width(&self) -> f32 {
+        self.inspector_width.unwrap_or(metrics::INSPECTOR_WIDTH)
+    }
+
+    /// Drags the details panel to `width`, held inside [`INSPECTOR_WIDTHS`].
+    pub fn set_inspector_width(&mut self, width: f32) {
+        if width.is_finite() {
+            self.inspector_width =
+                Some(width.clamp(*INSPECTOR_WIDTHS.start(), *INSPECTOR_WIDTHS.end()));
+        }
+    }
+
+    /// The terminal drawer's height: `metrics::TERMINAL_HEIGHT` until its edge is dragged.
+    #[must_use]
+    pub fn terminal_height(&self) -> f32 {
+        self.terminal_height.unwrap_or(metrics::TERMINAL_HEIGHT)
+    }
+
+    /// Drags the terminal drawer to `height`, held inside [`TERMINAL_HEIGHTS`].
+    pub fn set_terminal_height(&mut self, height: f32) {
+        if height.is_finite() {
+            self.terminal_height =
+                Some(height.clamp(*TERMINAL_HEIGHTS.start(), *TERMINAL_HEIGHTS.end()));
+        }
+    }
+
+    /// Whether the timeline is scrolled up from its end.
+    #[must_use]
+    pub fn scrolled_up(&self) -> bool {
+        self.scrolled_up
+    }
+
+    /// Records whether the timeline is scrolled up; true when that changed. The pill follows
+    /// on the next poll ([`TimelineUiState::tick`]).
+    pub fn set_scrolled_up(&mut self, up: bool) -> bool {
+        let changed = self.scrolled_up != up;
+        self.scrolled_up = up;
+        changed
+    }
+
+    /// Whether "Scroll to end" shows.
+    #[must_use]
+    pub fn shows_scroll_to_end(&self) -> bool {
+        self.scroll_pill
+    }
+
     /// Whether the work row or turn fold `id` is open.
     #[must_use]
     pub fn is_expanded(&self, id: &str) -> bool {
@@ -86,10 +159,18 @@ impl TimelineUiState {
             .map(|(_, index, _)| *index)
     }
 
-    /// `AppSpec::poll`'s part: clears a "Copied" mark whose time is up (true, so the view
-    /// redraws), else asks to be polled again when it will be.
+    /// `AppSpec::poll`'s part: clears a "Copied" mark whose time is up, else asks to be polled
+    /// again when it will be; and shows or hides "Scroll to end" as the timeline's scroll
+    /// observer last reported. True when the view should redraw.
     pub fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
-        match self.copied {
+        // The observer reports from a scroll glide's frames, which Rune lands without motion;
+        // the pill's rise and fade are meant, so this commit asks for them.
+        let pill = self.scroll_pill != self.scrolled_up;
+        if pill {
+            self.scroll_pill = self.scrolled_up;
+            tx.animated();
+        }
+        let copied = match self.copied {
             Some((_, _, until)) if now >= until => {
                 self.copied = None;
                 true
@@ -99,7 +180,8 @@ impl TimelineUiState {
                 false
             }
             None => false,
-        }
+        };
+        pill || copied
     }
 }
 
@@ -218,7 +300,8 @@ fn palette_key(palette: &Palette) -> Vec<u32> {
 
 /// A code block's header control (`Button variant="ghost-muted" size="icon-xs"`): 24 points,
 /// a muted 12-point glyph that brightens under the pointer on the accent. `pressed` is the
-/// wrap toggle's `secondary` look while it is on.
+/// wrap toggle's `secondary` look while it is on. A new glyph (Copy turning into its check)
+/// pops in as the old one shrinks away.
 fn code_action(
     key: String,
     label: &str,
@@ -226,6 +309,13 @@ fn code_action(
     pressed: bool,
     palette: &Palette,
 ) -> El {
+    const SWAP_IN: Curve = Curve::tween(0.14, Easing::EASE_OUT);
+    const SWAP_OUT: Curve = Curve::tween(0.1, Easing::EASE_IN);
+    let face = el()
+        .key(format!("{key}/{}", glyph_icon.name))
+        .transition(Transition::scale(0.6).allow_small_scale())
+        .transition_motion(SWAP_IN, SWAP_OUT)
+        .child(glyph(glyph_icon, 12.0, palette.muted).group_color(palette.foreground));
     let action = el()
         .key(key)
         .role("button")
@@ -236,7 +326,7 @@ fn code_action(
         .center()
         .hover_group()
         .press_scale(0.97)
-        .child(glyph(glyph_icon, 12.0, palette.muted).group_color(palette.foreground));
+        .child(face);
     pointer(if pressed {
         action
             .checked(true)
@@ -325,13 +415,23 @@ fn code_frame(card: El, frame: &CodeFrame<'_>, owner: &str, copied: bool, palett
         .child(card)
 }
 
-/// Markdown `body` the way `ChatMarkdown` draws it, prose in `ink`. `owner` keys its code
-/// blocks' wrap and copy state.
+/// Whose words a Markdown body holds: the agent's reply, or the user's prompt in its bubble
+/// (`user-message-markdown`: typed line breaks kept, inline code tinted with the bubble's ink).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Voice {
+    Agent,
+    User,
+}
+
+/// Markdown `body` the way `ChatMarkdown` draws it, prose in `ink`, fenced code in the web's
+/// code colours. `owner` keys its code blocks' wrap and copy state.
+#[allow(clippy::too_many_arguments)]
 fn chat_markdown(
     app: &App,
     owner: &str,
     body: &str,
     streaming: bool,
+    voice: Voice,
     ink: Color,
     kit: &Kit,
     palette: &Palette,
@@ -342,15 +442,21 @@ fn chat_markdown(
     let scrolling = unwrapped.clone();
     let frame_palette = *palette;
     let frame_owner = owner.to_owned();
+    let mut style = markdown_style(kit, palette, ink);
+    if voice == Voice::User {
+        style = style.inline_code_bg(ink.alpha(0.1)).inline_code_text(ink);
+    }
     Markdown::new(body.to_owned())
         .streaming(streaming)
+        .hard_breaks(voice == Voice::User)
         .selectable(true)
         .wrap_anywhere(true)
         .scroll_wide(true)
         .wrap_code(true)
         .code_wrap(move |index, _| !scrolling.contains(&index))
         .code_wrap_key(&unwrapped)
-        .style(markdown_style(kit, palette, ink))
+        .highlighter(syntax::highlighter(palette.dark))
+        .style(style)
         .code_frame(move |card, frame| {
             code_frame(
                 card,
@@ -364,26 +470,31 @@ fn chat_markdown(
         .build(kit)
 }
 
-/// The user's turn: `max-w-[80%] rounded-2xl bg-message p-3`, right-aligned.
-fn user_turn(id: &str, body: &str, palette: &Palette) -> El {
-    row()
-        .key(format!("turn/{id}"))
-        .w_full()
-        .justify_end()
-        .child(
-            el().max_w(metrics::CHAT_MAX_WIDTH * 0.8)
-                .padding(12.0)
-                .radius(16.0)
-                .fill(palette.message)
-                .child(
-                    text(body.to_owned())
-                        .font(type_::BODY)
-                        .color(palette.message_foreground)
-                        .wrap()
-                        .selectable(true)
-                        .cursor(Cursor::Text),
-                ),
-        )
+/// The user's turn: `max-w-[80%] rounded-2xl bg-message p-3`, right-aligned, its Markdown
+/// (`UserMessageBody`) sizing the bubble, so a short prompt stays a snug bubble.
+fn user_turn(app: &App, id: &str, body: &str, kit: &Kit, palette: &Palette) -> El {
+    col().key(format!("turn/{id}")).w_full().items_end().child(
+        col()
+            .key(format!("turn/{id}/bubble"))
+            .max_w(metrics::CHAT_MAX_WIDTH * 0.8)
+            .min_w(0.0)
+            .padding(12.0)
+            .radius(16.0)
+            .fill(palette.message)
+            .child(
+                chat_markdown(
+                    app,
+                    id,
+                    body,
+                    false,
+                    Voice::User,
+                    palette.message_foreground,
+                    kit,
+                    palette,
+                )
+                .min_w(0.0),
+            ),
+    )
 }
 
 /// `TurnFoldTimelineRow`: "Worked for …" over a finished turn's folded work, muted until the
@@ -407,7 +518,7 @@ fn worked_for(id: &str, label: &str, open: bool, palette: &Palette) -> El {
                 .center_y()
                 .radius(6.0)
                 .hover_group()
-                .on_press(move |app: &mut App| app.timeline_ui.toggle(&fold))
+                .on_press_tx(fold_toggle(fold, format!("worked/{id}/toggle")))
                 .child(
                     text(label.to_owned())
                         .font(PROSE)
@@ -415,18 +526,34 @@ fn worked_for(id: &str, label: &str, open: bool, palette: &Palette) -> El {
                         .group_color(palette.foreground),
                 )
                 .child(
-                    glyph(
-                        if open {
-                            &icons::CHEVRON_DOWN
-                        } else {
-                            &icons::CHEVRON_RIGHT
-                        },
-                        14.0,
-                        palette.muted,
-                    )
-                    .group_color(palette.foreground),
+                    glyph(&icons::CHEVRON_RIGHT, 14.0, palette.muted)
+                        .group_color(palette.foreground)
+                        .key(format!("worked/{id}/chevron"))
+                        .rotate(if open { FRAC_PI_2 } else { 0.0 })
+                        .rotate_motion(FOLD),
                 ),
         ))
+}
+
+/// A disclosure's press: opens or shuts `id` on [`FOLD`], holding its `header` where it shows
+/// so the body opens below it rather than pushing it up a stuck-to-bottom timeline.
+fn fold_toggle(id: String, header: String) -> impl Fn(&mut App, &mut Tx) + 'static {
+    move |app: &mut App, tx: &mut Tx| {
+        tx.motion_curve(FOLD);
+        tx.keep_on_screen(header.clone());
+        app.timeline_ui.toggle(&id);
+    }
+}
+
+/// A disclosure's body: wiped open from its top edge and faded in on [`FOLD`], and folded
+/// back the same way, its room closing as it goes.
+fn fold_body(body: El) -> El {
+    body.transition(
+        Transition::reveal(Edge::Top)
+            .combined(Transition::opacity())
+            .hold_layout(),
+    )
+    .transition_motion(FOLD, FOLD)
 }
 
 fn assistant_turn(
@@ -447,6 +574,7 @@ fn assistant_turn(
             id,
             body,
             streaming,
+            Voice::Agent,
             palette.foreground.alpha(0.9),
             kit,
             palette,
@@ -472,7 +600,7 @@ fn work_line(glyph_icon: &'static rune::Icon, ink: Color, label: El) -> El {
 }
 
 /// The row's trailing `ChevronRightIcon`: 12 points at 70%, turning a quarter while open.
-fn disclosure(open: bool, palette: &Palette) -> El {
+fn disclosure(key: String, open: bool, palette: &Palette) -> El {
     el().size(16.0, 16.0).center().child(
         glyph(
             &icons::CHEVRON_RIGHT,
@@ -480,7 +608,9 @@ fn disclosure(open: bool, palette: &Palette) -> El {
             palette.icon_muted.alpha(palette.icon_muted.a * 0.7),
         )
         .group_color(palette.muted)
-        .rotate(if open { FRAC_PI_2 } else { 0.0 }),
+        .key(key)
+        .rotate(if open { FRAC_PI_2 } else { 0.0 })
+        .rotate_motion(FOLD),
     )
 }
 
@@ -494,16 +624,15 @@ fn toggle_line(
     open: bool,
     palette: &Palette,
 ) -> El {
-    let id = id.to_owned();
     pointer(
-        line.key(key)
+        line.key(key.clone())
             .role("button")
             .label(label)
             .expanded(open)
             .radius(6.0)
             .hover_group()
             .hover_fill(palette.wash(0.04))
-            .on_press(move |app: &mut App| app.timeline_ui.toggle(&id)),
+            .on_press_tx(fold_toggle(id.to_owned(), key)),
     )
 }
 
@@ -553,7 +682,7 @@ fn reasoning(app: &App, id: &str, body: &str, kit: &Kit, palette: &Palette) -> E
     if !has_detail {
         return item.child(line);
     }
-    line = line.child(disclosure(open, palette));
+    line = line.child(disclosure(format!("turn/{id}/chevron"), open, palette));
     item = item.child(toggle_line(
         line,
         format!("turn/{id}/row"),
@@ -563,7 +692,7 @@ fn reasoning(app: &App, id: &str, body: &str, kit: &Kit, palette: &Palette) -> E
         palette,
     ));
     if open {
-        item = item.child(
+        item = item.child(fold_body(
             col()
                 .key(format!("turn/{id}/thought"))
                 .w_full()
@@ -574,11 +703,12 @@ fn reasoning(app: &App, id: &str, body: &str, kit: &Kit, palette: &Palette) -> E
                     id,
                     body,
                     false,
+                    Voice::Agent,
                     palette.foreground,
                     kit,
                     palette,
                 ))),
-        );
+        ));
     }
     item
 }
@@ -669,7 +799,11 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
     if !has_detail {
         return card_el.child(line);
     }
-    line = line.child(disclosure(open, palette));
+    line = line.child(disclosure(
+        format!("tool/{}/chevron", card.id),
+        open,
+        palette,
+    ));
     card_el = card_el.child(toggle_line(
         line,
         format!("tool/{}/row", card.id),
@@ -679,7 +813,12 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
         palette,
     ));
     if open {
-        card_el = card_el.children(tool_details(card, palette));
+        card_el = card_el.child(fold_body(
+            col()
+                .key(format!("tool/{}/details", card.id))
+                .w_full()
+                .children(tool_details(card, palette)),
+        ));
     }
     card_el
 }
@@ -689,9 +828,11 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
 fn tool_details(card: &ToolCard, palette: &Palette) -> Vec<El> {
     let mut details = Vec::new();
     if let Some(diff) = &card.diff {
+        let path = (card.kind == ToolKind::FileChange).then_some(card.title.as_str());
         details.push(el().w_full().pl(4.0).pt(2.0).pb(6.0).child(diff_block(
             &format!("tool/{}/diff", card.id),
             &card_diff(diff),
+            path,
             palette,
         )));
     }
@@ -1053,7 +1194,7 @@ fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> 
 /// One timeline entry.
 pub fn entry(app: &App, item: &TimelineEntry, kit: &Kit, palette: &Palette) -> El {
     match item {
-        TimelineEntry::User { id, text: body } => user_turn(id, body, palette),
+        TimelineEntry::User { id, text: body } => user_turn(app, id, body, kit, palette),
         TimelineEntry::WorkedFor { id, label } => {
             worked_for(id, label, app.timeline_ui.is_expanded(id), palette)
         }
@@ -1126,23 +1267,52 @@ pub fn turn_folds(entries: &[TimelineEntry]) -> Vec<Option<usize>> {
 }
 
 /// The timeline's rows: every entry, less the work folded under a closed "Worked for …" row.
+/// An open fold's work comes in one group per unbroken run, so it opens and shuts as one.
 pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) -> Vec<El> {
     let folded = turn_folds(entries);
     let entry_id = |index: usize| match &entries[index] {
         TimelineEntry::WorkedFor { id, .. } => id.as_str(),
         _ => "",
     };
-    entries
-        .iter()
-        .enumerate()
-        .filter(|(index, item)| {
-            if matches!(item, TimelineEntry::WorkedFor { .. }) {
-                return folded.contains(&Some(*index));
+    let mut rows = Vec::new();
+    let mut run: Option<(usize, usize, Vec<El>)> = None;
+    let close = |rows: &mut Vec<El>, run: &mut Option<(usize, usize, Vec<El>)>| {
+        if let Some((fold, start, group)) = run.take() {
+            rows.push(fold_body(
+                col()
+                    .key(format!("fold/{}/{start}", entry_id(fold)))
+                    .w_full()
+                    .gap(18.0)
+                    .children(group),
+            ));
+        }
+    };
+    for (index, item) in entries.iter().enumerate() {
+        if matches!(item, TimelineEntry::WorkedFor { .. }) {
+            close(&mut rows, &mut run);
+            if folded.contains(&Some(index)) {
+                rows.push(entry(app, item, kit, palette));
             }
-            folded[*index].is_none_or(|fold| app.timeline_ui.is_expanded(entry_id(fold)))
-        })
-        .map(|(_, item)| entry(app, item, kit, palette))
-        .collect()
+            continue;
+        }
+        match folded[index] {
+            None => {
+                close(&mut rows, &mut run);
+                rows.push(entry(app, item, kit, palette));
+            }
+            Some(fold) if app.timeline_ui.is_expanded(entry_id(fold)) => {
+                if run.as_ref().is_some_and(|(open, _, _)| *open != fold) {
+                    close(&mut rows, &mut run);
+                }
+                run.get_or_insert_with(|| (fold, index, Vec::new()))
+                    .2
+                    .push(entry(app, item, kit, palette));
+            }
+            Some(_) => close(&mut rows, &mut run),
+        }
+    }
+    close(&mut rows, &mut run);
+    rows
 }
 
 #[cfg(test)]
@@ -1202,6 +1372,10 @@ mod tests {
     }
 
     fn view(app: &App, _: &mut Cx<App>) -> El {
+        timeline_of(app, &turn())
+    }
+
+    fn timeline_of(app: &App, entries: &[TimelineEntry]) -> El {
         let palette = app.palette(true);
         let kit = palette.kit();
         col()
@@ -1213,12 +1387,36 @@ mod tests {
                 col()
                     .w_full()
                     .gap(18.0)
-                    .children(rows(app, &turn(), &kit, &palette)),
+                    .children(rows(app, entries, &kit, &palette)),
             )
+    }
+
+    const LONG_PROMPT: &str = "Make the **share links** expire after `ttlDays`, and *keep* the \
+        old ones working until they lapse on their own schedule.\n\n- read `links.ts`\n\
+        - add a test\n\n```rust\nfn ttl() -> u32 { 7 }\n```";
+
+    fn prompts(app: &App, _: &mut Cx<App>) -> El {
+        timeline_of(
+            app,
+            &[
+                TimelineEntry::User {
+                    id: "short".into(),
+                    text: "va".into(),
+                },
+                TimelineEntry::User {
+                    id: "long".into(),
+                    text: LONG_PROMPT.into(),
+                },
+            ],
+        )
     }
 
     /// The timeline alone, over the app's own `poll`.
     fn runtime() -> Runtime<App> {
+        runtime_of(view)
+    }
+
+    fn runtime_of(view: fn(&App, &mut Cx<App>) -> El) -> Runtime<App> {
         let spec = rune::AppSpec {
             poll: Some(crate::app::poll),
             ..rune::AppSpec::new("timeline", (900.0, 2400.0), App::default, view)
@@ -1436,5 +1634,144 @@ mod tests {
         runtime.pointer_move(x + w / 2.0, y + h / 2.0);
         runtime.frame(1.0 / 60.0);
         assert_eq!(runtime.cursor(), Cursor::Text, "the prompt is selectable");
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.5
+    }
+
+    #[test]
+    fn a_short_prompt_stays_a_snug_bubble_and_a_long_one_wraps_at_80_percent() {
+        let runtime = runtime_of(prompts);
+        let ([_, _, short, _], _) = runtime.presented("turn/short/bubble").expect("the bubble");
+        assert!(short < 60.0, "\"va\" hugs its text: {short}");
+        let ([x, _, long, _], _) = runtime.presented("turn/long/bubble").expect("the bubble");
+        // Rune wraps text to its longest line, where CSS would fill the cap.
+        let cap = metrics::CHAT_MAX_WIDTH * 0.8;
+        assert!(
+            long > cap * 0.95 && long <= cap + 0.5,
+            "a long prompt wraps at 80%: {long}"
+        );
+        assert!(close(x + long, 900.0), "right-aligned");
+        let texts: Vec<String> = texts(&runtime)
+            .into_iter()
+            .map(|text| text.replace(['\u{2066}', '\u{2069}', '\u{202f}'], ""))
+            .collect();
+        let has = |needle: &str| texts.iter().any(|text| text.contains(needle));
+        assert!(has("Make the share links expire after ttlDays, and keep"));
+        assert!(
+            !has("**") && !has("`ttlDays`"),
+            "its marks render, not show"
+        );
+        assert!(has("read links.ts") && has("add a test"), "its list");
+        assert!(has("fn ttl() -> u32 { 7 }"), "its fenced code");
+        assert!(
+            runtime.presented("code/long/0/copy").is_some(),
+            "with the code header"
+        );
+    }
+
+    #[test]
+    fn a_disclosure_turns_its_chevron_and_reveals_its_body_on_one_curve() {
+        let mut runtime = runtime();
+        runtime.click("worked/run/toggle");
+        settle(&mut runtime);
+        let turn = |runtime: &Runtime<App>, key: &str| {
+            runtime
+                .presented_pose(key)
+                .map_or(-1.0, |pose| pose.rotation())
+        };
+        assert!(
+            close(turn(&runtime, "worked/run/chevron"), FRAC_PI_2),
+            "the fold points down"
+        );
+        assert!(
+            close(turn(&runtime, "tool/cmd/chevron"), 0.0),
+            "a closed row points right"
+        );
+
+        let opacity = |runtime: &Runtime<App>, key: &str| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .map(|element| element.opacity)
+        };
+        runtime.click("tool/cmd/row");
+        for _ in 0..4 {
+            runtime.frame(1.0 / 60.0);
+        }
+        let midway = turn(&runtime, "tool/cmd/chevron");
+        assert!(
+            midway > 0.05 && midway < FRAC_PI_2 - 0.05,
+            "the chevron turns: {midway}"
+        );
+        let shown = opacity(&runtime, "tool/cmd/details").expect("the body mounts at once");
+        assert!(shown > 0.0 && shown < 1.0, "the body fades in: {shown}");
+        settle(&mut runtime);
+        assert!(close(turn(&runtime, "tool/cmd/chevron"), FRAC_PI_2));
+        assert_eq!(opacity(&runtime, "tool/cmd/details"), Some(1.0));
+
+        runtime.click("tool/cmd/row");
+        for _ in 0..4 {
+            runtime.frame(1.0 / 60.0);
+        }
+        assert!(
+            runtime.presented("tool/cmd/details").is_some(),
+            "the body folds away rather than vanishing"
+        );
+        settle(&mut runtime);
+        assert!(runtime.presented("tool/cmd/details").is_none());
+        assert!(close(turn(&runtime, "tool/cmd/chevron"), 0.0));
+    }
+
+    #[test]
+    fn copy_swaps_its_glyph_for_a_check_and_back() {
+        let clipboard = rune::clipboard::memory();
+        let mut runtime = runtime();
+        runtime.use_clipboard(&clipboard);
+        assert!(runtime.presented("code/reply/0/copy/t3-copy").is_some());
+        runtime.click("code/reply/0/copy");
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("code/reply/0/copy/t3-check").is_some(),
+            "the check"
+        );
+        assert!(
+            runtime.presented("code/reply/0/copy/t3-copy").is_none(),
+            "the copy glyph left"
+        );
+        for _ in 0..90 {
+            runtime.frame(1.0 / 60.0);
+        }
+        assert!(
+            runtime.presented("code/reply/0/copy/t3-copy").is_some(),
+            "and returns"
+        );
+    }
+
+    #[test]
+    fn panel_sizes_start_at_the_web_defaults_and_drag_within_bounds() {
+        let mut ui = TimelineUiState::default();
+        assert!(close(ui.inspector_width(), 380.0) && close(ui.terminal_height(), 280.0));
+        ui.set_inspector_width(120.0);
+        assert!(close(ui.inspector_width(), 260.0), "the narrowest panel");
+        ui.set_inspector_width(2000.0);
+        assert!(close(ui.inspector_width(), 600.0), "the widest panel");
+        ui.set_inspector_width(f32::NAN);
+        assert!(close(ui.inspector_width(), 600.0), "nonsense is ignored");
+        ui.set_terminal_height(10.0);
+        assert!(close(ui.terminal_height(), 140.0), "the shortest drawer");
+        ui.set_terminal_height(900.0);
+        assert!(close(ui.terminal_height(), 520.0), "the tallest drawer");
+        assert!(ui.set_scrolled_up(true), "a change");
+        assert!(!ui.set_scrolled_up(true), "no change");
+        assert!(
+            ui.scrolled_up() && !ui.shows_scroll_to_end(),
+            "the pill waits for a poll"
+        );
+        assert!(ui.tick(0.0, &mut Tx::default()), "the poll redraws");
+        assert!(ui.shows_scroll_to_end());
+        assert!(!ui.tick(0.0, &mut Tx::default()), "once");
     }
 }

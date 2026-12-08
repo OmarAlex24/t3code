@@ -10,12 +10,13 @@ pub mod search;
 pub mod sections;
 pub mod state;
 
-use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Shadow, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Shadow, Spring, Tx, col, el, row, text};
 use rune_kit::TextInput;
 
 pub use state::{SettingsModalState, SettingsSection};
 
 use crate::app::App;
+use crate::motion;
 use crate::theme::{Palette, type_};
 use crate::view::parts::settings_nav_item;
 use crate::view::{glyph, kbd};
@@ -69,23 +70,24 @@ fn search_field(app: &App, palette: &Palette) -> El {
         })
         .build(&kit);
     let trailing = if searching {
-        el().key("settings/search/clear")
+        let clear = el()
+            .key("settings/search/clear")
             .role("button")
             .label("Clear settings search")
             .size(20.0, 20.0)
             .radius(4.0)
             .center()
             .cursor(Cursor::Pointer)
-            .hover_fill(palette.accent)
             .on_press(|app: &mut App| {
                 app.settings_ui.search.clear();
                 app.settings_ui.result = 0;
             })
-            .child(glyph(&crate::icons::X, 12.0, palette.sidebar_muted))
+            .child(glyph(&crate::icons::X, 12.0, palette.sidebar_muted));
+        motion::hover_surface(clear, palette.accent)
     } else {
         kbd("/", palette)
     };
-    row()
+    let field = row()
         .key("settings/search")
         .w_full()
         .h(32.0)
@@ -93,7 +95,6 @@ fn search_field(app: &App, palette: &Palette) -> El {
         .gap(8.0)
         .center_y()
         .radius(crate::theme::metrics::CONTROL_RADIUS)
-        .hover_fill(palette.row_hover)
         .cursor(Cursor::Text)
         .child(glyph(
             &crate::icons::SEARCH,
@@ -101,7 +102,8 @@ fn search_field(app: &App, palette: &Palette) -> El {
             palette.sidebar_muted.alpha(0.8),
         ))
         .child(el().grow(1.0).min_w(0.0).child(input))
-        .child(trailing)
+        .child(trailing);
+    motion::hover_surface(field, palette.row_hover)
 }
 
 /// Arrow keys move through the results, Escape clears the query.
@@ -168,7 +170,6 @@ fn result_rows(app: &App, palette: &Palette) -> El {
                 .center_y()
                 .radius(crate::theme::metrics::CONTROL_RADIUS)
                 .cursor(Cursor::Pointer)
-                .hover_fill(palette.row_hover)
                 .on_press_tx(move |app: &mut App, tx: &mut Tx| reveal(app, item, tx))
                 .child(glyph(item.section.glyph(), 16.0, palette.sidebar_muted))
                 .child(
@@ -191,12 +192,13 @@ fn result_rows(app: &App, palette: &Palette) -> El {
             if active {
                 entry.fill(palette.row_selected)
             } else {
-                entry
+                motion::hover_surface(entry, palette.row_hover)
             }
         }))
 }
 
-/// `SettingsSidebarNav`: search, then the sections in their groups.
+/// `SettingsSidebarNav`: search, then the sections in their groups. The selected row and the
+/// highlighted result move at once, as the web's rows (no colour transition) do.
 fn nav(app: &App, palette: &Palette) -> El {
     let searching = !app.settings_ui.search.text.trim().is_empty();
     let mut column = col()
@@ -237,6 +239,7 @@ fn nav(app: &App, palette: &Palette) -> El {
     col()
         .w(NAV_WIDTH)
         .h_full()
+        .motion(Spring::NONE)
         .fill(palette.sidebar)
         .border_sides([0.0, 1.0, 0.0, 0.0], palette.sidebar_border)
         .child(
@@ -326,8 +329,19 @@ fn save_problem(app: &App) -> Option<String> {
     }
 }
 
-/// The shown section's page.
+/// The shown section's page, swapped in at once as the web's route is: keyed by section so the
+/// old page leaves whole instead of fading over the new one.
 fn content(app: &App, palette: &Palette, window_width: f32) -> El {
+    let section = app.settings_ui.section;
+    motion::cut(
+        col()
+            .key(format!("settings/section/{}", section.slug()))
+            .w_full()
+            .child(page(app, palette, window_width)),
+    )
+}
+
+fn page(app: &App, palette: &Palette, window_width: f32) -> El {
     match app.settings_ui.section {
         SettingsSection::General => general::general(app, palette),
         SettingsSection::Appearance => appearance::appearance(app, palette, window_width),
@@ -428,15 +442,17 @@ pub fn settings(app: &App, palette: &Palette, window_width: f32) -> Vec<El> {
             ),
         );
     let mut layers = vec![
-        palette.backdrop("settings/scrim"),
-        col()
-            .key("settings/layer")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .center()
-            .padding(MARGIN)
-            .child(panel),
+        motion::dialog_backdrop(palette.backdrop("settings/scrim")),
+        motion::route_modal_surface(
+            col()
+                .key("settings/layer")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .center()
+                .padding(MARGIN)
+                .child(panel),
+        ),
     ];
     layers.extend(open_menu(app, palette));
     layers

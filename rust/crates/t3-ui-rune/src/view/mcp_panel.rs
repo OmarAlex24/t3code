@@ -1,17 +1,18 @@
 //! The MCP panel: the configured servers, how each is reached and doing, and the tools each one
 //! offers, searchable across servers.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::f32::consts::TAU;
 
-use rune::{El, ScrollSpec, TextEdit, col, row, text};
+use rune::{Cursor, Curve, Easing, El, ScrollSpec, TextEdit, col, el, row, text};
 
-use crate::icons;
-use crate::theme::{Palette, type_};
+use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{
     self, Badge, Bind, LOCK, PLUG, SERVER, Tone, action_button, badge, banner, dot, dot_badge,
     empty_state, fade, glyph_button, group,
 };
-use crate::view::{ButtonLook, glyph, icon_button};
+use crate::view::{ButtonLook, button_chrome, glyph};
+use crate::{icons, motion};
 
 /// How the client reaches a server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +104,10 @@ pub struct McpPanel {
     pub collapsed: BTreeSet<String>,
     /// The tool search.
     pub filter: TextEdit,
+    /// Whether the add-server card is open.
+    pub adding: bool,
+    /// Reloads asked for, by server: each turns the server's reload glyph once more.
+    pub reloads: BTreeMap<String, u32>,
 }
 
 /// What the panel asks for.
@@ -540,8 +545,43 @@ fn endpoint_line(server: &McpServer, palette: &Palette) -> El {
     meta
 }
 
+/// One full turn of the reload glyph per press: the press answers at once, and the turn ends
+/// on its own rather than spinning until the server answers.
+const RELOAD_TURN: Curve = Curve::tween(0.6, Easing::cubic(0.4, 0.0, 0.2, 1.0));
+
+fn reload_button<S: 'static>(
+    server: &McpServer,
+    turns: u32,
+    bind: Bind<S, McpPanel, McpAction>,
+    palette: &Palette,
+) -> El {
+    #[allow(clippy::cast_precision_loss)] // reason: a count of presses stays far below 2^24.
+    let angle = turns as f32 * TAU;
+    let id = server.id.clone();
+    let control = el()
+        .key(format!("mcp/server/{}/reload", server.id))
+        .role("button")
+        .label(format!("Reload {}", server.name))
+        .help("Reload".to_owned())
+        .size(metrics::CONTROL_HEIGHT_SM, metrics::CONTROL_HEIGHT_SM)
+        .radius(metrics::CONTROL_RADIUS)
+        .center()
+        .child(
+            glyph(&icons::REFRESH, 16.0, palette.icon_muted)
+                .rotate(angle)
+                .rotate_motion(RELOAD_TURN),
+        );
+    button_chrome(control, ButtonLook::Ghost, palette)
+        .cursor(Cursor::Pointer)
+        .on_press(move |state: &mut S| {
+            *(bind.model)(state).reloads.entry(id.clone()).or_default() += 1;
+            (bind.dispatch)(state, McpAction::Reload(id.clone()));
+        })
+}
+
 fn card_title<S: 'static>(
     server: &McpServer,
+    turns: u32,
     bind: Bind<S, McpPanel, McpAction>,
     palette: &Palette,
 ) -> El {
@@ -551,7 +591,7 @@ fn card_title<S: 'static>(
         .min_w(0.0)
         .gap(8.0)
         .center_y()
-        .child(glyph(&SERVER, 16.0, palette.muted))
+        .child(glyph(&SERVER, 16.0, palette.muted).group_color(palette.foreground))
         .child(
             text(server.name.clone())
                 .font(type_::BODY_MEDIUM)
@@ -579,15 +619,7 @@ fn card_title<S: 'static>(
         .center_y()
         .child(name)
         .child(health_pill(server, palette))
-        .child(
-            icon_button(
-                &format!("mcp/server/{}/reload", server.id),
-                &format!("Reload {}", server.name),
-                &icons::REFRESH,
-                palette,
-            )
-            .on_press(bind.send(McpAction::Reload(server.id.clone()))),
-        )
+        .child(reload_button(server, turns, bind, palette))
         .child(action_button(
             &format!("mcp/server/{}/enabled", server.id),
             if enabled { "Disable" } else { "Enable" },
@@ -626,12 +658,13 @@ fn server_card<S: 'static>(
 ) -> El {
     let expanded = model.is_expanded(server);
     let enabled = server.health != Health::Disabled;
+    let turns = model.reloads.get(&server.id).copied().unwrap_or_default();
     let mut body = col()
         .w_full()
         .px(16.0)
         .py(12.0)
         .gap(6.0)
-        .child(card_title(server, bind, palette))
+        .child(card_title(server, turns, bind, palette))
         .child(endpoint_line(server, palette));
     if let Health::Degraded(reason) = &server.health {
         body = body.child(
@@ -646,6 +679,7 @@ fn server_card<S: 'static>(
     let mut item = col()
         .key(format!("mcp/server/{}", server.id))
         .w_full()
+        .hover_group()
         .child(body)
         .child(
             row()
@@ -659,16 +693,12 @@ fn server_card<S: 'static>(
                 .gap(6.0)
                 .center_y()
                 .border_sides([1.0, 0.0, 0.0, 0.0], fade(palette.border, 0.5))
-                .hover(palette.accent)
+                .hover_fill(fade(palette.accent, 0.8))
+                .cursor(Cursor::Pointer)
                 .on_press(bind.send(McpAction::Toggle(server.id.clone())))
-                .child(glyph(
-                    if expanded {
-                        &icons::CHEVRON_DOWN
-                    } else {
-                        &icons::CHEVRON_RIGHT
-                    },
-                    14.0,
-                    palette.muted,
+                .child(motion::turn(
+                    glyph(&icons::CHEVRON_RIGHT, 14.0, palette.muted),
+                    expanded,
                 ))
                 .child(
                     text({
@@ -685,12 +715,120 @@ fn server_card<S: 'static>(
                 ),
         );
     if expanded {
-        item = item.child(catalog(server, &tools, palette));
+        item = item.child(motion::fold(catalog(server, &tools, palette)));
     }
     if !enabled {
         item = item.opacity(0.7);
     }
     item
+}
+
+/// How a server is added, as `settings.json` takes it (`McpServerConfig`).
+const ADD_EXAMPLE: [&str; 5] = [
+    "\"mcpServers\": {",
+    "  \"browser\": { \"transport\": {",
+    "    \"type\": \"stdio\", \"command\": \"npx\",",
+    "    \"args\": [\"-y\", \"@playwright/mcp\"] } }",
+    "}",
+];
+
+/// The card "Add server" folds open (the web's `Add an MCP server` dialog, inline): servers are
+/// written in the server's `settings.json`, so it shows the entry to add and where the file is,
+/// rather than a form that could not save.
+fn add_card<S: 'static>(bind: Bind<S, McpPanel, McpAction>, palette: &Palette) -> El {
+    let example = col()
+        .key("mcp/add-form/example")
+        .w_full()
+        .px(12.0)
+        .py(10.0)
+        .radius(metrics::RADIUS_MD)
+        .fill(palette.code)
+        .border(1.0, fade(palette.border, 0.6))
+        .clip_rounded(metrics::RADIUS_MD)
+        .children(ADD_EXAMPLE.map(|line| {
+            text(line)
+                .font(type_::MONO_SMALL)
+                .color(palette.code_foreground)
+                .truncate()
+        }));
+    let close = move |state: &mut S| (bind.model)(state).adding = false;
+    group("mcp/add-form".to_owned(), Vec::new(), palette)
+        .role("region")
+        .label("Add an MCP server")
+        .padding(16.0)
+        .gap(12.0)
+        .child(
+            col()
+                .w_full()
+                .gap(2.0)
+                .child(
+                    text("Add an MCP server")
+                        .font(type_::BODY_MEDIUM)
+                        .color(palette.foreground),
+                )
+                .child(
+                    text("Every agent in this environment gets it. Add it under mcpServers in the server's settings.json, then reload it here.")
+                        .font(type_::SMALL)
+                        .color(palette.muted)
+                        .wrap(),
+                ),
+        )
+        .child(example)
+        .child(
+            row()
+                .w_full()
+                .flex_wrap()
+                .gap(8.0)
+                .justify_end()
+                .child(action_button(
+                    "mcp/add-form/cancel",
+                    "Cancel",
+                    ButtonLook::Ghost,
+                    true,
+                    close,
+                    palette,
+                ))
+                .child(action_button(
+                    "mcp/add-form/locate",
+                    "Show settings.json",
+                    ButtonLook::Primary,
+                    true,
+                    move |state: &mut S| {
+                        (bind.model)(state).adding = false;
+                        (bind.dispatch)(state, McpAction::AddServer);
+                    },
+                    palette,
+                )),
+        )
+}
+
+/// The panel with no server yet: why to add one, and the add card under it once opened.
+fn empty_panel(panel: El, add: El, adding: Option<El>, palette: &Palette) -> El {
+    panel
+        .child(parts::header(
+            "mcp/header",
+            &PLUG,
+            "MCP servers",
+            "",
+            Vec::new(),
+            palette,
+        ))
+        .child(empty_state(
+            "mcp/empty",
+            &PLUG,
+            "No MCP servers configured",
+            "MCP servers give agents extra tools, such as a browser, a database or your issue tracker.",
+            Some(add),
+            palette,
+        ))
+        .children(adding.map(|card| {
+            row()
+                .w_full()
+                .px(20.0)
+                .pb(24.0)
+                .justify_center()
+                .child(col().w_full().max_w(480.0).child(card))
+        }))
 }
 
 /// The panel, filling its parent.
@@ -700,7 +838,13 @@ pub fn render<S: 'static>(
     bind: Bind<S, McpPanel, McpAction>,
 ) -> El {
     let add = glyph_button("mcp/add", "Add server", &icons::PLUS, palette)
-        .on_press(bind.send(McpAction::AddServer));
+        .expanded(model.adding)
+        .cursor(Cursor::Pointer)
+        .on_press(move |state: &mut S| {
+            let model = (bind.model)(state);
+            model.adding = !model.adding;
+        });
+    let adding = model.adding.then(|| motion::fold(add_card(bind, palette)));
     let mut panel = col()
         .key("mcp")
         .role("region")
@@ -709,23 +853,7 @@ pub fn render<S: 'static>(
         .h_full()
         .fill(palette.background);
     if model.servers.is_empty() {
-        return panel
-            .child(parts::header(
-                "mcp/header",
-                &PLUG,
-                "MCP servers",
-                "",
-                Vec::new(),
-                palette,
-            ))
-            .child(empty_state(
-                "mcp/empty",
-                &PLUG,
-                "No MCP servers configured",
-                "MCP servers give agents extra tools, such as a browser, a database or your issue tracker.",
-                Some(add),
-                palette,
-            ));
+        return empty_panel(panel, add, adding, palette);
     }
     panel = panel.child(parts::header(
         "mcp/header",
@@ -752,6 +880,7 @@ pub fn render<S: 'static>(
         .px(20.0)
         .py(16.0)
         .gap(12.0)
+        .children(adding)
         .child(summary_bar(summary, palette))
         .child(row().key("mcp/search").w_full().child(search));
     if summary.degraded > 0 {

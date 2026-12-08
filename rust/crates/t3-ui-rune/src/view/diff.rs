@@ -1,10 +1,11 @@
-//! A unified diff: line numbers, `+`/`-` markers and the web client's addition and deletion
-//! tints, in both appearances.
+//! A unified diff: line numbers, `+`/`-` markers, the web client's addition and deletion
+//! tints and its code colours, in both appearances.
 
-use rune::{Color, Cursor, El, col, el, row, text};
+use rune::{Color, Cursor, El, Span, col, el, row, text};
 use t3_client_runtime::view_model::diff::{DiffLineKind, DiffModel};
 
 use crate::theme::{Palette, metrics, type_};
+use crate::view::syntax::{Lang, line_spans};
 
 /// One line-number cell; changed lines tint their gutter a step deeper than the code.
 fn number(value: Option<u32>, gutter: Option<Color>, palette: &Palette) -> El {
@@ -25,11 +26,57 @@ fn number(value: Option<u32>, gutter: Option<Color>, palette: &Palette) -> El {
     cell
 }
 
-/// The diff's lines, `key` naming the block. The code reads as selectable text under the I-beam;
-/// a line the pointer rests on takes a faint wash, as the web's diff viewer marks it.
-pub fn diff_block(key: &str, diff: &DiffModel, palette: &Palette) -> El {
+/// The language of the file a diff changes: `path`'s, else the one its `+++`/`diff --git`
+/// header names.
+fn diff_lang(diff: &DiffModel, path: Option<&str>) -> Option<Lang> {
+    path.and_then(Lang::for_path).or_else(|| {
+        diff.lines
+            .iter()
+            .filter(|line| line.kind == DiffLineKind::Meta)
+            .find_map(|line| {
+                let named = line
+                    .text
+                    .strip_prefix("+++ ")
+                    .or_else(|| line.text.strip_prefix("diff --git "))?;
+                Lang::for_path(named.split_whitespace().last()?)
+            })
+    })
+}
+
+/// Each line's code colours: the new side (context and additions) and the old side (deletions)
+/// each read as one document, as the web's diff highlights both files.
+fn code_spans(diff: &DiffModel, lang: Option<Lang>, dark: bool) -> Vec<Vec<Span>> {
+    let mut spans = vec![Vec::new(); diff.lines.len()];
+    let Some(lang) = lang else {
+        return spans;
+    };
+    for old_side in [false, true] {
+        let (at, lines): (Vec<usize>, Vec<&str>) = diff
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| match line.kind {
+                DiffLineKind::Context | DiffLineKind::Addition => !old_side,
+                DiffLineKind::Deletion => old_side,
+                DiffLineKind::Hunk | DiffLineKind::Meta => false,
+            })
+            .map(|(index, line)| (index, line.text.as_str()))
+            .unzip();
+        for (index, line) in at.into_iter().zip(line_spans(lang, &lines, dark)) {
+            spans[index] = line;
+        }
+    }
+    spans
+}
+
+/// The diff's lines, `key` naming the block and `path` the file it changes (for its code
+/// colours). The code reads as selectable text under the I-beam; a line the pointer rests on
+/// takes a faint wash, as the web's diff viewer marks it.
+pub fn diff_block(key: &str, diff: &DiffModel, path: Option<&str>, palette: &Palette) -> El {
+    let mut code = code_spans(diff, diff_lang(diff, path), palette.dark).into_iter();
     let mut lines = col().w_full().py(4.0);
     for line in &diff.lines {
+        let spans = code.next().unwrap_or_default();
         let (marker, ink, fill, gutter) = match line.kind {
             DiffLineKind::Addition => (
                 "+",
@@ -83,6 +130,7 @@ pub fn diff_block(key: &str, diff: &DiffModel, palette: &Palette) -> El {
                     } else {
                         line.text.clone()
                     })
+                    .spans(spans)
                     .font(type_::MONO_SMALL)
                     .color(if line.kind == DiffLineKind::Context {
                         ink

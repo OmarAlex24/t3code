@@ -164,6 +164,24 @@ impl T3Client {
         self.connection.call("projects.mutate", mutation).await
     }
 
+    /// `projects.searchEntries`: up to `limit` files and folders under `cwd` whose paths match
+    /// `query` (an empty query lists the top of the tree).
+    pub async fn search_project_entries(
+        &self,
+        cwd: &str,
+        query: &str,
+        limit: u32,
+    ) -> Result<ProjectEntries, ClientError> {
+        let value = self
+            .connection
+            .call(
+                "projects.searchEntries",
+                search_entries_payload(cwd, query, limit),
+            )
+            .await?;
+        decode("project entries", value)
+    }
+
     /// `terminal.open`.
     pub async fn terminal_open(
         &self,
@@ -369,6 +387,61 @@ impl T3Client {
     }
 }
 
+/// Whether a project entry is a file or a folder (`ProjectEntryKind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectEntryKind {
+    /// A file.
+    File,
+    /// A folder.
+    Directory,
+}
+
+/// One file or folder `projects.searchEntries` found (`ProjectEntry`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ProjectEntry {
+    /// Its path relative to the searched folder, `/`-separated, spaces kept.
+    pub path: String,
+    /// File or folder.
+    pub kind: ProjectEntryKind,
+    /// Whether the checkout's ignore rules cover it.
+    #[serde(default)]
+    pub ignored: bool,
+}
+
+/// The `projects.searchEntries` answer (`ProjectSearchEntriesResult`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct ProjectEntries {
+    /// The matches, best first.
+    pub entries: Vec<ProjectEntry>,
+    /// Whether more matched than `limit`.
+    pub truncated: bool,
+}
+
+/// The longest query `projects.searchEntries` takes, in UTF-16 units (`isMaxLength(256)`).
+const SEARCH_QUERY_MAX_UTF16: usize = 256;
+/// The most entries one search answers (`PROJECT_SEARCH_ENTRIES_MAX_LIMIT`).
+const SEARCH_ENTRIES_MAX_LIMIT: u32 = 200;
+
+/// The `projects.searchEntries` input: the query trimmed and cut to what the schema accepts,
+/// so a long pasted path still searches instead of failing validation.
+fn search_entries_payload(cwd: &str, query: &str, limit: u32) -> Value {
+    let mut units = 0;
+    let query: String = query
+        .trim()
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= SEARCH_QUERY_MAX_UTF16
+        })
+        .collect();
+    json!({
+        "cwd": cwd.trim(),
+        "query": query.trim_end(),
+        "limit": limit.clamp(1, SEARCH_ENTRIES_MAX_LIMIT),
+    })
+}
+
 /// A keybinding rule as `server.upsertKeybinding` and `server.removeKeybinding` take it.
 fn rule(key: &str, command: &str, when: Option<&str>) -> Value {
     let mut rule = json!({ "key": key, "command": command });
@@ -397,5 +470,104 @@ impl TerminalSubscription {
     pub async fn next(&mut self) -> Option<Result<TerminalStreamEvent, ClientError>> {
         let value = self.0.next().await?;
         Some(value.and_then(|value| TerminalStreamEvent::decode(&value)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use t3_rpc::codec::{ExitEncoded, Message, decode_from_client, encode_message};
+    use tokio_tungstenite::WebSocketStream;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    use super::*;
+
+    #[test]
+    fn the_search_input_is_trimmed_and_cut_to_the_schema() {
+        assert_eq!(
+            search_entries_payload(" /w/app ", "  src/ma  ", 80),
+            json!({ "cwd": "/w/app", "query": "src/ma", "limit": 80 })
+        );
+        let long = format!("{}😀tail", "a".repeat(255));
+        let payload = search_entries_payload("/w", &long, 999);
+        assert_eq!(
+            payload["query"],
+            json!("a".repeat(255)),
+            "no half surrogate"
+        );
+        assert_eq!(payload["limit"], json!(SEARCH_ENTRIES_MAX_LIMIT));
+    }
+
+    #[tokio::test]
+    async fn search_project_entries_round_trips_the_wire() {
+        let (client_io, server_io) = tokio::io::duplex(1 << 16);
+        let server = tokio::spawn(async move {
+            let mut socket = WebSocketStream::from_raw_socket(server_io, Role::Server, None).await;
+            loop {
+                let frame = socket.next().await.expect("a frame").expect("readable");
+                let Ok(text) = frame.into_text() else {
+                    continue;
+                };
+                let messages = decode_from_client(&text).expect("client frame");
+                let Some(Message::Request {
+                    id, tag, payload, ..
+                }) = messages.into_iter().next()
+                else {
+                    continue;
+                };
+                assert_eq!(tag, "projects.searchEntries");
+                assert_eq!(
+                    payload,
+                    json!({ "cwd": "/w/app", "query": "comp", "limit": 80 })
+                );
+                let exit = Message::Exit {
+                    request_id: id,
+                    exit: ExitEncoded::Success {
+                        value: json!({
+                            "entries": [
+                                { "path": "src/components", "kind": "directory" },
+                                { "path": "src/components/Composer view.tsx", "kind": "file" },
+                                { "path": "dist/composer.js", "kind": "file", "ignored": true },
+                            ],
+                            "truncated": true,
+                        }),
+                    },
+                };
+                let frame = encode_message(&exit).expect("encodes");
+                socket.send(frame.into()).await.expect("sent");
+                return socket;
+            }
+        });
+        let socket = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        let client = T3Client::from_connection(
+            ServerEndpoint::parse("http://127.0.0.1:1").expect("endpoint"),
+            RpcConnection::from_socket(socket),
+        );
+        let found = client
+            .search_project_entries("/w/app", " comp ", 80)
+            .await
+            .expect("entries");
+        assert!(found.truncated);
+        assert_eq!(
+            found.entries,
+            [
+                ProjectEntry {
+                    path: "src/components".into(),
+                    kind: ProjectEntryKind::Directory,
+                    ignored: false,
+                },
+                ProjectEntry {
+                    path: "src/components/Composer view.tsx".into(),
+                    kind: ProjectEntryKind::File,
+                    ignored: false,
+                },
+                ProjectEntry {
+                    path: "dist/composer.js".into(),
+                    kind: ProjectEntryKind::File,
+                    ignored: true,
+                },
+            ]
+        );
+        drop(server.await.expect("the fake server answered"));
     }
 }

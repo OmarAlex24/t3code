@@ -1,6 +1,7 @@
 //! T3 Code's design tokens, resolved for Rune: the stock look (`apps/web/src/index.css`), the
-//! built-in themes (`packages/shared/src/themePalettes.ts`) and themes a server publishes, in
-//! both appearances.
+//! built-in themes (`packages/shared/src/themePalettes.ts`), custom theme files and themes a
+//! server publishes (`apps/web/src/themePalette.ts`), in both appearances, and the device's
+//! contrast and type-size tuning on top.
 
 use std::path::{Path, PathBuf};
 
@@ -120,6 +121,15 @@ macro_rules! theme_colors {
                     _ => return false,
                 }
                 true
+            }
+
+            /// The role named `role` (as theme files spell it), when it is one this draws.
+            #[must_use]
+            pub fn role(&self, role: &str) -> Option<Color> {
+                match role {
+                    $($role => Some(self.$field),)*
+                    _ => None,
+                }
             }
         }
     };
@@ -389,31 +399,120 @@ pub fn parse_css_color(value: &str) -> Option<Color> {
     if value.starts_with('#') {
         return rune::color::hex(value);
     }
-    let inner = value.strip_prefix("oklch(")?.strip_suffix(')')?;
+    let (lightness, chroma, hue, alpha) = parse_oklch(value)?;
+    Some(oklch(lightness, chroma, hue).alpha(alpha))
+}
+
+/// `oklch(L C H [/ A])`'s channels; a percentage `L` is of 1 and a percentage `C` of 0.4, as
+/// CSS reads them.
+fn parse_oklch(value: &str) -> Option<(f32, f32, f32, f32)> {
+    let inner = value.trim().strip_prefix("oklch(")?.strip_suffix(')')?;
     let (channels, alpha) = match inner.split_once('/') {
         Some((channels, alpha)) => (channels, Some(alpha.trim())),
         None => (inner, None),
     };
-    let number = |word: &str| -> Option<f32> {
+    let number = |word: &str, full: f32| -> Option<f32> {
         match word.strip_suffix('%') {
-            Some(percent) => percent.parse::<f32>().ok().map(|n| n / 100.0),
+            Some(percent) => percent.parse::<f32>().ok().map(|n| n / 100.0 * full),
             None => word.parse::<f32>().ok(),
         }
     };
     let mut words = channels.split_whitespace();
-    let lightness = number(words.next()?)?;
-    let chroma = number(words.next()?)?;
+    let lightness = number(words.next()?, 1.0)?;
+    let chroma = number(words.next()?, 0.4)?;
     let hue = words.next()?.trim_end_matches("deg").parse::<f32>().ok()?;
     if words.next().is_some() {
         return None;
     }
-    let alpha = alpha.map_or(Some(1.0), number)?;
-    Some(oklch(lightness, chroma, hue).alpha(alpha.clamp(0.0, 1.0)))
+    let alpha = alpha.map_or(Some(1.0), |alpha| number(alpha, 1.0))?;
+    [lightness, chroma, hue, alpha]
+        .iter()
+        .all(|channel| channel.is_finite())
+        .then_some((lightness, chroma, hue, alpha.clamp(0.0, 1.0)))
+}
+
+/// A seed colour (`canvas`, `accent`) on the web generator's 0–255 grid, as
+/// `parseThemeRgbColor` reads it: alpha dropped, an `oklch()` mapped into sRGB and rounded.
+fn seed_color(value: &str) -> Option<vivid::Rgb> {
+    let value = value.trim();
+    if value.starts_with('#') {
+        let color = rune::color::hex(value)?;
+        let channel = |linear: f32| f64::from((srgb_encode(linear) * 255.0).round());
+        return Some(vivid::Rgb {
+            r: channel(color.r),
+            g: channel(color.g),
+            b: channel(color.b),
+        });
+    }
+    let (lightness, chroma, hue, _) = parse_oklch(value)?;
+    Some(vivid::to_rgb(
+        vivid::Lch {
+            l: f64::from(lightness.clamp(0.0, 1.0)),
+            c: f64::from(chroma.max(0.0)),
+            h: f64::from(hue),
+        },
+        true,
+    ))
 }
 
 /// Ids a published theme may not take (`UNPUBLISHABLE_THEME_IDS`).
 fn reserved_theme_id(id: &str) -> bool {
     ThemePreset::from_id(id).is_some()
+}
+
+/// The roles a theme file may set (`THEME_COLOR_ROLES`) that the native shell has no surface
+/// for yet; [`ThemeColors`] holds the rest.
+const UNDRAWN_ROLES: [&str; 14] = [
+    "chrome",
+    "toolbarForeground",
+    "toolbarControl",
+    "toolbarControlForeground",
+    "toolbarControlHover",
+    "update",
+    "updateForeground",
+    "updateSurface",
+    "searchMatchBackground",
+    "searchMatchForeground",
+    "searchMatchActiveBackground",
+    "searchMatchActiveForeground",
+    "terminalScrollbar",
+    "terminalScrollbarHover",
+];
+
+fn known_role(role: &str) -> bool {
+    ThemePreset::T3Code.colors(false).role(role).is_some() || UNDRAWN_ROLES.contains(&role)
+}
+
+fn appearance_is_dark(value: Option<&Value>) -> Option<bool> {
+    dark_word(value?.as_str()?)
+}
+
+fn dark_word(word: &str) -> Option<bool> {
+    match word {
+        "light" => Some(false),
+        "dark" => Some(true),
+        _ => None,
+    }
+}
+
+/// A theme's roles over its base: the web generator's palette when it names a `canvas` and an
+/// `accent`, else T3 Chat's (`getDefaultThemeColors`, which every theme without seeds builds
+/// on).
+fn theme_palette(dark: bool, seeds: Option<(&str, &str)>, roles: Option<&Value>) -> ThemeColors {
+    let mut colors = match seeds {
+        Some((canvas, accent)) => vivid::derive(dark, seed_color(canvas), seed_color(accent)),
+        None => ThemePreset::T3Chat.colors(dark),
+    };
+    overlay(&mut colors, roles);
+    colors
+}
+
+/// `canvas` and `accent` when a theme names both, as text.
+fn seeds(theme: &Value) -> Option<(&str, &str)> {
+    Some((
+        theme.get("canvas")?.as_str()?,
+        theme.get("accent")?.as_str()?,
+    ))
 }
 
 /// A theme the connected server publishes (`ServerConfig.environmentThemes`).
@@ -430,10 +529,12 @@ pub struct EnvironmentTheme {
 }
 
 impl EnvironmentTheme {
-    /// Reads one `EnvironmentTheme` off the wire; `None` for one that is malformed or reserved.
+    /// Reads one `EnvironmentTheme` off the wire as `publishedThemeDefinitions` does; `None` for
+    /// one that is malformed, reserved, or names neither seeds nor a colour role.
     ///
-    /// Roles a theme leaves out keep T3 Code's own. With `canvas` and `accent`, the surfaces are
-    /// first toned from them (an approximation of the web's derivation), then `colors` applies.
+    /// With `canvas` and `accent` its own appearance is the web generator's palette for them;
+    /// without, T3 Chat's. `colors` overlays that. A variant for the other appearance builds on
+    /// T3 Chat's palette for it; one repeating its own appearance is ignored, as on the web.
     #[must_use]
     pub fn parse(value: &Value) -> Option<Self> {
         let id = value.get("id")?.as_str()?.trim();
@@ -441,36 +542,25 @@ impl EnvironmentTheme {
             return None;
         }
         let label = value.get("name")?.as_str()?.trim();
-        let own_dark = match value.get("appearance")?.as_str()? {
-            "light" => false,
-            "dark" => true,
-            _ => return None,
+        let own_dark = appearance_is_dark(value.get("appearance"))?;
+        let seeds = seeds(value);
+        let colors = value.get("colors");
+        let other = value
+            .get("variants")
+            .and_then(|variants| variants.get(if own_dark { "light" } else { "dark" }))
+            .filter(|roles| roles.is_object());
+        let names_a_role = |roles: Option<&Value>| {
+            roles.and_then(Value::as_object).is_some_and(|roles| {
+                roles.iter().any(|(role, color)| {
+                    known_role(role) && color.as_str().and_then(parse_css_color).is_some()
+                })
+            })
         };
-        let swatch = |key: &str| {
-            value
-                .get(key)
-                .and_then(Value::as_str)
-                .and_then(parse_css_color)
-        };
-        let variant = |dark: bool| {
-            value
-                .get("variants")
-                .and_then(|variants| variants.get(if dark { "dark" } else { "light" }))
-        };
-        let own = {
-            let mut colors = ThemePreset::T3Code.colors(own_dark);
-            if let (Some(canvas), Some(accent)) = (swatch("canvas"), swatch("accent")) {
-                tone(&mut colors, canvas, accent);
-            }
-            overlay(&mut colors, value.get("colors"));
-            overlay(&mut colors, variant(own_dark));
-            colors
-        };
-        let other = variant(!own_dark).map(|roles| {
-            let mut colors = ThemePreset::T3Code.colors(!own_dark);
-            overlay(&mut colors, Some(roles));
-            colors
-        });
+        if seeds.is_none() && !names_a_role(colors) && !names_a_role(other) {
+            return None;
+        }
+        let own = theme_palette(own_dark, seeds, colors);
+        let other = other.map(|roles| theme_palette(!own_dark, None, Some(roles)));
         let (light, dark) = if own_dark {
             (other, Some(own))
         } else {
@@ -479,6 +569,93 @@ impl EnvironmentTheme {
         Some(Self {
             id: id.to_owned(),
             label: if label.is_empty() { id } else { label }.to_owned(),
+            light,
+            dark,
+        })
+    }
+
+    /// Reads a T3 Code theme file (`ThemeFile` v1, what Settings → Appearance exports) as
+    /// strictly as `parseThemeFile` does, or says why it can't.
+    pub fn parse_file(value: &Value) -> Result<Self, &'static str> {
+        let file = value
+            .as_object()
+            .ok_or("Theme files must contain a JSON object.")?;
+        if file.get("version").and_then(Value::as_f64) != Some(1.0) {
+            return Err("This theme file uses an unsupported version. Expected 1.");
+        }
+        let name = file
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| theme_label(name))
+            .ok_or("Theme files need a name (48 characters or fewer).")?;
+        let dark = appearance_is_dark(file.get("appearance"))
+            .ok_or("Theme files need an appearance of \"light\" or \"dark\".")?;
+        let colors = file
+            .get("colors")
+            .filter(|colors| colors.is_object())
+            .ok_or("Theme files need a colors object.")?;
+        let id = match file.get("id") {
+            None => theme_id_from_name(name),
+            Some(id) => id.as_str().unwrap_or_default().to_owned(),
+        };
+        if !theme_id(&id) {
+            return Err("Theme ids may only contain lowercase letters, numbers, and hyphens.");
+        }
+        if reserved_theme_id(&id) {
+            return Err("The theme id is reserved.");
+        }
+        strict_roles(colors)?;
+        if file.get("collection").is_some_and(|collection| {
+            let label = collection.get("label").and_then(Value::as_str);
+            let id = collection.get("id").and_then(Value::as_str);
+            !(id.is_some_and(collection_id) && label.map(str::trim).is_some_and(theme_label))
+        }) {
+            return Err("Theme collections need a valid id and label.");
+        }
+        if file.get("css").is_some_and(|css| {
+            css.as_str()
+                .is_none_or(|css| css.encode_utf16().count() > THEME_CSS_MAX_LENGTH)
+        }) {
+            return Err("Theme CSS must be text of 100000 characters or fewer.");
+        }
+        let seeds = match (file.get("canvas"), file.get("accent")) {
+            (Some(canvas), Some(accent)) => {
+                let literal = |seed: &Value| seed.as_str().and_then(seed_color).is_some();
+                if !literal(canvas) {
+                    return Err("The theme's \"canvas\" must be a literal CSS color.");
+                }
+                if !literal(accent) {
+                    return Err("The theme's \"accent\" must be a literal CSS color.");
+                }
+                seeds(value)
+            }
+            _ => None,
+        };
+        let own = theme_palette(dark, seeds, Some(colors));
+        let mut other = None;
+        if let Some(variants) = file.get("variants") {
+            let variants = variants
+                .as_object()
+                .ok_or("Theme variants must be an object.")?;
+            for (appearance, roles) in variants {
+                let variant_dark = dark_word(appearance)
+                    .ok_or("Theme variants may only be named \"light\" or \"dark\".")?;
+                if variant_dark == dark {
+                    return Err("Theme variants must not repeat the base appearance.");
+                }
+                strict_roles(roles)?;
+                other = Some(theme_palette(variant_dark, None, Some(roles)));
+            }
+        }
+        let (light, dark) = if dark {
+            (other, Some(own))
+        } else {
+            (Some(own), other)
+        };
+        Ok(Self {
+            id,
+            label: name.to_owned(),
             light,
             dark,
         })
@@ -508,37 +685,174 @@ fn overlay(colors: &mut ThemeColors, roles: Option<&Value>) {
     }
 }
 
-fn tone(colors: &mut ThemeColors, canvas: Color, accent: Color) {
-    let tint = |amount: f32| mix_srgb(canvas, accent, amount);
-    colors.canvas = canvas;
-    colors.toolbar = canvas;
-    colors.surface = canvas;
-    colors.surface_raised = canvas;
-    colors.surface_overlay = canvas;
-    colors.code_background = canvas;
-    colors.terminal_background = canvas;
-    colors.sidebar = tint(0.04);
-    colors.focus = accent;
-    colors.accent = accent;
-    colors.message_action = accent;
-    colors.message_action_hover = mix_srgb(accent, canvas, 0.1);
-    colors.terminal_cursor = accent;
-    colors.accent_surface = tint(0.12);
-    colors.message_surface = tint(0.16);
-    colors.sidebar_row_hover = tint(0.08);
-    colors.sidebar_row_active = tint(0.14);
-    colors.sidebar_row_selected = tint(0.12);
+/// `THEME_CSS_MAX_LENGTH`.
+const THEME_CSS_MAX_LENGTH: usize = 100_000;
+
+/// `isThemeLabel`: trimmed, 1 to 48 characters (UTF-16 units, as JavaScript counts them).
+fn theme_label(label: &str) -> bool {
+    (1..=48).contains(&label.encode_utf16().count())
 }
 
-/// The palette for theme `theme_id` in one appearance: a built-in, else one the server
-/// publishes, else T3 Code. A published theme without that appearance draws T3 Code's.
+/// `isThemeId`: `^[a-z0-9](?:[a-z0-9-]{0,47})$`.
+fn theme_id(id: &str) -> bool {
+    let alnum = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let mut chars = id.chars();
+    id.len() <= 48 && chars.next().is_some_and(alnum) && chars.all(|c| alnum(c) || c == '-')
+}
+
+/// A collection id: `^[a-z0-9][a-z0-9.:-]{0,127}$`, any case.
+fn collection_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    id.len() <= 128
+        && chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && chars.all(|c| c.is_ascii_alphanumeric() || ".:-".contains(c))
+}
+
+/// `themeIdFromName`: the name's ASCII letters and digits joined by hyphens, else an FNV-1a
+/// hash of it, so names without them still get stable, distinct ids.
+fn theme_id_from_name(name: &str) -> String {
+    let label = name.trim().to_lowercase();
+    let mut id = String::new();
+    let mut gap = false;
+    for c in label.chars() {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            if gap && !id.is_empty() {
+                id.push('-');
+            }
+            gap = false;
+            id.push(c);
+        } else {
+            gap = true;
+        }
+    }
+    id.truncate(48);
+    if !id.is_empty() {
+        return id;
+    }
+    if label.is_empty() {
+        return "custom-theme".to_owned();
+    }
+    let hash = label.encode_utf16().fold(2_166_136_261_u32, |hash, unit| {
+        (hash ^ u32::from(unit)).wrapping_mul(16_777_619)
+    });
+    let mut digits = Vec::new();
+    let mut rest = hash;
+    loop {
+        digits.push(char::from_digit(rest % 36, 36).unwrap_or('0'));
+        rest /= 36;
+        if rest == 0 {
+            break;
+        }
+    }
+    format!("theme-{}", digits.iter().rev().collect::<String>())
+}
+
+/// `parseThemeColorOverrides`: an object of at least one role, each a known role with a
+/// literal colour.
+fn strict_roles(roles: &Value) -> Result<(), &'static str> {
+    let roles = roles.as_object().ok_or("Theme colors must be objects.")?;
+    if roles.is_empty() {
+        return Err("Add at least one color role to the theme file.");
+    }
+    for (role, color) in roles {
+        if !known_role(role) {
+            return Err("The theme file names a color role T3 Code does not support.");
+        }
+        if color.as_str().and_then(parse_css_color).is_none() {
+            return Err("Theme colors must be literal CSS colors such as oklch(0.62 0.2 280).");
+        }
+    }
+    Ok(())
+}
+
+/// Where custom theme files live under the state home.
+pub const THEMES_DIR: &str = "themes";
+
+/// The largest theme file read; a real one is a few kilobytes.
+pub const MAX_THEME_FILE_BYTES: u64 = 64 * 1024;
+
+/// The theme files in `<state_home>/themes/*.json` that read cleanly, in file-name order, the
+/// first of any id kept. Read-only: a symlinked folder or file, anything over 64 KiB, and a
+/// file that is not a valid `ThemeFile` v1 are skipped, never repaired.
+///
+/// They resolve as the web resolves custom themes: after the built-ins, before the server's,
+/// so pass them ahead of the published ones to [`resolve`].
 #[must_use]
-pub fn resolve(theme_id: &str, dark: bool, environment: &[EnvironmentTheme]) -> Palette {
+pub fn load_custom_themes(state_home: &Path) -> Vec<EnvironmentTheme> {
+    let folder = state_home.join(THEMES_DIR);
+    let real_folder = std::fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir());
+    let Some(entries) = real_folder
+        .then(|| std::fs::read_dir(&folder).ok())
+        .flatten()
+    else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .collect();
+    paths.sort();
+    let mut themes: Vec<EnvironmentTheme> = Vec::new();
+    for path in paths {
+        match read_theme_file(&path) {
+            Ok(theme) if themes.iter().all(|kept| kept.id != theme.id) => themes.push(theme),
+            Ok(theme) => {
+                tracing::debug!(path = %path.display(), id = %theme.id, "a theme with this id was already read");
+            }
+            Err(why) => tracing::debug!(path = %path.display(), why, "skipped a theme file"),
+        }
+    }
+    themes
+}
+
+fn read_theme_file(path: &Path) -> Result<EnvironmentTheme, &'static str> {
+    use std::io::Read;
+    let checked = std::fs::symlink_metadata(path).map_err(|_| "unreadable")?;
+    if !checked.file_type().is_file() {
+        return Err("not a regular file");
+    }
+    if checked.len() > MAX_THEME_FILE_BYTES {
+        return Err("larger than 64 KiB");
+    }
+    let file = std::fs::File::open(path).map_err(|_| "unreadable")?;
+    // No `O_NOFOLLOW` without libc: the file opened must be the one just checked, so a symlink
+    // swapped in between is refused all the same.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let opened = file.metadata().map_err(|_| "unreadable")?;
+        if (opened.dev(), opened.ino()) != (checked.dev(), checked.ino()) {
+            return Err("changed while it was read");
+        }
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_THEME_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "unreadable")?;
+    if bytes.len() as u64 > MAX_THEME_FILE_BYTES {
+        return Err("larger than 64 KiB");
+    }
+    let value = serde_json::from_slice::<Value>(&bytes).map_err(|_| "not JSON")?;
+    EnvironmentTheme::parse_file(&value)
+}
+
+/// The palette for theme `theme_id` in one appearance: a built-in, else the first of `themes`
+/// with that id (custom theme files, then the server's), else T3 Code. A theme without that
+/// appearance draws T3 Code's.
+#[must_use]
+pub fn resolve<'a>(
+    theme_id: &str,
+    dark: bool,
+    themes: impl IntoIterator<Item = &'a EnvironmentTheme>,
+) -> Palette {
     if let Some(preset) = ThemePreset::from_id(theme_id) {
         return Palette::from_theme(&preset.colors(dark), dark);
     }
-    environment
-        .iter()
+    themes
+        .into_iter()
         .find(|theme| theme.id == theme_id)
         .and_then(|theme| theme.colors(dark))
         .map_or_else(
@@ -629,6 +943,92 @@ impl AppearancePrefs {
         temp.persist(&file).map_err(|error| error.error)?;
         Ok(())
     }
+}
+
+/// What a device sets beside its theme in Settings → Appearance: the contrast slider and the
+/// interface, code and terminal type sizes, each relative to the stock look.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AppearanceTuning {
+    /// `appearanceContrast` (50–200%) less 100%, as a fraction: `0.0` is the stock look, `1.0`
+    /// is 200% and `-0.5` is 50%. See [`Palette::with_contrast`].
+    pub contrast_boost: f32,
+    /// `fontSizeInterface` over its 16 px default.
+    pub ui_font_scale: f32,
+    /// `fontSizeCode` over its 13 px default.
+    pub code_font_scale: f32,
+    /// `fontSizeTerminal` over its 12 px default.
+    pub terminal_font_scale: f32,
+}
+
+impl Default for AppearanceTuning {
+    fn default() -> Self {
+        Self {
+            contrast_boost: 0.0,
+            ui_font_scale: 1.0,
+            code_font_scale: 1.0,
+            terminal_font_scale: 1.0,
+        }
+    }
+}
+
+impl AppearanceTuning {
+    /// From the settings' own values: the contrast in percent and the three sizes in pixels,
+    /// each rounded and held to its range as the web's `clampFontSize` does (a value that is
+    /// not a number reads as the default).
+    #[must_use]
+    pub fn from_settings(contrast: f32, interface: f32, code: f32, terminal: f32) -> Self {
+        let held = |value: f32, (low, high): (f32, f32), default: f32| {
+            if value.is_finite() {
+                value.round().clamp(low, high)
+            } else {
+                default
+            }
+        };
+        Self {
+            contrast_boost: held(contrast, (50.0, 200.0), 100.0) / 100.0 - 1.0,
+            ui_font_scale: held(interface, (12.0, 20.0), 16.0) / 16.0,
+            code_font_scale: held(code, (10.0, 18.0), 13.0) / 13.0,
+            terminal_font_scale: held(terminal, (8.0, 20.0), 12.0) / 12.0,
+        }
+    }
+
+    /// `style` at `scale` times its size and line height (one of this tuning's scales).
+    #[must_use]
+    pub fn scaled(style: TextStyle, scale: f32) -> TextStyle {
+        TextStyle {
+            size: style.size * scale,
+            line_height: style.line_height * scale,
+            ..style
+        }
+    }
+}
+
+/// CSS `color-mix(in srgb, a, b t)` with alpha: premultiplied, in gamma-encoded sRGB.
+fn color_mix_srgb(a: Color, b: Color, t: f32) -> Color {
+    let (wa, wb) = (a.a * (1.0 - t), b.a * t);
+    let alpha = wa + wb;
+    if alpha <= 0.0 {
+        return Color::TRANSPARENT;
+    }
+    let m = |x: f32, y: f32| srgb_decode((srgb_encode(x) * wa + srgb_encode(y) * wb) / alpha);
+    Color {
+        r: m(a.r, b.r),
+        g: m(a.g, b.g),
+        b: m(a.b, b.b),
+        a: alpha,
+    }
+}
+
+/// CSS `color-mix(in oklab, a, b t)` with alpha, premultiplied.
+fn color_mix_oklab(a: Color, b: Color, t: f32) -> Color {
+    let ([la, aa, ba, _], [lb, ab, bb, _]) = (a.to_oklab(), b.to_oklab());
+    let (wa, wb) = (a.a * (1.0 - t), b.a * t);
+    let alpha = wa + wb;
+    if alpha <= 0.0 {
+        return Color::TRANSPARENT;
+    }
+    let m = |x: f32, y: f32| (x * wa + y * wb) / alpha;
+    Color::from_oklab([m(la, lb), m(aa, ab), m(ba, bb), alpha])
 }
 
 /// The semantic colours of one appearance.
@@ -835,6 +1235,61 @@ impl Palette {
             scrim: colors.canvas.alpha(if dark { 0.64 } else { 0.6 }),
             ansi: rgb_triples(if dark { ANSI_DARK } else { ANSI_LIGHT }),
         }
+    }
+
+    /// This palette at a contrast `boost` ([`AppearanceTuning::contrast_boost`], held to
+    /// −0.5…1.0), as `index.css`'s `--contrast-*` tokens apply `--appearance-contrast-*`: text
+    /// moves toward black (white when dark) by the boost and hairlines toward the text by a
+    /// quarter of it; below 0, text fades into its surface and hairlines fade out.
+    #[must_use]
+    pub fn with_contrast(mut self, boost: f32) -> Self {
+        let boost = if boost.is_finite() {
+            boost.clamp(-0.5, 1.0)
+        } else {
+            0.0
+        };
+        if boost == 0.0 {
+            return self;
+        }
+        let base = (1.0 + boost).min(1.0);
+        let ink_boost = boost.max(0.0);
+        let line_boost = ink_boost / 4.0;
+        let target = if self.dark {
+            Color::WHITE
+        } else {
+            Color::BLACK
+        };
+        let ink = |token: Color, surface: Color| {
+            color_mix_oklab(color_mix_oklab(surface, token, base), target, ink_boost)
+        };
+        let line = |token: Color, toward: Color| {
+            color_mix_srgb(token.alpha(token.a * base), toward, line_boost)
+        };
+        let (text, sidebar_text) = (self.foreground, self.sidebar_foreground);
+        self.foreground = ink(text, self.background);
+        self.muted = ink(self.muted, self.background);
+        self.placeholder = ink(self.placeholder, self.background);
+        self.secondary = ink(self.secondary, self.background);
+        self.icon_muted = ink(self.icon_muted, self.background);
+        self.accent_foreground = ink(self.accent_foreground, self.accent);
+        self.secondary_foreground = ink(self.secondary_foreground, self.surface_secondary);
+        self.message_foreground = ink(self.message_foreground, self.message);
+        self.sidebar_foreground = ink(sidebar_text, self.sidebar);
+        self.sidebar_muted = ink(self.sidebar_muted, self.sidebar);
+        self.ring = color_mix_oklab(
+            color_mix_oklab(self.background, self.ring, base),
+            target,
+            line_boost,
+        );
+        self.border = line(self.border, text);
+        self.input = line(self.input, text);
+        self.accent = line(self.accent, text);
+        self.toolbar_border = line(self.toolbar_border, text);
+        self.sidebar_border = line(self.sidebar_border, sidebar_text);
+        self.row_hover = line(self.row_hover, sidebar_text);
+        self.row_active = line(self.row_active, sidebar_text);
+        self.row_selected = line(self.row_selected, sidebar_text);
+        self
     }
 
     /// A rune-kit token set seeded from this palette, for kit editors and markdown.
@@ -1047,8 +1502,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        AppearanceMode, AppearancePrefs, Color, EnvironmentTheme, ThemePreset, mix_srgb,
-        parse_css_color, resolve,
+        AppearanceMode, AppearancePrefs, AppearanceTuning, Color, EnvironmentTheme, ThemePreset,
+        mix_srgb, parse_css_color, resolve,
     };
 
     /// The WCAG contrast of `ink` drawn over `surface`, compositing a translucent ink as a
@@ -1144,6 +1599,434 @@ mod tests {
         }
     }
 
+    /// `createVividThemeColors` run in Node on the web's own code (`themeColorToHex` of every
+    /// role), for a warm cream canvas with an olive-gold accent and a dark one with gold.
+    const PARCHMENT: (&str, &str, [(&str, &str); 47]) = (
+        "#fdf6e3",
+        "#b58900",
+        [
+            ("canvas", "#fdf6e3"),
+            ("toolbar", "#fdf6e3"),
+            ("toolbarBorder", "#e5d4ae"),
+            ("surface", "#faf0dc"),
+            ("surfaceRaised", "#efe5d0"),
+            ("surfaceOverlay", "#e6ddc8"),
+            ("text", "#1d1504"),
+            ("textMuted", "#756e5c"),
+            ("border", "#ddcdad"),
+            ("input", "#d2c09b"),
+            ("focus", "#b58900"),
+            ("accent", "#b58900"),
+            ("accentForeground", "#241523"),
+            ("secondary", "#f7e0b0"),
+            ("secondaryForeground", "#1d1504"),
+            ("muted", "#f7e7c6"),
+            ("mutedForeground", "#71664f"),
+            ("placeholder", "#6e6553"),
+            ("secondaryLabel", "#756e5c"),
+            ("iconMuted", "#756e5c"),
+            ("error", "#fb2c36"),
+            ("errorForeground", "#c10007"),
+            ("errorSurface", "#fde6d5"),
+            ("warning", "#fe9a00"),
+            ("warningForeground", "#b74b00"),
+            ("warningSurface", "#fdefd1"),
+            ("accentSurface", "#f2d9a4"),
+            ("accentSurfaceForeground", "#1d1504"),
+            ("messageSurface", "#edd298"),
+            ("messageForeground", "#1d1504"),
+            ("messageAction", "#689b4e"),
+            ("messageActionForeground", "#241523"),
+            ("messageActionHover", "#57883c"),
+            ("codeBackground", "#f2ead9"),
+            ("codeForeground", "#1d1504"),
+            ("sidebar", "#f4e6c9"),
+            ("sidebarForeground", "#1d1504"),
+            ("sidebarMutedForeground", "#6f644f"),
+            ("sidebarControlSurface", "#ecdebf"),
+            ("sidebarRowHover", "#f5e0b5"),
+            ("sidebarRowActive", "#efd6a1"),
+            ("sidebarRowSelected", "#edd298"),
+            ("sidebarBorder", "#dfcda8"),
+            ("terminalBackground", "#fdf6e3"),
+            ("terminalForeground", "#1d1504"),
+            ("terminalCursor", "#b58900"),
+            ("terminalSelection", "#e5cc98"),
+        ],
+    );
+
+    const NIGHT: (&str, &str, [(&str, &str); 47]) = (
+        "#1b1d24",
+        "#c9a227",
+        [
+            ("canvas", "#1b1d24"),
+            ("toolbar", "#1b1d24"),
+            ("toolbarBorder", "#4c3f1b"),
+            ("surface", "#27200f"),
+            ("surfaceRaised", "#2f2918"),
+            ("surfaceOverlay", "#352f1e"),
+            ("text", "#f7eed5"),
+            ("textMuted", "#918d83"),
+            ("border", "#504426"),
+            ("input", "#5f522e"),
+            ("focus", "#c9a227"),
+            ("accent", "#c9a227"),
+            ("accentForeground", "#241523"),
+            ("secondary", "#443400"),
+            ("secondaryForeground", "#f7eed5"),
+            ("muted", "#352a0c"),
+            ("mutedForeground", "#9d9377"),
+            ("placeholder", "#98917c"),
+            ("secondaryLabel", "#918d83"),
+            ("iconMuted", "#918d83"),
+            ("error", "#fb414a"),
+            ("errorForeground", "#ff6467"),
+            ("errorSurface", "#3f232a"),
+            ("warning", "#fe9a00"),
+            ("warningForeground", "#ffb900"),
+            ("warningSurface", "#3f311e"),
+            ("accentSurface", "#4d3b00"),
+            ("accentSurfaceForeground", "#f7eed5"),
+            ("messageSurface", "#564300"),
+            ("messageForeground", "#f7eed5"),
+            ("messageAction", "#8fcd80"),
+            ("messageActionForeground", "#241523"),
+            ("messageActionHover", "#a1e193"),
+            ("codeBackground", "#2a2518"),
+            ("codeForeground", "#f7eed5"),
+            ("sidebar", "#30270d"),
+            ("sidebarForeground", "#f7eed5"),
+            ("sidebarMutedForeground", "#a0977e"),
+            ("sidebarControlSurface", "#3f3519"),
+            ("sidebarRowHover", "#3d2f02"),
+            ("sidebarRowActive", "#4a3900"),
+            ("sidebarRowSelected", "#503e00"),
+            ("sidebarBorder", "#544723"),
+            ("terminalBackground", "#1b1d24"),
+            ("terminalForeground", "#f7eed5"),
+            ("terminalCursor", "#c9a227"),
+            ("terminalSelection", "#5b4810"),
+        ],
+    );
+
+    fn bytes(color: Color) -> [i32; 3] {
+        let hex = color.hex();
+        let channel = |at: usize| i32::from_str_radix(&hex[at..at + 2], 16).expect("hex");
+        [channel(1), channel(3), channel(5)]
+    }
+
+    #[test]
+    fn two_colour_themes_derive_exactly_as_the_web_generator_does() {
+        for (appearance, (canvas, accent, expected)) in [("light", PARCHMENT), ("dark", NIGHT)] {
+            let theme = EnvironmentTheme::parse(&json!({
+                "id": "seeded",
+                "name": "Seeded",
+                "appearance": appearance,
+                "canvas": canvas,
+                "accent": accent,
+            }))
+            .expect("a seeded theme");
+            let colors = theme
+                .colors(appearance == "dark")
+                .expect("its own appearance");
+            for (role, hex) in expected {
+                let want = bytes(parse_css_color(hex).expect("hex"));
+                let got = bytes(colors.role(role).expect("a drawn role"));
+                let off = want.iter().zip(got).map(|(a, b)| (a - b).abs()).max();
+                assert!(
+                    off <= Some(1),
+                    "{canvas}+{accent} {role}: web {hex}, here {}",
+                    colors.role(role).expect("a drawn role").hex()
+                );
+            }
+        }
+        // An oklch seed and a grey accent (whose hue falls back to the canvas's), spot-checked.
+        for (canvas, accent, role, hex) in [
+            (
+                "oklch(0.97 0.02 85)",
+                "oklch(0.62 0.13 95)",
+                "sidebar",
+                "#eee6c9",
+            ),
+            (
+                "oklch(0.97 0.02 85)",
+                "oklch(0.62 0.13 95)",
+                "messageAction",
+                "#509254",
+            ),
+            (
+                "oklch(0.97 0.02 85)",
+                "oklch(0.62 0.13 95)",
+                "text",
+                "#1b1605",
+            ),
+            ("#f4f4f4", "#777777", "sidebar", "#e8e5dd"),
+            ("#f4f4f4", "#777777", "messageAction", "#5f7a59"),
+            ("#f4f4f4", "#777777", "border", "#cdcdcd"),
+        ] {
+            let colors = super::theme_palette(false, Some((canvas, accent)), None);
+            let got = bytes(colors.role(role).expect("a drawn role"));
+            let want = bytes(parse_css_color(hex).expect("hex"));
+            let off = want.iter().zip(got).map(|(a, b)| (a - b).abs()).max();
+            assert!(off <= Some(1), "{canvas}+{accent} {role}: web {hex}");
+        }
+    }
+
+    #[test]
+    fn published_themes_build_on_t3_chat_and_drop_what_the_web_drops() {
+        let chat = ThemePreset::T3Chat.colors(false);
+        let theme = EnvironmentTheme::parse(&json!({
+            "id": "accented",
+            "name": "Accented",
+            "appearance": "light",
+            "colors": { "messageAction": "#ff8800" },
+            "variants": { "light": { "canvas": "#000000" }, "dark": { "canvas": "#101820" } },
+        }))
+        .expect("a theme");
+        let light = theme.light.expect("its own appearance");
+        assert_eq!(
+            light.sidebar, chat.sidebar,
+            "roles it leaves out are T3 Chat's"
+        );
+        assert_eq!(
+            light.canvas, chat.canvas,
+            "a variant repeating its appearance is ignored"
+        );
+        let dark = theme.dark.expect("its dark variant");
+        assert_eq!(Some(dark.canvas), parse_css_color("#101820"));
+        assert_eq!(dark.text, ThemePreset::T3Chat.colors(true).text);
+        for nothing in [
+            json!({ "id": "empty", "name": "Empty", "appearance": "dark" }),
+            json!({ "id": "bad", "name": "Bad", "appearance": "dark", "colors": { "nope": "#000", "canvas": "red" } }),
+        ] {
+            assert_eq!(EnvironmentTheme::parse(&nothing), None, "{nothing}");
+        }
+    }
+
+    fn theme_file(id: &str) -> serde_json::Value {
+        json!({
+            "version": 1,
+            "id": id,
+            "name": "Warm parchment",
+            "appearance": "light",
+            "canvas": "#fdf6e3",
+            "accent": "#b58900",
+            "colors": { "messageAction": "oklch(0.55 0.12 95)" },
+            "variants": { "dark": { "canvas": "#1b1d24", "text": "#f7eed5" } },
+        })
+    }
+
+    #[test]
+    fn theme_files_parse_as_strictly_as_the_web_imports_them() {
+        let theme = EnvironmentTheme::parse_file(&theme_file("parchment")).expect("a theme file");
+        assert_eq!(
+            (theme.id.as_str(), theme.label.as_str()),
+            ("parchment", "Warm parchment")
+        );
+        let light = theme.light.expect("light");
+        assert_eq!(
+            bytes(light.sidebar),
+            bytes(parse_css_color("#f4e6c9").expect("hex"))
+        );
+        assert_eq!(
+            Some(light.message_action),
+            parse_css_color("oklch(0.55 0.12 95)")
+        );
+        assert_eq!(
+            Some(theme.dark.expect("dark").canvas),
+            parse_css_color("#1b1d24")
+        );
+
+        let named = |name: &str| {
+            let mut file = theme_file("x");
+            file.as_object_mut().expect("an object").remove("id");
+            file["name"] = json!(name);
+            EnvironmentTheme::parse_file(&file).map(|theme| theme.id)
+        };
+        assert_eq!(named("Warm Parchment!").as_deref(), Ok("warm-parchment"));
+        assert_eq!(named("  Ünïcode Theme ").as_deref(), Ok("n-code-theme"));
+        assert_eq!(named("日本語テーマ").as_deref(), Ok("theme-i0nrna"));
+        assert_eq!(named("🙂").as_deref(), Ok("theme-136c4da"));
+
+        let broken = |edit: fn(&mut serde_json::Value)| {
+            let mut file = theme_file("broken");
+            edit(&mut file);
+            EnvironmentTheme::parse_file(&file).is_err()
+        };
+        assert!(broken(|file| file["version"] = json!(2)));
+        assert!(broken(|file| file["id"] = json!("Upper Case")));
+        assert!(broken(|file| file["id"] = json!("ember")));
+        assert!(broken(|file| file["name"] = json!(" ")));
+        assert!(broken(|file| file["name"] = json!("x".repeat(49))));
+        assert!(broken(|file| file["appearance"] = json!("sepia")));
+        assert!(broken(|file| file["colors"] = json!({})));
+        assert!(broken(|file| file["colors"] = json!({ "nope": "#fff" })));
+        assert!(broken(|file| file["colors"] = json!({ "canvas": "red" })));
+        assert!(broken(|file| file["accent"] = json!("not a colour")));
+        assert!(broken(
+            |file| file["variants"] = json!({ "light": { "canvas": "#fff" } })
+        ));
+        assert!(broken(
+            |file| file["variants"] = json!({ "sepia": { "canvas": "#fff" } })
+        ));
+        assert!(broken(
+            |file| file["collection"] = json!({ "id": "", "label": "x" })
+        ));
+        assert!(broken(|file| file["css"] = json!(7)));
+        assert!(!broken(
+            |file| file["colors"] = json!({ "searchMatchBackground": "#ff0" })
+        ));
+    }
+
+    #[test]
+    fn custom_theme_files_load_read_only_and_refuse_what_is_unsafe() {
+        let home = tempfile::tempdir().expect("a scratch home");
+        assert!(
+            super::load_custom_themes(home.path()).is_empty(),
+            "no folder, no themes"
+        );
+        let folder = home.path().join(super::THEMES_DIR);
+        std::fs::create_dir(&folder).expect("the themes folder");
+        let write =
+            |name: &str, body: &[u8]| std::fs::write(folder.join(name), body).expect("a file");
+        write(
+            "a-parchment.json",
+            theme_file("parchment").to_string().as_bytes(),
+        );
+        write(
+            "b-duplicate.json",
+            theme_file("parchment").to_string().as_bytes(),
+        );
+        write("c-corrupt.json", b"{\"version\": 1, \"name\": ");
+        write(
+            "d-reserved.json",
+            theme_file("t3-chat").to_string().as_bytes(),
+        );
+        let mut padded = theme_file("oversized").to_string().into_bytes();
+        padded.resize(70 * 1024, b' ');
+        write("e-oversized.json", &padded);
+        write("f-notes.txt", theme_file("notes").to_string().as_bytes());
+        write("g-night.json", theme_file("night").to_string().as_bytes());
+        std::fs::create_dir(folder.join("h-folder.json")).expect("a folder named like a theme");
+        let outside = home.path().join("outside.json");
+        std::fs::write(&outside, theme_file("linked").to_string()).expect("a file outside");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, folder.join("i-linked.json")).expect("a symlink");
+
+        let before: Vec<_> = std::fs::read_dir(&folder).expect("listed").collect();
+        let ids: Vec<String> = super::load_custom_themes(home.path())
+            .into_iter()
+            .map(|theme| theme.id)
+            .collect();
+        assert_eq!(ids, ["parchment", "night"]);
+        let after: Vec<_> = std::fs::read_dir(&folder).expect("listed").collect();
+        assert_eq!(before.len(), after.len(), "loading writes nothing");
+
+        let custom = super::load_custom_themes(home.path());
+        assert_eq!(
+            bytes(resolve("parchment", false, &custom).sidebar),
+            bytes(parse_css_color("#f4e6c9").expect("hex")),
+            "a loaded theme draws"
+        );
+
+        #[cfg(unix)]
+        {
+            let linked_home = tempfile::tempdir().expect("another home");
+            std::os::unix::fs::symlink(&folder, linked_home.path().join(super::THEMES_DIR))
+                .expect("a symlinked themes folder");
+            assert!(
+                super::load_custom_themes(linked_home.path()).is_empty(),
+                "a symlinked folder is not read"
+            );
+        }
+    }
+
+    #[test]
+    fn a_contrast_boost_keeps_every_theme_readable_and_only_sharpens() {
+        for preset in ThemePreset::ALL {
+            for dark in [false, true] {
+                let stock = resolve(preset.id(), dark, &[]);
+                let mut last = stock;
+                for boost in [0.25, 0.5, 1.0] {
+                    let p = stock.with_contrast(boost);
+                    let name = format!(
+                        "{} {} at +{boost}",
+                        preset.id(),
+                        if dark { "dark" } else { "light" }
+                    );
+                    for (role, ratio, least) in [
+                        ("text", contrast(p.foreground, p.background), 7.0),
+                        ("muted text", contrast(p.muted, p.background), 4.5),
+                        ("secondary label", contrast(p.secondary, p.background), 4.5),
+                        (
+                            "sidebar text",
+                            contrast(p.sidebar_foreground, p.sidebar),
+                            7.0,
+                        ),
+                        ("sidebar muted", contrast(p.sidebar_muted, p.sidebar), 4.5),
+                    ] {
+                        assert!(ratio >= least, "{name}: {role} at {ratio:.2}:1");
+                    }
+                    for (role, now, before) in [
+                        (
+                            "text",
+                            (p.foreground, p.background),
+                            (last.foreground, last.background),
+                        ),
+                        (
+                            "muted",
+                            (p.muted, p.background),
+                            (last.muted, last.background),
+                        ),
+                        (
+                            "border",
+                            (p.border, p.background),
+                            (last.border, last.background),
+                        ),
+                        (
+                            "input",
+                            (p.input, p.background),
+                            (last.input, last.background),
+                        ),
+                    ] {
+                        let (now, before) = (contrast(now.0, now.1), contrast(before.0, before.1));
+                        assert!(
+                            now >= before - 0.001,
+                            "{name}: {role} {before:.3} → {now:.3}"
+                        );
+                    }
+                    last = p;
+                }
+                let faded = stock.with_contrast(-0.5);
+                assert!(
+                    contrast(faded.foreground, faded.background)
+                        < contrast(stock.foreground, stock.background)
+                );
+                assert_eq!(stock.with_contrast(0.0).foreground, stock.foreground);
+            }
+        }
+        let tuning = AppearanceTuning::from_settings(150.0, 18.0, 13.0, f32::NAN);
+        assert_eq!(
+            (
+                tuning.contrast_boost,
+                tuning.ui_font_scale,
+                tuning.code_font_scale,
+                tuning.terminal_font_scale
+            ),
+            (0.5, 1.125, 1.0, 1.0)
+        );
+        assert_eq!(
+            AppearanceTuning::from_settings(10.0, 99.0, 0.0, 30.0).contrast_boost,
+            -0.5
+        );
+        assert_eq!(
+            AppearanceTuning::from_settings(100.0, 16.0, 13.0, 12.0),
+            AppearanceTuning::default()
+        );
+        let body = AppearanceTuning::scaled(super::type_::BODY, 1.25);
+        assert_eq!((body.size, body.line_height), (17.5, 26.25));
+    }
+
     #[test]
     fn the_appearance_round_trips_through_its_file_and_survives_garbage() {
         let home = tempfile::tempdir().expect("a scratch home");
@@ -1157,6 +2040,386 @@ mod tests {
         assert_eq!(AppearancePrefs::load(&state), prefs);
         std::fs::write(AppearancePrefs::path(&state), b"{\"mode\": 3").expect("garbage");
         assert_eq!(AppearancePrefs::load(&state), AppearancePrefs::default());
+    }
+}
+
+/// `createVividThemeColors` (`apps/web/src/themePalette.ts`), the generator behind themes that
+/// name only a `canvas` and an `accent`, ported number for number: the web's 0–255 sRGB grid,
+/// its OKLab matrices, chroma-only gamut map, contrast solves and rounding, so a two-colour
+/// theme lands on the same bytes here as in the browser.
+// The web's matrices and channel names, kept as written there so the port reads against it.
+#[allow(
+    clippy::unreadable_literal,
+    clippy::excessive_precision,
+    clippy::many_single_char_names
+)]
+mod vivid {
+    use super::{Color, ThemeColors, srgb_decode};
+
+    /// sRGB channels in 0–255 (`ThemeRgbColor`), not always whole.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub(super) struct Rgb {
+        pub r: f64,
+        pub g: f64,
+        pub b: f64,
+    }
+
+    /// OKLCH, hue in degrees (`ThemeOklch`).
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub(super) struct Lch {
+        pub l: f64,
+        pub c: f64,
+        pub h: f64,
+    }
+
+    const fn rgb(r: f64, g: f64, b: f64) -> Rgb {
+        Rgb { r, g, b }
+    }
+
+    fn hex(value: u32) -> Rgb {
+        let channel = |shift: u32| f64::from((value >> shift) & 0xff);
+        rgb(channel(16), channel(8), channel(0))
+    }
+
+    const LIGHT_FOREGROUND: Rgb = rgb(255.0, 250.0, 255.0);
+    const DARK_FOREGROUND: Rgb = rgb(36.0, 21.0, 35.0);
+    const WHITE: Rgb = rgb(255.0, 255.0, 255.0);
+    const BLACK: Rgb = rgb(0.0, 0.0, 0.0);
+
+    fn mix(base: Rgb, overlay: Rgb, amount: f64) -> Rgb {
+        let m = |a: f64, b: f64| a + (b - a) * amount;
+        rgb(
+            m(base.r, overlay.r),
+            m(base.g, overlay.g),
+            m(base.b, overlay.b),
+        )
+    }
+
+    /// `themeRelativeLuminance`, with WCAG 2.0's 0.03928 knee.
+    fn luminance(color: Rgb) -> f64 {
+        let linear = |channel: f64| {
+            let n = channel / 255.0;
+            if n <= 0.03928 {
+                n / 12.92
+            } else {
+                ((n + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+
+    fn contrast(a: Rgb, b: Rgb) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    fn to_linear(channel: f64) -> f64 {
+        let c = channel / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    fn from_linear(channel: f64, round: bool) -> f64 {
+        let c = if channel <= 0.0031308 {
+            channel * 12.92
+        } else {
+            1.055 * channel.powf(1.0 / 2.4) - 0.055
+        };
+        let srgb = c.clamp(0.0, 1.0) * 255.0;
+        if round { srgb.round() } else { srgb }
+    }
+
+    pub(super) fn to_oklch(color: Rgb) -> Lch {
+        let (r, g, b) = (to_linear(color.r), to_linear(color.g), to_linear(color.b));
+        let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+        let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+        let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+        let lightness = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+        let a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+        let bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+        Lch {
+            l: lightness,
+            c: a.hypot(bb),
+            h: bb.atan2(a) * 180.0 / std::f64::consts::PI,
+        }
+    }
+
+    fn to_linear_rgb(Lch { l, c, h }: Lch) -> [f64; 3] {
+        let hue = h * std::f64::consts::PI / 180.0;
+        let (a, bb) = (c * hue.cos(), c * hue.sin());
+        let l_ = (l + 0.3963377774 * a + 0.2158037573 * bb).powi(3);
+        let m_ = (l - 0.1055613458 * a - 0.0638541728 * bb).powi(3);
+        let s_ = (l - 0.0894841775 * a - 1.291485548 * bb).powi(3);
+        [
+            4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+            -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+            -0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_,
+        ]
+    }
+
+    /// `mapThemeOklchToSrgbGamut`: chroma halved toward the sRGB edge, lightness and hue kept.
+    fn gamut_map(color: Lch) -> Lch {
+        let in_gamut = |c: f64| {
+            to_linear_rgb(Lch { c, ..color })
+                .iter()
+                .all(|channel| (-0.0001..=1.0001).contains(channel))
+        };
+        if in_gamut(color.c) {
+            return color;
+        }
+        let resolution: f64 = 0.000001;
+        let steps = (color.c.max(resolution).log2() - resolution.log2())
+            .ceil()
+            .max(1.0);
+        let (mut low, mut high) = (0.0, color.c);
+        let mut step = 0.0;
+        while step < steps {
+            let mid = f64::midpoint(low, high);
+            if in_gamut(mid) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+            step += 1.0;
+        }
+        Lch { c: low, ..color }
+    }
+
+    /// `themeOklchToRgb`.
+    pub(super) fn to_rgb(color: Lch, round: bool) -> Rgb {
+        let [r, g, b] = to_linear_rgb(gamut_map(color));
+        rgb(
+            from_linear(r, round),
+            from_linear(g, round),
+            from_linear(b, round),
+        )
+    }
+
+    /// `solveOklchLightness`: the lightness, moved one way only, that reads at `minimum` on
+    /// every surface in `against`.
+    fn solve_lightness(base: Lch, against: &[Rgb], minimum: f64, lighter: bool) -> Lch {
+        let contrast_of = |color: Lch| {
+            let ink = to_rgb(color, true);
+            against
+                .iter()
+                .map(|surface| contrast(ink, *surface))
+                .fold(f64::INFINITY, f64::min)
+        };
+        if contrast_of(base) >= minimum {
+            return base;
+        }
+        let (mut low, mut high) = if lighter {
+            (base.l, 1.0)
+        } else {
+            (0.0, base.l)
+        };
+        for _ in 0..18 {
+            let mid = f64::midpoint(low, high);
+            if (contrast_of(Lch { l: mid, ..base }) >= minimum) == lighter {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        Lch {
+            l: if lighter { high } else { low },
+            ..base
+        }
+    }
+
+    /// `readableThemeForeground`.
+    fn readable_foreground(background: Rgb) -> Rgb {
+        let light = contrast(background, LIGHT_FOREGROUND);
+        let dark = contrast(background, DARK_FOREGROUND);
+        if light.max(dark) >= 4.5 {
+            return if light >= dark {
+                LIGHT_FOREGROUND
+            } else {
+                DARK_FOREGROUND
+            };
+        }
+        if contrast(background, WHITE) >= contrast(background, BLACK) {
+            WHITE
+        } else {
+            BLACK
+        }
+    }
+
+    /// `readableThemeText`: `foreground` softened toward `background` as far as `minimum`
+    /// allows.
+    fn readable_text(background: Rgb, foreground: Rgb, amount: f64, minimum: f64) -> Rgb {
+        let softened = mix(foreground, background, amount);
+        if contrast(softened, background) >= minimum {
+            return softened;
+        }
+        let mut readable = foreground;
+        let (mut lower, mut upper) = (0.0, amount);
+        for _ in 0..12 {
+            let at = f64::midpoint(lower, upper);
+            let candidate = mix(foreground, background, at);
+            if contrast(candidate, background) >= minimum {
+                readable = candidate;
+                lower = at;
+            } else {
+                upper = at;
+            }
+        }
+        readable
+    }
+
+    /// `standardMutedThemeText`: the stock muted text's contrast on this background.
+    fn muted_text(background: Rgb, foreground: Rgb) -> Rgb {
+        let target = if luminance(background) < 0.179 {
+            5.082
+        } else {
+            4.705
+        };
+        readable_text(background, foreground, 1.0, target)
+    }
+
+    fn paint(color: Rgb) -> Color {
+        #[allow(clippy::cast_possible_truncation)] // reason: a 0–1 channel fits an f32.
+        let channel = |value: f64| srgb_decode((value / 255.0) as f32);
+        Color {
+            r: channel(color.r),
+            g: channel(color.g),
+            b: channel(color.b),
+            a: 1.0,
+        }
+    }
+
+    /// `themeOklchToThemeColor`, as the browser then paints it.
+    fn paint_lch(color: Lch) -> Color {
+        paint(to_rgb(color, false))
+    }
+
+    /// The palette for a `canvas` and an `accent`, in an appearance that only picks the seeds'
+    /// fallbacks (`createVividThemeColors`); the canvas's own luminance picks light or dark.
+    #[allow(clippy::too_many_lines)] // reason: one role per line, as `createVividThemeColors` lists them.
+    pub(super) fn derive(
+        dark_appearance: bool,
+        canvas: Option<Rgb>,
+        accent: Option<Rgb>,
+    ) -> ThemeColors {
+        let canvas_rgb = canvas.unwrap_or(if dark_appearance {
+            rgb(24.0, 15.0, 27.0)
+        } else {
+            rgb(250.0, 245.0, 250.0)
+        });
+        let accent_rgb = accent.unwrap_or(rgb(168.0, 67.0, 112.0));
+        let (canvas, accent) = (to_oklch(canvas_rgb), to_oklch(accent_rgb));
+        // At luminance 0.179, black and white text have equal contrast.
+        let dark = luminance(canvas_rgb) < 0.179;
+        let pick = |dark_value: f64, light_value: f64| {
+            if dark { dark_value } else { light_value }
+        };
+        let hue = if accent.c < 0.02 { canvas.h } else { accent.h };
+        let tint = (accent.c * 0.22).clamp(0.008, 0.045);
+        let step = pick(1.0, -1.0);
+        let at = |delta: f64, chroma: f64| Lch {
+            l: (canvas.l + step * delta).clamp(0.05, 0.98),
+            c: chroma,
+            h: hue,
+        };
+        let text_base = Lch {
+            l: pick(0.95, 0.2),
+            c: (accent.c * 0.25).min(0.035),
+            h: hue,
+        };
+        let text = to_rgb(solve_lightness(text_base, &[canvas_rgb], 7.0, dark), true);
+        let text_muted = muted_text(canvas_rgb, text);
+        let action = Lch {
+            l: (accent.l + pick(0.06, -0.02)).clamp(0.35, 0.85),
+            c: (accent.c * 0.9).max(0.06),
+            h: (hue + 50.0) % 360.0,
+        };
+        let action_rgb = to_rgb(action, true);
+        let sidebar = at(0.045, tint * 1.4);
+        let surface_raised = at(0.05, tint);
+        let secondary = at(pick(0.1, 0.06), (accent.c * 0.5).min(0.09));
+        let muted = at(pick(0.06, 0.04), (accent.c * 0.35).min(0.06));
+        let accent_surface = at(pick(0.13, 0.08), (accent.c * 0.55).min(0.11));
+        let message = at(pick(0.16, 0.1), (accent.c * 0.6).min(0.13));
+        let on = |surface: Lch| {
+            paint_lch(solve_lightness(
+                text_base,
+                &[to_rgb(surface, true)],
+                4.6,
+                dark,
+            ))
+        };
+        // `standardStatusColors`: T3 Code's status colours, their surfaces tinted into the canvas
+        // and their ink solved to read on those surfaces.
+        let status = |standard: u32, ink: u32| {
+            let surface = mix(canvas_rgb, hex(standard), pick(0.16, 0.08));
+            let ink = solve_lightness(to_oklch(hex(ink)), &[surface], 4.6, dark);
+            (paint(hex(standard)), paint_lch(ink), paint(surface))
+        };
+        let (error, error_foreground, error_surface) = status(
+            pick_hex(dark, 0xfb414a, 0xfb2c36),
+            pick_hex(dark, 0xff6467, 0xc10007),
+        );
+        let (warning, warning_foreground, warning_surface) =
+            status(0xfe9a00, pick_hex(dark, 0xffb900, 0xbb4d00));
+        ThemeColors {
+            canvas: paint(canvas_rgb),
+            toolbar: paint(canvas_rgb),
+            toolbar_border: paint_lch(at(pick(0.14, 0.1), (accent.c * 0.4).min(0.08))),
+            surface: paint_lch(at(0.015, tint)),
+            surface_raised: paint_lch(surface_raised),
+            surface_overlay: paint_lch(at(0.075, tint)),
+            text: paint(text),
+            text_muted: paint(text_muted),
+            border: paint_lch(at(pick(0.16, 0.12), (accent.c * 0.35).min(0.07))),
+            input: paint_lch(at(pick(0.21, 0.16), (accent.c * 0.4).min(0.08))),
+            focus: paint(accent_rgb),
+            accent: paint(accent_rgb),
+            accent_foreground: paint(readable_foreground(accent_rgb)),
+            secondary: paint_lch(secondary),
+            secondary_foreground: on(secondary),
+            muted: paint_lch(muted),
+            muted_foreground: paint(readable_text(to_rgb(muted, true), text, 1.0, 4.6)),
+            placeholder: paint(readable_text(to_rgb(surface_raised, true), text, 1.0, 4.6)),
+            secondary_label: paint(text_muted),
+            icon_muted: paint(text_muted),
+            error,
+            error_foreground,
+            error_surface,
+            warning,
+            warning_foreground,
+            warning_surface,
+            accent_surface: paint_lch(accent_surface),
+            accent_surface_foreground: on(accent_surface),
+            message_surface: paint_lch(message),
+            message_foreground: on(message),
+            message_action: paint(action_rgb),
+            message_action_foreground: paint(readable_foreground(action_rgb)),
+            message_action_hover: paint_lch(Lch {
+                l: action.l + pick(0.06, -0.06),
+                ..action
+            }),
+            code_background: paint_lch(at(0.035, tint * 0.8)),
+            code_foreground: paint(text),
+            sidebar: paint_lch(sidebar),
+            sidebar_foreground: on(sidebar),
+            sidebar_muted_foreground: paint(muted_text(to_rgb(sidebar, true), text)),
+            sidebar_control_surface: paint_lch(at(pick(0.1, 0.07), tint * 1.5)),
+            sidebar_row_hover: paint_lch(at(pick(0.08, 0.06), (accent.c * 0.45).min(0.08))),
+            sidebar_row_active: paint_lch(at(pick(0.12, 0.09), (accent.c * 0.55).min(0.1))),
+            sidebar_row_selected: paint_lch(at(pick(0.14, 0.1), (accent.c * 0.6).min(0.11))),
+            sidebar_border: paint_lch(at(pick(0.17, 0.12), (accent.c * 0.4).min(0.08))),
+            terminal_background: paint(canvas_rgb),
+            terminal_foreground: paint(text),
+            terminal_cursor: paint(accent_rgb),
+            terminal_selection: paint_lch(at(pick(0.18, 0.12), (accent.c * 0.55).min(0.12))),
+        }
+    }
+
+    const fn pick_hex(dark: bool, dark_hex: u32, light_hex: u32) -> u32 {
+        if dark { dark_hex } else { light_hex }
     }
 }
 

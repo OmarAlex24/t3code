@@ -67,6 +67,32 @@ pub enum UiCommand {
         /// Whether it settles.
         settled: bool,
     },
+    /// Pin a thread (`thread.pin`), or unpin it (`thread.unpin`).
+    SetPinned {
+        /// The thread.
+        thread_id: String,
+        /// Whether it is pinned.
+        pinned: bool,
+    },
+    /// Retitle a thread (`thread.metadata.update`).
+    RenameThread {
+        /// The thread.
+        thread_id: String,
+        /// The new title, trimmed and non-empty.
+        title: String,
+    },
+    /// Archive a thread (`thread.archive`), or bring it back (`thread.unarchive`).
+    ArchiveThread {
+        /// The thread.
+        thread_id: String,
+        /// Whether it is archived.
+        archived: bool,
+    },
+    /// Delete a thread and its history (`thread.delete`).
+    DeleteThread {
+        /// The thread.
+        thread_id: String,
+    },
     /// Create a thread (`thread.create`); the window already selected `thread_id`.
     CreateThread {
         /// The new thread's id.
@@ -202,6 +228,16 @@ pub enum UiCommand {
     ConnectSaved,
     /// Look for the server a TypeScript T3 Code runs on the live `~/.t3` again (read-only).
     DiscoverLive,
+    /// Search a checkout's files and folders for the composer's `@` (`projects.searchEntries`),
+    /// once typing pauses; the answer lands through `ticket`.
+    SearchProjectEntries {
+        /// The checkout.
+        cwd: String,
+        /// What follows the `@`, trimmed.
+        query: String,
+        /// Where the answer goes.
+        ticket: crate::view::composer_mentions::SearchTicket,
+    },
 }
 
 /// A git command the panel runs.
@@ -296,18 +332,24 @@ pub struct App {
     pub ui: UiState,
     /// The user's own sidebar choice; `None` follows the window (folded below the breakpoint).
     pub sidebar_choice: Option<bool>,
+    /// The sidebar's thread menu, inline rename, pending confirmation and dragged width.
+    pub sidebar_ui: crate::view::sidebar::SidebarInteractionState,
     /// The appearance.
     pub theme: ThemeChoice,
     /// The theme's id: a built-in (`ThemePreset::id`) or one the server publishes.
     pub theme_id: String,
     /// The themes the connected server publishes (`ServerConfig.environmentThemes`).
     pub environment_themes: Vec<EnvironmentTheme>,
+    /// The theme files in `<appearance_home>/themes`, which resolve ahead of the server's.
+    pub custom_themes: Vec<EnvironmentTheme>,
     /// Where the look is remembered (`appearance.json`); `None` keeps it in memory only.
     pub appearance_home: Option<std::path::PathBuf>,
     /// The open overlay.
     pub overlay: Overlay,
     /// The composer's draft.
     pub draft: TextEdit,
+    /// The composer's `@` / `$` / `/` suggestions.
+    pub composer_mentions: crate::view::composer_mentions::ComposerMentionState,
     /// The palette's query.
     pub palette_query: TextEdit,
     /// The palette's rows for the query.
@@ -416,12 +458,15 @@ impl App {
             cache,
             ui,
             sidebar_choice: None,
+            sidebar_ui: crate::view::sidebar::SidebarInteractionState::default(),
             theme: ThemeChoice::System,
             theme_id: crate::theme::ThemePreset::T3Code.id().to_owned(),
             environment_themes: Vec::new(),
+            custom_themes: Vec::new(),
             appearance_home: None,
             overlay: Overlay::None,
             draft: TextEdit::default(),
+            composer_mentions: crate::view::composer_mentions::ComposerMentionState::default(),
             palette_query: TextEdit::default(),
             palette_items: Vec::new(),
             palette_index: 0,
@@ -467,17 +512,41 @@ impl App {
         self.theme_id = saved.theme;
         self.settings_ui = crate::view::settings::SettingsModalState::with_home(home.clone());
         self.appearance_home = Some(home);
+        self.reload_custom_themes();
         self
     }
 
-    /// The palette this window draws when the system says `system_dark`.
+    /// Re-reads the theme files in `<appearance_home>/themes`.
+    fn reload_custom_themes(&mut self) {
+        self.custom_themes = self
+            .appearance_home
+            .as_deref()
+            .map(crate::theme::load_custom_themes)
+            .unwrap_or_default();
+    }
+
+    /// The themes beyond the built-ins in the order they resolve: the theme files, then the
+    /// server's (less any whose id a file already took).
+    pub fn themes(&self) -> impl Iterator<Item = &EnvironmentTheme> + Clone {
+        let custom = &self.custom_themes;
+        custom.iter().chain(
+            self.environment_themes
+                .iter()
+                .filter(move |theme| custom.iter().all(|own| own.id != theme.id)),
+        )
+    }
+
+    /// The palette this window draws when the system says `system_dark`, at the device's
+    /// contrast.
     #[must_use]
     pub fn palette(&self, system_dark: bool) -> Palette {
+        let tuning = crate::view::settings::appearance::tuning(self);
         crate::theme::resolve(
             &self.theme_id,
             self.theme.is_dark(system_dark),
-            &self.environment_themes,
+            self.themes(),
         )
+        .with_contrast(tuning.contrast_boost)
     }
 
     /// Draws light, dark or the system's, and remembers it.
@@ -915,6 +984,7 @@ impl App {
                 });
                 self.sync_settings_draft();
                 self.send(UiCommand::LoadSettings);
+                self.reload_custom_themes();
             }
             // The path survives a refused submit, to fix and retry.
             Overlay::AddProject => self.project_error = None,
@@ -1238,7 +1308,12 @@ impl App {
                 self.new_thread();
             }
             Key::Command('g') if event.mods.shift => self.toggle_panel(Panel::Git),
-            Key::Escape if self.overlay == Overlay::None && self.panel.is_some() => {
+            // An open thread menu, confirmation or rename takes its own Escape first.
+            Key::Escape
+                if self.overlay == Overlay::None
+                    && self.panel.is_some()
+                    && !self.sidebar_ui.is_active() =>
+            {
                 self.close_panel();
             }
             _ => return false,
@@ -1338,7 +1413,7 @@ impl App {
     }
 
     /// The checkout the git panel opens on: the open thread's, else the active project's.
-    fn checkout(&self) -> Option<String> {
+    pub(crate) fn checkout(&self) -> Option<String> {
         self.vm
             .conversation
             .as_ref()
@@ -1909,7 +1984,7 @@ pub fn terminal_bytes(event: &KeyEvent) -> Option<String> {
 /// `AppSpec::poll`: re-derives when the runtime thread changed the store; PTY output alone
 /// re-reads only the drawer.
 pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
-    let copied = app.timeline_ui.tick(clock, tx);
+    let copied = app.timeline_ui.tick(clock, tx) | app.composer_mentions.take_answer();
     let (revision, view_revision) = app
         .store
         .read(|state| (state.revision(), state.view_revision()));
@@ -1919,8 +1994,13 @@ pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
     if view_revision == app.seen_view_revision {
         app.refresh_terminal();
     } else {
+        let notice = app.vm.notice.as_ref().map(|notice| notice.id);
         app.now_ms = now_ms();
         app.refresh();
+        // A poll is no input, so its commit would mount the toast without its rise.
+        if app.vm.notice.as_ref().map(|notice| notice.id) != notice {
+            tx.animated();
+        }
     }
     true
 }

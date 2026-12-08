@@ -5,6 +5,7 @@
 use rune::{El, Icon, ScrollSpec, TextEdit, col, row, text};
 use url::Url;
 
+use crate::motion;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{
     self, Badge, Bind, GLOBE, LAPTOP, LINK, Tone, action_button, badge, banner, dot_badge, fade,
@@ -349,15 +350,17 @@ pub enum EnvironmentAction {
     FocusPairing,
 }
 
-/// A 32-point square holding a glyph, as the web's mode cards lead with.
+/// A 32-point square holding a glyph, as the web's mode cards lead with; the glyph and outline
+/// brighten while the card around it is hovered.
 fn icon_tile(glyph_icon: &'static Icon, palette: &Palette) -> El {
     row()
         .size(32.0, 32.0)
         .center()
         .radius(metrics::RADIUS_MD)
         .border(1.0, fade(palette.border, 0.7))
+        .group_border(palette.input)
         .fill(palette.background)
-        .child(glyph(glyph_icon, 16.0, palette.muted))
+        .child(glyph(glyph_icon, 16.0, palette.muted).group_color(palette.foreground))
 }
 
 fn connection_badge(environment: &Environment, palette: &Palette) -> El {
@@ -526,11 +529,15 @@ fn environment_row<S: 'static>(
         .py(12.0)
         .gap(12.0)
         .center_y()
-        .child(glyph(
-            if environment.local { &LAPTOP } else { &GLOBE },
-            16.0,
-            palette.muted,
-        ))
+        .hover_group()
+        .child(
+            glyph(
+                if environment.local { &LAPTOP } else { &GLOBE },
+                16.0,
+                palette.muted,
+            )
+            .group_color(palette.foreground),
+        )
         .child(
             row()
                 .grow(1.0)
@@ -656,6 +663,7 @@ fn pairing_panel<S: 'static>(
     let mut form = group("pair".to_owned(), Vec::new(), palette)
         .role("form")
         .label("Pair a server")
+        .hover_group()
         .padding(16.0)
         .gap(14.0)
         .child(title)
@@ -670,23 +678,23 @@ full link fills both fields.",
             .wrap(),
         );
     if let Some(error) = validation {
-        form = form.child(
+        form = form.child(motion::fold(
             text(error.message())
                 .key("pair/validation")
                 .role("alert")
                 .font(type_::SMALL)
                 .color(palette.error)
                 .wrap(),
-        );
+        ));
     }
     if let PairingStatus::Failed(reason) = &pairing.status {
-        form = form.child(banner(
+        form = form.child(motion::fold(banner(
             "pair/error",
             Tone::Error,
             "The server refused the pairing",
             reason,
             palette,
-        ));
+        )));
     }
     form.child(connect_button(model, bind, palette))
 }
@@ -707,9 +715,10 @@ fn live_card<S: 'static>(
         Some(version) => format!("{origin} · v{version}"),
         None => origin,
     };
-    group("env/live".to_owned(), Vec::new(), palette)
+    motion::fold(group("env/live".to_owned(), Vec::new(), palette))
         .role("region")
         .label("T3 Code is running on this computer")
+        .hover_group()
         .padding(16.0)
         .gap(12.0)
         .child(
@@ -840,6 +849,7 @@ fn welcome<S: 'static>(
         .py(12.0)
         .gap(12.0)
         .center_y()
+        .hover_group()
         .child(icon_tile(&LAPTOP, palette))
         .child(
             col()

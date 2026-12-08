@@ -7,8 +7,8 @@
 use std::collections::HashSet;
 
 use rune::{
-    Align, Color, Cursor, El, Icon, Key, KeyEvent, ScrollSpec, Side, TextEdit, Tx, col, el, row,
-    text,
+    Align, Color, Cursor, Curve, Easing, El, Icon, Key, KeyEvent, ScrollSpec, Side, TextEdit, Tx,
+    col, el, row, text,
 };
 use rune_kit::TextInput;
 use serde_json::{Map, Value, json};
@@ -19,10 +19,10 @@ use t3_client_runtime::wire::{
 };
 
 use crate::app::{App, Overlay, UiCommand};
-use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::glyph;
 use crate::view::parts::{fade, small_switch};
+use crate::{icons, motion};
 
 /// The list pane's width (`max-w-90`), the provider rail's included.
 const CONTENT_WIDTH: f32 = 360.0;
@@ -225,32 +225,75 @@ impl Catalog<'_> {
     }
 }
 
-/// `scoreQueryMatch` with `ignorePosition`: exact, prefix, word boundary, substring, then (from
-/// three characters) an in-order subsequence.
-fn score_field(value: &str, token: &str, base: i64) -> Option<i64> {
-    if value.is_empty() || token.is_empty() {
+/// `scoreQueryMatch`'s tiers: the score each kind of match starts from (`None` skips the kind),
+/// the characters a word starts after, and whether where the match falls counts.
+pub(crate) struct MatchTiers {
+    /// The whole value is the query.
+    pub exact: i64,
+    /// The value starts with the query.
+    pub prefix: Option<i64>,
+    /// A word of the value starts with the query.
+    pub boundary: Option<i64>,
+    /// The value holds the query.
+    pub includes: Option<i64>,
+    /// The query's characters appear in order.
+    pub fuzzy: Option<i64>,
+    /// What a word starts after.
+    pub markers: &'static [char],
+    /// Score every match of a kind alike, wherever it falls and however long the value is.
+    pub ignore_position: bool,
+}
+
+/// `scoreQueryMatch` (`@t3tools/shared/searchRanking`); `value` and `query` come trimmed and
+/// lowercased. Lower is better; positions count in characters.
+pub(crate) fn score_query_match(value: &str, query: &str, tiers: &MatchTiers) -> Option<i64> {
+    if value.is_empty() || query.is_empty() {
         return None;
     }
-    if value == token {
-        return Some(base);
+    if value == query {
+        return Some(tiers.exact);
     }
-    if value.starts_with(token) {
-        return Some(base + 2);
-    }
-    if [" ", "-", "_", "/"]
-        .iter()
-        .any(|marker| value.contains(&format!("{marker}{token}")))
+    let count = |text: &str| i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
+    let at = |byte: usize| count(&value[..byte]);
+    let (value_len, query_len) = (count(value), count(query));
+    let penalty = if tiers.ignore_position {
+        0
+    } else {
+        (value_len - query_len).clamp(0, 64)
+    };
+    let placed = |index: i64| {
+        if tiers.ignore_position {
+            0
+        } else {
+            index * 2 + penalty
+        }
+    };
+    if let Some(base) = tiers.prefix
+        && value.starts_with(query)
     {
-        return Some(base + 4);
+        return Some(base + penalty);
     }
-    if value.contains(token) {
-        return Some(base + 6);
+    if let Some(base) = tiers.boundary
+        && let Some(index) = tiers
+            .markers
+            .iter()
+            .filter_map(|marker| {
+                value
+                    .find(&format!("{marker}{query}"))
+                    .map(|byte| at(byte + marker.len_utf8()))
+            })
+            .min()
+    {
+        return Some(base + placed(index));
     }
-    if token.chars().count() < 3 {
-        return None;
+    if let Some(base) = tiers.includes
+        && let Some(byte) = value.find(query)
+    {
+        return Some(base + placed(at(byte)));
     }
-    let mut wanted = token.chars().peekable();
-    let (mut first, mut previous, mut gaps, mut matched) = (None, None, 0_i64, 0_i64);
+    let base = tiers.fuzzy?;
+    let mut wanted = query.chars().peekable();
+    let (mut first, mut previous, mut gaps) = (None, None, 0_i64);
     for (index, glyph) in value.chars().enumerate() {
         let Some(&next) = wanted.peek() else {
             break;
@@ -264,14 +307,37 @@ fn score_field(value: &str, token: &str, base: i64) -> Option<i64> {
             gaps += index - previous - 1;
         }
         previous = Some(index);
-        matched += 1;
         wanted.next();
     }
     if wanted.peek().is_some() {
         return None;
     }
-    let span = previous.unwrap_or(0) - first.unwrap_or(0) + 1 - matched;
-    Some(base + 100 + gaps * 3 + span)
+    let (first, last) = (first.unwrap_or(0), previous.unwrap_or(0));
+    let span = last - first + 1 - query_len;
+    let lead = if tiers.ignore_position {
+        0
+    } else {
+        first * 2 + (value_len - query_len).min(64)
+    };
+    Some(base + lead + gaps * 3 + span)
+}
+
+/// The model search's field score: [`score_query_match`] with `ignorePosition`, and the in-order
+/// subsequence only from three characters.
+fn score_field(value: &str, token: &str, base: i64) -> Option<i64> {
+    score_query_match(
+        value,
+        token,
+        &MatchTiers {
+            exact: base,
+            prefix: Some(base + 2),
+            boundary: Some(base + 4),
+            includes: Some(base + 6),
+            fuzzy: (token.chars().count() >= 3).then_some(base + 100),
+            markers: &[' ', '-', '_', '/'],
+            ignore_position: true,
+        },
+    )
 }
 
 /// `scoreModelPickerSearch`: every query word must match a field (name, short name, backend,
@@ -616,6 +682,11 @@ fn interactive(control: El) -> El {
     control.cursor(Cursor::Pointer)
 }
 
+/// The colour and opacity curve of the picker's rows and rail (`transition-colors`).
+fn row_feel(control: El) -> El {
+    control.hover_motion(motion::TRANSITION, motion::TRANSITION)
+}
+
 fn check(size: f32, color: Color) -> El {
     glyph(&icons::CHECK, size, color)
 }
@@ -623,13 +694,16 @@ fn check(size: f32, color: Color) -> El {
 /// The rail (`ModelPickerSidebar`): Favorites, a rule, then each provider turned on; the
 /// selected one carries the primary bar on its right edge.
 fn rail(catalog: &Catalog<'_>, tab: &PickerTab, palette: &Palette) -> El {
+    // `transition-[top] duration-200 ease-out`: the bar slides to the tab picked.
     let selected_bar = || {
         el().absolute(33.0, 8.0)
             .size(3.0, 20.0)
             .radius(1.5)
             .fill(palette.primary)
+            .matched("model-picker/rail-bar")
+            .matched_motion(Curve::tween(0.2, Easing::EASE_OUT))
     };
-    let mut favorites = interactive(
+    let mut favorites = interactive(row_feel(
         el().key("model-picker/tab/favorites")
             .role("button")
             .label("Favorites")
@@ -640,7 +714,7 @@ fn rail(catalog: &Catalog<'_>, tab: &PickerTab, palette: &Palette) -> El {
             .hover_fill(palette.wash(0.10))
             .on_press(|app: &mut App| app.picker_tab(PickerTab::Favorites))
             .child(glyph(&icons::STAR_FILLED, 20.0, palette.foreground)),
-    );
+    ));
     if *tab == PickerTab::Favorites {
         favorites = favorites.child(selected_bar());
     }
@@ -677,9 +751,11 @@ fn rail(catalog: &Catalog<'_>, tab: &PickerTab, palette: &Palette) -> El {
                 provider, 20.0, palette,
             ));
         button = if ready {
-            interactive(button.hover_fill(palette.wash(0.10))).on_press(move |app: &mut App| {
-                app.picker_tab(PickerTab::Provider(instance_id.clone()));
-            })
+            interactive(row_feel(button.hover_fill(palette.wash(0.10)))).on_press(
+                move |app: &mut App| {
+                    app.picker_tab(PickerTab::Provider(instance_id.clone()));
+                },
+            )
         } else {
             button
                 .opacity(0.5)
@@ -783,9 +859,10 @@ fn model_row(
                 // Shown on hover, and on the row the keyboard highlights.
                 glyph(&icons::STAR, 12.0, palette.muted)
                     .group_opacity(if highlighted { 1.0 } else { 0.0 }, 1.0)
+                    .group_motion(motion::TRANSITION, motion::TRANSITION)
             }),
     );
-    let mut item = interactive(
+    let mut item = interactive(row_feel(
         row()
             .key(key)
             .role("option")
@@ -807,7 +884,7 @@ fn model_row(
             ))
             .child(name)
             .child(star),
-    );
+    ));
     if highlighted {
         item = item.fill(palette.wash(0.09));
     }
@@ -971,7 +1048,7 @@ fn level_row(
     palette: &Palette,
 ) -> El {
     let (id, value) = change;
-    let mut item = interactive(
+    let mut item = interactive(row_feel(
         row()
             .key(key)
             .role("radio")
@@ -993,7 +1070,7 @@ fn level_row(
                     .grow(1.0)
                     .min_w(0.0),
             ),
-    );
+    ));
     if selected {
         item = item.child(check(14.0, palette.foreground));
     } else if is_default {
@@ -1036,7 +1113,7 @@ fn option_row(
     let id = descriptor.id().to_owned();
     let value = value_label(descriptor, selections).unwrap_or_default();
     let base = |key: String| {
-        interactive(
+        interactive(row_feel(
             row()
                 .key(key)
                 .w_full()
@@ -1047,7 +1124,7 @@ fn option_row(
                 .center_y()
                 .radius(metrics::RADIUS_SM)
                 .hover_fill(palette.wash(0.09)),
-        )
+        ))
     };
     match descriptor {
         ProviderOptionDescriptor::Boolean(toggle) => {
@@ -1106,6 +1183,7 @@ fn option_menu(
             Align::Start,
             6.0,
         );
+    menu = motion::cut(menu);
     for choice in select.selectable() {
         let chosen = current.as_ref().and_then(Value::as_str) == Some(choice.id.as_str());
         let (id, value) = (select.id.clone(), Value::String(choice.id.clone()));
@@ -1704,20 +1782,19 @@ pub fn model_picker(app: &App, palette: &Palette) -> El {
         picker = picker.child(option_menu(select, selections, palette));
     }
     if app.model_picker.permissions_open {
-        picker = picker.child(
-            palette
-                .popover(
-                    col()
-                        .key("model-picker/permissions-menu")
-                        .role("menu")
-                        .label("Permissions")
-                        .padding(4.0),
-                )
-                .anchored_fit("model-picker/permissions", Side::Top, Align::End, 4.0)
-                .child(permissions_section(app, &modes, current, palette)),
-        );
+        let menu = palette
+            .popover(
+                col()
+                    .key("model-picker/permissions-menu")
+                    .role("menu")
+                    .label("Permissions")
+                    .padding(4.0),
+            )
+            .anchored_fit("model-picker/permissions", Side::Top, Align::End, 4.0)
+            .child(permissions_section(app, &modes, current, palette));
+        picker = picker.child(motion::cut(menu));
     }
-    picker
+    motion::popover_surface(picker, Side::Top, Align::End)
 }
 
 /// The permissions chip's menu, above the chip.
@@ -1729,7 +1806,7 @@ pub fn mode_menu(app: &App, palette: &Palette) -> El {
             .find(|provider| provider.instance_id == model.instance_id)
     });
     let (modes, current) = compatible_modes(provider, app.vm.composer.runtime_mode);
-    palette
+    let menu = palette
         .popover(
             col()
                 .key("mode-menu")
@@ -1739,7 +1816,8 @@ pub fn mode_menu(app: &App, palette: &Palette) -> El {
         )
         .anchored_fit("composer/mode", Side::Top, Align::Start, 4.0)
         .modal(true, App::close_overlay)
-        .child(permissions_section(app, &modes, current, palette))
+        .child(permissions_section(app, &modes, current, palette));
+    motion::cut(menu)
 }
 
 /// The trigger's suffix (`describeComposerEffort`): the effort word, the Fast bolt, the
@@ -2096,7 +2174,7 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn providers() -> Vec<ProviderSummary> {
@@ -2356,7 +2434,7 @@ mod tests {
     }
 
     /// The window over a live store: thread `t1` on Claude Opus 5.5, the providers above.
-    mod window {
+    pub(crate) mod window {
         use rune::{Cursor, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
         use serde_json::{Value, json};
         use t3_client_runtime::StoreHandle;
@@ -2378,7 +2456,7 @@ mod tests {
                 .expect("a golden sample")
         }
 
-        pub(super) fn store() -> StoreHandle {
+        pub(crate) fn store() -> StoreHandle {
             let mut project = golden(
                 "contracts/orchestration_v2.json",
                 "OrchestrationProjectShell",
@@ -2435,7 +2513,7 @@ mod tests {
             store
         }
 
-        pub(super) fn open(
+        pub(crate) fn open(
             store: StoreHandle,
             size: (f32, f32),
             dark: bool,
@@ -2454,7 +2532,7 @@ mod tests {
             (runtime, received)
         }
 
-        pub(super) fn settle(runtime: &mut Runtime<App>) {
+        pub(crate) fn settle(runtime: &mut Runtime<App>) {
             for _ in 0..30 {
                 runtime.frame(1.0 / 60.0);
             }

@@ -2,15 +2,15 @@
 //! connects a panel to whatever state hosts it, and the pills, banners and fields they draw.
 
 use rune::{
-    Align, Anim, Color, Current, Cursor, Curve, Easing, El, HasPopup, Icon, Shadow, Spring,
-    TextEdit, col, el, row, text,
+    Align, Anim, Color, Current, Cursor, El, HasPopup, Icon, Shadow, Spring, TextEdit, col, el,
+    row, text,
 };
 use rune_kit::TextInput;
 
-use crate::icons;
 use crate::theme::mix_srgb;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::{ButtonLook, button, button_chrome, glyph};
+use crate::{icons, motion};
 
 pub use crate::icons::{
     ARROW_DOWN, GIT_COMMIT, GIT_PULL_REQUEST, GLOBE, KEYBOARD, LAPTOP, LINK, LOCK, MOON, PLUG,
@@ -109,7 +109,7 @@ pub fn glyph_button(key: &str, label: &str, glyph_icon: &'static Icon, palette: 
 
 /// `ui/switch.tsx`'s pill for a `thumb`-point thumb (`--thumb-size` less 2): the action colour
 /// when on and the `--input` track when off, the thumb sliding across in 150 ms as the track
-/// recolours over 200 ms.
+/// recolours over 200 ms ([`motion::SWITCH_THUMB`], [`motion::SWITCH_TRACK`]).
 fn switch_track(key: &str, checked: bool, thumb: f32, palette: &Palette) -> El {
     let knob = el()
         .key(format!("{key}/thumb"))
@@ -123,7 +123,7 @@ fn switch_track(key: &str, checked: bool, thumb: f32, palette: &Palette) -> El {
         })
         .shadow(1.0, 2.0, Color::BLACK.alpha(0.05))
         .motion(Spring::NONE)
-        .frame_motion(Curve::tween(0.15, Easing::EASE));
+        .frame_motion(motion::SWITCH_THUMB);
     row()
         .key(key.to_owned())
         .size(thumb * 2.0 + 2.0, thumb + 4.0)
@@ -135,7 +135,7 @@ fn switch_track(key: &str, checked: bool, thumb: f32, palette: &Palette) -> El {
         } else {
             palette.input
         })
-        .motion(Spring::new(0.2, 0.0))
+        .motion(motion::SWITCH_TRACK)
         .child(knob)
 }
 

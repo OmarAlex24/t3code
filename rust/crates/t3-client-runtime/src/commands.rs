@@ -353,6 +353,42 @@ pub fn thread_archive(command_id: &str, thread_id: &str) -> Value {
     json!({ "type": "thread.archive", "commandId": command_id, "threadId": thread_id })
 }
 
+/// `thread.unarchive`: brings an archived thread back to the list.
+#[must_use]
+pub fn thread_unarchive(command_id: &str, thread_id: &str) -> Value {
+    json!({ "type": "thread.unarchive", "commandId": command_id, "threadId": thread_id })
+}
+
+/// `thread.delete`: removes a thread and its history for good.
+#[must_use]
+pub fn thread_delete(command_id: &str, thread_id: &str) -> Value {
+    json!({ "type": "thread.delete", "commandId": command_id, "threadId": thread_id })
+}
+
+/// `thread.pin`, without an `orderKey`: the server places it.
+#[must_use]
+pub fn thread_pin(command_id: &str, thread_id: &str) -> Value {
+    json!({ "type": "thread.pin", "commandId": command_id, "threadId": thread_id })
+}
+
+/// `thread.unpin`.
+#[must_use]
+pub fn thread_unpin(command_id: &str, thread_id: &str) -> Value {
+    json!({ "type": "thread.unpin", "commandId": command_id, "threadId": thread_id })
+}
+
+/// `thread.metadata.update` carrying only a new `title`: a rename. The contract wants it trimmed
+/// and non-empty.
+#[must_use]
+pub fn thread_rename(command_id: &str, thread_id: &str, title: &str) -> Value {
+    json!({
+        "type": "thread.metadata.update",
+        "commandId": command_id,
+        "threadId": thread_id,
+        "title": title,
+    })
+}
+
 /// `run.interrupt`: stops a thread's active run.
 #[must_use]
 pub fn run_interrupt(command_id: &str, thread_id: &str, run_id: &str) -> Value {
@@ -524,6 +560,14 @@ mod tests {
             ("thread.settle", thread_settle("cmd-5", "thread-1")),
             ("thread.unsettle", thread_unsettle("cmd-7", "thread-1")),
             ("run.interrupt", run_interrupt("cmd-6", "thread-1", "run-1")),
+            ("thread.unarchive", thread_unarchive("cmd-11", "thread-1")),
+            ("thread.delete", thread_delete("cmd-12", "thread-1")),
+            ("thread.pin", thread_pin("cmd-13", "thread-1")),
+            ("thread.unpin", thread_unpin("cmd-14", "thread-1")),
+            (
+                "thread.metadata.update",
+                thread_rename("cmd-15", "thread-1", "Ship the share links"),
+            ),
         ];
         let mut checked = 0;
         for (name, command) in cases {
@@ -535,7 +579,7 @@ mod tests {
             assert_eq!(round_trip["commandId"], command["commandId"], "case {name}");
             checked += 1;
         }
-        assert_eq!(checked, 11);
+        assert_eq!(checked, 16);
         let dispatched = message_dispatch("c", "t", "m", "x", Some(&model()));
         assert_eq!(dispatched["modelSelection"]["model"], "showcase");
         let respond = runtime_request_respond(
@@ -546,6 +590,52 @@ mod tests {
         );
         assert_eq!(respond["decision"], "decline");
         assert!(respond.get("answers").is_none());
+    }
+
+    /// The sidebar's thread actions, field for field as `OrchestrationV2Command` declares them in
+    /// `packages/contracts/src/orchestrationV2.ts`, and unchanged by the Rust contract's round trip.
+    #[test]
+    fn thread_actions_match_the_contract_payloads() {
+        let cases = [
+            (
+                thread_pin("c1", "t1"),
+                json!({ "type": "thread.pin", "commandId": "c1", "threadId": "t1" }),
+            ),
+            (
+                thread_unpin("c2", "t1"),
+                json!({ "type": "thread.unpin", "commandId": "c2", "threadId": "t1" }),
+            ),
+            (
+                thread_rename("c3", "t1", "Ship the share links"),
+                json!({
+                    "type": "thread.metadata.update", "commandId": "c3", "threadId": "t1",
+                    "title": "Ship the share links"
+                }),
+            ),
+            (
+                thread_archive("c4", "t1"),
+                json!({ "type": "thread.archive", "commandId": "c4", "threadId": "t1" }),
+            ),
+            (
+                thread_unarchive("c5", "t1"),
+                json!({ "type": "thread.unarchive", "commandId": "c5", "threadId": "t1" }),
+            ),
+            (
+                thread_delete("c6", "t1"),
+                json!({ "type": "thread.delete", "commandId": "c6", "threadId": "t1" }),
+            ),
+        ];
+        for (built, wire) in cases {
+            assert_eq!(built, wire);
+            let decoded: OrchestrationV2Command = serde_json::from_value(built.clone())
+                .unwrap_or_else(|error| panic!("{} decodes: {error}", wire["type"]));
+            assert_eq!(serde_json::to_value(decoded).unwrap(), wire);
+        }
+        assert!(
+            serde_json::from_value::<OrchestrationV2Command>(thread_rename("c7", "t1", "  "))
+                .is_err(),
+            "a blank title is no rename"
+        );
     }
 
     #[test]

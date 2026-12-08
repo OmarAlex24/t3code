@@ -1,16 +1,24 @@
 //! The left sidebar (`Sidebar.tsx`): wordmark, search, the pinned threads, the inbox, the Working,
 //! Settled and Archived shelves, and the footer.
 
-use rune::tok::TextStyle;
-use rune::{Align, Anim, Color, Cursor, Curve, Easing, El, Icon, ScrollSpec, col, el, row, text};
-use t3_client_runtime::store::ConnectionStatus;
-use t3_client_runtime::view_model::{RowStatus, SidebarRow};
+use std::f32::consts::FRAC_PI_2;
 
-use crate::app::{App, Overlay, Panel};
+use rune::tok::TextStyle;
+use rune::{
+    Align, Anim, Color, Cursor, Curve, Drag, Easing, El, HasPopup, Icon, Key, Phase, ScrollSpec,
+    Side, TextEdit, Transition, Tx, col, el, row, text,
+};
+use rune_kit::TextInput;
+use t3_client_runtime::store::{ConnectionStatus, NoticeTone};
+use t3_client_runtime::view_model::{RowStatus, SidebarModel, SidebarRow};
+
+use crate::app::{App, Overlay, Panel, UiCommand};
 use crate::icons;
+use crate::motion::TRANSITION;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{GLOBE, KEYBOARD, LAPTOP, PLUG, dot};
-use crate::view::{glyph, kbd, monogram, status_style};
+use crate::view::settings::general::CONFIRMATIONS;
+use crate::view::{ButtonLook, button, control_feel, glyph, kbd, monogram, status_style};
 
 /// `--workspace-controls-left` off macOS; there [`super::titlebar_lead`] clears the traffic
 /// lights while they are drawn.
@@ -29,6 +37,323 @@ const SHELF_INSET: f32 = INSET + 2.0;
 const RADIUS: f32 = metrics::RADIUS_MD;
 /// `text-2xs font-medium`.
 const TINY_MEDIUM: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
+/// How narrow and how wide the right edge drags the sidebar.
+pub const MIN_WIDTH: f32 = 220.0;
+/// See [`MIN_WIDTH`].
+pub const MAX_WIDTH: f32 = 420.0;
+/// The right edge's grip, in flow at the sidebar's edge: it draws the border (which takes no
+/// room) and takes the last [`EDGE`] points of every row's right inset, so nothing moves for it.
+const RAIL_WIDTH: f32 = 4.0;
+/// What the rail takes from each right inset.
+const EDGE: f32 = RAIL_WIDTH;
+/// The thread menu's and confirmation's entrance and exit.
+const POPOVER_MOTION: Curve = Curve::tween(0.13, Easing::EASE_OUT);
+
+/// The sidebar's own interaction state: the open thread menu, an inline rename, the action
+/// waiting on a confirmation, and the width the right edge was dragged to.
+#[derive(Debug, Clone)]
+pub struct SidebarInteractionState {
+    /// The thread whose menu is open.
+    pub menu: Option<ThreadMenu>,
+    /// The thread being renamed in place.
+    pub renaming: Option<Renaming>,
+    /// The title being typed.
+    pub rename_draft: TextEdit,
+    /// The action waiting on the user's confirmation.
+    pub confirm: Option<PendingConfirm>,
+    /// The sidebar's width, in [`MIN_WIDTH`]..=[`MAX_WIDTH`].
+    pub sidebar_width: f32,
+    /// Whether the right edge is being dragged.
+    pub resizing: bool,
+}
+
+impl Default for SidebarInteractionState {
+    fn default() -> Self {
+        Self {
+            menu: None,
+            renaming: None,
+            rename_draft: TextEdit::default(),
+            confirm: None,
+            sidebar_width: metrics::SIDEBAR_WIDTH,
+            resizing: false,
+        }
+    }
+}
+
+impl SidebarInteractionState {
+    /// Whether a menu, confirmation or rename is open, so it hears Escape first.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.menu.is_some() || self.confirm.is_some() || self.renaming.is_some()
+    }
+}
+
+/// An open thread menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadMenu {
+    /// The thread.
+    pub thread_id: String,
+    /// Where a right-click opened it, in the row's own points; `None` opens it under the row's
+    /// `⋯` trigger.
+    pub at: Option<(f32, f32)>,
+}
+
+/// A thread being renamed in place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renaming {
+    /// The thread.
+    pub thread_id: String,
+    /// The title it started from: committing it unchanged sends nothing.
+    pub original: String,
+}
+
+/// What a thread menu item does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadAction {
+    /// `thread.pin`.
+    Pin,
+    /// `thread.unpin`, after `confirmThreadUnpin`.
+    Unpin,
+    /// `thread.settle`.
+    Settle,
+    /// `thread.unsettle`.
+    Unsettle,
+    /// The inline title editor.
+    Rename,
+    /// The thread id onto the clipboard.
+    CopyId,
+    /// `thread.archive`, after `confirmThreadArchive`.
+    Archive,
+    /// `thread.unarchive`.
+    Unarchive,
+    /// `thread.delete`, after `confirmThreadDelete`.
+    Delete,
+}
+
+impl ThreadAction {
+    /// The item's key segment (`thread-menu/<id>`), the web's `ThreadActionMenuId`.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Pin => "pin",
+            Self::Unpin => "unpin",
+            Self::Settle => "settle",
+            Self::Unsettle => "unsettle",
+            Self::Rename => "rename",
+            Self::CopyId => "copy-thread-id",
+            Self::Archive => "archive",
+            Self::Unarchive => "unarchive",
+            Self::Delete => "delete",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Pin => "Pin thread",
+            Self::Unpin => "Unpin thread",
+            Self::Settle => "Settle thread",
+            Self::Unsettle => "Un-settle thread",
+            Self::Rename => "Rename thread",
+            Self::CopyId => "Copy thread ID",
+            Self::Archive => "Archive thread",
+            Self::Unarchive => "Unarchive thread",
+            Self::Delete => "Delete",
+        }
+    }
+
+    fn icon(self) -> &'static Icon {
+        match self {
+            Self::Pin => &icons::PIN,
+            Self::Unpin => &icons::PIN_OFF,
+            Self::Settle | Self::Unsettle => &icons::CIRCLE_CHECK,
+            Self::Rename => &icons::PENCIL,
+            Self::CopyId => &icons::HASH,
+            Self::Archive => &icons::ARCHIVE,
+            Self::Unarchive => &icons::ARCHIVE_X,
+            Self::Delete => &icons::TRASH,
+        }
+    }
+
+    /// The device setting that asks first.
+    fn confirmation(self) -> Option<&'static str> {
+        match self {
+            Self::Unpin => Some("confirmThreadUnpin"),
+            Self::Archive => Some("confirmThreadArchive"),
+            Self::Delete => Some("confirmThreadDelete"),
+            _ => None,
+        }
+    }
+}
+
+/// An action the user still has to confirm (`api.dialogs.confirm`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingConfirm {
+    /// The thread.
+    pub thread_id: String,
+    /// Its title, for the question.
+    pub title: String,
+    /// What confirming does.
+    pub action: ThreadAction,
+}
+
+impl PendingConfirm {
+    /// The question and what follows it, as the web client words them.
+    fn copy(&self) -> (String, Option<&'static str>) {
+        let title = &self.title;
+        match self.action {
+            ThreadAction::Unpin => (
+                format!("Unpin thread \"{title}\"?"),
+                Some("This will move the thread out of your pinned section."),
+            ),
+            ThreadAction::Delete => (
+                format!("Delete thread \"{title}\"?"),
+                Some("This permanently clears conversation history for this thread."),
+            ),
+            _ => (format!("Archive thread \"{title}\"?"), None),
+        }
+    }
+}
+
+impl App {
+    /// The sidebar's width.
+    #[must_use]
+    pub fn sidebar_width(&self) -> f32 {
+        self.sidebar_ui.sidebar_width
+    }
+
+    /// Drags the sidebar to `width`, held to [`MIN_WIDTH`]..=[`MAX_WIDTH`].
+    pub fn resize_sidebar(&mut self, width: f32) {
+        if width.is_finite() {
+            self.sidebar_ui.sidebar_width = width.clamp(MIN_WIDTH, MAX_WIDTH);
+        }
+    }
+
+    /// Back to the default 16rem (the rail's double-click).
+    pub fn reset_sidebar_width(&mut self) {
+        self.sidebar_ui.sidebar_width = metrics::SIDEBAR_WIDTH;
+    }
+
+    /// Opens a thread's menu: at a right-click's point in the row, or under its `⋯` trigger.
+    /// A rename in progress commits first, as its field's blur would.
+    pub fn open_thread_menu(&mut self, thread_id: &str, at: Option<(f32, f32)>) {
+        self.commit_rename();
+        self.sidebar_ui.confirm = None;
+        self.sidebar_ui.menu = Some(ThreadMenu {
+            thread_id: thread_id.to_owned(),
+            at,
+        });
+    }
+
+    /// Closes the thread menu.
+    pub fn close_thread_menu(&mut self) {
+        self.sidebar_ui.menu = None;
+    }
+
+    /// Whether this device asks before `action` (Settings → Confirmations).
+    fn asks_before(&self, action: ThreadAction) -> bool {
+        action
+            .confirmation()
+            .and_then(|key| CONFIRMATIONS.iter().find(|setting| setting.key == key))
+            .is_some_and(|setting| setting.value(self).as_bool() == Some(true))
+    }
+
+    /// Runs a thread menu item on `thread_id` (titled `title`); copying needs the change's `tx`.
+    pub fn thread_action(
+        &mut self,
+        thread_id: &str,
+        title: &str,
+        action: ThreadAction,
+        tx: &mut Tx,
+    ) {
+        self.sidebar_ui.menu = None;
+        if self.asks_before(action) {
+            self.sidebar_ui.confirm = Some(PendingConfirm {
+                thread_id: thread_id.to_owned(),
+                title: title.to_owned(),
+                action,
+            });
+            return;
+        }
+        match action {
+            ThreadAction::Rename => self.start_rename(thread_id, title),
+            ThreadAction::CopyId => tx.copy(thread_id.to_owned()),
+            _ => self.run_thread_action(thread_id, action),
+        }
+    }
+
+    /// Sends what `action` asks of the server.
+    fn run_thread_action(&mut self, thread_id: &str, action: ThreadAction) {
+        let thread_id = thread_id.to_owned();
+        let command = match action {
+            ThreadAction::Pin | ThreadAction::Unpin => UiCommand::SetPinned {
+                thread_id,
+                pinned: action == ThreadAction::Pin,
+            },
+            ThreadAction::Settle | ThreadAction::Unsettle => UiCommand::SetSettled {
+                thread_id,
+                settled: action == ThreadAction::Settle,
+            },
+            ThreadAction::Archive | ThreadAction::Unarchive => UiCommand::ArchiveThread {
+                thread_id,
+                archived: action == ThreadAction::Archive,
+            },
+            ThreadAction::Delete => UiCommand::DeleteThread { thread_id },
+            ThreadAction::Rename | ThreadAction::CopyId => return,
+        };
+        self.send(command);
+    }
+
+    /// Confirms the pending action.
+    pub fn confirm_thread_action(&mut self) {
+        if let Some(pending) = self.sidebar_ui.confirm.take() {
+            self.run_thread_action(&pending.thread_id, pending.action);
+        }
+    }
+
+    /// Drops the pending action.
+    pub fn cancel_thread_action(&mut self) {
+        self.sidebar_ui.confirm = None;
+    }
+
+    /// Turns a row's title into a field holding the whole title, selected.
+    pub fn start_rename(&mut self, thread_id: &str, title: &str) {
+        self.sidebar_ui.menu = None;
+        let mut draft = TextEdit::new(title);
+        draft.anchor = 0;
+        draft.focus = draft.text.len();
+        draft.focused = true;
+        self.sidebar_ui.rename_draft = draft;
+        self.sidebar_ui.renaming = Some(Renaming {
+            thread_id: thread_id.to_owned(),
+            original: title.to_owned(),
+        });
+    }
+
+    /// Saves the typed title (`commitThreadRename`): trimmed, never empty, and only when changed.
+    pub fn commit_rename(&mut self) {
+        let Some(renaming) = self.sidebar_ui.renaming.take() else {
+            return;
+        };
+        let title = self.sidebar_ui.rename_draft.text.trim().to_owned();
+        self.sidebar_ui.rename_draft = TextEdit::default();
+        if title.is_empty() {
+            self.store.update(|state| {
+                state.push_notice(NoticeTone::Error, "Thread title cannot be empty");
+            });
+        } else if title != renaming.original {
+            self.send(UiCommand::RenameThread {
+                thread_id: renaming.thread_id,
+                title,
+            });
+        }
+    }
+
+    /// Leaves the title as it was.
+    pub fn cancel_rename(&mut self) {
+        self.sidebar_ui.renaming = None;
+        self.sidebar_ui.rename_draft = TextEdit::default();
+    }
+}
 
 /// Hover lands at once and lets go softly, as a native sidebar does.
 fn snappy(control: El) -> El {
@@ -71,7 +396,7 @@ fn wordmark(palette: &Palette, titlebar_inset: f32) -> El {
         .key("sidebar/top")
         .h(metrics::TOPBAR_HEIGHT)
         .pl(super::titlebar_lead(titlebar_inset, CONTROLS_LEFT + 1.0))
-        .pr(12.0)
+        .pr(12.0 - EDGE)
         .gap(CONTROL_GAP - 1.0)
         .center_y()
         .window_drag()
@@ -132,6 +457,7 @@ fn search(palette: &Palette) -> El {
     row()
         .key("sidebar/search-bar")
         .padding(INSET)
+        .pr(INSET - EDGE)
         .gap(4.0)
         .center_y()
         .child(open_palette)
@@ -183,95 +509,139 @@ fn status_slot(status: RowStatus, meta: &str, palette: &Palette) -> El {
     }
 }
 
-/// The control that takes the status slot's place while the row is hovered
-/// (`SidebarThreadRow`'s Settle and Un-settle), over a backing of the row's own surface so the
-/// age it covers does not show through.
-fn hover_action(item: &SidebarRow, shelf: Shelf, palette: &Palette) -> Option<El> {
-    let settle = match shelf {
-        Shelf::Active => true,
-        Shelf::Settled => false,
-        Shelf::Archived => return None,
-    };
+/// The row's `⋯` trigger: the thread menu, under it.
+fn menu_trigger(item: &SidebarRow, open: bool, palette: &Palette) -> El {
     let thread_id = item.thread_id.clone();
-    let ink = palette.muted;
-    let mut button = snappy(
-        row()
-            .key(format!(
-                "thread/{}/{}",
-                item.thread_id,
-                if settle { "settle" } else { "unsettle" }
-            ))
+    snappy(
+        el().key(format!("thread/{}/menu", item.thread_id))
             .role("button")
-            .label(if settle {
-                "Settle thread"
-            } else {
-                "Un-settle thread"
-            })
-            .h(20.0)
-            .px(6.0)
-            .gap(4.0)
-            .center_y()
-            .radius(RADIUS)
+            .label("Thread actions")
+            .has_popup(HasPopup::Menu)
+            .expanded(open)
+            .size(20.0, 20.0)
+            .radius(metrics::RADIUS_SM)
+            .center()
+            .hover_fill(palette.wash(0.06))
             .hover_group()
-            .on_press(move |app: &mut App| app.set_settled(&thread_id, settle))
+            .on_press(move |app: &mut App| app.open_thread_menu(&thread_id, None))
             .child(
-                glyph(
-                    if settle {
-                        &icons::CHECK
-                    } else {
-                        &icons::UNDO_2
-                    },
-                    14.0,
-                    ink,
-                )
-                .group_color(palette.foreground),
+                glyph(&icons::MORE_HORIZONTAL, 14.0, palette.muted).group_color(palette.foreground),
             ),
-    );
-    if settle {
-        button = button.child(
-            text("Settle")
-                .font(type_::SMALL)
-                .color(ink)
-                .group_color(palette.foreground),
+    )
+}
+
+/// The controls that take the status slot's place while the row is hovered or its menu is open
+/// (`SidebarThreadRow`'s Settle and Un-settle, then the `⋯` menu trigger), over a backing of the
+/// row's own surface so the age they cover does not show through. Pinned out of flow, they
+/// fade in without moving anything.
+fn hover_action(item: &SidebarRow, shelf: Shelf, menu_open: bool, palette: &Palette) -> El {
+    let ink = palette.muted;
+    let mut group = row().h_full().pl(8.0).gap(2.0).center_y();
+    if shelf != Shelf::Archived {
+        let settle = shelf == Shelf::Active;
+        let thread_id = item.thread_id.clone();
+        let mut button = snappy(
+            row()
+                .key(format!(
+                    "thread/{}/{}",
+                    item.thread_id,
+                    if settle { "settle" } else { "unsettle" }
+                ))
+                .role("button")
+                .label(if settle {
+                    "Settle thread"
+                } else {
+                    "Un-settle thread"
+                })
+                .h(20.0)
+                .px(6.0)
+                .gap(4.0)
+                .center_y()
+                .radius(RADIUS)
+                .hover_group()
+                .on_press(move |app: &mut App| app.set_settled(&thread_id, settle))
+                .child(
+                    glyph(
+                        if settle {
+                            &icons::CHECK
+                        } else {
+                            &icons::UNDO_2
+                        },
+                        14.0,
+                        ink,
+                    )
+                    .group_color(palette.foreground),
+                ),
         );
+        if settle {
+            button = button.child(
+                text("Settle")
+                    .font(type_::SMALL)
+                    .color(ink)
+                    .group_color(palette.foreground),
+            );
+        }
+        group = group.child(button);
     }
+    group = group.child(menu_trigger(item, menu_open, palette));
     let surface = if item.selected {
         palette.row_active
     } else {
         palette.row_hover
     };
-    Some(
-        el().pin(None, Some(0.0), Some(-4.0), Some(0.0))
-            .fill(palette.sidebar)
-            .group_opacity(0.0, 1.0)
-            .group_motion(
-                Curve::tween(0.15, Easing::EASE_IN_OUT),
-                Curve::tween(0.15, Easing::EASE_IN_OUT),
-            )
-            .child(
-                row()
-                    .h_full()
-                    .pl(8.0)
-                    .fill(surface)
-                    .center_y()
-                    .child(button),
-            ),
-    )
+    el().pin(None, Some(0.0), Some(-4.0), Some(0.0))
+        .fill(palette.sidebar)
+        .group_opacity(if menu_open { 1.0 } else { 0.0 }, 1.0)
+        .group_motion(
+            Curve::tween(0.15, Easing::EASE_IN_OUT),
+            Curve::tween(0.15, Easing::EASE_IN_OUT),
+        )
+        .child(group.fill(surface))
 }
 
-/// A thread card (`SidebarThreadRow`, card layout): project and status on top, the title, then
-/// the branch when it has one. A row with nothing new for the user recedes to a lighter title
-/// that comes back on hover; a working row also dims, and settled rows rest quietest.
-fn thread_row(item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
-    let thread_id = item.thread_id.clone();
-    let quiet = shelf != Shelf::Active && !item.selected;
-    let recede = quiet
-        || (!item.selected
-            && !item.needs_attention
-            && matches!(
-                item.status,
-                RowStatus::Working | RowStatus::Waiting | RowStatus::Idle
-            ));
+/// The inline title editor (`ThreadRenameInput`): it takes focus through its model
+/// ([`App::start_rename`]) with the title selected; Enter saves,
+/// Escape keeps the old title, and leaving the field saves too.
+fn rename_field(app: &App, palette: &Palette) -> El {
+    let draft = &app.sidebar_ui.rename_draft;
+    let field = TextInput::new(draft)
+        .label("Thread title")
+        .plain()
+        .width(None)
+        .height(20.0)
+        .text_style(type_::BODY_MEDIUM)
+        .on_edit(|app: &mut App| &mut app.sidebar_ui.rename_draft)
+        .on_submit(|app: &mut App, _: &mut Tx| app.commit_rename())
+        .on_blur(|app: &mut App, _: &mut Tx| app.commit_rename())
+        .on_key(|app: &mut App, event: &rune::KeyEvent, _: &mut Tx| {
+            let escape = event.key == Key::Escape;
+            if escape {
+                app.cancel_rename();
+            }
+            escape
+        })
+        .build(&palette.kit());
+    row()
+        .key("sidebar/rename")
+        .h(20.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .radius(metrics::RADIUS_SM)
+        .fill(palette.card)
+        .border(
+            1.0,
+            if draft.focused {
+                palette.foreground
+            } else {
+                palette.input
+            },
+        )
+        .center_y()
+        .child(field)
+}
+
+/// The card's top line: the project's monogram and name, the pin, then the status slot.
+fn row_top(item: &SidebarRow, palette: &Palette) -> El {
     let mut top = row()
         .h(20.0)
         .gap(6.0)
@@ -293,53 +663,100 @@ fn thread_row(item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
                 .label("Pinned"),
         );
     }
-    top = top
-        .child(el().grow(1.0).h(1.0))
-        .child(status_slot(item.status, &item.meta, palette));
-    if let Some(action) = hover_action(item, shelf, palette) {
-        top = top.child(action);
+    top.child(el().grow(1.0).h(1.0))
+        .child(status_slot(item.status, &item.meta, palette))
+}
+
+/// The card's title: lighter while the row recedes, quietest on a settled shelf.
+fn row_title(title: &str, quiet: bool, recede: bool, palette: &Palette) -> El {
+    text(title.to_owned())
+        .font(if recede {
+            type_::BODY
+        } else {
+            type_::BODY_MEDIUM
+        })
+        .color(if quiet {
+            palette.secondary
+        } else if recede {
+            palette.foreground.alpha(0.75)
+        } else {
+            palette.foreground
+        })
+        .group_color(palette.foreground)
+        .truncate()
+        .grow(1.0)
+        .min_w(0.0)
+}
+
+/// The card's branch line.
+fn branch_line(branch: &str, palette: &Palette) -> El {
+    row()
+        .h(16.0)
+        .mt(4.0)
+        .gap(6.0)
+        .center_y()
+        .child(glyph(&icons::GIT_BRANCH, 12.0, icon_ink(palette)))
+        .child(
+            text(branch.to_owned())
+                .font(type_::SMALL)
+                .color(palette.secondary)
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+}
+
+/// A thread card (`SidebarThreadRow`, card layout): project and status on top, the title, then
+/// the branch when it has one. A row with nothing new for the user recedes to a lighter title
+/// that comes back on hover; a working row also dims, and settled rows rest quietest.
+/// Right-click or the hover `⋯` opens its menu; a double-click renames it in place.
+fn thread_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
+    let thread_id = item.thread_id.clone();
+    let menu = app
+        .sidebar_ui
+        .menu
+        .as_ref()
+        .filter(|menu| menu.thread_id == item.thread_id);
+    let renaming = app
+        .sidebar_ui
+        .renaming
+        .as_ref()
+        .is_some_and(|renaming| renaming.thread_id == item.thread_id);
+    let confirming = app
+        .sidebar_ui
+        .confirm
+        .as_ref()
+        .is_some_and(|pending| pending.thread_id == item.thread_id);
+    let quiet = shelf != Shelf::Active && !item.selected;
+    let recede = quiet
+        || (!item.selected
+            && !item.needs_attention
+            && matches!(
+                item.status,
+                RowStatus::Working | RowStatus::Waiting | RowStatus::Idle
+            ));
+    let mut top = row_top(item, palette);
+    if !renaming {
+        top = top.child(hover_action(item, shelf, menu.is_some(), palette));
     }
-    let title = row().h(20.0).mt(4.0).center_y().child(
-        text(item.title.clone())
-            .font(if recede {
-                type_::BODY
-            } else {
-                type_::BODY_MEDIUM
-            })
-            .color(if quiet {
-                palette.secondary
-            } else if recede {
-                palette.foreground.alpha(0.75)
-            } else {
-                palette.foreground
-            })
-            .group_color(palette.foreground)
-            .truncate()
-            .grow(1.0)
-            .min_w(0.0),
-    );
-    let mut card = col().px(ROW_INSET).py(INSET).child(top).child(title);
+    let title = if renaming {
+        rename_field(app, palette)
+    } else {
+        row_title(&item.title, quiet, recede, palette)
+    };
+    let mut card = col()
+        .px(ROW_INSET)
+        .py(INSET)
+        .child(top)
+        .child(row().h(20.0).mt(4.0).center_y().child(title));
     if let Some(branch) = &item.branch {
-        card = card.child(
-            row()
-                .h(16.0)
-                .mt(4.0)
-                .gap(6.0)
-                .center_y()
-                .child(glyph(&icons::GIT_BRANCH, 12.0, icon_ink(palette)))
-                .child(
-                    text(branch.clone())
-                        .font(type_::SMALL)
-                        .color(palette.secondary)
-                        .truncate()
-                        .grow(1.0)
-                        .min_w(0.0),
-                ),
-        );
+        card = card.child(branch_line(branch, palette));
     }
     if recede && item.status == RowStatus::Working {
         card = card.group_opacity(0.7, 1.0);
     }
+    let (menu_id, rename_id, rename_title) =
+        (thread_id.clone(), thread_id.clone(), item.title.clone());
     let mut surface = snappy(
         el().key(format!("thread/{}", item.thread_id))
             .role("button")
@@ -348,29 +765,314 @@ fn thread_row(item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
             .radius(RADIUS)
             .hover_group()
             .on_press(move |app: &mut App| app.select_thread(&thread_id))
+            .on_double_press(move |app: &mut App| app.start_rename(&rename_id, &rename_title))
+            .on_secondary_press_local(move |app: &mut App, point, _: &mut Tx| {
+                app.open_thread_menu(&menu_id, Some((point.x, point.y)));
+            })
             .child(card.w_full()),
     );
+    // A right-click's menu hangs from the point it was opened at.
+    if let Some((x, y)) = menu.and_then(|menu| menu.at) {
+        surface = surface.child(
+            el().key(format!("thread/{}/menu-point", item.thread_id))
+                .absolute(x, y)
+                .size(1.0, 0.0)
+                .a11y_hidden(),
+        );
+    }
     if item.selected {
         surface = surface.fill(palette.row_active);
         if !palette.dark {
             surface = surface.border(1.0, palette.sidebar_border.alpha(0.7));
         }
+    } else if menu.is_some() || confirming {
+        surface = surface.fill(palette.row_hover);
     } else {
         surface = surface.hover_fill(palette.row_hover);
     }
-    el().w_full().px(INSET).child(surface)
+    glide(el().w_full().pl(INSET).pr(INSET - EDGE).child(surface))
+}
+
+/// A list entry's motion: it glides to a new place on the web's 150 ms `transition` curve when
+/// a shelf opens or closes above it, and fades in and out on the same beat.
+fn glide(entry: El) -> El {
+    entry
+        .frame_motion(TRANSITION)
+        .transition(Transition::opacity())
+        .transition_motion(TRANSITION, Curve::tween(0.12, Easing::EASE_IN))
+}
+
+/// Where a thread is listed, and how.
+fn find_row<'a>(model: &'a SidebarModel, thread_id: &str) -> Option<(&'a SidebarRow, Shelf)> {
+    let active = model
+        .pinned
+        .iter()
+        .chain(&model.inbox)
+        .chain(&model.working)
+        .map(|item| (item, Shelf::Active));
+    let settled = model.settled.iter().map(|item| (item, Shelf::Settled));
+    let archived = model.archived.iter().map(|item| (item, Shelf::Archived));
+    active
+        .chain(settled)
+        .chain(archived)
+        .find(|(item, _)| item.thread_id == thread_id)
+}
+
+/// One menu item (`contextMenuFallback`'s row): a muted icon and the label, accent on hover; a
+/// destructive item in the error ink, tinted on hover; a disabled one dimmed.
+fn menu_item(item: &SidebarRow, action: ThreadAction, disabled: bool, palette: &Palette) -> El {
+    let destructive = action == ThreadAction::Delete;
+    let (ink, icon_ink) = if destructive {
+        (palette.error, palette.error)
+    } else {
+        (palette.foreground, palette.muted)
+    };
+    let (thread_id, title) = (item.thread_id.clone(), item.title.clone());
+    let mut entry = row()
+        .key(format!("thread-menu/{}", action.id()))
+        .role("menuitem")
+        .label(action.label())
+        .disabled(disabled)
+        .w_full()
+        .min_h(28.0)
+        .px(8.0)
+        .py(4.0)
+        .gap(8.0)
+        .center_y()
+        .radius(metrics::RADIUS_SM)
+        .child(glyph(action.icon(), 16.0, icon_ink))
+        // At its natural width: the menu is as wide as its longest label (`max-content`).
+        .child(text(action.label()).font(type_::BODY).color(ink));
+    if disabled {
+        return entry.opacity(0.64);
+    }
+    entry = entry
+        .cursor(Cursor::Pointer)
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
+        .hover_fill(if destructive {
+            palette.destructive.alpha(0.1)
+        } else {
+            palette.accent
+        })
+        .on_press_tx(move |app: &mut App, tx: &mut Tx| {
+            app.thread_action(&thread_id, &title, action, tx);
+        });
+    entry
+}
+
+/// `contextMenuFallback`'s hairline between groups.
+fn menu_separator(palette: &Palette) -> El {
+    el().h(1.0)
+        .mx(8.0)
+        .my(4.0)
+        .fill(palette.border)
+        .a11y_hidden()
+}
+
+/// The thread menu (`buildThreadActionMenuItems`, the actions this client models): Pin, Settle,
+/// Rename, Copy thread ID, then Archive and Delete. Archived rows offer Unarchive in Archive's
+/// place. It grows out of where it opened over 130 ms and fades back the same way.
+fn thread_menu(menu: &ThreadMenu, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> El {
+    let running = matches!(
+        item.status,
+        RowStatus::Working | RowStatus::Waiting | RowStatus::Approval
+    );
+    let mut panel = palette
+        .popover(
+            col()
+                .key("thread-menu")
+                .role("menu")
+                .label(format!("Actions for {}", item.title))
+                .min_w(128.0)
+                .max_w(384.0)
+                .padding(4.0),
+        )
+        .modal(true, App::close_thread_menu)
+        .raise()
+        .transition(Transition::scale(0.98))
+        .transition_motion(POPOVER_MOTION, POPOVER_MOTION);
+    panel = match menu.at {
+        Some(_) => panel
+            .anchored_fit(
+                format!("thread/{}/menu-point", item.thread_id),
+                Side::Bottom,
+                Align::Start,
+                0.0,
+            )
+            .origin(0.0, 0.0),
+        None => panel
+            .anchored_fit(
+                format!("thread/{}/menu", item.thread_id),
+                Side::Bottom,
+                Align::End,
+                4.0,
+            )
+            .origin(1.0, 0.0),
+    };
+    if shelf != Shelf::Archived {
+        panel = panel
+            .child(menu_item(
+                item,
+                if item.is_pinned {
+                    ThreadAction::Unpin
+                } else {
+                    ThreadAction::Pin
+                },
+                false,
+                palette,
+            ))
+            .child(menu_item(
+                item,
+                if shelf == Shelf::Settled {
+                    ThreadAction::Unsettle
+                } else {
+                    ThreadAction::Settle
+                },
+                false,
+                palette,
+            ))
+            .child(menu_separator(palette));
+    }
+    panel
+        .child(menu_item(item, ThreadAction::Rename, false, palette))
+        .child(menu_separator(palette))
+        .child(menu_item(item, ThreadAction::CopyId, false, palette))
+        .child(menu_separator(palette))
+        .child(if shelf == Shelf::Archived {
+            menu_item(item, ThreadAction::Unarchive, false, palette)
+        } else {
+            // Archive rejects a thread whose provider is attached.
+            menu_item(item, ThreadAction::Archive, running, palette)
+        })
+        .child(menu_item(item, ThreadAction::Delete, false, palette))
+}
+
+/// The confirmation (`ConfirmDialogHost`'s question, its detail, then Cancel and Confirm), held
+/// under the row it is about, as wide as the row, and modal like the web's dialog.
+fn confirm_card(pending: &PendingConfirm, width: f32, palette: &Palette) -> El {
+    let (question, detail) = pending.copy();
+    let destructive = pending.action == ThreadAction::Delete;
+    let confirm = if destructive {
+        control_feel(
+            row()
+                .key("thread-confirm/confirm")
+                .role("button")
+                .label("Confirm")
+                .h(metrics::CONTROL_HEIGHT_SM)
+                .px(10.0)
+                .center()
+                .radius(metrics::CONTROL_RADIUS)
+                .fill(palette.destructive)
+                .hover_fill(palette.destructive.alpha(0.9))
+                .child(text("Confirm").font(type_::BODY_MEDIUM).color(Color::WHITE)),
+        )
+    } else {
+        button(
+            "thread-confirm/confirm",
+            "Confirm",
+            ButtonLook::Primary,
+            palette,
+        )
+    };
+    let mut card = palette
+        .popover(
+            col()
+                .key("thread-confirm")
+                .role("alertdialog")
+                .label(question.clone())
+                .w((width - 2.0 * INSET).max(0.0))
+                .padding(12.0)
+                .gap(6.0),
+        )
+        .modal(true, App::cancel_thread_action)
+        .raise()
+        .anchored_fit(
+            format!("thread/{}", pending.thread_id),
+            Side::Bottom,
+            Align::Start,
+            4.0,
+        )
+        .origin(0.0, 0.0)
+        .transition(Transition::scale(0.98))
+        .transition_motion(POPOVER_MOTION, POPOVER_MOTION)
+        .child(
+            text(question)
+                .font(type_::BODY_MEDIUM)
+                .color(palette.foreground)
+                .wrap(),
+        );
+    if let Some(detail) = detail {
+        card = card.child(text(detail).font(type_::SMALL).color(palette.muted).wrap());
+    }
+    card.child(
+        row()
+            .mt(6.0)
+            .gap(8.0)
+            .center_y()
+            .child(el().grow(1.0).h(1.0))
+            .child(
+                button(
+                    "thread-confirm/cancel",
+                    "Cancel",
+                    ButtonLook::Outline,
+                    palette,
+                )
+                .on_press(App::cancel_thread_action),
+            )
+            .child(confirm.on_press(App::confirm_thread_action)),
+    )
+}
+
+/// The right edge (`SidebarRail`): a 4 pt column-resize grip that draws the sidebar's border,
+/// with a 2 pt hairline over it on hover and while dragging. Dragging moves the edge with the
+/// pointer, held to [`MIN_WIDTH`]..=[`MAX_WIDTH`]; a double-click puts back the default width.
+fn resize_rail(app: &App, palette: &Palette) -> El {
+    let dragging = app.sidebar_ui.resizing;
+    el().key("sidebar/resize")
+        .label("Resize sidebar")
+        .w(RAIL_WIDTH)
+        .h_full()
+        .border_sides([0.0, 1.0, 0.0, 0.0], palette.border)
+        .cursor(Cursor::ResizeColumn)
+        .hover_group()
+        .on_drag(
+            |app: &mut App, drag: &mut Drag, _: &mut Tx| match drag.phase {
+                Phase::Down => {
+                    drag.data = app.sidebar_ui.sidebar_width;
+                    app.sidebar_ui.resizing = true;
+                }
+                Phase::Move => app.resize_sidebar(drag.data + drag.dx),
+                Phase::Up => {
+                    if drag.cancelled() {
+                        app.resize_sidebar(drag.data);
+                    }
+                    app.sidebar_ui.resizing = false;
+                }
+            },
+        )
+        .on_double_press(App::reset_sidebar_width)
+        .child(
+            el().pin(None, Some(0.0), Some(0.0), Some(0.0))
+                .w(2.0)
+                .fill(palette.sidebar_border)
+                .group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0)
+                .group_motion(TRANSITION, TRANSITION),
+        )
 }
 
 /// `CollapsibleSectionHeader`: the shelf's name, its count and a chevron that turns when open.
+/// The chevron is the web's `chevron-down`, turned -90° while closed, on its
+/// `transition-transform` curve; the header glides with the list.
 fn section(key: &str, name: &str, count: usize, open: bool, palette: &Palette) -> El {
-    snappy(
+    glide(snappy(
         row()
             .key(key.to_owned())
             .role("button")
             .label(format!("{name} ({count})"))
             .expanded(open)
             .h(32.0)
-            .mx(SHELF_INSET)
+            .ml(SHELF_INSET)
+            .mr(SHELF_INSET - EDGE)
             .px(8.0)
             .gap(8.0)
             .center_y()
@@ -393,18 +1095,13 @@ fn section(key: &str, name: &str, count: usize, open: bool, palette: &Palette) -
                     .group_color(palette.sidebar_foreground),
             )
             .child(
-                glyph(
-                    if open {
-                        &icons::CHEVRON_DOWN
-                    } else {
-                        &icons::CHEVRON_RIGHT
-                    },
-                    12.0,
-                    palette.sidebar_muted,
-                )
-                .group_color(palette.sidebar_foreground),
+                glyph(&icons::CHEVRON_DOWN, 12.0, palette.sidebar_muted)
+                    .key(format!("{key}/chevron"))
+                    .group_color(palette.sidebar_foreground)
+                    .rotate(if open { 0.0 } else { -FRAC_PI_2 })
+                    .rotate_motion(TRANSITION),
             ),
-    )
+    ))
 }
 
 /// The Pinned label over the pinned rows, drawn as the web client's section boundary: the name,
@@ -415,7 +1112,8 @@ fn pinned_label(count: usize, palette: &Palette) -> El {
         .key("sidebar/pinned")
         .label(format!("Pinned ({count})"))
         .h(24.0)
-        .mx(SHELF_INSET)
+        .ml(SHELF_INSET)
+        .mr(SHELF_INSET - EDGE)
         .px(8.0)
         .gap(6.0)
         .center_y()
@@ -436,7 +1134,8 @@ fn pinned_label(count: usize, palette: &Palette) -> El {
 fn quiet_line(key: &str, words: &str, palette: &Palette) -> El {
     row()
         .key(key.to_owned())
-        .mx(SHELF_INSET)
+        .ml(SHELF_INSET)
+        .mr(SHELF_INSET - EDGE)
         .px(8.0)
         .py(6.0)
         .child(
@@ -529,7 +1228,8 @@ fn footer(app: &App, palette: &Palette) -> El {
     );
     row()
         .key("sidebar/footer")
-        .px(INSET)
+        .pl(INSET)
+        .pr(INSET - EDGE)
         .pt(4.0)
         .pb(INSET)
         .gap(4.0)
@@ -582,7 +1282,8 @@ fn empty(has_projects: bool, palette: &Palette) -> El {
     };
     let mut block = col()
         .key("sidebar/empty")
-        .mx(INSET)
+        .ml(INSET)
+        .mr(INSET - EDGE)
         .px(8.0)
         .py(24.0)
         .gap(8.0)
@@ -654,7 +1355,7 @@ fn archived(app: &App, palette: &Palette, mut list: El) -> El {
         ));
     }
     model.archived.iter().fold(list, |list, item| {
-        list.child(thread_row(item, Shelf::Archived, palette))
+        list.child(thread_row(app, item, Shelf::Archived, palette))
     })
 }
 
@@ -673,12 +1374,12 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
     if !model.pinned.is_empty() {
         list = list.child(pinned_label(model.pinned.len(), palette));
         for item in &model.pinned {
-            list = list.child(thread_row(item, Shelf::Active, palette));
+            list = list.child(thread_row(app, item, Shelf::Active, palette));
         }
         list = list.child(el().h(6.0));
     }
     for item in &model.inbox {
-        list = list.child(thread_row(item, Shelf::Active, palette));
+        list = list.child(thread_row(app, item, Shelf::Active, palette));
     }
     list = list.child(el().key("sidebar/shelves-gap").grow(1.0).min_h(4.0));
     if model.working_count > 0 {
@@ -696,7 +1397,7 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
             }),
         );
         for item in &model.working {
-            list = list.child(thread_row(item, Shelf::Active, palette));
+            list = list.child(thread_row(app, item, Shelf::Active, palette));
         }
     }
     if model.settled_count > 0 {
@@ -711,20 +1412,37 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
             .on_press(App::toggle_settled),
         );
         for item in &model.settled {
-            list = list.child(thread_row(item, Shelf::Settled, palette));
+            list = list.child(thread_row(app, item, Shelf::Settled, palette));
         }
     }
     list = archived(app, palette, list);
-    col()
-        .key("sidebar")
-        .role("navigation")
-        .label("Threads")
-        .w(metrics::SIDEBAR_WIDTH)
+    let width = app.sidebar_width();
+    let body = col()
+        .key("sidebar/body")
+        .grow(1.0)
+        .min_w(0.0)
         .h_full()
-        .fill(palette.sidebar)
-        .border_sides([0.0, 1.0, 0.0, 0.0], palette.border)
         .child(wordmark(palette, titlebar_inset))
         .child(search(palette))
         .child(list.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0))
-        .child(footer(app, palette))
+        .child(footer(app, palette));
+    let mut column = row()
+        .key("sidebar")
+        .role("navigation")
+        .label("Threads")
+        .w(width)
+        .h_full()
+        .fill(palette.sidebar)
+        .child(body)
+        .child(resize_rail(app, palette));
+    // Outside the scrolling list, so nothing clips them; raised over the workspace.
+    if let Some(menu) = &app.sidebar_ui.menu
+        && let Some((item, shelf)) = find_row(model, &menu.thread_id)
+    {
+        column = column.child(thread_menu(menu, item, shelf, palette));
+    }
+    if let Some(pending) = &app.sidebar_ui.confirm {
+        column = column.child(confirm_card(pending, width, palette));
+    }
+    column
 }
