@@ -3584,21 +3584,25 @@ impl<'de> serde::Deserialize<'de>
             .map(Self)
             .map_err(<D::Error as serde::de::Error>::custom),
             serde_json::Value::Object(object) => {
+                let object = serde_json::from_value::<
+                    t3_contracts::forward_compat::JsRecord<serde_json::Value>,
+                >(serde_json::Value::Object(object))
+                .map_err(<D::Error as serde::de::Error>::custom)?;
                 let mut entries = Vec::new();
-                for (raw_key, raw_value) in object {
-                    let id = t3_contracts::js::js_trim(&raw_key).to_string();
+                for (raw_key, raw_value) in object.entries() {
+                    let id = t3_contracts::js::js_trim(raw_key).to_string();
                     if id.is_empty() {
                         continue;
                     }
                     let value = match raw_value {
                         serde_json::Value::String(value) => {
-                            let trimmed = t3_contracts::js::js_trim(&value).to_string();
+                            let trimmed = t3_contracts::js::js_trim(value).to_string();
                             if trimmed.is_empty() {
                                 continue;
                             }
                             serde_json::Value::String(trimmed)
                         }
-                        serde_json::Value::Bool(value) => serde_json::Value::Bool(value),
+                        serde_json::Value::Bool(value) => serde_json::Value::Bool(*value),
                         _ => continue,
                     };
                     let item =
@@ -9705,8 +9709,34 @@ impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadTitles {
 
 pub type OrchestrationV2ThreadVisitLastVisitedAt = Option<t3_contracts::datetime::DateTimeUtc>;
 
-pub type OrchestrationV2ThreadVisitOpens =
+pub type OrchestrationV2ThreadVisitOpensValue =
     Option<crate::generated::orchestration_v2::OrchestrationV2ThreadOpens>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct OrchestrationV2ThreadVisitOpens(
+    crate::generated::orchestration_v2::OrchestrationV2ThreadVisitOpensValue,
+);
+
+impl<'de> serde::Deserialize<'de> for OrchestrationV2ThreadVisitOpens {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        match serde_json::from_value::<
+            crate::generated::orchestration_v2::OrchestrationV2ThreadVisitOpensValue,
+        >(raw)
+        {
+            Ok(value) => Ok(Self(value)),
+            Err(_) => serde_json::from_str::<
+                crate::generated::orchestration_v2::OrchestrationV2ThreadVisitOpensValue,
+            >("null")
+            .map(Self)
+            .map_err(<D::Error as serde::de::Error>::custom),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct OrchestrationV2ThreadVisit {

@@ -166,6 +166,11 @@ impl<'de> serde::Deserialize<'de> for TerminalAttachInputEnv {
             .map_err(<D::Error as serde::de::Error>::custom)?;
             out.insert_replacing(key, value);
         }
+        if !(out.entries().len() <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputEnv: too many properties",
+            ));
+        }
         Ok(Self(out))
     }
 }

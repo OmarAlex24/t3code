@@ -10,10 +10,11 @@ const ROOT = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta
 const vitePlusRequire = NodeModule.createRequire(NodeModule.createRequire(ROOT + "/").resolve("vite-plus"));
 const { transformSync } = vitePlusRequire("oxc-transform");
 
-const schemaExportMapPath = process.env.T3_CODEGEN_SCHEMA_EXPORT_MAP;
-const schemaExportMap = schemaExportMapPath && NodeFS.existsSync(schemaExportMapPath)
-  ? JSON.parse(NodeFS.readFileSync(schemaExportMapPath, "utf8"))
-  : {};
+let schemaExportMap = {};
+
+export function initialize(data) {
+  schemaExportMap = data?.schemaExportMap ?? {};
+}
 
 const TS_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"];
 const JS_EXTENSIONS = [".js", ".jsx", ".mjs", ".cjs"];

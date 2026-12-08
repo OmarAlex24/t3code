@@ -52,17 +52,14 @@ for (const entity of snapshot.entities) {
 // The loader only models module-resolution and host-platform edges. Schema declarations themselves
 // are still evaluated from repository source; internal top-level schemas are exported by a source
 // transform so module namespaces can expose the real objects.
-const schemaExportMapPath = "/tmp/t3-codegen-schema-export-map.json";
-NodeFS.writeFileSync(
-  schemaExportMapPath,
-  JSON.stringify(
-    Object.fromEntries(
+// The map travels as loader `data`, so concurrent runs never share a file.
+registerModuleLoader("./codegen-loader.mjs", import.meta.url, {
+  data: {
+    schemaExportMap: Object.fromEntries(
       [...schemaExportNames.entries()].map(([source, names]) => [source, [...names].sort()]),
     ),
-  ),
-);
-process.env.T3_CODEGEN_SCHEMA_EXPORT_MAP = schemaExportMapPath;
-registerModuleLoader("./codegen-loader.mjs", import.meta.url);
+  },
+});
 
 // Browser and React Native modules often touch host globals at module scope. These no-op globals
 // are process hosts only; they never participate in schema validation or generated output.
@@ -124,6 +121,7 @@ const knownChecks = new Map(
 );
 
 const Option = await fromServer("effect/Option");
+const SchemaIssue = await fromServer("effect/SchemaIssue");
 
 const ENTITY_ID_NAMES = new Set([
   "ThreadId",
@@ -744,21 +742,45 @@ function nullOrOptionInner(ast) {
   return nullOrWire ? (ast.typeParameters?.[0] ?? null) : null;
 }
 
-function mutableArrayEncoding(ast) {
-  if (!ast || ast.encoding?.length !== 1) return false;
-  const link = ast.encoding[0];
+// `Schema.catchDecoding(() => Effect.succeedSome(fallback))`: any decode failure becomes the
+// fallback. The middleware is run, not pattern-matched: it must pass successes through untouched
+// and recover a failure to the same JSON value every time.
+const catchDecodingCache = new WeakMap();
+function catchDecodingInfo(ast) {
+  if (!ast || typeof ast !== "object") return null;
+  if (catchDecodingCache.has(ast)) return catchDecodingCache.get(ast);
+  let result = null;
+  const link = ast.encoding?.length === 1 ? ast.encoding[0] : null;
   const transformation = link?.transformation;
-  if (transformation?._tag !== "Middleware" || link.to?._tag !== ast._tag) return false;
-  if ((ast.types ?? []).some((member, index) => member !== link.to.types?.[index])) return false;
-  if ((ast.types ?? []).length !== (link.to.types ?? []).length) return false;
-  if ((ast.rest ?? []).some((member, index) => member !== link.to.rest?.[index])) return false;
-  if ((ast.rest ?? []).length !== (link.to.rest ?? []).length) return false;
-  if ((ast.propertySignatures ?? []).length !== (link.to.propertySignatures ?? []).length) return false;
-  return (ast.propertySignatures ?? []).every(
-    (property, index) =>
-      property.name === link.to.propertySignatures?.[index]?.name &&
-      property.type === link.to.propertySignatures?.[index]?.type,
-  );
+  if (transformation?._tag === "Middleware" && link.to && !link.to.encoding?.length) {
+    try {
+      const sentinel = Symbol("catch-decoding-sentinel");
+      const passed = Effect.runSync(transformation.decode(Effect.succeed(Option.some(sentinel)), {}));
+      const failed = () =>
+        Effect.runSync(
+          transformation.decode(Effect.fail(new SchemaIssue.InvalidValue(Option.none())), {}),
+        );
+      const first = failed();
+      const second = failed();
+      const encoded = Effect.succeed(Option.some(sentinel));
+      if (
+        passed?._tag === "Some" &&
+        passed.value === sentinel &&
+        transformation.encode(encoded, {}) === encoded &&
+        first?._tag === "Some" &&
+        second?._tag === "Some"
+      ) {
+        const fallback = wire(first.value);
+        if (wellFormed(fallback) && stableJson(fallback) === stableJson(wire(second.value))) {
+          result = { inner: link.to, text: stableJson(fallback) };
+        }
+      }
+    } catch {
+      result = null;
+    }
+  }
+  catchDecodingCache.set(ast, result);
+  return result;
 }
 
 function forwardCompatibleOptionalInfo(ast) {
@@ -860,6 +882,12 @@ function analyzeNodeInner(ast, rootAst) {
   const decodingDefault = decodingDefaultInfo(ast);
   if (decodingDefault) return analyzeNode(decodingDefault.core, rootAst);
 
+  const catchDecoding = catchDecodingInfo(ast);
+  if (catchDecoding) {
+    const result = analyzeNode(catchDecoding.inner, rootAst);
+    return result.ok ? { ok: true, reason: "catch-decoding", deps: result.deps } : result;
+  }
+
   const forwardCompatibleOptional = forwardCompatibleOptionalInfo(ast);
   if (forwardCompatibleOptional) {
     const result = analyzeNode(forwardCompatibleOptional.element, rootAst);
@@ -876,7 +904,6 @@ function analyzeNodeInner(ast, rootAst) {
     ast.encoding?.length &&
     !(ast._tag === "String" && knownTransformKind(ast)) &&
     !specialTransformKind(ast) &&
-    !mutableArrayEncoding(ast) &&
     !defectTransformKind(ast)
   ) {
     const decode = ast.encoding[0]?.transformation?.decode?._tag ?? "?";
@@ -1524,6 +1551,7 @@ function typeUse(ast, suggestedName, state) {
   const primitive = primitiveTypeUse(ast);
   if (primitive) return primitive;
   if (canonicalByAst.has(ast)) return rustTypePath(canonicalByAst.get(ast));
+  if (catchDecodingInfo(ast)) return namedType(ast, suggestedName, state);
   if (ast._tag === "Declaration") {
     const representation = declarationRepresentation(ast);
     if (representation === "effect/schema/Json") return "serde_json::Value";
@@ -1699,7 +1727,20 @@ function emitObjectDefinition(name, ast, state) {
     })
     .join("\n");
   const initializers = fields.map((field) => `${field.ident},`).join("\n");
-  const objectBinding = fields.length === 0 ? (validations ? "object" : "_object") : "mut object";
+  const objectBinding = fields.length === 0 ? "_object" : "mut object";
+  // Struct checks see the decoded value, so they run after field defaults are applied.
+  const result = validations
+    ? `let value = Self {
+${initializers}
+};
+let serde_json::Value::Object(object) = serde_json::to_value(&value).map_err(<D::Error as serde::de::Error>::custom)? else {
+return Err(<D::Error as serde::de::Error>::custom(${rustString(`${name}: expected an object`)}));
+};
+${validations}
+Ok(value)`
+    : `Ok(Self {
+${initializers}
+})`;
   return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ${name} {
 ${body}
@@ -1711,11 +1752,9 @@ where
 D: serde::Deserializer<'de>,
 {
 let ${objectBinding} = generated_object_guard!(deserializer)?;
-${validations}
+
 ${decodes}
-Ok(Self {
-${initializers}
-})
+${result}
 }
 }
 
@@ -2180,6 +2219,29 @@ function emitDefinition(name, inputAst, state) {
   if (defectTransformKind(ast)) return `pub type ${name} = t3_contracts::js::DefectJson;\n`;
   const decodingDefault = decodingDefaultInfo(ast);
   if (decodingDefault) return emitDefinition(name, decodingDefault.core, state);
+  const catchDecoding = catchDecodingInfo(ast);
+  if (catchDecoding) {
+    const inner = typeUse(catchDecoding.inner, `${name}Value`, state);
+    return `#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ${name}(${inner});
+
+impl<'de> serde::Deserialize<'de> for ${name} {
+fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+where
+D: serde::Deserializer<'de>,
+{
+let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+match serde_json::from_value::<${inner}>(raw) {
+Ok(value) => Ok(Self(value)),
+Err(_) => serde_json::from_str::<${inner}>(${rustString(catchDecoding.text)})
+.map(Self)
+.map_err(<D::Error as serde::de::Error>::custom),
+}
+}
+}
+`;
+  }
   const specialTransform = specialTransformKind(ast);
   if (specialTransform === "legacyProviderOptionSelections") {
     const inner = typeUse(ast.rest[0], `${name}Item`, state);
@@ -2198,21 +2260,23 @@ serde_json::Value::Array(values) => serde_json::from_value::<Vec<${inner}>>(serd
 .map(Self)
 .map_err(<D::Error as serde::de::Error>::custom),
 serde_json::Value::Object(object) => {
+let object = serde_json::from_value::<t3_contracts::forward_compat::JsRecord<serde_json::Value>>(serde_json::Value::Object(object))
+.map_err(<D::Error as serde::de::Error>::custom)?;
 let mut entries = Vec::new();
-for (raw_key, raw_value) in object {
-let id = t3_contracts::js::js_trim(&raw_key).to_string();
+for (raw_key, raw_value) in object.entries() {
+let id = t3_contracts::js::js_trim(raw_key).to_string();
 if id.is_empty() {
 continue;
 }
 let value = match raw_value {
 serde_json::Value::String(value) => {
-let trimmed = t3_contracts::js::js_trim(&value).to_string();
+let trimmed = t3_contracts::js::js_trim(value).to_string();
 if trimmed.is_empty() {
 continue;
 }
 serde_json::Value::String(trimmed)
 }
-serde_json::Value::Bool(value) => serde_json::Value::Bool(value),
+serde_json::Value::Bool(value) => serde_json::Value::Bool(*value),
 _ => continue,
 };
 let item = serde_json::from_value::<${inner}>(serde_json::json!({ "id": id, "value": value }))
@@ -2249,17 +2313,35 @@ Some(value) => serde_json::from_value::<${fieldByName.options.type}>(value).map_
 };`;
       initializers = `${fieldByName.instanceId.ident}, ${fieldByName.model.ident}, ${fieldByName.options.ident},`;
     } else {
+      // The stored wire form: `value` is a defaulted string, `sensitive` a defaulted boolean, and a
+      // secret reference travels only in `secret`, which forces `sensitive` on decode.
+      const storedFields = Object.fromEntries(
+        (ast.encoding?.[0]?.to?.propertySignatures ?? []).map((property) => [property.name, property]),
+      );
+      const storedPlan = (key) => {
+        if (!storedFields[key]) throw new Error(`${name}: stored field ${key} is missing`);
+        return fieldPlan(storedFields[key].type);
+      };
+      const valuePlan = storedPlan("value");
+      const sensitivePlan = storedPlan("sensitive");
+      const secretPlan = storedPlan("secret");
+      if (valuePlan.mode !== "decodingDefault" || sensitivePlan.mode !== "decodingDefault" || secretPlan.mode !== "optionalKey") {
+        throw new Error(`${name}: unexpected stored field shape`);
+      }
+      const storedValueType = typeUse(valuePlan.core, `${name}StoredValue`, state);
+      const secretType = typeUse(secretPlan.core, `${name}Secret`, state);
       decodes = `let ${fieldByName.name.ident} = generated_object_field!(&mut object, "name", required)?;
-let ${fieldByName.sensitive.ident} = generated_object_field!(&mut object, "sensitive", required)?;
+let stored_value: ${storedValueType} = generated_object_field!(&mut object, "value", ${objectFieldHelperArguments(valuePlan)})?;
+let stored_sensitive: bool = generated_object_field!(&mut object, "sensitive", ${objectFieldHelperArguments(sensitivePlan)})?;
 let ${fieldByName.valueRedacted.ident} = generated_object_field!(&mut object, "valueRedacted", optional_key)?;
-let secret = object.remove("secret");
-let has_secret = secret.is_some();
-let wire_value: serde_json::Value = generated_object_field!(&mut object, "value", required)?;
-let ${fieldByName.value.ident} = match secret {
-Some(secret) => serde_json::from_value::<${fieldByName.value.type}>(secret).map_err(<D::Error as serde::de::Error>::custom)?,
-None => serde_json::from_value::<${fieldByName.value.type}>(wire_value).map_err(<D::Error as serde::de::Error>::custom)?,
+let secret: Option<${secretType}> = generated_object_field!(&mut object, "secret", optional_key)?;
+let (wire_value, ${fieldByName.sensitive.ident}) = match secret {
+Some(secret) => (serde_json::to_value(secret), true),
+None => (serde_json::to_value(stored_value), stored_sensitive),
 };
-let ${fieldByName.sensitive.ident} = ${fieldByName.sensitive.ident} || has_secret;`;
+let ${fieldByName.value.ident} = wire_value
+.and_then(serde_json::from_value::<${fieldByName.value.type}>)
+.map_err(<D::Error as serde::de::Error>::custom)?;`;
       initializers = fields.map((field) => `${field.ident},`).join(" ");
     }
     const serializeImpl =
@@ -2340,7 +2422,8 @@ raw
     if ((ast.indexSignatures?.length ?? 0) === 1 && (ast.propertySignatures?.length ?? 0) === 0) {
       const index = ast.indexSignatures[0];
       const valueType = typeUse(index.type, `${name}Value`, state);
-      if (plainRecordKey(index.parameter)) {
+      const recordValidations = validationLines(ast, "out.entries()", name).join("\n");
+      if (plainRecordKey(index.parameter) && !recordValidations) {
         return `pub type ${name} = t3_contracts::forward_compat::JsRecord<${valueType}>;\n`;
       }
       const keyType = typeUse(index.parameter, `${name}Key`, state);
@@ -2371,7 +2454,7 @@ ${invalidKey}
 let value = serde_json::from_value::<${valueType}>(wire_value.clone()).map_err(<D::Error as serde::de::Error>::custom)?;
 out.insert_replacing(key, value);
 }
-Ok(Self(out))
+${recordValidations ? `${recordValidations}\n` : ""}Ok(Self(out))
 }
 }
 `;
@@ -2425,7 +2508,7 @@ Ok(Self(out))
       return `pub type ${name} = t3_contracts::datetime::DateTimeUtc;\n`;
     if (representation === "effect/schema/Json") return `pub type ${name} = serde_json::Value;\n`;
     if (representation === "effect/schema/Redacted") {
-      return `pub type ${name} = ${typeUse(ast.typeParameters[0], `${name}Value`, state)}>;\n`;
+      return `pub type ${name} = ${typeUse(ast.typeParameters[0], `${name}Value`, state)};\n`;
     }
     if (representation === "effect/schema/Uint8Array") {
       return `pub type ${name} = t3_contracts::js::JsUint8Array;\n`;

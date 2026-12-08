@@ -165,6 +165,30 @@ return Ok(Self::ProviderInstanceConfigEnvironmentItemValueMember2(value));
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderInstanceConfigEnvironmentItemSecret {
+    #[serde(rename = "provider")]
+    pub provider: crate::generated::secret_reference::SecretProviderSlug,
+    #[serde(rename = "reference")]
+    pub reference: crate::generated::secret_reference::SecretReferencePath,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderInstanceConfigEnvironmentItemSecret {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let provider = generated_object_field!(&mut object, "provider", required)?;
+        let reference = generated_object_field!(&mut object, "reference", required)?;
+        Ok(Self {
+            provider,
+            reference,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderInstanceConfigEnvironmentItem {
     pub name: crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemName,
@@ -218,23 +242,25 @@ impl<'de> serde::Deserialize<'de> for ProviderInstanceConfigEnvironmentItem {
     {
         let mut object = generated_object_guard!(deserializer)?;
         let name = generated_object_field!(&mut object, "name", required)?;
-        let sensitive = generated_object_field!(&mut object, "sensitive", required)?;
+        let stored_value: String =
+            generated_object_field!(&mut object, "value", decoding_default_or_null, "\"\"")?;
+        let stored_sensitive: bool =
+            generated_object_field!(&mut object, "sensitive", decoding_default_or_null, "false")?;
         let value_redacted = generated_object_field!(&mut object, "valueRedacted", optional_key)?;
-        let secret = object.remove("secret");
-        let has_secret = secret.is_some();
-        let wire_value: serde_json::Value =
-            generated_object_field!(&mut object, "value", required)?;
-        let value = match secret {
-            Some(secret) => serde_json::from_value::<
-                crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
-            >(secret)
-            .map_err(<D::Error as serde::de::Error>::custom)?,
-            None => serde_json::from_value::<
-                crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
-            >(wire_value)
-            .map_err(<D::Error as serde::de::Error>::custom)?,
+        let secret: Option<
+            crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemSecret,
+        > = generated_object_field!(&mut object, "secret", optional_key)?;
+        let (wire_value, sensitive) = match secret {
+            Some(secret) => (serde_json::to_value(secret), true),
+            None => (serde_json::to_value(stored_value), stored_sensitive),
         };
-        let sensitive = sensitive || has_secret;
+        let value = wire_value
+            .and_then(
+                serde_json::from_value::<
+                    crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
+                >,
+            )
+            .map_err(<D::Error as serde::de::Error>::custom)?;
         Ok(Self {
             name,
             value,
@@ -429,23 +455,25 @@ impl<'de> serde::Deserialize<'de> for ProviderInstanceEnvironmentVariable {
     {
         let mut object = generated_object_guard!(deserializer)?;
         let name = generated_object_field!(&mut object, "name", required)?;
-        let sensitive = generated_object_field!(&mut object, "sensitive", required)?;
+        let stored_value: String =
+            generated_object_field!(&mut object, "value", decoding_default_or_null, "\"\"")?;
+        let stored_sensitive: bool =
+            generated_object_field!(&mut object, "sensitive", decoding_default_or_null, "false")?;
         let value_redacted = generated_object_field!(&mut object, "valueRedacted", optional_key)?;
-        let secret = object.remove("secret");
-        let has_secret = secret.is_some();
-        let wire_value: serde_json::Value =
-            generated_object_field!(&mut object, "value", required)?;
-        let value = match secret {
-            Some(secret) => serde_json::from_value::<
-                crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
-            >(secret)
-            .map_err(<D::Error as serde::de::Error>::custom)?,
-            None => serde_json::from_value::<
-                crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
-            >(wire_value)
-            .map_err(<D::Error as serde::de::Error>::custom)?,
+        let secret: Option<
+            crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemSecret,
+        > = generated_object_field!(&mut object, "secret", optional_key)?;
+        let (wire_value, sensitive) = match secret {
+            Some(secret) => (serde_json::to_value(secret), true),
+            None => (serde_json::to_value(stored_value), stored_sensitive),
         };
-        let sensitive = sensitive || has_secret;
+        let value = wire_value
+            .and_then(
+                serde_json::from_value::<
+                    crate::generated::provider_instance::ProviderInstanceConfigEnvironmentItemValue,
+                >,
+            )
+            .map_err(<D::Error as serde::de::Error>::custom)?;
         Ok(Self {
             name,
             value,

@@ -1079,6 +1079,28 @@ impl<'de> serde::Deserialize<'de> for SnapShotKeyChord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
+        let key = generated_object_field!(&mut object, "key", required)?;
+        let meta_key = generated_object_field!(&mut object, "metaKey", required)?;
+        let ctrl_key = generated_object_field!(&mut object, "ctrlKey", required)?;
+        let shift_key = generated_object_field!(&mut object, "shiftKey", required)?;
+        let alt_key = generated_object_field!(&mut object, "altKey", required)?;
+        let mod_key = generated_object_field!(&mut object, "modKey", required)?;
+        let value = Self {
+            key,
+            meta_key,
+            ctrl_key,
+            shift_key,
+            alt_key,
+            mod_key,
+        };
+        let serde_json::Value::Object(object) =
+            serde_json::to_value(&value).map_err(<D::Error as serde::de::Error>::custom)?
+        else {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SnapShotKeyChord: expected an object",
+            ));
+        };
         if !(["metaKey", "ctrlKey", "shiftKey", "altKey", "modKey"]
             .iter()
             .any(|key| {
@@ -1092,20 +1114,7 @@ impl<'de> serde::Deserialize<'de> for SnapShotKeyChord {
                 "SnapShotKeyChord: snapshot shortcut requires a modifier",
             ));
         }
-        let key = generated_object_field!(&mut object, "key", required)?;
-        let meta_key = generated_object_field!(&mut object, "metaKey", required)?;
-        let ctrl_key = generated_object_field!(&mut object, "ctrlKey", required)?;
-        let shift_key = generated_object_field!(&mut object, "shiftKey", required)?;
-        let alt_key = generated_object_field!(&mut object, "altKey", required)?;
-        let mod_key = generated_object_field!(&mut object, "modKey", required)?;
-        Ok(Self {
-            key,
-            meta_key,
-            ctrl_key,
-            shift_key,
-            alt_key,
-            mod_key,
-        })
+        Ok(value)
     }
 }
 

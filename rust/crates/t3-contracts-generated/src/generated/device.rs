@@ -3224,6 +3224,36 @@ impl<'de> serde::Deserialize<'de> for EasDeviceHostConfig {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let label = generated_object_field!(&mut object, "label", required)?;
+        let app_id = generated_object_field!(&mut object, "appId", nullable_optional)?;
+        let access_token =
+            generated_object_field!(&mut object, "accessToken", decoding_default, "\"\"")?;
+        let max_session_minutes =
+            generated_object_field!(&mut object, "maxSessionMinutes", decoding_default, "30")?;
+        let idle_minutes =
+            generated_object_field!(&mut object, "idleMinutes", decoding_default, "10")?;
+        let max_concurrent_sessions =
+            generated_object_field!(&mut object, "maxConcurrentSessions", decoding_default, "2")?;
+        let value = Self {
+            kind,
+            id,
+            label,
+            app_id,
+            access_token,
+            max_session_minutes,
+            idle_minutes,
+            max_concurrent_sessions,
+        };
+        let serde_json::Value::Object(object) =
+            serde_json::to_value(&value).map_err(<D::Error as serde::de::Error>::custom)?
+        else {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfig: expected an object",
+            ));
+        };
         if !(match (
             object
                 .get("idleMinutes")
@@ -3239,28 +3269,7 @@ impl<'de> serde::Deserialize<'de> for EasDeviceHostConfig {
                 "EasDeviceHostConfig: idle minutes must be smaller than session minutes",
             ));
         }
-        let kind = generated_object_field!(&mut object, "kind", required)?;
-        let id = generated_object_field!(&mut object, "id", required)?;
-        let label = generated_object_field!(&mut object, "label", required)?;
-        let app_id = generated_object_field!(&mut object, "appId", nullable_optional)?;
-        let access_token =
-            generated_object_field!(&mut object, "accessToken", decoding_default, "\"\"")?;
-        let max_session_minutes =
-            generated_object_field!(&mut object, "maxSessionMinutes", decoding_default, "30")?;
-        let idle_minutes =
-            generated_object_field!(&mut object, "idleMinutes", decoding_default, "10")?;
-        let max_concurrent_sessions =
-            generated_object_field!(&mut object, "maxConcurrentSessions", decoding_default, "2")?;
-        Ok(Self {
-            kind,
-            id,
-            label,
-            app_id,
-            access_token,
-            max_session_minutes,
-            idle_minutes,
-            max_concurrent_sessions,
-        })
+        Ok(value)
     }
 }
 

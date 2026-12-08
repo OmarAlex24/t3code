@@ -2127,6 +2127,17 @@ impl<'de> serde::Deserialize<'de> for PreviewViewportSize {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
+        let width = generated_object_field!(&mut object, "width", required)?;
+        let height = generated_object_field!(&mut object, "height", required)?;
+        let value = Self { width, height };
+        let serde_json::Value::Object(object) =
+            serde_json::to_value(&value).map_err(<D::Error as serde::de::Error>::custom)?
+        else {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PreviewViewportSize: expected an object",
+            ));
+        };
         if !(match (
             object.get("width").and_then(serde_json::Value::as_f64),
             object.get("height").and_then(serde_json::Value::as_f64),
@@ -2138,9 +2149,7 @@ impl<'de> serde::Deserialize<'de> for PreviewViewportSize {
                 "PreviewViewportSize: viewport area too large",
             ));
         }
-        let width = generated_object_field!(&mut object, "width", required)?;
-        let height = generated_object_field!(&mut object, "height", required)?;
-        Ok(Self { width, height })
+        Ok(value)
     }
 }
 

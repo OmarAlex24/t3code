@@ -1188,6 +1188,11 @@ impl<'de> serde::Deserialize<'de> for ProviderAuthResponseCredentialsValues {
             .map_err(<D::Error as serde::de::Error>::custom)?;
             out.insert_replacing(key, value);
         }
+        if !(out.entries().len() <= 16) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderAuthResponseCredentialsValues: too many properties",
+            ));
+        }
         Ok(Self(out))
     }
 }

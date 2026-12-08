@@ -434,7 +434,8 @@ impl<T> JsRecord<T> {
     }
 
     /// Inserts a key using JavaScript object assignment order: reassigning an existing key keeps
-    /// its first insertion position while replacing its value.
+    /// its position while replacing its value, a new array-index key lands in ascending numeric
+    /// position before every other key, and any other new key goes last.
     pub fn insert_replacing(&mut self, key: String, value: T) {
         if let Some((_, existing)) = self
             .0
@@ -442,9 +443,19 @@ impl<T> JsRecord<T> {
             .find(|(existing_key, _)| *existing_key == key)
         {
             *existing = value;
-        } else {
-            self.0.push((key, value));
+            return;
         }
+        let position = match js_array_index(&key) {
+            Some(index) => self
+                .0
+                .iter()
+                .position(|(existing_key, _)| {
+                    js_array_index(existing_key).is_none_or(|existing| existing > index)
+                })
+                .unwrap_or(self.0.len()),
+            None => self.0.len(),
+        };
+        self.0.insert(position, (key, value));
     }
 }
 

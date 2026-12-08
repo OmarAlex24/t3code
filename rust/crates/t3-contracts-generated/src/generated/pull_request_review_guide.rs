@@ -17,21 +17,23 @@ serde_json::Value::Array(values) => serde_json::from_value::<Vec<crate::generate
 .map(Self)
 .map_err(<D::Error as serde::de::Error>::custom),
 serde_json::Value::Object(object) => {
+let object = serde_json::from_value::<t3_contracts::forward_compat::JsRecord<serde_json::Value>>(serde_json::Value::Object(object))
+.map_err(<D::Error as serde::de::Error>::custom)?;
 let mut entries = Vec::new();
-for (raw_key, raw_value) in object {
-let id = t3_contracts::js::js_trim(&raw_key).to_string();
+for (raw_key, raw_value) in object.entries() {
+let id = t3_contracts::js::js_trim(raw_key).to_string();
 if id.is_empty() {
 continue;
 }
 let value = match raw_value {
 serde_json::Value::String(value) => {
-let trimmed = t3_contracts::js::js_trim(&value).to_string();
+let trimmed = t3_contracts::js::js_trim(value).to_string();
 if trimmed.is_empty() {
 continue;
 }
 serde_json::Value::String(trimmed)
 }
-serde_json::Value::Bool(value) => serde_json::Value::Bool(value),
+serde_json::Value::Bool(value) => serde_json::Value::Bool(*value),
 _ => continue,
 };
 let item = serde_json::from_value::<crate::generated::model::ProviderOptionSelection>(serde_json::json!({ "id": id, "value": value }))
