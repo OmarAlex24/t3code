@@ -56,6 +56,7 @@ impl<'de> serde::Deserialize<'de> for ClerkPublishableKeyDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let key_prefix = generated_object_field!(&mut object, "keyPrefix", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -133,6 +134,7 @@ impl<'de> serde::Deserialize<'de> for ClerkPublishableKeyFrontendApiError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let key_prefix = generated_object_field!(&mut object, "keyPrefix", required)?;
         let frontend_api = generated_object_field!(&mut object, "frontendApi", required)?;

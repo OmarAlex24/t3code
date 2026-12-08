@@ -26,6 +26,7 @@ impl<'de> serde::Deserialize<'de> for ThreadLinkedPullRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -55,6 +56,7 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestKey {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -117,6 +119,7 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestLink {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -271,6 +274,7 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let head_branch = generated_object_field!(&mut object, "headBranch", required)?;
@@ -364,6 +368,7 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestStack {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let id = generated_object_field!(&mut object, "id", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -397,6 +402,7 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestStackLayer {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let head_branch = generated_object_field!(&mut object, "headBranch", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
@@ -545,6 +551,7 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestWatch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let started_at = generated_object_field!(&mut object, "startedAt", required)?;
         let head_sha = generated_object_field!(&mut object, "headSha", required)?;
         let failed_checks = generated_object_field!(&mut object, "failedChecks", required)?;

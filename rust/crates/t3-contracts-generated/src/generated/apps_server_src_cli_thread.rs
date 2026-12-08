@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for ThreadNeedsInputError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { tag, thread_id })
@@ -92,6 +93,7 @@ impl<'de> serde::Deserialize<'de> for ThreadProjectNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let identifier = generated_object_field!(&mut object, "identifier", required)?;
         Ok(Self { tag, identifier })
@@ -149,6 +151,7 @@ impl<'de> serde::Deserialize<'de> for ThreadRunEndedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -205,6 +208,7 @@ impl<'de> serde::Deserialize<'de> for ThreadServerNotRunningError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let base_dir = generated_object_field!(&mut object, "baseDir", required)?;
         Ok(Self { tag, base_dir })
@@ -256,6 +260,7 @@ impl<'de> serde::Deserialize<'de> for ThreadServerUnreachableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let origin = generated_object_field!(&mut object, "origin", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -308,6 +313,7 @@ impl<'de> serde::Deserialize<'de> for ThreadToolFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let tool = generated_object_field!(&mut object, "tool", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -358,6 +364,7 @@ impl<'de> serde::Deserialize<'de> for ThreadUsageError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
         Ok(Self { tag, detail })

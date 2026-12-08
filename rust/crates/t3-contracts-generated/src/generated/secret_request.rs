@@ -47,6 +47,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let secret = generated_object_field!(&mut object, "secret", required)?;
         Ok(Self { r#type, secret })
@@ -100,6 +101,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let values = generated_object_field!(&mut object, "values", required)?;
         Ok(Self { r#type, values })
@@ -151,6 +153,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         Ok(Self { r#type })
     }
@@ -203,6 +206,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let reference = generated_object_field!(&mut object, "reference", required)?;
         Ok(Self { r#type, reference })
@@ -258,6 +262,7 @@ impl<'de> serde::Deserialize<'de> for SecretRequestAnswerInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let turn_item_id = generated_object_field!(&mut object, "turnItemId", required)?;
         let answer = generated_object_field!(&mut object, "answer", required)?;
@@ -326,6 +331,7 @@ impl<'de> serde::Deserialize<'de> for SecretRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let provider = generated_object_field!(&mut object, "provider", optional_key)?;

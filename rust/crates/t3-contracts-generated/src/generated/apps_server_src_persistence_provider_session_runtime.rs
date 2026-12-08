@@ -12,6 +12,7 @@ impl<'de> serde::Deserialize<'de> for DeleteProviderSessionRuntimeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -29,6 +30,7 @@ impl<'de> serde::Deserialize<'de> for GetProviderSessionRuntimeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -77,6 +79,7 @@ impl<'de> serde::Deserialize<'de> for ProviderSessionRuntime {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let provider_name = generated_object_field!(&mut object, "providerName", required)?;
         let provider_instance_id =
@@ -115,6 +118,7 @@ impl<'de> serde::Deserialize<'de> for RecordImportedTranscriptInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;
         Ok(Self { thread_id, source })

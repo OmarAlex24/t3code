@@ -85,6 +85,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerInputStreamEndedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -162,6 +163,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerProcessExitedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", nullable_optional)?;
         let pid = generated_object_field!(&mut object, "pid", optional_key)?;
@@ -308,6 +310,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerProtocolParseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let method = generated_object_field!(&mut object, "method", optional_key)?;
@@ -434,6 +437,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let error_message = generated_object_field!(&mut object, "errorMessage", required)?;
@@ -514,6 +518,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerSpawnError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", nullable_optional)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -573,6 +578,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerTransportError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let pid = generated_object_field!(&mut object, "pid", optional_key)?;

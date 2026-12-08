@@ -44,6 +44,7 @@ impl<'de> serde::Deserialize<'de> for ActivePairingLinksLoadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -93,6 +94,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapCredentialConnectApprovalPendingE
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let pairing_link_id = generated_object_field!(&mut object, "pairingLinkId", required)?;
         Ok(Self {
@@ -145,6 +147,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapCredentialConsumeAvailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -194,6 +197,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapCredentialConsumeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -370,6 +374,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapCredentialLookupError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -417,6 +422,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapCredentialProofKeyMismatchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -463,6 +469,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapCredentialScopeNotGrantedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -526,6 +533,7 @@ impl<'de> serde::Deserialize<'de> for ConnectDevicesError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -578,6 +586,7 @@ impl<'de> serde::Deserialize<'de> for ExpiredBootstrapCredentialError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -637,6 +646,7 @@ impl<'de> serde::Deserialize<'de> for PairingCredentialIssueError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let pairing_link_id = generated_object_field!(&mut object, "pairingLinkId", required)?;
         let subject = generated_object_field!(&mut object, "subject", required)?;
@@ -705,6 +715,7 @@ impl<'de> serde::Deserialize<'de> for PairingCredentialRandomGenerationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -761,6 +772,7 @@ impl<'de> serde::Deserialize<'de> for PairingLinkRevokeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let pairing_link_id = generated_object_field!(&mut object, "pairingLinkId", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -813,6 +825,7 @@ impl<'de> serde::Deserialize<'de> for UnavailableBootstrapCredentialError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -859,6 +872,7 @@ impl<'de> serde::Deserialize<'de> for UnknownBootstrapCredentialError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }

@@ -12,6 +12,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeSetupCancelInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -29,6 +30,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeSetupCancelResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cancelled = generated_object_field!(&mut object, "cancelled", required)?;
         Ok(Self { cancelled })
     }
@@ -62,6 +64,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeSetupSnapshotSetupScript {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
@@ -158,6 +161,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeSetupSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let phase = generated_object_field!(&mut object, "phase", required)?;
         let started_at = generated_object_field!(&mut object, "startedAt", required)?;
@@ -279,6 +283,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeSetupStage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let started_at = generated_object_field!(&mut object, "startedAt", required)?;
@@ -342,6 +347,7 @@ impl<'de> serde::Deserialize<'de> for WorktreeSetupSubscribeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }

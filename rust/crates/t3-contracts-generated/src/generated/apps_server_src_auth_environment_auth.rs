@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthAuthenticatedAccessTokenIssueErr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -92,6 +93,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthAuthenticatedSessionIssueError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -141,6 +143,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthBootstrapCredentialValidationErr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -190,6 +193,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthCloudHealthJwtSigningError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -239,6 +243,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthCloudLinkJwtSigningError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -288,6 +293,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthCloudMintJwtSigningError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -335,6 +341,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthCloudMintPublicKeyMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -381,6 +388,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthCloudRelayIssuerMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -427,6 +435,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthConnectApprovalPendingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -476,6 +485,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthConnectDevicesError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -554,6 +564,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthDpopReplayKeyCalculationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -603,6 +614,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthDpopReplayStateRecordError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -650,6 +662,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthForbiddenOperationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -836,6 +849,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthInvalidCredentialError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let diagnostic = generated_object_field!(&mut object, "diagnostic", nullable_optional)?;
         let dpop_failure_reason =
@@ -927,6 +941,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthInvalidScopeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -973,6 +988,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthLinkedCloudAccountMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -1021,6 +1037,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthLinkedCloudAccountReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1070,6 +1087,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthLinkedCloudAccountVerificationEr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1129,6 +1147,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthMcpApprovalCodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         Ok(Self { tag, reason })
@@ -1176,6 +1195,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthMissingCredentialError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -1224,6 +1244,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthOtherSessionsRevocationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1273,6 +1294,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthPairingLinkCreationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1322,6 +1344,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthPairingLinkRevocationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1372,6 +1395,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthPairingLinksListError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1420,6 +1444,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthScopeNotGrantedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -1468,6 +1493,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthSessionCredentialValidationError
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1517,6 +1543,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthSessionRevocationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1567,6 +1594,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthSessionsListError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1616,6 +1644,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthSessionTokenIssueError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -1665,6 +1694,7 @@ impl<'de> serde::Deserialize<'de> for ServerAuthWebSocketTokenIssueError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })

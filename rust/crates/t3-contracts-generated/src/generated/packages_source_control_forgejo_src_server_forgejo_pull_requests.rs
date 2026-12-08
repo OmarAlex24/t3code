@@ -31,6 +31,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoPullRequestSchemaBaseRepoOwner {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let login = generated_object_field!(&mut object, "login", required)?;
         Ok(Self { login })
     }
@@ -50,6 +51,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoPullRequestSchemaBaseRepo {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let full_name = generated_object_field!(&mut object, "full_name", required)?;
         let owner = generated_object_field!(&mut object, "owner", required)?;
         Ok(Self { full_name, owner })
@@ -76,6 +78,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoPullRequestSchemaBase {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#ref = generated_object_field!(&mut object, "ref", required)?;
         let label = generated_object_field!(&mut object, "label", nullable_optional)?;
         let sha = generated_object_field!(&mut object, "sha", required)?;
@@ -132,6 +135,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoPullRequestSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let html_url = generated_object_field!(&mut object, "html_url", required)?;

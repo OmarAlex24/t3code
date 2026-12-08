@@ -34,6 +34,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestListControls {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let involvement = generated_object_field!(&mut object, "involvement", required)?;
         let filters = generated_object_field!(&mut object, "filters", required)?;
@@ -120,6 +121,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestSavedView {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;

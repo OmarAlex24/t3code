@@ -91,6 +91,7 @@ impl<'de> serde::Deserialize<'de> for Request {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -117,6 +118,7 @@ impl<'de> serde::Deserialize<'de> for Response {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let token = generated_object_field!(&mut object, "token", required)?;
         Ok(Self { token })
     }

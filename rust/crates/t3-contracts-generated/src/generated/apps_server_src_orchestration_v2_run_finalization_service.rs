@@ -59,6 +59,7 @@ impl<'de> serde::Deserialize<'de> for RunFinalizationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
@@ -121,6 +122,7 @@ impl<'de> serde::Deserialize<'de> for RunFinalizationRefreshError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;

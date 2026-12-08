@@ -95,6 +95,7 @@ impl<'de> serde::Deserialize<'de> for BooleanProviderOptionDescriptor {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let description = generated_object_field!(&mut object, "description", nullable_optional)?;
@@ -139,6 +140,7 @@ impl<'de> serde::Deserialize<'de> for CustomModelEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let slug = generated_object_field!(&mut object, "slug", required)?;
         let name = generated_object_field!(&mut object, "name", nullable_optional)?;
         let capabilities = generated_object_field!(&mut object, "capabilities", nullable_optional)?;
@@ -222,6 +224,7 @@ impl<'de> serde::Deserialize<'de> for ModelCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let option_descriptors =
             generated_object_field!(&mut object, "optionDescriptors", nullable_optional)?;
         let option_profile_id =
@@ -230,6 +233,71 @@ impl<'de> serde::Deserialize<'de> for ModelCapabilities {
             option_descriptors,
             option_profile_id,
         })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ModelCapabilityProfilesValue(Vec<crate::generated::model::ProviderOptionDescriptor>);
+
+impl<'de> serde::Deserialize<'de> for ModelCapabilityProfilesValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<crate::generated::model::ProviderOptionDescriptor>(
+                        value,
+                    )
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ModelCapabilityProfiles(
+    t3_contracts::forward_compat::JsRecord<crate::generated::model::ModelCapabilityProfilesValue>,
+);
+
+impl<'de> serde::Deserialize<'de> for ModelCapabilityProfiles {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::model::ModelCapabilityProfilesValue,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
     }
 }
 
@@ -260,6 +328,7 @@ impl<'de> serde::Deserialize<'de> for ProviderOptionChoice {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let description = generated_object_field!(&mut object, "description", nullable_optional)?;
@@ -462,9 +531,95 @@ impl<'de> serde::Deserialize<'de> for ProviderOptionSelection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let value = generated_object_field!(&mut object, "value", required)?;
         Ok(Self { id, value })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderOptionSelectionsProviderOptionSelectionsMember2(
+    Vec<crate::generated::model::ProviderOptionSelection>,
+);
+
+impl<'de> serde::Deserialize<'de> for ProviderOptionSelectionsProviderOptionSelectionsMember2 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        match raw {
+            serde_json::Value::Array(values) => serde_json::from_value::<
+                Vec<crate::generated::model::ProviderOptionSelection>,
+            >(serde_json::Value::Array(values))
+            .map(Self)
+            .map_err(<D::Error as serde::de::Error>::custom),
+            serde_json::Value::Object(object) => {
+                let mut entries = Vec::new();
+                for (raw_key, raw_value) in object {
+                    let id = t3_contracts::js::js_trim(&raw_key).to_string();
+                    if id.is_empty() {
+                        continue;
+                    }
+                    let value = match raw_value {
+                        serde_json::Value::String(value) => {
+                            let trimmed = t3_contracts::js::js_trim(&value).to_string();
+                            if trimmed.is_empty() {
+                                continue;
+                            }
+                            serde_json::Value::String(trimmed)
+                        }
+                        serde_json::Value::Bool(value) => serde_json::Value::Bool(value),
+                        _ => continue,
+                    };
+                    let item =
+                        serde_json::from_value::<crate::generated::model::ProviderOptionSelection>(
+                            serde_json::json!({ "id": id, "value": value }),
+                        )
+                        .map_err(<D::Error as serde::de::Error>::custom)?;
+                    entries.push(item);
+                }
+                Ok(Self(entries))
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(
+                "expected an array or legacy options object",
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ProviderOptionSelections {
+    ProviderOptionSelectionsMember1(Vec<crate::generated::model::ProviderOptionSelection>),
+    ProviderOptionSelectionsMember2(
+        crate::generated::model::ProviderOptionSelectionsProviderOptionSelectionsMember2,
+    ),
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderOptionSelections {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            Vec<crate::generated::model::ProviderOptionSelection>,
+        >(raw.clone())
+        {
+            return Ok(Self::ProviderOptionSelectionsMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::model::ProviderOptionSelectionsProviderOptionSelectionsMember2,
+        >(raw.clone())
+        {
+            return Ok(Self::ProviderOptionSelectionsMember2(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
     }
 }
 
@@ -572,6 +727,7 @@ impl<'de> serde::Deserialize<'de> for SelectProviderOptionDescriptor {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let description = generated_object_field!(&mut object, "description", nullable_optional)?;

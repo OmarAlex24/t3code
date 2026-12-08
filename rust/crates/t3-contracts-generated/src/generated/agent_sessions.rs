@@ -19,6 +19,7 @@ impl<'de> serde::Deserialize<'de> for AgentSessionImportInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let expected_workspace_root =
             generated_object_field!(&mut object, "expectedWorkspaceRoot", nullable_optional)?;
@@ -72,6 +73,7 @@ impl<'de> serde::Deserialize<'de> for AgentSessionImportProjectChangedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { tag, project_id })
@@ -121,6 +123,7 @@ impl<'de> serde::Deserialize<'de> for AgentSessionImportProjectNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { tag, project_id })
@@ -141,6 +144,7 @@ impl<'de> serde::Deserialize<'de> for AgentSessionImportResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let imported_count = generated_object_field!(&mut object, "importedCount", required)?;
         let skipped_count = generated_object_field!(&mut object, "skippedCount", required)?;
         Ok(Self {
@@ -206,6 +210,7 @@ impl<'de> serde::Deserialize<'de> for AgentSessionImportSource {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let provider_instance_id =
             generated_object_field!(&mut object, "providerInstanceId", required)?;
@@ -269,6 +274,7 @@ impl<'de> serde::Deserialize<'de> for AgentSessionProjectCandidate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", nullable_optional)?;
@@ -306,6 +312,7 @@ impl<'de> serde::Deserialize<'de> for AgentSessionProjectGit {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let remote_key = generated_object_field!(&mut object, "remoteKey", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         Ok(Self {
@@ -368,6 +375,7 @@ impl<'de> serde::Deserialize<'de> for AgentSessionScanError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -413,6 +421,7 @@ impl<'de> serde::Deserialize<'de> for AgentSessionScanResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let candidates = generated_object_field!(&mut object, "candidates", required)?;
         let scanned_at = generated_object_field!(&mut object, "scannedAt", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", nullable_optional)?;

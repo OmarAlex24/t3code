@@ -42,6 +42,7 @@ impl<'de> serde::Deserialize<'de> for CheckLogsResultChecksItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         let log = generated_object_field!(&mut object, "log", required)?;
@@ -77,6 +78,7 @@ impl<'de> serde::Deserialize<'de> for CheckLogsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -127,6 +129,7 @@ impl<'de> serde::Deserialize<'de> for CreatePullRequestResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -175,6 +178,7 @@ impl<'de> serde::Deserialize<'de> for LinkPullRequestResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -210,6 +214,7 @@ impl<'de> serde::Deserialize<'de> for LinkPullRequestsResultLinkedItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let numbers = generated_object_field!(&mut object, "numbers", required)?;
@@ -243,6 +248,7 @@ impl<'de> serde::Deserialize<'de> for LinkPullRequestsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let linked = generated_object_field!(&mut object, "linked", required)?;
         let already_linked = generated_object_field!(&mut object, "alreadyLinked", required)?;
         let linked_count = generated_object_field!(&mut object, "linkedCount", required)?;
@@ -294,6 +300,7 @@ impl<'de> serde::Deserialize<'de> for ListPullRequestsResultPullRequestsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -338,6 +345,7 @@ impl<'de> serde::Deserialize<'de> for ListPullRequestsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_requests = generated_object_field!(&mut object, "pullRequests", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         let next_cursor = generated_object_field!(&mut object, "nextCursor", required)?;
@@ -371,6 +379,7 @@ impl<'de> serde::Deserialize<'de> for ListThreadPullRequestsResultChainsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let numbers = generated_object_field!(&mut object, "numbers", required)?;
         Ok(Self { kind, numbers })
@@ -394,6 +403,7 @@ impl<'de> serde::Deserialize<'de> for ListThreadPullRequestsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_requests = generated_object_field!(&mut object, "pullRequests", required)?;
         let chains = generated_object_field!(&mut object, "chains", required)?;
         let next_cursor = generated_object_field!(&mut object, "nextCursor", required)?;
@@ -433,6 +443,7 @@ impl<'de> serde::Deserialize<'de> for MergePullRequestResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -491,6 +502,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestBranchHasNoneError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -537,6 +549,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestCursorInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -592,6 +605,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestForgeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let detail = generated_object_field!(&mut object, "detail", nullable_optional)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
@@ -651,6 +665,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestGuideFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -701,6 +716,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestLinkFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -750,6 +766,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestListFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -799,6 +816,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestNothingToDoError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
         Ok(Self { tag, detail })
@@ -848,6 +866,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestProjectNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         Ok(Self { tag, repository })
@@ -909,8 +928,115 @@ impl<'de> serde::Deserialize<'de> for PullRequestThreadRequiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum PullRequestToolError {
+    PullRequestToolErrorMember1(crate::generated::orchestrator_mcp::OrchestratorMcpFailure),
+PullRequestToolErrorMember2(crate::generated::preview_automation::McpCapabilityUnavailableError),
+PullRequestToolErrorMember3(crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestUrlInvalidError),
+PullRequestToolErrorMember4(crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestTargetIncompleteError),
+PullRequestToolErrorMember5(crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestHostRequiredError),
+PullRequestToolErrorMember6(crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestUrlUnavailableError),
+PullRequestToolErrorMember7(crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestRepositoryInvalidError),
+PullRequestToolErrorMember8(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestThreadRequiredError),
+PullRequestToolErrorMember9(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestLinkFailedError),
+PullRequestToolErrorMember10(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestUnlinkFailedError),
+PullRequestToolErrorMember11(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestListFailedError),
+PullRequestToolErrorMember12(crate::generated::apps_server_src_pull_request_pull_request_watch_service::PullRequestWatchFailedError),
+PullRequestToolErrorMember13(crate::generated::pull_request::PullRequestUnavailableError),
+PullRequestToolErrorMember14(crate::generated::apps_server_src_pull_request_pull_request_watch_service::PullRequestWatchFromSubagentError),
+PullRequestToolErrorMember15(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestProjectNotFoundError),
+PullRequestToolErrorMember16(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestGuideFailedError),
+PullRequestToolErrorMember17(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestForgeError),
+PullRequestToolErrorMember18(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestBranchHasNoneError),
+PullRequestToolErrorMember19(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestNothingToDoError),
+PullRequestToolErrorMember20(crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestCursorInvalidError),
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestToolError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::orchestrator_mcp::OrchestratorMcpFailure,
+        >(raw.clone())
+        {
+            return Ok(Self::PullRequestToolErrorMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::preview_automation::McpCapabilityUnavailableError,
+        >(raw.clone())
+        {
+            return Ok(Self::PullRequestToolErrorMember2(value));
+        }
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestUrlInvalidError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember3(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestTargetIncompleteError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember4(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestHostRequiredError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember5(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestUrlUnavailableError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember6(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_pull_request_pull_request_target::PullRequestRepositoryInvalidError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember7(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestThreadRequiredError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember8(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestLinkFailedError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember9(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestUnlinkFailedError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember10(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestListFailedError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember11(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_pull_request_pull_request_watch_service::PullRequestWatchFailedError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember12(value));
+}
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::pull_request::PullRequestUnavailableError,
+        >(raw.clone())
+        {
+            return Ok(Self::PullRequestToolErrorMember13(value));
+        }
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_pull_request_pull_request_watch_service::PullRequestWatchFromSubagentError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember14(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestProjectNotFoundError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember15(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestGuideFailedError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember16(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestForgeError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember17(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestBranchHasNoneError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember18(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestNothingToDoError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember19(value));
+}
+        if let Ok(value) = serde_json::from_value::<crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::PullRequestCursorInvalidError>(raw.clone()) {
+return Ok(Self::PullRequestToolErrorMember20(value));
+}
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
     }
 }
 
@@ -957,9 +1083,62 @@ impl<'de> serde::Deserialize<'de> for PullRequestUnlinkFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ReadPullRequestGuideResult {
+    #[serde(rename = "host")]
+    pub host: String,
+    #[serde(rename = "repository")]
+    pub repository: String,
+    #[serde(rename = "number")]
+    pub number:
+        crate::generated::apps_server_src_mcp_toolkits_pull_requests_tools::CheckLogsResultNumber,
+    #[serde(rename = "url")]
+    pub url: String,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "guide")]
+    pub guide: Option<crate::generated::pull_request_review_guide::PullRequestReviewGuide>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "run")]
+    pub run: Option<crate::generated::pull_request_review_guide::PullRequestReviewGuideRun>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "currentHeadSha")]
+    pub current_head_sha: Option<String>,
+    #[serde(rename = "stale")]
+    pub stale: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for ReadPullRequestGuideResult {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let host = generated_object_field!(&mut object, "host", required)?;
+        let repository = generated_object_field!(&mut object, "repository", required)?;
+        let number = generated_object_field!(&mut object, "number", required)?;
+        let url = generated_object_field!(&mut object, "url", required)?;
+        let guide = generated_object_field!(&mut object, "guide", required)?;
+        let run = generated_object_field!(&mut object, "run", required)?;
+        let current_head_sha = generated_object_field!(&mut object, "currentHeadSha", required)?;
+        let stale = generated_object_field!(&mut object, "stale", required)?;
+        Ok(Self {
+            host,
+            repository,
+            number,
+            url,
+            guide,
+            run,
+            current_head_sha,
+            stale,
+        })
     }
 }
 
@@ -1011,6 +1190,7 @@ impl<'de> serde::Deserialize<'de> for ReadPullRequestResultChecks {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let passed = generated_object_field!(&mut object, "passed", required)?;
         let pending = generated_object_field!(&mut object, "pending", required)?;
         let failed = generated_object_field!(&mut object, "failed", required)?;
@@ -1072,6 +1252,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let author = generated_object_field!(&mut object, "author", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
         let created_at = generated_object_field!(&mut object, "createdAt", required)?;
@@ -1108,6 +1289,7 @@ impl<'de> serde::Deserialize<'de> for ReadPullRequestResultConversationReviewThr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let line = generated_object_field!(&mut object, "line", required)?;
@@ -1154,6 +1336,7 @@ impl<'de> serde::Deserialize<'de> for ReadPullRequestResultConversationCommentsI
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let author = generated_object_field!(&mut object, "author", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
         let created_at = generated_object_field!(&mut object, "createdAt", required)?;
@@ -1194,6 +1377,7 @@ impl<'de> serde::Deserialize<'de> for ReadPullRequestResultConversation {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let review_threads =
             generated_object_field!(&mut object, "reviewThreads", nullable_optional)?;
         let comments = generated_object_field!(&mut object, "comments", nullable_optional)?;
@@ -1225,6 +1409,7 @@ impl<'de> serde::Deserialize<'de> for ReadPullRequestResultDiff {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let patch = generated_object_field!(&mut object, "patch", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         let next_cursor = generated_object_field!(&mut object, "nextCursor", required)?;
@@ -1300,6 +1485,7 @@ impl<'de> serde::Deserialize<'de> for ReadPullRequestResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -1369,6 +1555,7 @@ impl<'de> serde::Deserialize<'de> for RerunChecksResultChecksItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let rerun = generated_object_field!(&mut object, "rerun", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -1400,6 +1587,7 @@ impl<'de> serde::Deserialize<'de> for RerunChecksResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -1439,6 +1627,7 @@ impl<'de> serde::Deserialize<'de> for RespondToPullRequestResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -1494,6 +1683,7 @@ impl<'de> serde::Deserialize<'de> for ReviewLineComment {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let line = generated_object_field!(&mut object, "line", required)?;
         let start_line = generated_object_field!(&mut object, "startLine", nullable_optional)?;
@@ -1533,6 +1723,7 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestEntryStack {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let position = generated_object_field!(&mut object, "position", required)?;
         let size = generated_object_field!(&mut object, "size", required)?;
@@ -1584,6 +1775,7 @@ impl<'de> serde::Deserialize<'de> for ThreadPullRequestEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -1632,6 +1824,7 @@ impl<'de> serde::Deserialize<'de> for UnlinkPullRequestResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -1665,6 +1858,7 @@ impl<'de> serde::Deserialize<'de> for UnlinkPullRequestsResultUnlinkedItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
@@ -1694,6 +1888,7 @@ impl<'de> serde::Deserialize<'de> for UnlinkPullRequestsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let unlinked = generated_object_field!(&mut object, "unlinked", required)?;
         let unlinked_count = generated_object_field!(&mut object, "unlinkedCount", required)?;
         let remaining = generated_object_field!(&mut object, "remaining", required)?;
@@ -1744,6 +1939,7 @@ impl<'de> serde::Deserialize<'de> for WatchPullRequestResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -1800,6 +1996,7 @@ impl<'de> serde::Deserialize<'de> for WritePullRequestGuidesResultGuidesItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -1829,6 +2026,7 @@ impl<'de> serde::Deserialize<'de> for WritePullRequestGuidesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let guides = generated_object_field!(&mut object, "guides", required)?;
         Ok(Self { guides })
     }

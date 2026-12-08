@@ -46,6 +46,7 @@ impl<'de> serde::Deserialize<'de> for ProviderSessionActivityError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let provider_session_id =
             generated_object_field!(&mut object, "providerSessionId", required)?;
@@ -104,6 +105,7 @@ impl<'de> serde::Deserialize<'de> for ProviderSessionCloseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let provider_session_id =
             generated_object_field!(&mut object, "providerSessionId", required)?;
@@ -162,6 +164,7 @@ impl<'de> serde::Deserialize<'de> for ProviderSessionLookupError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let provider_session_id =
             generated_object_field!(&mut object, "providerSessionId", required)?;
@@ -266,6 +269,7 @@ impl<'de> serde::Deserialize<'de> for ProviderSessionOpenError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let provider_session_id =
@@ -328,6 +332,7 @@ impl<'de> serde::Deserialize<'de> for ProviderSessionReleaseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let provider_session_id =
             generated_object_field!(&mut object, "providerSessionId", required)?;

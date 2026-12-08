@@ -12,6 +12,7 @@ impl<'de> serde::Deserialize<'de> for TurnEndTurnEndMember1 {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let result = generated_object_field!(&mut object, "result", required)?;
         Ok(Self { result })
     }
@@ -29,6 +30,7 @@ impl<'de> serde::Deserialize<'de> for TurnEndTurnEndMember2 {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let lost = generated_object_field!(&mut object, "lost", required)?;
         Ok(Self { lost })
     }
@@ -114,6 +116,7 @@ impl<'de> serde::Deserialize<'de> for TurnWatchAgent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let step = generated_object_field!(&mut object, "step", required)?;
         let turn = generated_object_field!(&mut object, "turn", required)?;
         let started_at = generated_object_field!(&mut object, "startedAt", nullable_optional)?;
@@ -145,6 +148,7 @@ impl<'de> serde::Deserialize<'de> for TurnWatch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let agent = generated_object_field!(&mut object, "agent", required)?;
         Ok(Self { agent })
     }

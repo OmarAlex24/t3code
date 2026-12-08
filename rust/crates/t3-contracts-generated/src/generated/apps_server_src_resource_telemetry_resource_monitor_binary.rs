@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorBinaryNotExecutable {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let mode = generated_object_field!(&mut object, "mode", required)?;
@@ -99,6 +100,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorBinaryNotFound {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
         let architecture = generated_object_field!(&mut object, "architecture", required)?;
@@ -157,6 +159,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorBinaryUnsupported {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
         let architecture = generated_object_field!(&mut object, "architecture", required)?;

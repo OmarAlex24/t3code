@@ -51,6 +51,7 @@ impl<'de> serde::Deserialize<'de> for CodexShadowHomeEntryConflictError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let shared_home_path = generated_object_field!(&mut object, "sharedHomePath", required)?;
         let effective_home_path =
@@ -173,6 +174,7 @@ impl<'de> serde::Deserialize<'de> for CodexShadowHomeFileSystemError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let shared_home_path = generated_object_field!(&mut object, "sharedHomePath", required)?;
         let effective_home_path =
@@ -240,6 +242,7 @@ impl<'de> serde::Deserialize<'de> for CodexShadowHomePathConflictError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let shared_home_path = generated_object_field!(&mut object, "sharedHomePath", required)?;
         let effective_home_path =
@@ -301,6 +304,7 @@ impl<'de> serde::Deserialize<'de> for CodexShadowHomePrivateEntrySymlinkError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let shared_home_path = generated_object_field!(&mut object, "sharedHomePath", required)?;
         let effective_home_path =

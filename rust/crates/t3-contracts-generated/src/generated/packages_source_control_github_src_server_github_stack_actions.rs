@@ -68,6 +68,7 @@ impl<'de> serde::Deserialize<'de> for GitHubStackChangedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -130,6 +131,7 @@ impl<'de> serde::Deserialize<'de> for GitHubStackMergePendingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -192,6 +194,7 @@ impl<'de> serde::Deserialize<'de> for GitHubStackMergeRejectedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -254,6 +257,7 @@ impl<'de> serde::Deserialize<'de> for GitHubStackPermissionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -318,6 +322,7 @@ impl<'de> serde::Deserialize<'de> for GitHubStackRebaseFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -385,6 +390,7 @@ impl<'de> serde::Deserialize<'de> for GitHubStackResponseInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -447,6 +453,7 @@ impl<'de> serde::Deserialize<'de> for GitHubStackUnsupportedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;

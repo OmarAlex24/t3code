@@ -52,6 +52,7 @@ impl<'de> serde::Deserialize<'de> for ProviderTurnStartError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -110,6 +111,7 @@ impl<'de> serde::Deserialize<'de> for ProviderTurnStartRunStateMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
         Ok(Self { tag, run_id })

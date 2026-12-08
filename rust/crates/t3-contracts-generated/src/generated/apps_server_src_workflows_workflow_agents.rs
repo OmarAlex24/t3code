@@ -32,6 +32,7 @@ impl<'de> serde::Deserialize<'de> for AgentResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ending = generated_object_field!(&mut object, "ending", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
         let reply = generated_object_field!(&mut object, "reply", required)?;
@@ -77,6 +78,7 @@ impl<'de> serde::Deserialize<'de> for AgentTurn {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let turn_id = generated_object_field!(&mut object, "turnId", required)?;
         let environment = generated_object_field!(&mut object, "environment", nullable_optional)?;
@@ -141,6 +143,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowAgentError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let r#final = generated_object_field!(&mut object, "final", nullable_optional)?;

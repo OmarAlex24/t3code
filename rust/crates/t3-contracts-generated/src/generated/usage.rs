@@ -18,6 +18,7 @@ impl<'de> serde::Deserialize<'de> for UsageAccessRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
@@ -109,6 +110,7 @@ impl<'de> serde::Deserialize<'de> for UsageBucket {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let day = generated_object_field!(&mut object, "day", required)?;
         let hour_start = generated_object_field!(&mut object, "hourStart", nullable_optional)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
@@ -170,6 +172,7 @@ impl<'de> serde::Deserialize<'de> for UsageCategoryCost {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let input = generated_object_field!(&mut object, "input", required)?;
         let cache_read = generated_object_field!(&mut object, "cacheRead", required)?;
         let cache_write = generated_object_field!(&mut object, "cacheWrite", required)?;
@@ -209,7 +212,7 @@ impl<'de> serde::Deserialize<'de> for UsageDay {
                 "UsageDay: blank string",
             ));
         }
-        if !(crate::generated::generated_pattern_27(&value)) {
+        if !(crate::generated::generated_pattern_40(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "UsageDay: pattern mismatch",
             ));
@@ -244,6 +247,7 @@ impl<'de> serde::Deserialize<'de> for UsageModelFilter {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let include = generated_object_field!(&mut object, "include", nullable_optional)?;
         let exclude = generated_object_field!(&mut object, "exclude", nullable_optional)?;
         Ok(Self { include, exclude })
@@ -269,6 +273,7 @@ impl<'de> serde::Deserialize<'de> for UsageModelSelector {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", nullable_optional)?;
         let model = generated_object_field!(&mut object, "model", required)?;
         Ok(Self { provider, model })
@@ -294,6 +299,7 @@ impl<'de> serde::Deserialize<'de> for UsagePricing {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;
         let fetched_at = generated_object_field!(&mut object, "fetchedAt", required)?;
@@ -396,6 +402,7 @@ impl<'de> serde::Deserialize<'de> for UsageReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -478,6 +485,7 @@ impl<'de> serde::Deserialize<'de> for UsageSource {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let fingerprint = generated_object_field!(&mut object, "fingerprint", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let scanned_files = generated_object_field!(&mut object, "scannedFiles", required)?;
@@ -544,6 +552,7 @@ impl<'de> serde::Deserialize<'de> for UsageSourceFingerprint {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let resolved_home_path =
@@ -571,6 +580,139 @@ pub enum UsageSourceStatus {
     Partial,
     #[serde(rename = "failed")]
     Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct UsageSummaryBuckets(Vec<crate::generated::usage::UsageBucket>);
+
+impl<'de> serde::Deserialize<'de> for UsageSummaryBuckets {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<crate::generated::usage::UsageBucket>(value).ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct UsageSummarySources(Vec<crate::generated::usage::UsageSource>);
+
+impl<'de> serde::Deserialize<'de> for UsageSummarySources {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<crate::generated::usage::UsageSource>(value).ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct UsageSummaryAccessRequests(Vec<crate::generated::usage::UsageAccessRequest>);
+
+impl<'de> serde::Deserialize<'de> for UsageSummaryAccessRequests {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<crate::generated::usage::UsageAccessRequest>(value)
+                        .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct UsageSummary {
+    #[serde(rename = "contractVersion")]
+    pub contract_version: t3_contracts::js::JsNumber,
+    #[serde(rename = "readAt")]
+    pub read_at: String,
+    #[serde(rename = "timeZone")]
+    pub time_zone: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "sinceDay")]
+    pub since_day: crate::generated::usage::UsageDay,
+    #[serde(rename = "untilDay")]
+    pub until_day: crate::generated::usage::UsageDay,
+    #[serde(rename = "buckets")]
+    pub buckets: crate::generated::usage::UsageSummaryBuckets,
+    #[serde(rename = "sources")]
+    pub sources: crate::generated::usage::UsageSummarySources,
+    #[serde(rename = "pricing")]
+    pub pricing: crate::generated::usage::UsagePricing,
+    #[serde(rename = "scanDurationMs")]
+    pub scan_duration_ms: t3_contracts::base::NonNegativeInt,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "modelFilter")]
+    pub model_filter:
+        t3_contracts::forward_compat::NullableOptional<crate::generated::usage::UsageModelFilter>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "accessRequests")]
+    pub access_requests: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::usage::UsageSummaryAccessRequests,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for UsageSummary {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let contract_version = generated_object_field!(&mut object, "contractVersion", required)?;
+        let read_at = generated_object_field!(&mut object, "readAt", required)?;
+        let time_zone = generated_object_field!(&mut object, "timeZone", required)?;
+        let since_day = generated_object_field!(&mut object, "sinceDay", required)?;
+        let until_day = generated_object_field!(&mut object, "untilDay", required)?;
+        let buckets = generated_object_field!(&mut object, "buckets", required)?;
+        let sources = generated_object_field!(&mut object, "sources", required)?;
+        let pricing = generated_object_field!(&mut object, "pricing", required)?;
+        let scan_duration_ms = generated_object_field!(&mut object, "scanDurationMs", required)?;
+        let model_filter = generated_object_field!(&mut object, "modelFilter", nullable_optional)?;
+        let access_requests =
+            generated_object_field!(&mut object, "accessRequests", nullable_optional)?;
+        Ok(Self {
+            contract_version,
+            read_at,
+            time_zone,
+            since_day,
+            until_day,
+            buckets,
+            sources,
+            pricing,
+            scan_duration_ms,
+            model_filter,
+            access_requests,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -636,6 +778,7 @@ impl<'de> serde::Deserialize<'de> for UsageSummaryInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let since_day = generated_object_field!(&mut object, "sinceDay", required)?;
         let until_day = generated_object_field!(&mut object, "untilDay", required)?;
         let time_zone = generated_object_field!(&mut object, "timeZone", required)?;
@@ -682,6 +825,7 @@ impl<'de> serde::Deserialize<'de> for UsageTokenTotals {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let uncached_input_tokens =
             generated_object_field!(&mut object, "uncachedInputTokens", required)?;
         let cached_input_tokens =

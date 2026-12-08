@@ -43,8 +43,88 @@ impl<'de> serde::Deserialize<'de> for McpOAuthPageError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
         Ok(Self { tag, description })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct McpOAuthRedirectErrorTag;
+
+impl serde::Serialize for McpOAuthRedirectErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("McpOAuthRedirectError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for McpOAuthRedirectErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("McpOAuthRedirectError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"McpOAuthRedirectError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum McpOAuthRedirectErrorError {
+    #[serde(rename = "invalid_request")]
+    InvalidRequest,
+    #[serde(rename = "unsupported_response_type")]
+    UnsupportedResponseType,
+    #[serde(rename = "invalid_target")]
+    InvalidTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct McpOAuthRedirectError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::apps_server_src_auth_mcp_oauth::McpOAuthRedirectErrorTag,
+    #[serde(rename = "error")]
+    pub error: crate::generated::apps_server_src_auth_mcp_oauth::McpOAuthRedirectErrorError,
+    #[serde(rename = "description")]
+    pub description: String,
+    #[serde(rename = "redirectUri")]
+    pub redirect_uri: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "state")]
+    pub state: t3_contracts::forward_compat::NullableOptional<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for McpOAuthRedirectError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let error = generated_object_field!(&mut object, "error", required)?;
+        let description = generated_object_field!(&mut object, "description", required)?;
+        let redirect_uri = generated_object_field!(&mut object, "redirectUri", required)?;
+        let state = generated_object_field!(&mut object, "state", nullable_optional)?;
+        Ok(Self {
+            tag,
+            error,
+            description,
+            redirect_uri,
+            state,
+        })
     }
 }

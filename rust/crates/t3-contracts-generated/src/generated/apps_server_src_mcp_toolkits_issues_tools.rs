@@ -24,6 +24,7 @@ impl<'de> serde::Deserialize<'de> for CreateIssueResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -102,6 +103,7 @@ impl<'de> serde::Deserialize<'de> for IssueEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -178,6 +180,7 @@ impl<'de> serde::Deserialize<'de> for IssueLinkFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -228,6 +231,7 @@ impl<'de> serde::Deserialize<'de> for IssueProjectNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { tag, project_id })
@@ -276,6 +280,7 @@ impl<'de> serde::Deserialize<'de> for IssueProjectRequiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -323,6 +328,7 @@ impl<'de> serde::Deserialize<'de> for IssueTargetIncompleteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -372,6 +378,7 @@ impl<'de> serde::Deserialize<'de> for IssueThreadNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { tag, thread_id })
@@ -420,6 +427,7 @@ impl<'de> serde::Deserialize<'de> for IssueThreadRequiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -548,6 +556,7 @@ impl<'de> serde::Deserialize<'de> for IssueWriteResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -589,6 +598,7 @@ impl<'de> serde::Deserialize<'de> for LinkIssueResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -622,6 +632,7 @@ impl<'de> serde::Deserialize<'de> for ListIssuesResultErrorsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self {
@@ -649,6 +660,7 @@ impl<'de> serde::Deserialize<'de> for ListIssuesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let issues = generated_object_field!(&mut object, "issues", required)?;
         let next_cursors = generated_object_field!(&mut object, "nextCursors", required)?;
         let errors = generated_object_field!(&mut object, "errors", required)?;
@@ -672,6 +684,7 @@ impl<'de> serde::Deserialize<'de> for ListThreadIssuesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let issues = generated_object_field!(&mut object, "issues", required)?;
         Ok(Self { issues })
     }
@@ -702,6 +715,7 @@ impl<'de> serde::Deserialize<'de> for ReadIssueResultCommentsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
@@ -735,6 +749,7 @@ impl<'de> serde::Deserialize<'de> for ReadIssueResultLinkedPullRequestsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let url = generated_object_field!(&mut object, "url", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
@@ -804,6 +819,7 @@ impl<'de> serde::Deserialize<'de> for ReadIssueResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -883,6 +899,7 @@ impl<'de> serde::Deserialize<'de> for ThreadIssueEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -934,6 +951,7 @@ impl<'de> serde::Deserialize<'de> for UnlinkIssueResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;

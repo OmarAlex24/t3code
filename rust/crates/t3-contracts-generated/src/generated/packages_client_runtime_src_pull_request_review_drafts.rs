@@ -82,6 +82,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDraftDocumentDraftsValueCommentsItem
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let old_path = generated_object_field!(&mut object, "oldPath", nullable_optional)?;
         let position = generated_object_field!(&mut object, "position", required)?;
@@ -120,6 +121,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDraftDocumentDraftsValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let summary = generated_object_field!(&mut object, "summary", required)?;
         let comment = generated_object_field!(&mut object, "comment", required)?;
         let comments = generated_object_field!(&mut object, "comments", required)?;
@@ -145,6 +147,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDraftDocument {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let drafts = generated_object_field!(&mut object, "drafts", required)?;
         Ok(Self { version, drafts })

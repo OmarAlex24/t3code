@@ -84,6 +84,7 @@ impl<'de> serde::Deserialize<'de> for AgentDeviceStartError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let state_dir = generated_object_field!(&mut object, "stateDir", required)?;
@@ -148,6 +149,7 @@ impl<'de> serde::Deserialize<'de> for DeviceHostError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let step = generated_object_field!(&mut object, "step", required)?;
@@ -206,6 +208,7 @@ impl<'de> serde::Deserialize<'de> for DeviceHostTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;

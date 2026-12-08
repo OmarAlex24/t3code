@@ -119,6 +119,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketCheckoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let reference = generated_object_field!(&mut object, "reference", required)?;
@@ -179,6 +180,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketPullRequestBodyReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let body_file = generated_object_field!(&mut object, "bodyFile", required)?;
@@ -235,6 +237,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketRepositoryLocatorError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         Ok(Self { tag, repository })
@@ -284,6 +287,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketRepositoryRemoteNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { tag, cwd })
@@ -335,6 +339,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketRepositoryRemotesListError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -387,6 +392,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketRepositoryVcsResolveError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -463,6 +469,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketRequestError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -543,6 +550,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketResponseBodyReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -605,6 +613,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketResponseDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -671,6 +680,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketResponseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -733,6 +743,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketUntrustedUrlError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { tag, host })

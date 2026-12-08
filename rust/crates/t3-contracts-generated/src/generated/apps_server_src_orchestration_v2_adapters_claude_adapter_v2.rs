@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeAgentSdkQueryRunnerError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let method = generated_object_field!(&mut object, "method", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -98,6 +99,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeAppendSystemPromptFileError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -156,6 +158,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeAppendSystemPromptMissingValueError 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let flag = generated_object_field!(&mut object, "flag", required)?;
         Ok(Self { tag, flag })
@@ -203,6 +206,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeBackgroundWorkBlocksQueryReplacement
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -251,6 +255,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeCodeRootRefusalError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -304,6 +309,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeCodeStartupExitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let guidance = generated_object_field!(&mut object, "guidance", required)?;
@@ -360,6 +366,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeConversationNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -413,6 +420,7 @@ impl<'de> serde::Deserialize<'de> for ClaudeSettingsLaunchArgError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", nullable_optional)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;

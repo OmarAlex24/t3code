@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for NamedProjectCreateError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -101,6 +102,7 @@ impl<'de> serde::Deserialize<'de> for NamedProjectFolderError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let folder = generated_object_field!(&mut object, "folder", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -154,6 +156,7 @@ impl<'de> serde::Deserialize<'de> for ScratchFolderError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let folder = generated_object_field!(&mut object, "folder", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -207,6 +210,7 @@ impl<'de> serde::Deserialize<'de> for ScratchProjectError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -264,6 +268,7 @@ impl<'de> serde::Deserialize<'de> for ScratchUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let base_dir = generated_object_field!(&mut object, "baseDir", required)?;
         let repository_root =

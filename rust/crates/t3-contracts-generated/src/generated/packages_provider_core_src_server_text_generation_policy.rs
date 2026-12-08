@@ -23,6 +23,7 @@ impl<'de> serde::Deserialize<'de> for TextGenerationPolicy {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let commit_instructions =
             generated_object_field!(&mut object, "commitInstructions", nullable_optional)?;

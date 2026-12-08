@@ -49,6 +49,7 @@ impl<'de> serde::Deserialize<'de> for RuntimePolicyAboveCeilingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let runtime_mode = generated_object_field!(&mut object, "runtimeMode", required)?;
@@ -112,6 +113,7 @@ impl<'de> serde::Deserialize<'de> for RuntimePolicyResolveError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let provider_instance_id =
@@ -185,6 +187,7 @@ impl<'de> serde::Deserialize<'de> for RuntimePolicyV2Override {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
         let approval_policy =
             generated_object_field!(&mut object, "approvalPolicy", nullable_optional)?;

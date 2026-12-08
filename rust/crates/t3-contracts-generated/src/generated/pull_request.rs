@@ -139,6 +139,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestActionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let stack_number = generated_object_field!(&mut object, "stackNumber", nullable_optional)?;
         let expected_stack_heads =
             generated_object_field!(&mut object, "expectedStackHeads", nullable_optional)?;
@@ -235,6 +236,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestActivity {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let author = generated_object_field!(&mut object, "author", nullable_optional)?;
         let reviewers = generated_object_field!(&mut object, "reviewers", nullable_optional)?;
         let comments = generated_object_field!(&mut object, "comments", required)?;
@@ -287,6 +289,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestActor {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let is_bot = generated_object_field!(&mut object, "isBot", nullable_optional)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
@@ -311,6 +314,267 @@ pub enum PullRequestBaseComparison {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestCapabilitiesActions(Vec<crate::generated::pull_request::PullRequestAction>);
+
+impl<'de> serde::Deserialize<'de> for PullRequestCapabilitiesActions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<crate::generated::pull_request::PullRequestAction>(
+                        value,
+                    )
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestCapabilitiesMergeMethods(
+    Vec<crate::generated::pull_request::PullRequestMergeMethod>,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestCapabilitiesMergeMethods {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                            crate::generated::pull_request::PullRequestMergeMethod,
+                        >(value)
+                        .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestCapabilitiesUpdateMethods(
+    Vec<crate::generated::pull_request::PullRequestUpdateMethod>,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestCapabilitiesUpdateMethods {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                            crate::generated::pull_request::PullRequestUpdateMethod,
+                        >(value)
+                        .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestCapabilitiesReferenceSigils(
+    Vec<crate::generated::pull_request::PullRequestReferenceSigil>,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestCapabilitiesReferenceSigils {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                        crate::generated::pull_request::PullRequestReferenceSigil,
+                    >(value)
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestCapabilities {
+    #[serde(rename = "diff")]
+    pub diff: bool,
+    #[serde(rename = "comment")]
+    pub comment: bool,
+    #[serde(rename = "actions")]
+    pub actions: crate::generated::pull_request::PullRequestCapabilitiesActions,
+    #[serde(rename = "mergeMethods")]
+    pub merge_methods: crate::generated::pull_request::PullRequestCapabilitiesMergeMethods,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "deleteBranch")]
+    pub delete_branch: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "updateMethods")]
+    pub update_methods: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestCapabilitiesUpdateMethods,
+    >,
+    #[serde(rename = "search")]
+    pub search: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "reactions")]
+    pub reactions: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "viewedFiles")]
+    pub viewed_files: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestViewedFilesStore,
+    >,
+    #[serde(rename = "review")]
+    pub review: crate::generated::pull_request::PullRequestReviewCapabilities,
+    #[serde(rename = "reviewers")]
+    pub reviewers: crate::generated::pull_request::PullRequestReviewerCapabilities,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "edit")]
+    pub edit: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestEditCapabilities,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "stacks")]
+    pub stacks: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "stackActions")]
+    pub stack_actions: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "stackAutoMerge")]
+    pub stack_auto_merge: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "labels")]
+    pub labels: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "mentions")]
+    pub mentions: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "referenceSigils")]
+    pub reference_sigils: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestCapabilitiesReferenceSigils,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "checksAlwaysReport")]
+    pub checks_always_report: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "withheldFileDiff")]
+    pub withheld_file_diff: t3_contracts::forward_compat::NullableOptional<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestCapabilities {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let diff = generated_object_field!(&mut object, "diff", required)?;
+        let comment = generated_object_field!(&mut object, "comment", required)?;
+        let actions = generated_object_field!(&mut object, "actions", required)?;
+        let merge_methods = generated_object_field!(&mut object, "mergeMethods", required)?;
+        let delete_branch =
+            generated_object_field!(&mut object, "deleteBranch", nullable_optional)?;
+        let update_methods =
+            generated_object_field!(&mut object, "updateMethods", nullable_optional)?;
+        let search = generated_object_field!(&mut object, "search", required)?;
+        let reactions = generated_object_field!(&mut object, "reactions", nullable_optional)?;
+        let viewed_files = generated_object_field!(&mut object, "viewedFiles", nullable_optional)?;
+        let review = generated_object_field!(&mut object, "review", required)?;
+        let reviewers = generated_object_field!(&mut object, "reviewers", required)?;
+        let edit = generated_object_field!(&mut object, "edit", nullable_optional)?;
+        let stacks = generated_object_field!(&mut object, "stacks", nullable_optional)?;
+        let stack_actions =
+            generated_object_field!(&mut object, "stackActions", nullable_optional)?;
+        let stack_auto_merge =
+            generated_object_field!(&mut object, "stackAutoMerge", nullable_optional)?;
+        let labels = generated_object_field!(&mut object, "labels", nullable_optional)?;
+        let mentions = generated_object_field!(&mut object, "mentions", nullable_optional)?;
+        let reference_sigils =
+            generated_object_field!(&mut object, "referenceSigils", nullable_optional)?;
+        let checks_always_report =
+            generated_object_field!(&mut object, "checksAlwaysReport", nullable_optional)?;
+        let withheld_file_diff =
+            generated_object_field!(&mut object, "withheldFileDiff", nullable_optional)?;
+        Ok(Self {
+            diff,
+            comment,
+            actions,
+            merge_methods,
+            delete_branch,
+            update_methods,
+            search,
+            reactions,
+            viewed_files,
+            review,
+            reviewers,
+            edit,
+            stacks,
+            stack_actions,
+            stack_auto_merge,
+            labels,
+            mentions,
+            reference_sigils,
+            checks_always_report,
+            withheld_file_diff,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PullRequestChangeBreakdownValueCode {
     #[serde(rename = "additions")]
     pub additions: t3_contracts::base::NonNegativeInt,
@@ -324,6 +588,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestChangeBreakdownValueCode {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let additions = generated_object_field!(&mut object, "additions", required)?;
         let deletions = generated_object_field!(&mut object, "deletions", required)?;
         Ok(Self {
@@ -347,6 +612,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestChangeBreakdownValueDocs {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let additions = generated_object_field!(&mut object, "additions", required)?;
         let deletions = generated_object_field!(&mut object, "deletions", required)?;
         Ok(Self {
@@ -376,6 +642,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestChangeBreakdownValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let code = generated_object_field!(&mut object, "code", required)?;
         let tests = generated_object_field!(&mut object, "tests", required)?;
         let mocks = generated_object_field!(&mut object, "mocks", required)?;
@@ -431,6 +698,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestCheck {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
@@ -477,6 +745,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestChecks {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let observed_at = generated_object_field!(&mut object, "observedAt", nullable_optional)?;
         let state = generated_object_field!(&mut object, "state", required)?;
         let checks = generated_object_field!(&mut object, "checks", required)?;
@@ -573,6 +842,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestComment {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
@@ -663,6 +933,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestCommentInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -743,6 +1014,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestCommentUpdateInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -812,6 +1084,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestCommit {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let oid = generated_object_field!(&mut object, "oid", required)?;
         let message_headline = generated_object_field!(&mut object, "messageHeadline", required)?;
         let committed_date = generated_object_field!(&mut object, "committedDate", required)?;
@@ -915,6 +1188,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestDiffFileContentsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -955,6 +1229,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestDiffFileContentsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let old_contents = generated_object_field!(&mut object, "oldContents", required)?;
         let new_contents = generated_object_field!(&mut object, "newContents", required)?;
         Ok(Self {
@@ -1022,6 +1297,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestDiffInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -1077,6 +1353,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestDiffResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let patch = generated_object_field!(&mut object, "patch", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         let next_cursor = generated_object_field!(&mut object, "nextCursor", required)?;
@@ -1129,6 +1406,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestDiffStat {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
@@ -1166,6 +1444,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestEditCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let change_request = generated_object_field!(&mut object, "changeRequest", required)?;
         let comment = generated_object_field!(&mut object, "comment", required)?;
         let maintainer_edits =
@@ -1192,6 +1471,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestFilesViewedResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let files = generated_object_field!(&mut object, "files", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         Ok(Self { files, truncated })
@@ -1237,6 +1517,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestFileViewed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
         Ok(Self { path, state })
@@ -1281,6 +1562,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestFilterOptions {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let labels = generated_object_field!(&mut object, "labels", required)?;
         let authors = generated_object_field!(&mut object, "authors", required)?;
         let references =
@@ -1392,6 +1674,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestFilterOptionsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", nullable_optional)?;
         let project_ids = generated_object_field!(&mut object, "projectIds", nullable_optional)?;
@@ -1433,6 +1716,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestInvalidateInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let reference = generated_object_field!(&mut object, "reference", nullable_optional)?;
         let files_viewed_only =
             generated_object_field!(&mut object, "filesViewedOnly", nullable_optional)?;
@@ -1478,6 +1762,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestLabel {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let color = generated_object_field!(&mut object, "color", required)?;
         let description = generated_object_field!(&mut object, "description", nullable_optional)?;
@@ -1509,6 +1794,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestLabelCandidate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let color = generated_object_field!(&mut object, "color", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
@@ -1536,6 +1822,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestLabelCandidateList {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let candidates = generated_object_field!(&mut object, "candidates", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         Ok(Self {
@@ -1612,6 +1899,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestLabelChangeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -1660,6 +1948,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestLinkedThreadsResultThreadsItem 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -1687,8 +1976,78 @@ impl<'de> serde::Deserialize<'de> for PullRequestLinkedThreadsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let threads = generated_object_field!(&mut object, "threads", required)?;
         Ok(Self { threads })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestListCursorsValue(String);
+
+impl<'de> serde::Deserialize<'de> for PullRequestListCursorsValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PullRequestListCursorsValue: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 4096) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PullRequestListCursorsValue: length above 4096",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestListCursors(
+    t3_contracts::forward_compat::JsRecord<
+        crate::generated::pull_request::PullRequestListCursorsValue,
+    >,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestListCursors {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::pull_request::PullRequestListCursorsValue,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
     }
 }
 
@@ -1789,6 +2148,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestListEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let stack = generated_object_field!(&mut object, "stack", nullable_optional)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -2002,6 +2362,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestListFilters {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let draft = generated_object_field!(&mut object, "draft", nullable_optional)?;
         let review = generated_object_field!(&mut object, "review", nullable_optional)?;
         let checks = generated_object_field!(&mut object, "checks", nullable_optional)?;
@@ -2016,6 +2377,175 @@ impl<'de> serde::Deserialize<'de> for PullRequestListFilters {
             labels,
             excluded_labels,
             author,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestListInputProjectIds(Vec<t3_contracts::base::TrimmedNonEmptyString>);
+
+impl<'de> serde::Deserialize<'de> for PullRequestListInputProjectIds {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value =
+            <Vec<t3_contracts::base::TrimmedNonEmptyString> as serde::Deserialize>::deserialize(
+                deserializer,
+            )?;
+        if !(value.len() <= 100) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PullRequestListInputProjectIds: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestListInputLimit(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for PullRequestListInputLimit {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PullRequestListInputLimit: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64 && value.0 <= 500_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PullRequestListInputLimit: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestListInputQuery(String);
+
+impl<'de> serde::Deserialize<'de> for PullRequestListInputQuery {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PullRequestListInputQuery: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 200) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "PullRequestListInputQuery: length above 200",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestListInput {
+    #[serde(rename = "state")]
+    pub state: crate::generated::pull_request::PullRequestListState,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "involvement")]
+    pub involvement: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestInvolvement,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "filters")]
+    pub filters: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestListFilters,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "projectId")]
+    pub project_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "projectIds")]
+    pub project_ids: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestListInputProjectIds,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "host")]
+    pub host:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "limit")]
+    pub limit: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestListInputLimit,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cursors")]
+    pub cursors: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestListCursors,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "query")]
+    pub query: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestListInputQuery,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestListInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let state = generated_object_field!(&mut object, "state", required)?;
+        let involvement = generated_object_field!(&mut object, "involvement", nullable_optional)?;
+        let filters = generated_object_field!(&mut object, "filters", nullable_optional)?;
+        let project_id = generated_object_field!(&mut object, "projectId", nullable_optional)?;
+        let project_ids = generated_object_field!(&mut object, "projectIds", nullable_optional)?;
+        let host = generated_object_field!(&mut object, "host", nullable_optional)?;
+        let limit = generated_object_field!(&mut object, "limit", nullable_optional)?;
+        let cursors = generated_object_field!(&mut object, "cursors", nullable_optional)?;
+        let query = generated_object_field!(&mut object, "query", nullable_optional)?;
+        Ok(Self {
+            state,
+            involvement,
+            filters,
+            project_id,
+            project_ids,
+            host,
+            limit,
+            cursors,
+            query,
         })
     }
 }
@@ -2044,6 +2574,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestListProjectError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let project_title = generated_object_field!(&mut object, "projectTitle", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -2053,6 +2584,88 @@ impl<'de> serde::Deserialize<'de> for PullRequestListProjectError {
             project_title,
             message,
             reason,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestListResultViewers(
+    t3_contracts::forward_compat::JsRecord<t3_contracts::base::TrimmedNonEmptyString>,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestListResultViewers {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                wire_value.clone(),
+            )
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestListResult {
+    #[serde(rename = "viewers")]
+    pub viewers: crate::generated::pull_request::PullRequestListResultViewers,
+    #[serde(rename = "providers")]
+    pub providers: Vec<crate::generated::pull_request::PullRequestProviderSummary>,
+    #[serde(rename = "entries")]
+    pub entries: Vec<crate::generated::pull_request::PullRequestListEntry>,
+    #[serde(rename = "errors")]
+    pub errors: Vec<crate::generated::pull_request::PullRequestListProjectError>,
+    #[serde(rename = "truncated")]
+    pub truncated: bool,
+    #[serde(rename = "nextCursors")]
+    pub next_cursors: crate::generated::pull_request::PullRequestListCursors,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestListResult {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let viewers = generated_object_field!(&mut object, "viewers", required)?;
+        let providers = generated_object_field!(&mut object, "providers", required)?;
+        let entries = generated_object_field!(&mut object, "entries", required)?;
+        let errors = generated_object_field!(&mut object, "errors", required)?;
+        let truncated = generated_object_field!(&mut object, "truncated", required)?;
+        let next_cursors = generated_object_field!(&mut object, "nextCursors", required)?;
+        Ok(Self {
+            viewers,
+            providers,
+            entries,
+            errors,
+            truncated,
+            next_cursors,
         })
     }
 }
@@ -2100,6 +2713,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestListStatsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let refs = generated_object_field!(&mut object, "refs", required)?;
         Ok(Self { refs })
     }
@@ -2117,6 +2731,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestListStatsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let stats = generated_object_field!(&mut object, "stats", required)?;
         Ok(Self { stats })
     }
@@ -2154,6 +2769,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestMergeCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let merge = generated_object_field!(&mut object, "merge", required)?;
         let squash = generated_object_field!(&mut object, "squash", required)?;
         let rebase = generated_object_field!(&mut object, "rebase", required)?;
@@ -2196,6 +2812,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestMergeQueueRemoval {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let removed_at = generated_object_field!(&mut object, "removedAt", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -2223,6 +2840,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestOmittedFileStat {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let additions = generated_object_field!(&mut object, "additions", required)?;
         let deletions = generated_object_field!(&mut object, "deletions", required)?;
@@ -2230,6 +2848,120 @@ impl<'de> serde::Deserialize<'de> for PullRequestOmittedFileStat {
             path,
             additions,
             deletions,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PullRequestOperationErrorTag;
+
+impl serde::Serialize for PullRequestOperationErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PullRequestOperationError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestOperationErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PullRequestOperationError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PullRequestOperationError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PullRequestOperationErrorReason;
+
+impl serde::Serialize for PullRequestOperationErrorReason {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("not-found")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestOperationErrorReason {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("not-found") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"not-found\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestOperationError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::pull_request::PullRequestOperationErrorTag,
+    #[serde(rename = "operation")]
+    pub operation: String,
+    #[serde(rename = "detail")]
+    pub detail: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "reason")]
+    pub reason: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestOperationErrorReason,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "listResult")]
+    pub list_result: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestListResult,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestOperationError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
+        let list_result = generated_object_field!(&mut object, "listResult", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            detail,
+            reason,
+            list_result,
+            cause,
         })
     }
 }
@@ -2278,6 +3010,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestOverviewThread {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let line = generated_object_field!(&mut object, "line", required)?;
@@ -2348,6 +3081,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestPreview {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -2376,6 +3110,92 @@ impl<'de> serde::Deserialize<'de> for PullRequestPreview {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestProviderSummaryActions(
+    Vec<crate::generated::pull_request::PullRequestAction>,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestProviderSummaryActions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<crate::generated::pull_request::PullRequestAction>(
+                        value,
+                    )
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestProviderSummary {
+    #[serde(rename = "host")]
+    pub host: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::source_control::SourceControlProviderKind,
+    #[serde(rename = "searchesOnHost")]
+    pub searches_on_host: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "actions")]
+    pub actions: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestProviderSummaryActions,
+    >,
+    #[serde(rename = "projectCount")]
+    pub project_count: t3_contracts::base::PositiveInt,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "projectIds")]
+    pub project_ids: t3_contracts::forward_compat::NullableOptional<
+        Vec<t3_contracts::base::TrimmedNonEmptyString>,
+    >,
+    #[serde(rename = "configured")]
+    pub configured: bool,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "detail")]
+    pub detail: Option<t3_contracts::base::TrimmedNonEmptyString>,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestProviderSummary {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let host = generated_object_field!(&mut object, "host", required)?;
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let searches_on_host = generated_object_field!(&mut object, "searchesOnHost", required)?;
+        let actions = generated_object_field!(&mut object, "actions", nullable_optional)?;
+        let project_count = generated_object_field!(&mut object, "projectCount", required)?;
+        let project_ids = generated_object_field!(&mut object, "projectIds", nullable_optional)?;
+        let configured = generated_object_field!(&mut object, "configured", required)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        Ok(Self {
+            host,
+            kind,
+            searches_on_host,
+            actions,
+            project_count,
+            project_ids,
+            configured,
+            detail,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PullRequestReaction {
     #[serde(rename = "content")]
     pub content: crate::generated::pull_request::PullRequestReactionContent,
@@ -2393,6 +3213,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReaction {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let content = generated_object_field!(&mut object, "content", required)?;
         let count = generated_object_field!(&mut object, "count", required)?;
         let actors = generated_object_field!(&mut object, "actors", required)?;
@@ -2474,6 +3295,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReactionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -2534,6 +3356,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestRef {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -2590,6 +3413,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReferenceCandidate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let reference = generated_object_field!(&mut object, "reference", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -2633,6 +3457,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReportStateInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let reference = generated_object_field!(&mut object, "reference", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
         let is_draft = generated_object_field!(&mut object, "isDraft", nullable_optional)?;
@@ -2640,6 +3465,72 @@ impl<'de> serde::Deserialize<'de> for PullRequestReportStateInput {
             reference,
             state,
             is_draft,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestReviewCapabilitiesVerdicts(
+    Vec<crate::generated::pull_request::PullRequestReviewVerdict>,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestReviewCapabilitiesVerdicts {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                            crate::generated::pull_request::PullRequestReviewVerdict,
+                        >(value)
+                        .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestReviewCapabilities {
+    #[serde(rename = "inlineComment")]
+    pub inline_comment: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "rangeComment")]
+    pub range_comment: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(rename = "reply")]
+    pub reply: bool,
+    #[serde(rename = "resolve")]
+    pub resolve: bool,
+    #[serde(rename = "verdicts")]
+    pub verdicts: crate::generated::pull_request::PullRequestReviewCapabilitiesVerdicts,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestReviewCapabilities {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let inline_comment = generated_object_field!(&mut object, "inlineComment", required)?;
+        let range_comment =
+            generated_object_field!(&mut object, "rangeComment", nullable_optional)?;
+        let reply = generated_object_field!(&mut object, "reply", required)?;
+        let resolve = generated_object_field!(&mut object, "resolve", required)?;
+        let verdicts = generated_object_field!(&mut object, "verdicts", required)?;
+        Ok(Self {
+            inline_comment,
+            range_comment,
+            reply,
+            resolve,
+            verdicts,
         })
     }
 }
@@ -2675,6 +3566,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReviewCommentDraft {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let old_path = generated_object_field!(&mut object, "oldPath", nullable_optional)?;
         let position = generated_object_field!(&mut object, "position", required)?;
@@ -2731,6 +3623,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReviewerCandidate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let is_bot = generated_object_field!(&mut object, "isBot", nullable_optional)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
@@ -2764,6 +3657,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReviewerCandidateList {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let candidates = generated_object_field!(&mut object, "candidates", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         Ok(Self {
@@ -2842,6 +3736,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReviewerCandidatesInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -2882,6 +3777,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReviewerCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let request = generated_object_field!(&mut object, "request", required)?;
         let list_candidates = generated_object_field!(&mut object, "listCandidates", required)?;
         let search_candidates =
@@ -2916,6 +3812,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReviewerRequestInputReviewersIt
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         Ok(Self { id, kind })
@@ -2990,6 +3887,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReviewerRequestInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -3149,6 +4047,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReviewThread {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let line = generated_object_field!(&mut object, "line", required)?;
@@ -3198,6 +4097,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestRoutingIdentityInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { host })
     }
@@ -3221,6 +4121,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestRoutingIdentityResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let account_id = generated_object_field!(&mut object, "accountId", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
@@ -3256,6 +4157,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestRoutingResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let account_id = generated_object_field!(&mut object, "accountId", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let provider = generated_object_field!(&mut object, "provider", required)?;
@@ -3320,6 +4222,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestSetFilesViewedInputFilesItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let viewed = generated_object_field!(&mut object, "viewed", required)?;
         let revision = generated_object_field!(&mut object, "revision", nullable_optional)?;
@@ -3390,6 +4293,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestSetFilesViewedInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -3445,6 +4349,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestStackLayersItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", nullable_optional)?;
         let is_draft = generated_object_field!(&mut object, "isDraft", nullable_optional)?;
@@ -3482,6 +4387,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestStack {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -3511,6 +4417,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestStackHead {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let head_sha = generated_object_field!(&mut object, "headSha", required)?;
         Ok(Self { number, head_sha })
@@ -3535,6 +4442,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestStackMembership {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let position = generated_object_field!(&mut object, "position", required)?;
         let size = generated_object_field!(&mut object, "size", required)?;
@@ -3627,6 +4535,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestSubmitReviewInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -3817,6 +4726,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestSummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let repository = generated_object_field!(&mut object, "repository", required)?;
@@ -3935,6 +4845,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestThreadComment {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
@@ -3998,6 +4909,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestThreadCommentsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -4042,6 +4954,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestThreadCommentsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let comments = generated_object_field!(&mut object, "comments", required)?;
         let next_cursor = generated_object_field!(&mut object, "nextCursor", required)?;
         let hidden_count = generated_object_field!(&mut object, "hiddenCount", nullable_optional)?;
@@ -4093,6 +5006,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestThreadReplyInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -4155,6 +5069,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestThreadResolutionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -4173,6 +5088,114 @@ impl<'de> serde::Deserialize<'de> for PullRequestThreadResolutionInput {
             number,
             thread_id,
             resolved,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PullRequestUnavailableErrorTag;
+
+impl serde::Serialize for PullRequestUnavailableErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("PullRequestUnavailableError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestUnavailableErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("PullRequestUnavailableError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"PullRequestUnavailableError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestUnavailableError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::pull_request::PullRequestUnavailableErrorTag,
+    #[serde(rename = "reason")]
+    pub reason: crate::generated::pull_request::PullRequestUnavailableReason,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "provider")]
+    pub provider: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::source_control::SourceControlProviderKind,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "listResult")]
+    pub list_result: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestListResult,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "requirement")]
+    pub requirement:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "repository")]
+    pub repository:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "host")]
+    pub host:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestUnavailableError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let reason = generated_object_field!(&mut object, "reason", required)?;
+        let provider = generated_object_field!(&mut object, "provider", nullable_optional)?;
+        let list_result = generated_object_field!(&mut object, "listResult", nullable_optional)?;
+        let requirement = generated_object_field!(&mut object, "requirement", nullable_optional)?;
+        let repository = generated_object_field!(&mut object, "repository", nullable_optional)?;
+        let host = generated_object_field!(&mut object, "host", nullable_optional)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            reason,
+            provider,
+            list_result,
+            requirement,
+            repository,
+            host,
+            cause,
         })
     }
 }
@@ -4292,6 +5315,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestUpdateInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
         let expected_account_id =
@@ -4331,6 +5355,162 @@ pub enum PullRequestViewedFilesStore {
     Host,
     #[serde(rename = "environment")]
     Environment,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestViewerPermissionsActions(
+    Vec<crate::generated::pull_request::PullRequestAction>,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestViewerPermissionsActions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<crate::generated::pull_request::PullRequestAction>(
+                        value,
+                    )
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestViewerPermissionsVerdicts(
+    Vec<crate::generated::pull_request::PullRequestReviewVerdict>,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestViewerPermissionsVerdicts {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                            crate::generated::pull_request::PullRequestReviewVerdict,
+                        >(value)
+                        .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct PullRequestViewerPermissionsUpdateMethods(
+    Vec<crate::generated::pull_request::PullRequestUpdateMethod>,
+);
+
+impl<'de> serde::Deserialize<'de> for PullRequestViewerPermissionsUpdateMethods {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<
+                            crate::generated::pull_request::PullRequestUpdateMethod,
+                        >(value)
+                        .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PullRequestViewerPermissions {
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "stackRebase")]
+    pub stack_rebase: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(rename = "actions")]
+    pub actions: crate::generated::pull_request::PullRequestViewerPermissionsActions,
+    #[serde(rename = "comment")]
+    pub comment: bool,
+    #[serde(rename = "resolve")]
+    pub resolve: bool,
+    #[serde(rename = "verdicts")]
+    pub verdicts: crate::generated::pull_request::PullRequestViewerPermissionsVerdicts,
+    #[serde(rename = "requestReviewers")]
+    pub request_reviewers: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "updateMethods")]
+    pub update_methods: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::pull_request::PullRequestViewerPermissionsUpdateMethods,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "labels")]
+    pub labels: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "editChangeRequest")]
+    pub edit_change_request: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "maintainerEdits")]
+    pub maintainer_edits: t3_contracts::forward_compat::NullableOptional<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for PullRequestViewerPermissions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let stack_rebase = generated_object_field!(&mut object, "stackRebase", nullable_optional)?;
+        let actions = generated_object_field!(&mut object, "actions", required)?;
+        let comment = generated_object_field!(&mut object, "comment", required)?;
+        let resolve = generated_object_field!(&mut object, "resolve", required)?;
+        let verdicts = generated_object_field!(&mut object, "verdicts", required)?;
+        let request_reviewers = generated_object_field!(&mut object, "requestReviewers", required)?;
+        let update_methods =
+            generated_object_field!(&mut object, "updateMethods", nullable_optional)?;
+        let labels = generated_object_field!(&mut object, "labels", nullable_optional)?;
+        let edit_change_request =
+            generated_object_field!(&mut object, "editChangeRequest", nullable_optional)?;
+        let maintainer_edits =
+            generated_object_field!(&mut object, "maintainerEdits", nullable_optional)?;
+        Ok(Self {
+            stack_rebase,
+            actions,
+            comment,
+            resolve,
+            verdicts,
+            request_reviewers,
+            update_methods,
+            labels,
+            edit_change_request,
+            maintainer_edits,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

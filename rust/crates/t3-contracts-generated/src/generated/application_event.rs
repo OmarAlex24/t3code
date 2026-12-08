@@ -58,6 +58,7 @@ impl<'de> serde::Deserialize<'de> for ApplicationEventMetadata {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let deferred_turn =
             generated_object_field!(&mut object, "deferredTurn", nullable_optional)?;
         let provider_turn_id =
@@ -174,6 +175,7 @@ impl<'de> serde::Deserialize<'de> for ApplicationProjectDeletedEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let sequence = generated_object_field!(&mut object, "sequence", required)?;
         let event_id = generated_object_field!(&mut object, "eventId", required)?;
         let aggregate_kind = generated_object_field!(&mut object, "aggregateKind", required)?;
@@ -216,6 +218,7 @@ impl<'de> serde::Deserialize<'de> for ApplicationProjectDeletedPayload {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let deleted_at = generated_object_field!(&mut object, "deletedAt", required)?;
         Ok(Self {
@@ -248,6 +251,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationClientOrigin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let surface = generated_object_field!(&mut object, "surface", nullable_optional)?;
         let app_version = generated_object_field!(&mut object, "appVersion", nullable_optional)?;
         Ok(Self {

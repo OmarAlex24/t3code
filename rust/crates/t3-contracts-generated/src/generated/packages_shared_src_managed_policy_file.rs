@@ -51,6 +51,7 @@ impl<'de> serde::Deserialize<'de> for ManagedPolicyFileError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -117,6 +118,7 @@ impl<'de> serde::Deserialize<'de> for WindowsRegistryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", nullable_optional)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;

@@ -40,6 +40,7 @@ impl<'de> serde::Deserialize<'de> for ConsumeAuthPairingLinkInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let credential = generated_object_field!(&mut object, "credential", required)?;
         let proof_key_thumbprint =
             generated_object_field!(&mut object, "proofKeyThumbprint", required)?;
@@ -102,6 +103,7 @@ impl<'de> serde::Deserialize<'de> for CreateAuthPairingLinkInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let credential = generated_object_field!(&mut object, "credential", required)?;
         let method = generated_object_field!(&mut object, "method", required)?;
@@ -143,6 +145,7 @@ impl<'de> serde::Deserialize<'de> for FindPendingConnectPairingLinkInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let proof_key_thumbprint =
             generated_object_field!(&mut object, "proofKeyThumbprint", required)?;
         let now = generated_object_field!(&mut object, "now", required)?;
@@ -167,6 +170,7 @@ impl<'de> serde::Deserialize<'de> for GetActiveAuthPairingLinkByIdInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let now = generated_object_field!(&mut object, "now", required)?;
         Ok(Self { id, now })
@@ -185,6 +189,7 @@ impl<'de> serde::Deserialize<'de> for GetAuthPairingLinkByCredentialInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let credential = generated_object_field!(&mut object, "credential", required)?;
         Ok(Self { credential })
     }
@@ -202,6 +207,7 @@ impl<'de> serde::Deserialize<'de> for ListActiveAuthPairingLinksInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let now = generated_object_field!(&mut object, "now", required)?;
         Ok(Self { now })
     }
@@ -221,6 +227,7 @@ impl<'de> serde::Deserialize<'de> for RevokeAuthPairingLinkInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let revoked_at = generated_object_field!(&mut object, "revokedAt", required)?;
         Ok(Self { id, revoked_at })
@@ -247,6 +254,7 @@ impl<'de> serde::Deserialize<'de> for RevokeUnspentByProofKeyInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let proof_key_thumbprint =
             generated_object_field!(&mut object, "proofKeyThumbprint", required)?;
         let keep_proof_key_thumbprint =

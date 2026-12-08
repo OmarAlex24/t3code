@@ -12,6 +12,7 @@ impl<'de> serde::Deserialize<'de> for TranscriptionPostProcessingOutput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let transcription = generated_object_field!(&mut object, "transcription", required)?;
         Ok(Self { transcription })
     }

@@ -49,6 +49,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationGetFullThreadDiffError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -81,6 +82,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationGetFullThreadDiffInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let to_turn_count = generated_object_field!(&mut object, "toTurnCount", required)?;
         let ignore_whitespace =
@@ -142,6 +144,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationGetTurnDiffError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -171,6 +174,7 @@ impl<'de> serde::Deserialize<'de> for ThreadTurnRepositoryDiff {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let repository_path = generated_object_field!(&mut object, "repositoryPath", required)?;
         let relative_path = generated_object_field!(&mut object, "relativePath", required)?;

@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for ServerUpdateProgressIncompleteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let target_version = generated_object_field!(&mut object, "targetVersion", required)?;
         Ok(Self {
@@ -97,6 +98,7 @@ impl<'de> serde::Deserialize<'de> for ServerUpdateResumeTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let target_version = generated_object_field!(&mut object, "targetVersion", required)?;
@@ -171,6 +173,7 @@ impl<'de> serde::Deserialize<'de> for ServerUpdateTerminalError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let target_version = generated_object_field!(&mut object, "targetVersion", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;

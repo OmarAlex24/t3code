@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapEnvelopeDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let fd = generated_object_field!(&mut object, "fd", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -97,6 +98,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapEnvelopeReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let fd = generated_object_field!(&mut object, "fd", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -198,6 +200,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapFdStatError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let fd = generated_object_field!(&mut object, "fd", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -258,6 +261,7 @@ impl<'de> serde::Deserialize<'de> for BootstrapInputStreamOpenError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let fd = generated_object_field!(&mut object, "fd", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;

@@ -81,6 +81,7 @@ impl<'de> serde::Deserialize<'de> for CodexReplayTranscriptDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let driver = generated_object_field!(&mut object, "driver", nullable_optional)?;
         let protocol = generated_object_field!(&mut object, "protocol", nullable_optional)?;

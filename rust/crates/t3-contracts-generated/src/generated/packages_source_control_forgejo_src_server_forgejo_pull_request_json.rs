@@ -46,6 +46,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoComment {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
         let user = generated_object_field!(&mut object, "user", required)?;
@@ -75,6 +76,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoCommitCommitCommitter {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let date = generated_object_field!(&mut object, "date", required)?;
         Ok(Self { date })
     }
@@ -94,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoCommitCommit {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let message = generated_object_field!(&mut object, "message", required)?;
         let committer = generated_object_field!(&mut object, "committer", required)?;
         Ok(Self { message, committer })
@@ -112,6 +115,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoCommitParentsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let sha = generated_object_field!(&mut object, "sha", required)?;
         Ok(Self { sha })
     }
@@ -131,6 +135,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoCommitStatsValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let additions = generated_object_field!(&mut object, "additions", required)?;
         let deletions = generated_object_field!(&mut object, "deletions", required)?;
         Ok(Self {
@@ -164,6 +169,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoCommit {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let sha = generated_object_field!(&mut object, "sha", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
         let commit = generated_object_field!(&mut object, "commit", required)?;
@@ -203,6 +209,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoLabel {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let color = generated_object_field!(&mut object, "color", nullable_optional)?;
@@ -236,6 +243,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoPullRequestHead {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#ref = generated_object_field!(&mut object, "ref", required)?;
         let label = generated_object_field!(&mut object, "label", nullable_optional)?;
         let sha = generated_object_field!(&mut object, "sha", required)?;
@@ -340,6 +348,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoPullRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
@@ -415,6 +424,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoReaction {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let content = generated_object_field!(&mut object, "content", required)?;
         let user = generated_object_field!(&mut object, "user", required)?;
         Ok(Self { content, user })
@@ -435,6 +445,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoRepositoryPermissions {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let push = generated_object_field!(&mut object, "push", required)?;
         let admin = generated_object_field!(&mut object, "admin", required)?;
         Ok(Self { push, admin })
@@ -477,6 +488,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let full_name = generated_object_field!(&mut object, "full_name", required)?;
         let permissions = generated_object_field!(&mut object, "permissions", nullable_optional)?;
         let archived = generated_object_field!(&mut object, "archived", nullable_optional)?;
@@ -540,6 +552,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoReview {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
         let user = generated_object_field!(&mut object, "user", required)?;
@@ -599,6 +612,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoReviewComment {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
         let user = generated_object_field!(&mut object, "user", required)?;
@@ -655,6 +669,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoStatus {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", nullable_optional)?;
         let context = generated_object_field!(&mut object, "context", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -684,6 +699,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoTimelineEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         Ok(Self { r#type })
     }
@@ -711,6 +727,7 @@ impl<'de> serde::Deserialize<'de> for ForgejoUser {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let login = generated_object_field!(&mut object, "login", required)?;
         let full_name = generated_object_field!(&mut object, "full_name", nullable_optional)?;
         let avatar_url = generated_object_field!(&mut object, "avatar_url", nullable_optional)?;

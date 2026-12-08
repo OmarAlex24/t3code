@@ -20,6 +20,7 @@ impl<'de> serde::Deserialize<'de> for ActorGithubLinkedProfileValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let handle = generated_object_field!(&mut object, "handle", required)?;
         let actor_id = generated_object_field!(&mut object, "actorId", nullable_optional)?;
         Ok(Self { handle, actor_id })
@@ -176,6 +177,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeActorEntriesItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let actor = generated_object_field!(&mut object, "actor", required)?;
         Ok(Self { id, actor })
@@ -197,6 +199,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeActorEntries {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -251,6 +254,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeChecksItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", nullable_optional)?;
         let provider = generated_object_field!(&mut object, "provider", nullable_optional)?;
         let github_app = generated_object_field!(&mut object, "githubApp", nullable_optional)?;
@@ -287,6 +291,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeChecks {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -342,6 +347,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeCommentsItemsItemCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let edit = generated_object_field!(&mut object, "edit", required)?;
         let hide = generated_object_field!(&mut object, "hide", required)?;
         let unhide = generated_object_field!(&mut object, "unhide", required)?;
@@ -401,6 +407,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeCommentsItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let version = generated_object_field!(&mut object, "version", nullable_optional)?;
@@ -445,6 +452,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeComments {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -467,6 +475,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeCommitsItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let oid = generated_object_field!(&mut object, "oid", required)?;
         let summary = generated_object_field!(&mut object, "summary", required)?;
         let time = generated_object_field!(&mut object, "time", required)?;
@@ -493,6 +502,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeCommits {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
@@ -521,6 +531,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeDiff {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", nullable_optional)?;
         Ok(Self { items, truncated })
@@ -581,6 +592,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeDiffFilesItemHunksItemLinesItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let origin = generated_object_field!(&mut object, "origin", required)?;
         let content = generated_object_field!(&mut object, "content", required)?;
         Ok(Self { origin, content })
@@ -607,6 +619,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeDiffFilesItemHunksItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let old_start = generated_object_field!(&mut object, "oldStart", required)?;
         let old_lines = generated_object_field!(&mut object, "oldLines", required)?;
         let new_start = generated_object_field!(&mut object, "newStart", required)?;
@@ -667,6 +680,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeDiffFilesItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let old_path = generated_object_field!(&mut object, "oldPath", nullable_optional)?;
         let status = generated_object_field!(&mut object, "status", nullable_optional)?;
@@ -721,6 +735,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeLabelsItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let color = generated_object_field!(&mut object, "color", required)?;
@@ -749,6 +764,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeLabels {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -777,6 +793,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePeopleItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let handle = generated_object_field!(&mut object, "handle", required)?;
         let display_name = generated_object_field!(&mut object, "displayName", nullable_optional)?;
         let avatar_url = generated_object_field!(&mut object, "avatarUrl", nullable_optional)?;
@@ -803,6 +820,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePeople {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -831,6 +849,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePullReviewersItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let actor = generated_object_field!(&mut object, "actor", required)?;
         Ok(Self { actor })
     }
@@ -851,6 +870,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePullLabelsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let color = generated_object_field!(&mut object, "color", required)?;
         Ok(Self { name, color })
@@ -898,6 +918,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePull {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -945,6 +966,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePullDetailSourceRepo {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let owner = generated_object_field!(&mut object, "owner", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         Ok(Self { owner, name })
@@ -986,6 +1008,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePullDetailProviderMergeValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let merged_at = generated_object_field!(&mut object, "mergedAt", required)?;
         let merge_commit_oid =
             generated_object_field!(&mut object, "mergeCommitOid", nullable_optional)?;
@@ -1018,6 +1041,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePullDetailCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let comment = generated_object_field!(&mut object, "comment", required)?;
         let review = generated_object_field!(&mut object, "review", required)?;
         let merge = generated_object_field!(&mut object, "merge", required)?;
@@ -1106,6 +1130,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePullDetail {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -1180,6 +1205,7 @@ impl<'de> serde::Deserialize<'de> for GitCafePulls {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -1212,6 +1238,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeReactionsItemsItemSubject {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let id = generated_object_field!(&mut object, "id", required)?;
         Ok(Self { kind, id })
@@ -1306,6 +1333,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeReactionsItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let subject = generated_object_field!(&mut object, "subject", required)?;
         let emoji = generated_object_field!(&mut object, "emoji", required)?;
         let count = generated_object_field!(&mut object, "count", required)?;
@@ -1337,6 +1365,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeReactions {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -1377,6 +1406,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeReviewsItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
@@ -1409,6 +1439,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeReviews {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -1440,6 +1471,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeStackEnvelopeStackMembersItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_request_number =
             generated_object_field!(&mut object, "pullRequestNumber", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -1480,6 +1512,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeStackEnvelopeStack {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
         let revision = generated_object_field!(&mut object, "revision", required)?;
@@ -1508,6 +1541,7 @@ impl<'de> serde::Deserialize<'de> for GitCafeStackEnvelope {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let stack = generated_object_field!(&mut object, "stack", required)?;
         Ok(Self { stack })
     }

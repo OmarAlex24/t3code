@@ -57,6 +57,7 @@ impl<'de> serde::Deserialize<'de> for VcsCheckpointStorageError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -102,6 +103,7 @@ impl<'de> serde::Deserialize<'de> for VcsDriverCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let supports_worktrees =
             generated_object_field!(&mut object, "supportsWorktrees", required)?;
@@ -229,6 +231,7 @@ impl<'de> serde::Deserialize<'de> for VcsFreshness {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let source = generated_object_field!(&mut object, "source", required)?;
         let observed_at = generated_object_field!(&mut object, "observedAt", required)?;
         let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
@@ -266,6 +269,7 @@ impl<'de> serde::Deserialize<'de> for VcsListRemotesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let remotes = generated_object_field!(&mut object, "remotes", required)?;
         let freshness = generated_object_field!(&mut object, "freshness", required)?;
         Ok(Self { remotes, freshness })
@@ -288,6 +292,7 @@ impl<'de> serde::Deserialize<'de> for VcsListWorkspaceFilesResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let paths = generated_object_field!(&mut object, "paths", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         let freshness = generated_object_field!(&mut object, "freshness", required)?;
@@ -384,6 +389,7 @@ impl<'de> serde::Deserialize<'de> for VcsProcessExitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -480,6 +486,7 @@ impl<'de> serde::Deserialize<'de> for VcsProcessMissingExitCodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -564,6 +571,7 @@ impl<'de> serde::Deserialize<'de> for VcsProcessOutputLimitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -654,6 +662,7 @@ impl<'de> serde::Deserialize<'de> for VcsProcessOutputReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -730,6 +739,7 @@ impl<'de> serde::Deserialize<'de> for VcsProcessSpawnError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -806,6 +816,7 @@ impl<'de> serde::Deserialize<'de> for VcsProcessStdinWriteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -882,6 +893,7 @@ impl<'de> serde::Deserialize<'de> for VcsProcessTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -919,6 +931,7 @@ impl<'de> serde::Deserialize<'de> for VcsRemote {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         let push_url = generated_object_field!(&mut object, "pushUrl", required)?;
@@ -985,6 +998,7 @@ impl<'de> serde::Deserialize<'de> for VcsRepositoryDetectionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -1019,6 +1033,7 @@ impl<'de> serde::Deserialize<'de> for VcsRepositoryIdentity {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let root_path = generated_object_field!(&mut object, "rootPath", required)?;
         let metadata_path = generated_object_field!(&mut object, "metadataPath", required)?;
@@ -1079,6 +1094,7 @@ impl<'de> serde::Deserialize<'de> for VcsUnsupportedOperationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;

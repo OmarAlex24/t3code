@@ -40,6 +40,7 @@ impl<'de> serde::Deserialize<'de> for ShellCacheOrigin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let server_version = generated_object_field!(&mut object, "serverVersion", required)?;
         let database_migration =
             generated_object_field!(&mut object, "databaseMigration", required)?;

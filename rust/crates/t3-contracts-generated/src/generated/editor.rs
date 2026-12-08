@@ -107,6 +107,7 @@ impl<'de> serde::Deserialize<'de> for ExternalLauncherBrowserSpawnError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let args = generated_object_field!(&mut object, "args", required)?;
@@ -167,6 +168,7 @@ impl<'de> serde::Deserialize<'de> for ExternalLauncherCommandNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let editor = generated_object_field!(&mut object, "editor", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -229,6 +231,7 @@ impl<'de> serde::Deserialize<'de> for ExternalLauncherEditorSpawnError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let args = generated_object_field!(&mut object, "args", required)?;
@@ -359,6 +362,7 @@ impl<'de> serde::Deserialize<'de> for ExternalLauncherRevealTargetMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let editor = generated_object_field!(&mut object, "editor", required)?;
         let target = generated_object_field!(&mut object, "target", required)?;
@@ -413,6 +417,7 @@ impl<'de> serde::Deserialize<'de> for ExternalLauncherUnknownEditorError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let editor = generated_object_field!(&mut object, "editor", required)?;
         Ok(Self { tag, editor })
@@ -462,6 +467,7 @@ impl<'de> serde::Deserialize<'de> for ExternalLauncherUnsupportedEditorError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let editor = generated_object_field!(&mut object, "editor", required)?;
         Ok(Self { tag, editor })
@@ -511,6 +517,7 @@ impl<'de> serde::Deserialize<'de> for ExternalLauncherUnsupportedTargetError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let editor = generated_object_field!(&mut object, "editor", required)?;
         Ok(Self { tag, editor })
@@ -569,6 +576,7 @@ impl<'de> serde::Deserialize<'de> for LaunchEditorInputPosition {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let line = generated_object_field!(&mut object, "line", nullable_optional)?;
         let column = generated_object_field!(&mut object, "column", nullable_optional)?;
         Ok(Self { line, column })
@@ -610,6 +618,7 @@ impl<'de> serde::Deserialize<'de> for LaunchEditorInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let editor = generated_object_field!(&mut object, "editor", required)?;
         let position = generated_object_field!(&mut object, "position", nullable_optional)?;
@@ -666,6 +675,7 @@ impl<'de> serde::Deserialize<'de> for RemoteOpenTarget {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let username = generated_object_field!(&mut object, "username", optional_key)?;

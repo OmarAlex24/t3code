@@ -48,6 +48,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceSearchIndexCreateFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -106,6 +107,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceSearchIndexDestroyFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -161,6 +163,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceSearchIndexRefreshFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -219,6 +222,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceSearchIndexScanTimedOut {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let timeout = generated_object_field!(&mut object, "timeout", required)?;
@@ -278,6 +282,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceSearchIndexSearchFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let query_length = generated_object_field!(&mut object, "queryLength", required)?;

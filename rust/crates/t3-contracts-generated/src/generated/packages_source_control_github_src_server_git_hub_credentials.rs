@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for GitHubCliFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -95,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for GitHubCliMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { tag, host })
@@ -148,6 +150,7 @@ impl<'de> serde::Deserialize<'de> for GitHubCliTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
@@ -216,6 +219,7 @@ impl<'de> serde::Deserialize<'de> for GitHubHostDisabledError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { tag, host })
@@ -268,6 +272,7 @@ impl<'de> serde::Deserialize<'de> for GitHubNotSignedInError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let account = generated_object_field!(&mut object, "account", nullable_optional)?;

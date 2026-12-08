@@ -109,6 +109,7 @@ impl<'de> serde::Deserialize<'de> for AzureDevOpsCliAuthenticationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -226,6 +227,7 @@ impl<'de> serde::Deserialize<'de> for AzureDevOpsCliRateLimitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -294,6 +296,7 @@ impl<'de> serde::Deserialize<'de> for AzureDevOpsCliUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -362,6 +365,7 @@ impl<'de> serde::Deserialize<'de> for AzureDevOpsCommandFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -488,6 +492,7 @@ impl<'de> serde::Deserialize<'de> for AzureDevOpsPullRequestDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -585,6 +590,7 @@ impl<'de> serde::Deserialize<'de> for AzureDevOpsPullRequestListDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -654,6 +660,7 @@ impl<'de> serde::Deserialize<'de> for AzureDevOpsPullRequestNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -732,6 +739,7 @@ impl<'de> serde::Deserialize<'de> for AzureDevOpsRepositoryDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;

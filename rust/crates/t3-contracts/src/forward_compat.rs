@@ -295,6 +295,16 @@ pub mod object_guard {
             Some(value) => decode(key, value),
         }
     }
+
+    /// `ForwardCompatibleOptional(T)`: missing or undecodable values become `None`.
+    pub fn forward_compatible_optional<T: DeserializeOwned, E: DeError>(
+        object: &mut Object,
+        key: &'static str,
+    ) -> Result<Option<T>, E> {
+        Ok(object
+            .remove(key)
+            .and_then(|value| serde_json::from_value(value).ok()))
+    }
 }
 
 /// A tagged union whose members carry a string discriminator, for the forward-compatible union codecs.
@@ -415,6 +425,26 @@ impl<T> JsRecord<T> {
     #[must_use]
     pub fn entries(&self) -> &[(String, T)] {
         &self.0
+    }
+
+    /// Builds a record from entries already in JavaScript enumeration order.
+    #[must_use]
+    pub fn from_entries(entries: Vec<(String, T)>) -> Self {
+        Self(entries)
+    }
+
+    /// Inserts a key using JavaScript object assignment order: reassigning an existing key keeps
+    /// its first insertion position while replacing its value.
+    pub fn insert_replacing(&mut self, key: String, value: T) {
+        if let Some((_, existing)) = self
+            .0
+            .iter_mut()
+            .find(|(existing_key, _)| *existing_key == key)
+        {
+            *existing = value;
+        } else {
+            self.0.push((key, value));
+        }
     }
 }
 

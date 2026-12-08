@@ -59,6 +59,7 @@ impl<'de> serde::Deserialize<'de> for PersistenceDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let issue = generated_object_field!(&mut object, "issue", required)?;
@@ -88,6 +89,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         Ok(Self { session_id })
     }
@@ -107,6 +109,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let current_session_id =
             generated_object_field!(&mut object, "currentSessionId", required)?;
         Ok(Self { current_session_id })
@@ -127,6 +130,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pairing_link_id = generated_object_field!(&mut object, "pairingLinkId", required)?;
         Ok(Self { pairing_link_id })
     }
@@ -146,6 +150,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -247,6 +252,7 @@ impl<'de> serde::Deserialize<'de> for PersistenceSqlError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let detail = generated_object_field!(&mut object, "detail", nullable_optional)?;

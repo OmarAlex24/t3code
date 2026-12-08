@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for ActiveSessionsListError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -95,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for InvalidSessionExpirationClaimError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let expiration_claim = generated_object_field!(&mut object, "expirationClaim", required)?;
@@ -150,6 +152,7 @@ impl<'de> serde::Deserialize<'de> for InvalidSessionTokenPayloadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -198,6 +201,7 @@ impl<'de> serde::Deserialize<'de> for InvalidSessionTokenSignatureError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -247,6 +251,7 @@ impl<'de> serde::Deserialize<'de> for InvalidWebSocketTokenPayloadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -294,6 +299,7 @@ impl<'de> serde::Deserialize<'de> for InvalidWebSocketTokenSignatureError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -340,6 +346,7 @@ impl<'de> serde::Deserialize<'de> for MalformedSessionTokenError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -386,6 +393,7 @@ impl<'de> serde::Deserialize<'de> for MalformedWebSocketTokenError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -436,6 +444,7 @@ impl<'de> serde::Deserialize<'de> for OtherSessionsRevocationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let current_session_id =
             generated_object_field!(&mut object, "currentSessionId", required)?;
@@ -502,6 +511,7 @@ impl<'de> serde::Deserialize<'de> for ProofKeySessionsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -569,6 +579,7 @@ impl<'de> serde::Deserialize<'de> for SessionClaimsEncodingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
@@ -908,6 +919,7 @@ impl<'de> serde::Deserialize<'de> for SessionCredentialIssueError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", nullable_optional)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -965,6 +977,7 @@ impl<'de> serde::Deserialize<'de> for SessionCredentialVerificationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -1021,6 +1034,7 @@ impl<'de> serde::Deserialize<'de> for SessionRevocationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -1079,6 +1093,7 @@ impl<'de> serde::Deserialize<'de> for SessionTokenExpiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
@@ -1135,6 +1150,7 @@ impl<'de> serde::Deserialize<'de> for SessionTokenNotRenewableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         Ok(Self { tag, session_id })
@@ -1186,6 +1202,7 @@ impl<'de> serde::Deserialize<'de> for SessionTokenRevokedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let revoked_at = generated_object_field!(&mut object, "revokedAt", required)?;
@@ -1240,6 +1257,7 @@ impl<'de> serde::Deserialize<'de> for UnknownSessionTokenError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         Ok(Self { tag, session_id })
@@ -1289,6 +1307,7 @@ impl<'de> serde::Deserialize<'de> for UnknownWebSocketSessionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         Ok(Self { tag, session_id })
@@ -1342,6 +1361,7 @@ impl<'de> serde::Deserialize<'de> for WebSocketSessionExpiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
@@ -1400,6 +1420,7 @@ impl<'de> serde::Deserialize<'de> for WebSocketSessionRevokedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let revoked_at = generated_object_field!(&mut object, "revokedAt", required)?;
@@ -1458,6 +1479,7 @@ impl<'de> serde::Deserialize<'de> for WebSocketTokenExpiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
@@ -1516,6 +1538,7 @@ impl<'de> serde::Deserialize<'de> for WebSocketTokenIssueError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -1573,6 +1596,7 @@ impl<'de> serde::Deserialize<'de> for WebSocketTokenVerificationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;

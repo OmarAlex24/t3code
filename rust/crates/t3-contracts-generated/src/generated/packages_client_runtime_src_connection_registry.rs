@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentNotRegisteredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         Ok(Self {
@@ -95,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for PlatformEnvironmentRemovalError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         Ok(Self {

@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for RemoteEnvironmentAuthTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let request_url = generated_object_field!(&mut object, "requestUrl", required)?;
         let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
@@ -101,6 +102,7 @@ impl<'de> serde::Deserialize<'de> for RemoteEnvironmentAuthUndeclaredStatusError
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let request_url = generated_object_field!(&mut object, "requestUrl", required)?;

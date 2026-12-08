@@ -47,6 +47,7 @@ impl<'de> serde::Deserialize<'de> for ProjectConflictError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
@@ -106,6 +107,7 @@ impl<'de> serde::Deserialize<'de> for ProjectInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -160,6 +162,7 @@ impl<'de> serde::Deserialize<'de> for ProjectNotEmptyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { tag, project_id })
@@ -209,6 +212,7 @@ impl<'de> serde::Deserialize<'de> for ProjectNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self { tag, project_id })
@@ -290,6 +294,7 @@ impl<'de> serde::Deserialize<'de> for ProjectOperationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", nullable_optional)?;

@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for WorkflowDefinitionsLoadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let module = generated_object_field!(&mut object, "module", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;

@@ -107,6 +107,7 @@ impl<'de> serde::Deserialize<'de> for GitLabCliAuthenticationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -174,6 +175,7 @@ impl<'de> serde::Deserialize<'de> for GitLabCliCommandError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -298,6 +300,7 @@ impl<'de> serde::Deserialize<'de> for GitLabCliRateLimitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -362,6 +365,7 @@ impl<'de> serde::Deserialize<'de> for GitLabCliUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -484,6 +488,7 @@ impl<'de> serde::Deserialize<'de> for GitLabMergeRequestBodyReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -608,6 +613,7 @@ impl<'de> serde::Deserialize<'de> for GitLabMergeRequestDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -703,6 +709,7 @@ impl<'de> serde::Deserialize<'de> for GitLabMergeRequestListDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -769,6 +776,7 @@ impl<'de> serde::Deserialize<'de> for GitLabMergeRequestNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -866,6 +874,7 @@ impl<'de> serde::Deserialize<'de> for GitLabNamespaceDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -947,6 +956,7 @@ impl<'de> serde::Deserialize<'de> for GitLabRepositoryDecodeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;

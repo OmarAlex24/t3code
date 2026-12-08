@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for DesktopElectronProcessMetric {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pid = generated_object_field!(&mut object, "pid", required)?;
         let creation_time_ms = generated_object_field!(&mut object, "creationTimeMs", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
@@ -169,6 +170,7 @@ impl<'de> serde::Deserialize<'de> for DesktopHostTelemetryHello {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let electron_pid = generated_object_field!(&mut object, "electronPid", required)?;
@@ -269,6 +271,7 @@ impl<'de> serde::Deserialize<'de> for DesktopHostTelemetryMessageDesktopTelemetr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let source = generated_object_field!(&mut object, "source", required)?;
         let idle = generated_object_field!(&mut object, "idle", required)?;
         let idle_seconds = generated_object_field!(&mut object, "idleSeconds", required)?;
@@ -603,6 +606,7 @@ impl<'de> serde::Deserialize<'de> for DesktopHostTelemetrySnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let sequence = generated_object_field!(&mut object, "sequence", required)?;
@@ -676,6 +680,7 @@ impl<'de> serde::Deserialize<'de> for DesktopShellEnvironmentSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let discovered = generated_object_field!(&mut object, "discovered", required)?;
@@ -765,6 +770,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryCancelDesktopUpdate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -850,6 +856,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryCommitDesktopUpdate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -1208,6 +1215,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryRequestDesktopUpdate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -1267,6 +1275,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetryServerReady {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         Ok(Self { version, r#type })
@@ -1318,6 +1327,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetrySetDiagnosticsDemand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let enabled = generated_object_field!(&mut object, "enabled", required)?;
@@ -1376,6 +1386,7 @@ impl<'de> serde::Deserialize<'de> for DesktopTelemetrySetHostPowerIntervals {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let active_interval_ms =
@@ -1457,6 +1468,7 @@ impl<'de> serde::Deserialize<'de> for DesktopUpdateStatusReport {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", optional_key)?;
@@ -1539,6 +1551,7 @@ impl<'de> serde::Deserialize<'de> for HostPressureSevereSince2 {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let memory = generated_object_field!(&mut object, "memory", optional_key)?;
         let disk = generated_object_field!(&mut object, "disk", optional_key)?;
         let cpu = generated_object_field!(&mut object, "cpu", optional_key)?;
@@ -1582,6 +1595,7 @@ impl<'de> serde::Deserialize<'de> for HostPressure {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let memory = generated_object_field!(&mut object, "memory", required)?;
         let cpu = generated_object_field!(&mut object, "cpu", required)?;
         let io = generated_object_field!(&mut object, "io", required)?;
@@ -1621,6 +1635,7 @@ impl<'de> serde::Deserialize<'de> for HostPressureAgent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let agent = generated_object_field!(&mut object, "agent", required)?;
         let memory_bytes = generated_object_field!(&mut object, "memoryBytes", required)?;
@@ -1694,6 +1709,7 @@ impl<'de> serde::Deserialize<'de> for HostPressureSevereSince {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let memory = generated_object_field!(&mut object, "memory", optional_key)?;
         let disk = generated_object_field!(&mut object, "disk", optional_key)?;
         let cpu = generated_object_field!(&mut object, "cpu", optional_key)?;
@@ -1762,6 +1778,7 @@ impl<'de> serde::Deserialize<'de> for HostResourcesSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let sampled_at = generated_object_field!(&mut object, "sampledAt", required)?;
         let cpu_utilization = generated_object_field!(&mut object, "cpuUtilization", required)?;
         let cpu_count = generated_object_field!(&mut object, "cpuCount", required)?;
@@ -1807,6 +1824,7 @@ impl<'de> serde::Deserialize<'de> for ResourceAttributionEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let component = generated_object_field!(&mut object, "component", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let logical_read_bytes =
@@ -1840,6 +1858,7 @@ impl<'de> serde::Deserialize<'de> for ResourceAttributionSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let read_at = generated_object_field!(&mut object, "readAt", required)?;
         let entries = generated_object_field!(&mut object, "entries", required)?;
         Ok(Self { read_at, entries })
@@ -1877,6 +1896,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cumulative_cpu_time =
             generated_object_field!(&mut object, "cumulativeCpuTime", required)?;
         let current_cpu_percent =
@@ -2445,6 +2465,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorConfigureCommand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let root_pid = generated_object_field!(&mut object, "rootPid", required)?;
@@ -2540,6 +2561,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorErrorEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
@@ -2985,6 +3007,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorExternalProcess {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pid = generated_object_field!(&mut object, "pid", required)?;
         let start_time_ms = generated_object_field!(&mut object, "startTimeMs", optional_key)?;
         Ok(Self { pid, start_time_ms })
@@ -3044,6 +3067,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorHelloEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let sidecar_version = generated_object_field!(&mut object, "sidecarVersion", required)?;
@@ -3112,6 +3136,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorHistoryChunkEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -3172,6 +3197,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorMemoryPressureCommand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -3231,6 +3257,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorMemoryPressureEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -3306,6 +3333,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorProcessSample {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pid = generated_object_field!(&mut object, "pid", required)?;
         let ppid = generated_object_field!(&mut object, "ppid", required)?;
         let start_time_ms = generated_object_field!(&mut object, "startTimeMs", required)?;
@@ -3393,6 +3421,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorProcessTableCommand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let identities = generated_object_field!(&mut object, "identities", optional_key)?;
@@ -3437,6 +3466,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorProcessTableEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pgid = generated_object_field!(&mut object, "pgid", optional_key)?;
         let start_time_micros =
             generated_object_field!(&mut object, "startTimeMicros", optional_key)?;
@@ -3500,6 +3530,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorProcessTableEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -3560,6 +3591,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorReadHistoryCommand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -3618,6 +3650,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorSampleNowCommand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -3676,6 +3709,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorSetExternalProcessesCommand
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let processes = generated_object_field!(&mut object, "processes", required)?;
@@ -3733,6 +3767,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorSetSampleIntervalCommand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let sample_interval_ms =
@@ -3790,6 +3825,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorSetStreamingCommand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let enabled = generated_object_field!(&mut object, "enabled", required)?;
@@ -3844,6 +3880,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorShutdownCommand {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         Ok(Self { version, r#type })
@@ -3913,6 +3950,7 @@ impl<'de> serde::Deserialize<'de> for ResourceMonitorSnapshotEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let sequence = generated_object_field!(&mut object, "sequence", required)?;
@@ -3977,6 +4015,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryAggregate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let process_count = generated_object_field!(&mut object, "processCount", required)?;
         let current_cpu_percent =
             generated_object_field!(&mut object, "currentCpuPercent", required)?;
@@ -4025,6 +4064,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryGroups {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let backend = generated_object_field!(&mut object, "backend", required)?;
         let electron = generated_object_field!(&mut object, "electron", required)?;
         let monitor = generated_object_field!(&mut object, "monitor", required)?;
@@ -4067,6 +4107,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryHealth {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let native = generated_object_field!(&mut object, "native", required)?;
         let desktop = generated_object_field!(&mut object, "desktop", required)?;
         let sidecar_version = generated_object_field!(&mut object, "sidecarVersion", required)?;
@@ -4120,6 +4161,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryHistory {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let read_at = generated_object_field!(&mut object, "readAt", required)?;
         let window_ms = generated_object_field!(&mut object, "windowMs", required)?;
         let bucket_ms = generated_object_field!(&mut object, "bucketMs", required)?;
@@ -4169,6 +4211,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryHistoryBucket {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let started_at = generated_object_field!(&mut object, "startedAt", required)?;
         let ended_at = generated_object_field!(&mut object, "endedAt", required)?;
         let avg_cpu_percent = generated_object_field!(&mut object, "avgCpuPercent", required)?;
@@ -4204,6 +4247,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryHistoryInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let window_ms = generated_object_field!(&mut object, "windowMs", required)?;
         let bucket_ms = generated_object_field!(&mut object, "bucketMs", required)?;
         Ok(Self {
@@ -4321,6 +4365,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryProcess {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let identity = generated_object_field!(&mut object, "identity", required)?;
         let ppid = generated_object_field!(&mut object, "ppid", required)?;
         let child_pids = generated_object_field!(&mut object, "childPids", required)?;
@@ -4417,6 +4462,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryProcessIdentity {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pid = generated_object_field!(&mut object, "pid", required)?;
         let start_time_ms = generated_object_field!(&mut object, "startTimeMs", required)?;
         Ok(Self { pid, start_time_ms })
@@ -4469,6 +4515,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryProcessSummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let identity = generated_object_field!(&mut object, "identity", required)?;
         let ppid = generated_object_field!(&mut object, "ppid", required)?;
         let depth = generated_object_field!(&mut object, "depth", required)?;
@@ -4525,6 +4572,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetryRetryResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let accepted = generated_object_field!(&mut object, "accepted", required)?;
         let snapshot = generated_object_field!(&mut object, "snapshot", required)?;
         Ok(Self { accepted, snapshot })
@@ -4557,6 +4605,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetrySnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let read_at = generated_object_field!(&mut object, "readAt", required)?;
         let sample_interval_ms =
             generated_object_field!(&mut object, "sampleIntervalMs", required)?;
@@ -4598,6 +4647,7 @@ impl<'de> serde::Deserialize<'de> for ResourceTelemetrySourceHealth {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let last_sample_at = generated_object_field!(&mut object, "lastSampleAt", required)?;
         let last_error = generated_object_field!(&mut object, "lastError", required)?;
@@ -4837,6 +4887,7 @@ impl<'de> serde::Deserialize<'de> for ShellEnvironmentPatch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "PATH", nullable_optional)?;
         let android_home = generated_object_field!(&mut object, "ANDROID_HOME", nullable_optional)?;
         let android_sdk_root =

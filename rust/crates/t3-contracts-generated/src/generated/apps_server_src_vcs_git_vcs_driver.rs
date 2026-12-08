@@ -47,6 +47,7 @@ impl<'de> serde::Deserialize<'de> for GitNothingToCommitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -103,6 +104,7 @@ impl<'de> serde::Deserialize<'de> for PushHooksUnapprovedErrorCommandsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         Ok(Self { name, command })
@@ -129,6 +131,7 @@ impl<'de> serde::Deserialize<'de> for PushHooksUnapprovedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let files = generated_object_field!(&mut object, "files", required)?;
         let commands = generated_object_field!(&mut object, "commands", required)?;

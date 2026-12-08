@@ -29,6 +29,7 @@ impl<'de> serde::Deserialize<'de> for HeadRepositoryRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let viewer_permission = generated_object_field!(&mut object, "viewerPermission", required)?;
         Ok(Self { viewer_permission })
     }
@@ -49,6 +50,7 @@ impl<'de> serde::Deserialize<'de> for PullRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let head_repository = generated_object_field!(&mut object, "headRepository", required)?;
         let maintainer_can_modify =
             generated_object_field!(&mut object, "maintainerCanModify", required)?;
@@ -72,6 +74,7 @@ impl<'de> serde::Deserialize<'de> for RepositoryRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
         Ok(Self { pull_request })
     }

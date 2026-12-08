@@ -76,6 +76,7 @@ impl<'de> serde::Deserialize<'de> for VcsActionMissingTerminalEventError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let action_id = generated_object_field!(&mut object, "actionId", required)?;
         let transport_action_id =
@@ -172,6 +173,7 @@ impl<'de> serde::Deserialize<'de> for VcsActionRemoteFailureError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let action_id = generated_object_field!(&mut object, "actionId", required)?;
         let transport_action_id =
@@ -240,6 +242,7 @@ impl<'de> serde::Deserialize<'de> for VcsActionTargetKeyParseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let key_length = generated_object_field!(&mut object, "keyLength", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -300,6 +303,7 @@ impl<'de> serde::Deserialize<'de> for VcsActionUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;

@@ -12,6 +12,7 @@ impl<'de> serde::Deserialize<'de> for GetByCommandIdInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         Ok(Self { command_id })
     }
@@ -89,6 +90,7 @@ impl<'de> serde::Deserialize<'de> for OrchestrationCommandReceipt {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let aggregate_kind = generated_object_field!(&mut object, "aggregateKind", required)?;
         let aggregate_id = generated_object_field!(&mut object, "aggregateId", required)?;

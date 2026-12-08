@@ -38,6 +38,7 @@ impl<'de> serde::Deserialize<'de> for MilestoneActor {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let id = generated_object_field!(&mut object, "id", nullable_optional)?;
         let label = generated_object_field!(&mut object, "label", nullable_optional)?;
@@ -1118,6 +1119,7 @@ impl<'de> serde::Deserialize<'de> for MilestoneFilter {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let types = generated_object_field!(&mut object, "types", nullable_optional)?;
         let project_ids = generated_object_field!(&mut object, "projectIds", nullable_optional)?;
         let thread_ids = generated_object_field!(&mut object, "threadIds", nullable_optional)?;

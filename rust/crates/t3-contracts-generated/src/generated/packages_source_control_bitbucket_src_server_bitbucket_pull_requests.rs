@@ -14,6 +14,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketPullRequestBranchSchemaBranch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         Ok(Self { name })
     }
@@ -34,6 +35,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketPullRequestBranchSchemaCommitValu
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let hash = generated_object_field!(&mut object, "hash", nullable_optional)?;
         Ok(Self { hash })
     }
@@ -59,6 +61,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketPullRequestBranchSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let repository = generated_object_field!(&mut object, "repository", nullable_optional)?;
         let branch = generated_object_field!(&mut object, "branch", required)?;
         let commit = generated_object_field!(&mut object, "commit", nullable_optional)?;
@@ -85,6 +88,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketPullRequestListSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let values = generated_object_field!(&mut object, "values", required)?;
         let next = generated_object_field!(&mut object, "next", nullable_optional)?;
         Ok(Self { values, next })
@@ -105,6 +109,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketPullRequestSchemaLinksHtml {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let href = generated_object_field!(&mut object, "href", required)?;
         Ok(Self { href })
     }
@@ -122,6 +127,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketPullRequestSchemaLinks {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let html = generated_object_field!(&mut object, "html", required)?;
         Ok(Self { html })
     }
@@ -156,6 +162,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketPullRequestSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let state = generated_object_field!(&mut object, "state", nullable_optional)?;
@@ -195,6 +202,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketRepositoryRefSchemaWorkspaceValue
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let slug = generated_object_field!(&mut object, "slug", nullable_optional)?;
         Ok(Self { slug })
     }
@@ -218,6 +226,7 @@ impl<'de> serde::Deserialize<'de> for BitbucketRepositoryRefSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let full_name = generated_object_field!(&mut object, "full_name", nullable_optional)?;
         let workspace = generated_object_field!(&mut object, "workspace", nullable_optional)?;
         Ok(Self {

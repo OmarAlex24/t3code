@@ -49,6 +49,7 @@ impl<'de> serde::Deserialize<'de> for IdAllocatorV2AllocationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let input = generated_object_field!(&mut object, "input", nullable_optional)?;

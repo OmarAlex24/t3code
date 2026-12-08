@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for BearerConnectionCredential {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let token = generated_object_field!(&mut object, "token", required)?;
         Ok(Self { tag, token })
@@ -196,6 +197,7 @@ impl<'de> serde::Deserialize<'de> for BearerConnectionProfile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -266,6 +268,7 @@ impl<'de> serde::Deserialize<'de> for BearerConnectionRegistration {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let target = generated_object_field!(&mut object, "target", required)?;
         let profile = generated_object_field!(&mut object, "profile", required)?;
@@ -410,6 +413,7 @@ impl<'de> serde::Deserialize<'de> for DpopConnectionCredential {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let access_token = generated_object_field!(&mut object, "accessToken", required)?;
         let expires_at_epoch_ms =
@@ -490,6 +494,7 @@ impl<'de> serde::Deserialize<'de> for PrimaryConnectionRegistration {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let target = generated_object_field!(&mut object, "target", required)?;
         Ok(Self { tag, target })
@@ -539,6 +544,7 @@ impl<'de> serde::Deserialize<'de> for RelayConnectionRegistration {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let target = generated_object_field!(&mut object, "target", required)?;
         Ok(Self { tag, target })
@@ -595,6 +601,7 @@ impl<'de> serde::Deserialize<'de> for SshConnectionProfile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -657,6 +664,7 @@ impl<'de> serde::Deserialize<'de> for SshConnectionRegistration {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let target = generated_object_field!(&mut object, "target", required)?;
         let profile = generated_object_field!(&mut object, "profile", required)?;

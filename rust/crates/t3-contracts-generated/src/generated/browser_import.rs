@@ -46,6 +46,7 @@ impl<'de> serde::Deserialize<'de> for BrowserImportInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let source_id = generated_object_field!(&mut object, "sourceId", required)?;
         let source_profile_directory =
             generated_object_field!(&mut object, "sourceProfileDirectory", required)?;
@@ -93,6 +94,7 @@ impl<'de> serde::Deserialize<'de> for BrowserImportResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let imported = generated_object_field!(&mut object, "imported", required)?;
         let skipped = generated_object_field!(&mut object, "skipped", required)?;
         let skipped_domains = generated_object_field!(&mut object, "skippedDomains", required)?;
@@ -128,6 +130,7 @@ impl<'de> serde::Deserialize<'de> for BrowserImportSource {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let profiles = generated_object_field!(&mut object, "profiles", required)?;
@@ -189,6 +192,7 @@ impl<'de> serde::Deserialize<'de> for BrowserImportSourceProfile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let directory = generated_object_field!(&mut object, "directory", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let cookie_count = generated_object_field!(&mut object, "cookieCount", nullable_optional)?;
@@ -234,6 +238,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewImportCookiesInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let source_id = generated_object_field!(&mut object, "sourceId", required)?;
         let source_profile_directory =

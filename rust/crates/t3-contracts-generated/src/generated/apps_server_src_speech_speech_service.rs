@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for SpeechBusyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         Ok(Self { tag, operation })
@@ -93,6 +94,7 @@ impl<'de> serde::Deserialize<'de> for SpeechDownloadCancelledError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let model_id = generated_object_field!(&mut object, "modelId", required)?;
         Ok(Self { tag, model_id })
@@ -144,6 +146,7 @@ impl<'de> serde::Deserialize<'de> for SpeechInvalidAudioError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let byte_length = generated_object_field!(&mut object, "byteLength", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -198,6 +201,7 @@ impl<'de> serde::Deserialize<'de> for SpeechModelNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let model_id = generated_object_field!(&mut object, "modelId", required)?;
         Ok(Self { tag, model_id })
@@ -249,6 +253,7 @@ impl<'de> serde::Deserialize<'de> for SpeechOperationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -306,6 +311,7 @@ impl<'de> serde::Deserialize<'de> for SpeechUnsupportedPlatformError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
         let architecture = generated_object_field!(&mut object, "architecture", required)?;

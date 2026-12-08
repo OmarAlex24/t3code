@@ -62,6 +62,7 @@ impl<'de> serde::Deserialize<'de> for SshCommandError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
@@ -126,6 +127,7 @@ impl<'de> serde::Deserialize<'de> for SshHostDiscoveryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -192,6 +194,7 @@ impl<'de> serde::Deserialize<'de> for SshHttpBridgeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let status = generated_object_field!(&mut object, "status", nullable_optional)?;
@@ -248,6 +251,7 @@ impl<'de> serde::Deserialize<'de> for SshInvalidTargetError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { tag, message })
@@ -305,6 +309,7 @@ impl<'de> serde::Deserialize<'de> for SshLaunchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let stdout = generated_object_field!(&mut object, "stdout", required)?;
@@ -369,6 +374,7 @@ impl<'de> serde::Deserialize<'de> for SshPairingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let stdout = generated_object_field!(&mut object, "stdout", required)?;
@@ -431,6 +437,7 @@ impl<'de> serde::Deserialize<'de> for SshPasswordPromptError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -491,6 +498,7 @@ impl<'de> serde::Deserialize<'de> for SshReadinessError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;

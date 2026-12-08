@@ -14,6 +14,7 @@ impl<'de> serde::Deserialize<'de> for HeadRepositoryRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let name_with_owner = generated_object_field!(&mut object, "nameWithOwner", required)?;
         Ok(Self {
@@ -36,6 +37,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestByNumberRepositoryRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
         Ok(Self { pull_request })
     }
@@ -56,6 +58,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { nodes })
     }
@@ -119,6 +122,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestNode {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -166,6 +170,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestsByHeadRepositoryRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_requests = generated_object_field!(&mut object, "pullRequests", required)?;
         Ok(Self { pull_requests })
     }
@@ -205,6 +210,7 @@ impl<'de> serde::Deserialize<'de> for RepositoryOwner {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         Ok(Self { typename, login })

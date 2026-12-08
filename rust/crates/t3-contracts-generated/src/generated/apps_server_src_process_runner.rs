@@ -71,6 +71,7 @@ impl<'de> serde::Deserialize<'de> for ProcessOutputLimitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let argument_count = generated_object_field!(&mut object, "argumentCount", required)?;
@@ -163,6 +164,7 @@ impl<'de> serde::Deserialize<'de> for ProcessReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let argument_count = generated_object_field!(&mut object, "argumentCount", required)?;
@@ -314,6 +316,7 @@ impl<'de> serde::Deserialize<'de> for ProcessSpawnError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let argument_count = generated_object_field!(&mut object, "argumentCount", required)?;
@@ -400,6 +403,7 @@ impl<'de> serde::Deserialize<'de> for ProcessStdinError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let argument_count = generated_object_field!(&mut object, "argumentCount", required)?;
@@ -478,6 +482,7 @@ impl<'de> serde::Deserialize<'de> for ProcessTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let argument_count = generated_object_field!(&mut object, "argumentCount", required)?;

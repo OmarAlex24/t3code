@@ -200,6 +200,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerReplayExhaustedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -265,6 +266,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerReplayFrameMismatchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -329,6 +331,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerReplayJsonParseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let line = generated_object_field!(&mut object, "line", required)?;
@@ -400,6 +403,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerReplayRuntimeExitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -496,6 +500,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerReplayTranscript {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider = generated_object_field!(&mut object, "provider", required)?;
         let protocol = generated_object_field!(&mut object, "protocol", required)?;
         let version = generated_object_field!(&mut object, "version", required)?;
@@ -562,6 +567,7 @@ impl<'de> serde::Deserialize<'de> for CodexAppServerReplayUnexpectedOutboundErro
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scenario = generated_object_field!(&mut object, "scenario", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;

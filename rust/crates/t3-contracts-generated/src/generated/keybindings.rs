@@ -51,6 +51,7 @@ impl<'de> serde::Deserialize<'de> for KeybindingsConfigError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let config_path = generated_object_field!(&mut object, "configPath", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -111,6 +112,7 @@ impl<'de> serde::Deserialize<'de> for KeybindingShortcut {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let key = generated_object_field!(&mut object, "key", required)?;
         let meta_key = generated_object_field!(&mut object, "metaKey", required)?;
         let ctrl_key = generated_object_field!(&mut object, "ctrlKey", required)?;

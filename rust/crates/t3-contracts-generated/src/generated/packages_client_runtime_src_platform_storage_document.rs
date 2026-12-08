@@ -54,6 +54,7 @@ impl<'de> serde::Deserialize<'de> for ConnectionCatalogDocument {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let schema_version = generated_object_field!(&mut object, "schemaVersion", required)?;
         let targets = generated_object_field!(&mut object, "targets", required)?;
         let profiles = generated_object_field!(&mut object, "profiles", required)?;
@@ -95,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for StoredConnectionCredential {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
         let credential = generated_object_field!(&mut object, "credential", required)?;
         Ok(Self {

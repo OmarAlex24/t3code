@@ -54,6 +54,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointDiffResultInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -122,6 +123,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointRefUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -183,6 +185,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointThreadNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -243,6 +246,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointTurnRangeUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -305,6 +309,7 @@ impl<'de> serde::Deserialize<'de> for CheckpointWorkspacePathMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;

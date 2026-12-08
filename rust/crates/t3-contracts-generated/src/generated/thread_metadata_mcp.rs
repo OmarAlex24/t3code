@@ -36,6 +36,7 @@ impl<'de> serde::Deserialize<'de> for ThreadMetadataMcpUpdateResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let action = generated_object_field!(&mut object, "action", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;

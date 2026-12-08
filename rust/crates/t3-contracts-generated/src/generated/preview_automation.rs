@@ -221,6 +221,7 @@ impl<'de> serde::Deserialize<'de> for McpCapabilityUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let capability = generated_object_field!(&mut object, "capability", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -442,6 +443,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationActInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let action = generated_object_field!(&mut object, "action", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
         let locator = generated_object_field!(&mut object, "locator", nullable_optional)?;
@@ -527,6 +529,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationActionEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let action = generated_object_field!(&mut object, "action", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -635,6 +638,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationClientDisconnectedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -746,6 +750,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationConsoleEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let level = generated_object_field!(&mut object, "level", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
         let timestamp = generated_object_field!(&mut object, "timestamp", required)?;
@@ -873,6 +878,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationControlInterruptedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -965,6 +971,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationDialogInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
         let accept = generated_object_field!(&mut object, "accept", required)?;
         let prompt_text = generated_object_field!(&mut object, "promptText", nullable_optional)?;
@@ -1037,6 +1044,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationDragInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
         let source = generated_object_field!(&mut object, "source", required)?;
         let target = generated_object_field!(&mut object, "target", required)?;
@@ -1281,6 +1289,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationEvaluateInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
         let expression = generated_object_field!(&mut object, "expression", required)?;
         let await_promise =
@@ -1367,6 +1376,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationExecutionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -1430,6 +1440,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationHost {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let supported_operations =
@@ -1462,6 +1473,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationHostFocusLiveTabsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let visible = generated_object_field!(&mut object, "visible", nullable_optional)?;
@@ -1499,6 +1511,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationHostFocus {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
@@ -1528,6 +1541,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationHostIdentity {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         Ok(Self {
@@ -1649,6 +1663,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationInvalidSelectorError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -1712,6 +1727,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationLoadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let url = generated_object_field!(&mut object, "url", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
@@ -1790,6 +1806,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationMalformedResponseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -1846,6 +1863,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationNetworkEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let url = generated_object_field!(&mut object, "url", required)?;
         let method = generated_object_field!(&mut object, "method", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -2005,6 +2023,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationNoAvailableHostError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -2200,6 +2219,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationPressInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
         let key = generated_object_field!(&mut object, "key", required)?;
         let modifiers = generated_object_field!(&mut object, "modifiers", nullable_optional)?;
@@ -2231,6 +2251,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationProfile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let incognito = generated_object_field!(&mut object, "incognito", nullable_optional)?;
@@ -2264,6 +2285,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingArtifact {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
@@ -2331,6 +2353,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingDeadlineExpiredE
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -2388,6 +2411,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingDesktopUpdateReq
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -2416,6 +2440,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingStatus {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let recording = generated_object_field!(&mut object, "recording", required)?;
         let started_at = generated_object_field!(&mut object, "startedAt", required)?;
@@ -2476,6 +2501,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingTooLargeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -2536,6 +2562,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRecordingTransferError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -2618,6 +2645,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRemoteUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -2720,6 +2748,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
@@ -2810,6 +2839,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRequestQueueClosedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -2840,6 +2870,40 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationRequestQueueClosedError {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationResizeResult {
+    #[serde(rename = "tabId")]
+    pub tab_id: crate::generated::preview::PreviewTabId,
+    #[serde(rename = "setting")]
+    pub setting: crate::generated::preview::PreviewViewportSetting,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "viewport")]
+    pub viewport: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewRenderedViewportSize,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationResizeResult {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+        let setting = generated_object_field!(&mut object, "setting", required)?;
+        let viewport = generated_object_field!(&mut object, "viewport", nullable_optional)?;
+        Ok(Self {
+            tab_id,
+            setting,
+            viewport,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PreviewAutomationResponseError {
     #[serde(rename = "_tag")]
     pub tag: t3_contracts::base::TrimmedNonEmptyString,
@@ -2859,6 +2923,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationResponseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let detail = generated_object_field!(&mut object, "detail", nullable_optional)?;
@@ -2902,6 +2967,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
         let connection_id = generated_object_field!(&mut object, "connectionId", required)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -3017,6 +3083,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationResultTooLargeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -3071,6 +3138,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationSelectResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let selected = generated_object_field!(&mut object, "selected", required)?;
         Ok(Self { selected })
     }
@@ -3095,6 +3163,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationSetColorSchemeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
         let color_scheme = generated_object_field!(&mut object, "colorScheme", required)?;
         Ok(Self {
@@ -3118,6 +3187,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationSetColorSchemeResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let color_scheme = generated_object_field!(&mut object, "colorScheme", required)?;
         Ok(Self {
@@ -3175,6 +3245,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationSnapshotScreenshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let mime_type = generated_object_field!(&mut object, "mimeType", required)?;
         let data = generated_object_field!(&mut object, "data", required)?;
         let width = generated_object_field!(&mut object, "width", required)?;
@@ -3204,6 +3275,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationSnapshotFullScreenshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let data = generated_object_field!(&mut object, "data", required)?;
         let width = generated_object_field!(&mut object, "width", required)?;
         let height = generated_object_field!(&mut object, "height", required)?;
@@ -3259,6 +3331,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let url = generated_object_field!(&mut object, "url", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let loading = generated_object_field!(&mut object, "loading", required)?;
@@ -3310,6 +3383,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationSnapshotInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let full_screenshot =
             generated_object_field!(&mut object, "fullScreenshot", nullable_optional)?;
         let pixels_required =
@@ -3335,6 +3409,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationSnapshotMetadataScreensho
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let width = generated_object_field!(&mut object, "width", required)?;
         let height = generated_object_field!(&mut object, "height", required)?;
         Ok(Self { width, height })
@@ -3386,6 +3461,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationSnapshotMetadata {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let url = generated_object_field!(&mut object, "url", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let loading = generated_object_field!(&mut object, "loading", required)?;
@@ -3427,6 +3503,359 @@ pub enum PreviewAutomationSnapshotStage {
     Screenshot,
     #[serde(rename = "accessibility tree")]
     AccessibilityTree,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationStatusControl {
+    #[serde(rename = "owner")]
+    pub owner: crate::generated::preview_automation::PreviewAutomationTabOwner,
+    #[serde(rename = "ownedByCaller")]
+    pub owned_by_caller: bool,
+    #[serde(rename = "generation")]
+    pub generation: t3_contracts::js::JsNumber,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationStatusControl {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let owner = generated_object_field!(&mut object, "owner", required)?;
+        let owned_by_caller = generated_object_field!(&mut object, "ownedByCaller", required)?;
+        let generation = generated_object_field!(&mut object, "generation", required)?;
+        Ok(Self {
+            owner,
+            owned_by_caller,
+            generation,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationStatusDialogValue {
+    #[serde(rename = "type")]
+    pub r#type: String,
+    #[serde(rename = "message")]
+    pub message: String,
+    #[serde(rename = "defaultValue")]
+    pub default_value: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "authChallengeId")]
+    pub auth_challenge_id: t3_contracts::forward_compat::NullableOptional<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationStatusDialogValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let r#type = generated_object_field!(&mut object, "type", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let default_value = generated_object_field!(&mut object, "defaultValue", required)?;
+        let auth_challenge_id =
+            generated_object_field!(&mut object, "authChallengeId", nullable_optional)?;
+        Ok(Self {
+            r#type,
+            message,
+            default_value,
+            auth_challenge_id,
+        })
+    }
+}
+
+pub type PreviewAutomationStatusDialog =
+    Option<crate::generated::preview_automation::PreviewAutomationStatusDialogValue>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationStatusFileChooserValue {
+    #[serde(rename = "multiple")]
+    pub multiple: bool,
+    #[serde(rename = "accept")]
+    pub accept: String,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationStatusFileChooserValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let multiple = generated_object_field!(&mut object, "multiple", required)?;
+        let accept = generated_object_field!(&mut object, "accept", required)?;
+        Ok(Self { multiple, accept })
+    }
+}
+
+pub type PreviewAutomationStatusFileChooser =
+    Option<crate::generated::preview_automation::PreviewAutomationStatusFileChooserValue>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationStatusDownloadsItem {
+    #[serde(rename = "fileName")]
+    pub file_name: String,
+    #[serde(rename = "path")]
+    pub path: String,
+    #[serde(rename = "sizeBytes")]
+    pub size_bytes: t3_contracts::js::JsNumber,
+    #[serde(rename = "url")]
+    pub url: String,
+    #[serde(rename = "completedAt")]
+    pub completed_at: String,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationStatusDownloadsItem {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let file_name = generated_object_field!(&mut object, "fileName", required)?;
+        let path = generated_object_field!(&mut object, "path", required)?;
+        let size_bytes = generated_object_field!(&mut object, "sizeBytes", required)?;
+        let url = generated_object_field!(&mut object, "url", required)?;
+        let completed_at = generated_object_field!(&mut object, "completedAt", required)?;
+        Ok(Self {
+            file_name,
+            path,
+            size_bytes,
+            url,
+            completed_at,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationStatusTabsItem {
+    #[serde(rename = "tabId")]
+    pub tab_id: crate::generated::preview::PreviewTabId,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "url")]
+    pub url: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "openerTabId")]
+    pub opener_tab_id:
+        t3_contracts::forward_compat::NullableOptional<crate::generated::preview::PreviewTabId>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "owner")]
+    pub owner: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview_automation::PreviewAutomationTabOwner,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "ownedByCaller")]
+    pub owned_by_caller: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "visible")]
+    pub visible: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "profileId")]
+    pub profile_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::browser_profile::BrowserProfileId,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationStatusTabsItem {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+        let url = generated_object_field!(&mut object, "url", required)?;
+        let opener_tab_id = generated_object_field!(&mut object, "openerTabId", nullable_optional)?;
+        let owner = generated_object_field!(&mut object, "owner", nullable_optional)?;
+        let owned_by_caller =
+            generated_object_field!(&mut object, "ownedByCaller", nullable_optional)?;
+        let visible = generated_object_field!(&mut object, "visible", nullable_optional)?;
+        let profile_id = generated_object_field!(&mut object, "profileId", nullable_optional)?;
+        Ok(Self {
+            tab_id,
+            url,
+            opener_tab_id,
+            owner,
+            owned_by_caller,
+            visible,
+            profile_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PreviewAutomationStatus {
+    #[serde(rename = "available")]
+    pub available: bool,
+    #[serde(rename = "visible")]
+    pub visible: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "notVisibleReason")]
+    pub not_visible_reason: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "tabId")]
+    pub tab_id: Option<crate::generated::preview::PreviewTabId>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "url")]
+    pub url: Option<String>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "title")]
+    pub title: Option<String>,
+    #[serde(rename = "loading")]
+    pub loading: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "loadError")]
+    pub load_error: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview_automation::PreviewAutomationLoadError,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "control")]
+    pub control: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview_automation::PreviewAutomationStatusControl,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "dialog")]
+    pub dialog: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview_automation::PreviewAutomationStatusDialog,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "viewportSetting")]
+    pub viewport_setting: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewViewportSetting,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "viewport")]
+    pub viewport: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview::PreviewRenderedViewportSize,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "fileChooser")]
+    pub file_chooser: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::preview_automation::PreviewAutomationStatusFileChooser,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "downloads")]
+    pub downloads: t3_contracts::forward_compat::NullableOptional<
+        Vec<crate::generated::preview_automation::PreviewAutomationStatusDownloadsItem>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "tabs")]
+    pub tabs: t3_contracts::forward_compat::NullableOptional<
+        Vec<crate::generated::preview_automation::PreviewAutomationStatusTabsItem>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "profiles")]
+    pub profiles: t3_contracts::forward_compat::NullableOptional<
+        Vec<crate::generated::preview_automation::PreviewAutomationProfile>,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "defaultProfileId")]
+    pub default_profile_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::browser_profile::BrowserProfileId,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for PreviewAutomationStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let available = generated_object_field!(&mut object, "available", required)?;
+        let visible = generated_object_field!(&mut object, "visible", required)?;
+        let not_visible_reason =
+            generated_object_field!(&mut object, "notVisibleReason", nullable_optional)?;
+        let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+        let url = generated_object_field!(&mut object, "url", required)?;
+        let title = generated_object_field!(&mut object, "title", required)?;
+        let loading = generated_object_field!(&mut object, "loading", required)?;
+        let load_error = generated_object_field!(&mut object, "loadError", nullable_optional)?;
+        let control = generated_object_field!(&mut object, "control", nullable_optional)?;
+        let dialog = generated_object_field!(&mut object, "dialog", nullable_optional)?;
+        let viewport_setting =
+            generated_object_field!(&mut object, "viewportSetting", nullable_optional)?;
+        let viewport = generated_object_field!(&mut object, "viewport", nullable_optional)?;
+        let file_chooser = generated_object_field!(&mut object, "fileChooser", nullable_optional)?;
+        let downloads = generated_object_field!(&mut object, "downloads", nullable_optional)?;
+        let tabs = generated_object_field!(&mut object, "tabs", nullable_optional)?;
+        let profiles = generated_object_field!(&mut object, "profiles", nullable_optional)?;
+        let default_profile_id =
+            generated_object_field!(&mut object, "defaultProfileId", nullable_optional)?;
+        Ok(Self {
+            available,
+            visible,
+            not_visible_reason,
+            tab_id,
+            url,
+            title,
+            loading,
+            load_error,
+            control,
+            dialog,
+            viewport_setting,
+            viewport,
+            file_chooser,
+            downloads,
+            tabs,
+            profiles,
+            default_profile_id,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -3576,6 +4005,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationTabNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -3642,6 +4072,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationTabTargetInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", nullable_optional)?;
         Ok(Self { tab_id })
     }
@@ -3758,6 +4189,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationTargetNotEditableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -3863,6 +4295,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationTimeoutDetail {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
         let pending_stages = generated_object_field!(&mut object, "pendingStages", required)?;
         Ok(Self {
@@ -3952,6 +4385,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationTimeoutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -4093,6 +4527,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let capability = generated_object_field!(&mut object, "capability", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -4183,6 +4618,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAutomationUnsupportedClientError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -4248,6 +4684,7 @@ impl<'de> serde::Deserialize<'de> for PreviewUrlResolution {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let requested_url = generated_object_field!(&mut object, "requestedUrl", required)?;
         let resolved_url = generated_object_field!(&mut object, "resolvedUrl", required)?;
         let resolution_kind = generated_object_field!(&mut object, "resolutionKind", required)?;

@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for WorkspacePathOutsideRootError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let relative_path = generated_object_field!(&mut object, "relativePath", required)?;
@@ -150,6 +151,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceRootCreateFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let normalized_workspace_root =
@@ -209,6 +211,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceRootNotDirectoryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let normalized_workspace_root =
@@ -267,6 +270,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceRootNotExistsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let normalized_workspace_root =
@@ -336,6 +340,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceRootStatFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let workspace_root = generated_object_field!(&mut object, "workspaceRoot", required)?;
         let normalized_workspace_root =

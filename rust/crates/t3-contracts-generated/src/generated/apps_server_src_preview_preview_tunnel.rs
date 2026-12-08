@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for PreviewTunnelConnectError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let port = generated_object_field!(&mut object, "port", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -94,6 +95,7 @@ impl<'de> serde::Deserialize<'de> for PreviewTunnelDisabledError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -143,6 +145,7 @@ impl<'de> serde::Deserialize<'de> for PreviewTunnelPortRefusedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let port = generated_object_field!(&mut object, "port", required)?;
         Ok(Self { tag, port })

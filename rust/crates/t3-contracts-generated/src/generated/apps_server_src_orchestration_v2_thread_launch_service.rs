@@ -52,6 +52,7 @@ impl<'de> serde::Deserialize<'de> for ThreadLaunchBaseRefError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let project_title = generated_object_field!(&mut object, "projectTitle", required)?;
@@ -118,6 +119,7 @@ impl<'de> serde::Deserialize<'de> for ThreadLaunchBranchConflictError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let project_title = generated_object_field!(&mut object, "projectTitle", required)?;
@@ -181,6 +183,7 @@ impl<'de> serde::Deserialize<'de> for ThreadLaunchBranchExistsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let project_title = generated_object_field!(&mut object, "projectTitle", required)?;
@@ -270,6 +273,7 @@ impl<'de> serde::Deserialize<'de> for ThreadLaunchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
@@ -334,6 +338,7 @@ impl<'de> serde::Deserialize<'de> for ThreadLaunchNotRepositoryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let project_title = generated_object_field!(&mut object, "projectTitle", required)?;
@@ -396,6 +401,7 @@ impl<'de> serde::Deserialize<'de> for ThreadLaunchRepositoryUnusableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let project_title = generated_object_field!(&mut object, "projectTitle", required)?;

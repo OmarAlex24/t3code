@@ -82,6 +82,7 @@ impl<'de> serde::Deserialize<'de> for ExpoApiError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let detail = generated_object_field!(&mut object, "detail", nullable_optional)?;
@@ -150,6 +151,7 @@ impl<'de> serde::Deserialize<'de> for ExpoInvalidCredentialError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;
         Ok(Self { tag, source })
@@ -197,6 +199,7 @@ impl<'de> serde::Deserialize<'de> for ExpoNotSignedInError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }

@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentLinkBatchError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let failed = generated_object_field!(&mut object, "failed", required)?;
         let total = generated_object_field!(&mut object, "total", required)?;
@@ -95,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentLinkUsageError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
         Ok(Self { tag, detail })

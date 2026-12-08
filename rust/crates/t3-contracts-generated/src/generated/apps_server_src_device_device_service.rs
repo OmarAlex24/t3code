@@ -47,6 +47,7 @@ impl<'de> serde::Deserialize<'de> for DeviceHostAmbiguousErrorHostsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", nullable_optional)?;
         Ok(Self { id, label })
@@ -71,6 +72,7 @@ impl<'de> serde::Deserialize<'de> for DeviceHostAmbiguousError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         let hosts = generated_object_field!(&mut object, "hosts", required)?;
@@ -132,6 +134,7 @@ impl<'de> serde::Deserialize<'de> for DeviceOnOtherHostError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;

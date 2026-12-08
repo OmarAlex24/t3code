@@ -2,6 +2,334 @@
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
+pub struct TerminalAttachInputTerminalId(String);
+
+impl<'de> serde::Deserialize<'de> for TerminalAttachInputTerminalId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputTerminalId: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputTerminalId: length above 128",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+pub type TerminalAttachInputWorktreePath = Option<t3_contracts::base::TrimmedNonEmptyString>;
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct TerminalAttachInputCols(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for TerminalAttachInputCols {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputCols: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputCols: below 1",
+            ));
+        }
+        if !(value.0 <= 1000_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputCols: above 1000",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct TerminalAttachInputRows(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for TerminalAttachInputRows {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputRows: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputRows: below 1",
+            ));
+        }
+        if !(value.0 <= 500_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputRows: above 500",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct TerminalAttachInputEnvValue(String);
+
+impl<'de> serde::Deserialize<'de> for TerminalAttachInputEnvValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 8192) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputEnvValue: length above 8192",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct TerminalAttachInputEnvKey(String);
+
+impl<'de> serde::Deserialize<'de> for TerminalAttachInputEnvKey {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(crate::generated::generated_pattern_39(&value)) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputEnvKey: pattern mismatch",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputEnvKey: length above 128",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct TerminalAttachInputEnv(
+    t3_contracts::forward_compat::JsRecord<crate::generated::terminal::TerminalAttachInputEnvValue>,
+);
+
+impl<'de> serde::Deserialize<'de> for TerminalAttachInputEnv {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<
+                crate::generated::terminal::TerminalAttachInputEnvKey,
+            >(serde_json::Value::String(wire_key.clone()))
+            {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    continue;
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::terminal::TerminalAttachInputEnvValue,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct TerminalAttachInputMaxHistoryBytes(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for TerminalAttachInputMaxHistoryBytes {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputMaxHistoryBytes: expected an integer",
+            ));
+        }
+        if !(value.0 >= 0_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "TerminalAttachInputMaxHistoryBytes: below 0",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TerminalAttachInput {
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "terminalId")]
+    pub terminal_id: crate::generated::terminal::TerminalAttachInputTerminalId,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "supportsSnapshotSequenceState")]
+    pub supports_snapshot_sequence_state: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cwd")]
+    pub cwd:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "worktreePath")]
+    pub worktree_path: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::terminal::TerminalAttachInputWorktreePath,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cols")]
+    pub cols: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::terminal::TerminalAttachInputCols,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "rows")]
+    pub rows: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::terminal::TerminalAttachInputRows,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "env")]
+    pub env: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::terminal::TerminalAttachInputEnv,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "providerInstanceId")]
+    pub provider_instance_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_instance::ProviderDriverKind,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "stopOnSettle")]
+    pub stop_on_settle: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "restartIfNotRunning")]
+    pub restart_if_not_running: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "resume")]
+    pub resume: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "maxHistoryBytes")]
+    pub max_history_bytes: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::terminal::TerminalAttachInputMaxHistoryBytes,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalAttachInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+        let supports_snapshot_sequence_state = generated_object_field!(
+            &mut object,
+            "supportsSnapshotSequenceState",
+            nullable_optional
+        )?;
+        let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
+        let worktree_path =
+            generated_object_field!(&mut object, "worktreePath", nullable_optional)?;
+        let cols = generated_object_field!(&mut object, "cols", nullable_optional)?;
+        let rows = generated_object_field!(&mut object, "rows", nullable_optional)?;
+        let env = generated_object_field!(&mut object, "env", nullable_optional)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", nullable_optional)?;
+        let stop_on_settle =
+            generated_object_field!(&mut object, "stopOnSettle", nullable_optional)?;
+        let restart_if_not_running =
+            generated_object_field!(&mut object, "restartIfNotRunning", nullable_optional)?;
+        let resume = generated_object_field!(&mut object, "resume", nullable_optional)?;
+        let max_history_bytes =
+            generated_object_field!(&mut object, "maxHistoryBytes", nullable_optional)?;
+        Ok(Self {
+            thread_id,
+            terminal_id,
+            supports_snapshot_sequence_state,
+            cwd,
+            worktree_path,
+            cols,
+            rows,
+            env,
+            provider_instance_id,
+            stop_on_settle,
+            restart_if_not_running,
+            resume,
+            max_history_bytes,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
 pub struct TerminalAttachStreamEventOutputThreadId(String);
 
 impl<'de> serde::Deserialize<'de> for TerminalAttachStreamEventOutputThreadId {
@@ -123,64 +451,6 @@ impl<'de> serde::Deserialize<'de> for TerminalAttachStreamEventActivityLabel {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
-#[serde(transparent)]
-pub struct TerminalAttachStreamEventActivityCols(t3_contracts::js::JsNumber);
-
-impl<'de> serde::Deserialize<'de> for TerminalAttachStreamEventActivityCols {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
-        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "TerminalAttachStreamEventActivityCols: expected an integer",
-            ));
-        }
-        if !(value.0 >= 1_f64) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "TerminalAttachStreamEventActivityCols: below 1",
-            ));
-        }
-        if !(value.0 <= 1000_f64) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "TerminalAttachStreamEventActivityCols: above 1000",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
-#[serde(transparent)]
-pub struct TerminalAttachStreamEventActivityRows(t3_contracts::js::JsNumber);
-
-impl<'de> serde::Deserialize<'de> for TerminalAttachStreamEventActivityRows {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
-        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "TerminalAttachStreamEventActivityRows: expected an integer",
-            ));
-        }
-        if !(value.0 >= 1_f64) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "TerminalAttachStreamEventActivityRows: below 1",
-            ));
-        }
-        if !(value.0 <= 500_f64) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "TerminalAttachStreamEventActivityRows: above 500",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum TerminalAttachStreamEvent {
     Snapshot {
@@ -243,10 +513,10 @@ pub enum TerminalAttachStreamEvent {
         has_running_subprocess: bool,
         label: crate::generated::terminal::TerminalAttachStreamEventActivityLabel,
         cols: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventActivityCols,
+            crate::generated::terminal::TerminalAttachInputCols,
         >,
         rows: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventActivityRows,
+            crate::generated::terminal::TerminalAttachInputRows,
         >,
     },
 }
@@ -502,31 +772,6 @@ impl serde::Serialize for TerminalAttachStreamEvent {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
-#[serde(transparent)]
-pub struct TerminalCloseInputTerminalId(String);
-
-impl<'de> serde::Deserialize<'de> for TerminalCloseInputTerminalId {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let value = t3_contracts::js::js_trim(&raw).to_string();
-        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "TerminalCloseInputTerminalId: blank string",
-            ));
-        }
-        if !(t3_contracts::js::js_length(&value) <= 128) {
-            return Err(<D::Error as serde::de::Error>::custom(
-                "TerminalCloseInputTerminalId: length above 128",
-            ));
-        }
-        Ok(Self(value))
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct TerminalCloseInput {
     #[serde(rename = "threadId")]
@@ -537,7 +782,7 @@ pub struct TerminalCloseInput {
     )]
     #[serde(rename = "terminalId")]
     pub terminal_id: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::terminal::TerminalCloseInputTerminalId,
+        crate::generated::terminal::TerminalAttachInputTerminalId,
     >,
     #[serde(
         default,
@@ -553,6 +798,7 @@ impl<'de> serde::Deserialize<'de> for TerminalCloseInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", nullable_optional)?;
         let delete_history =
@@ -645,6 +891,7 @@ impl<'de> serde::Deserialize<'de> for TerminalCwdNotDirectoryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { tag, cwd })
@@ -694,6 +941,7 @@ impl<'de> serde::Deserialize<'de> for TerminalCwdNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { tag, cwd })
@@ -745,6 +993,7 @@ impl<'de> serde::Deserialize<'de> for TerminalCwdStatError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -895,10 +1144,10 @@ pub enum TerminalEvent {
         has_running_subprocess: bool,
         label: crate::generated::terminal::TerminalAttachStreamEventActivityLabel,
         cols: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventActivityCols,
+            crate::generated::terminal::TerminalAttachInputCols,
         >,
         rows: t3_contracts::forward_compat::NullableOptional<
-            crate::generated::terminal::TerminalAttachStreamEventActivityRows,
+            crate::generated::terminal::TerminalAttachInputRows,
         >,
     },
 }
@@ -1235,6 +1484,7 @@ impl<'de> serde::Deserialize<'de> for TerminalHistoryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -1434,6 +1684,7 @@ impl<'de> serde::Deserialize<'de> for TerminalNotRunningError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
@@ -1450,7 +1701,7 @@ pub struct TerminalObserveInput {
     #[serde(rename = "threadId")]
     pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
     #[serde(rename = "terminalId")]
-    pub terminal_id: crate::generated::terminal::TerminalCloseInputTerminalId,
+    pub terminal_id: crate::generated::terminal::TerminalAttachInputTerminalId,
     #[serde(
         default,
         skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
@@ -1465,6 +1716,7 @@ impl<'de> serde::Deserialize<'de> for TerminalObserveInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
         let supports_snapshot_sequence_state = generated_object_field!(
@@ -1476,6 +1728,97 @@ impl<'de> serde::Deserialize<'de> for TerminalObserveInput {
             thread_id,
             terminal_id,
             supports_snapshot_sequence_state,
+        })
+    }
+}
+
+pub type TerminalOpenInputWorktreePath = Option<t3_contracts::base::TrimmedNonEmptyString>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TerminalOpenInput {
+    #[serde(rename = "threadId")]
+    pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "terminalId")]
+    pub terminal_id: crate::generated::terminal::TerminalAttachInputTerminalId,
+    #[serde(rename = "cwd")]
+    pub cwd: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "worktreePath")]
+    pub worktree_path: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::terminal::TerminalOpenInputWorktreePath,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cols")]
+    pub cols: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::terminal::TerminalAttachInputCols,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "rows")]
+    pub rows: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::terminal::TerminalAttachInputRows,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "env")]
+    pub env: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::terminal::TerminalAttachInputEnv,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "providerInstanceId")]
+    pub provider_instance_id: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::provider_instance::ProviderDriverKind,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "stopOnSettle")]
+    pub stop_on_settle: t3_contracts::forward_compat::NullableOptional<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for TerminalOpenInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", required)?;
+        let worktree_path =
+            generated_object_field!(&mut object, "worktreePath", nullable_optional)?;
+        let cols = generated_object_field!(&mut object, "cols", nullable_optional)?;
+        let rows = generated_object_field!(&mut object, "rows", nullable_optional)?;
+        let env = generated_object_field!(&mut object, "env", nullable_optional)?;
+        let provider_instance_id =
+            generated_object_field!(&mut object, "providerInstanceId", nullable_optional)?;
+        let stop_on_settle =
+            generated_object_field!(&mut object, "stopOnSettle", nullable_optional)?;
+        Ok(Self {
+            thread_id,
+            terminal_id,
+            cwd,
+            worktree_path,
+            cols,
+            rows,
+            env,
+            provider_instance_id,
+            stop_on_settle,
         })
     }
 }
@@ -1521,6 +1864,7 @@ impl<'de> serde::Deserialize<'de> for TerminalProcessChangedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -1571,6 +1915,7 @@ impl<'de> serde::Deserialize<'de> for TerminalProviderEnvironmentError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let provider_instance_id =
             generated_object_field!(&mut object, "providerInstanceId", required)?;
@@ -1626,6 +1971,7 @@ impl<'de> serde::Deserialize<'de> for TerminalProviderInstanceNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let provider_instance_id =
             generated_object_field!(&mut object, "providerInstanceId", required)?;
@@ -1676,9 +2022,9 @@ pub struct TerminalResizeError {
     #[serde(rename = "terminalPid")]
     pub terminal_pid: t3_contracts::js::JsNumber,
     #[serde(rename = "cols")]
-    pub cols: crate::generated::terminal::TerminalAttachStreamEventActivityCols,
+    pub cols: crate::generated::terminal::TerminalAttachInputCols,
     #[serde(rename = "rows")]
-    pub rows: crate::generated::terminal::TerminalAttachStreamEventActivityRows,
+    pub rows: crate::generated::terminal::TerminalAttachInputRows,
     #[serde(rename = "cause")]
     pub cause: t3_contracts::js::DefectJson,
 }
@@ -1689,6 +2035,7 @@ impl<'de> serde::Deserialize<'de> for TerminalResizeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
@@ -1713,11 +2060,11 @@ pub struct TerminalResizeInput {
     #[serde(rename = "threadId")]
     pub thread_id: t3_contracts::base::TrimmedNonEmptyString,
     #[serde(rename = "terminalId")]
-    pub terminal_id: crate::generated::terminal::TerminalCloseInputTerminalId,
+    pub terminal_id: crate::generated::terminal::TerminalAttachInputTerminalId,
     #[serde(rename = "cols")]
-    pub cols: crate::generated::terminal::TerminalAttachStreamEventActivityCols,
+    pub cols: crate::generated::terminal::TerminalAttachInputCols,
     #[serde(rename = "rows")]
-    pub rows: crate::generated::terminal::TerminalAttachStreamEventActivityRows,
+    pub rows: crate::generated::terminal::TerminalAttachInputRows,
 }
 
 impl<'de> serde::Deserialize<'de> for TerminalResizeInput {
@@ -1726,6 +2073,7 @@ impl<'de> serde::Deserialize<'de> for TerminalResizeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
         let cols = generated_object_field!(&mut object, "cols", required)?;
@@ -1784,6 +2132,7 @@ impl<'de> serde::Deserialize<'de> for TerminalSessionLookupError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
@@ -2023,7 +2372,7 @@ pub struct TerminalSessionSnapshot {
     )]
     #[serde(rename = "cols")]
     pub cols: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::terminal::TerminalAttachStreamEventActivityCols,
+        crate::generated::terminal::TerminalAttachInputCols,
     >,
     #[serde(
         default,
@@ -2031,7 +2380,7 @@ pub struct TerminalSessionSnapshot {
     )]
     #[serde(rename = "rows")]
     pub rows: t3_contracts::forward_compat::NullableOptional<
-        crate::generated::terminal::TerminalAttachStreamEventActivityRows,
+        crate::generated::terminal::TerminalAttachInputRows,
     >,
     #[serde(
         default,
@@ -2049,6 +2398,7 @@ impl<'de> serde::Deserialize<'de> for TerminalSessionSnapshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -2242,6 +2592,7 @@ impl<'de> serde::Deserialize<'de> for TerminalSummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -2282,6 +2633,7 @@ impl<'de> serde::Deserialize<'de> for TerminalThreadInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { thread_id })
     }
@@ -2336,6 +2688,7 @@ impl<'de> serde::Deserialize<'de> for TerminalWriteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let terminal_id = generated_object_field!(&mut object, "terminalId", required)?;

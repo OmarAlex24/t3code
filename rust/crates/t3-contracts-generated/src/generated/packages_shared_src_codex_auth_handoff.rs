@@ -87,6 +87,7 @@ impl<'de> serde::Deserialize<'de> for CodexAuthHandoff {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let authorization_url = generated_object_field!(&mut object, "authorizationUrl", required)?;
         let return_url = generated_object_field!(&mut object, "returnUrl", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;

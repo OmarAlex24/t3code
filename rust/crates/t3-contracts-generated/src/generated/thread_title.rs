@@ -22,6 +22,7 @@ impl<'de> serde::Deserialize<'de> for LastThreadTitleRegeneration {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let message = generated_object_field!(&mut object, "message", nullable_optional)?;
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
@@ -49,6 +50,7 @@ impl<'de> serde::Deserialize<'de> for ThreadTitleRegeneration {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
         let started_at = generated_object_field!(&mut object, "startedAt", required)?;
         Ok(Self {
@@ -76,6 +78,7 @@ impl<'de> serde::Deserialize<'de> for ThreadTitleRegenerationOutcome {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let message = generated_object_field!(&mut object, "message", nullable_optional)?;
         Ok(Self { status, message })

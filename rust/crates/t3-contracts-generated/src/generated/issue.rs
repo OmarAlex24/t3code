@@ -26,6 +26,7 @@ impl<'de> serde::Deserialize<'de> for IssueAssigneeCandidate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let is_bot = generated_object_field!(&mut object, "isBot", nullable_optional)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
@@ -63,6 +64,7 @@ impl<'de> serde::Deserialize<'de> for IssueCandidates {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let labels = generated_object_field!(&mut object, "labels", required)?;
         let assignees = generated_object_field!(&mut object, "assignees", required)?;
         let assignee_search =
@@ -128,6 +130,7 @@ impl<'de> serde::Deserialize<'de> for IssueCandidatesInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -179,6 +182,7 @@ impl<'de> serde::Deserialize<'de> for IssueCapabilities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let create = generated_object_field!(&mut object, "create", required)?;
         let edit = generated_object_field!(&mut object, "edit", required)?;
         let comment = generated_object_field!(&mut object, "comment", required)?;
@@ -244,6 +248,7 @@ impl<'de> serde::Deserialize<'de> for IssueComment {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
@@ -331,6 +336,7 @@ impl<'de> serde::Deserialize<'de> for IssueCommentInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -365,6 +371,7 @@ impl<'de> serde::Deserialize<'de> for IssueCommentsPage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let comments = generated_object_field!(&mut object, "comments", required)?;
         let next_cursor = generated_object_field!(&mut object, "nextCursor", required)?;
         Ok(Self {
@@ -426,6 +433,7 @@ impl<'de> serde::Deserialize<'de> for IssueCommentsPageInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -563,6 +571,7 @@ impl<'de> serde::Deserialize<'de> for IssueCreateInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -600,6 +609,7 @@ impl<'de> serde::Deserialize<'de> for IssueCreateResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let key = generated_object_field!(&mut object, "key", required)?;
         let display_key = generated_object_field!(&mut object, "displayKey", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -700,6 +710,7 @@ impl<'de> serde::Deserialize<'de> for IssueDetail {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let scope = generated_object_field!(&mut object, "scope", required)?;
@@ -800,6 +811,7 @@ impl<'de> serde::Deserialize<'de> for IssueDetailInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -847,6 +859,7 @@ impl<'de> serde::Deserialize<'de> for IssueEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let actor = generated_object_field!(&mut object, "actor", required)?;
@@ -912,6 +925,7 @@ impl<'de> serde::Deserialize<'de> for IssueEventReference {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
@@ -941,6 +955,7 @@ impl<'de> serde::Deserialize<'de> for IssueExternalTemplate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let about = generated_object_field!(&mut object, "about", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -978,6 +993,7 @@ impl<'de> serde::Deserialize<'de> for IssueLabelCandidate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let color = generated_object_field!(&mut object, "color", required)?;
         let description = generated_object_field!(&mut object, "description", required)?;
@@ -1013,6 +1029,7 @@ impl<'de> serde::Deserialize<'de> for IssueLinkedPullRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let repository = generated_object_field!(&mut object, "repository", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -1053,6 +1070,7 @@ impl<'de> serde::Deserialize<'de> for IssueLinkedThreadsResultThreadsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
@@ -1080,8 +1098,76 @@ impl<'de> serde::Deserialize<'de> for IssueLinkedThreadsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let threads = generated_object_field!(&mut object, "threads", required)?;
         Ok(Self { threads })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueListCursorsValue(String);
+
+impl<'de> serde::Deserialize<'de> for IssueListCursorsValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListCursorsValue: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 4096) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListCursorsValue: length above 4096",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueListCursors(
+    t3_contracts::forward_compat::JsRecord<crate::generated::issue::IssueListCursorsValue>,
+);
+
+impl<'de> serde::Deserialize<'de> for IssueListCursors {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<crate::generated::issue::IssueListCursorsValue>(
+                wire_value.clone(),
+            )
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
     }
 }
 
@@ -1131,6 +1217,7 @@ impl<'de> serde::Deserialize<'de> for IssueListEntry {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let scope = generated_object_field!(&mut object, "scope", required)?;
@@ -1171,6 +1258,270 @@ impl<'de> serde::Deserialize<'de> for IssueListEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueListInputExcludeProjectIds(Vec<t3_contracts::base::TrimmedNonEmptyString>);
+
+impl<'de> serde::Deserialize<'de> for IssueListInputExcludeProjectIds {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value =
+            <Vec<t3_contracts::base::TrimmedNonEmptyString> as serde::Deserialize>::deserialize(
+                deserializer,
+            )?;
+        if !(value.len() <= 1000) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputExcludeProjectIds: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueListInputLimit(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for IssueListInputLimit {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputLimit: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64 && value.0 <= 200_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputLimit: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueListInputQuery(String);
+
+impl<'de> serde::Deserialize<'de> for IssueListInputQuery {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputQuery: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 200) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputQuery: length above 200",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueListInputLabelsItem(String);
+
+impl<'de> serde::Deserialize<'de> for IssueListInputLabelsItem {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputLabelsItem: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 200) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputLabelsItem: length above 200",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueListInputLabels(Vec<crate::generated::issue::IssueListInputLabelsItem>);
+
+impl<'de> serde::Deserialize<'de> for IssueListInputLabels {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::issue::IssueListInputLabelsItem> as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.len() <= 20) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputLabels: invalid length",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueListInputAssignee(String);
+
+impl<'de> serde::Deserialize<'de> for IssueListInputAssignee {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputAssignee: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 320) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "IssueListInputAssignee: length above 320",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct IssueListInput {
+    #[serde(rename = "state")]
+    pub state: crate::generated::issue::IssueListState,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "involvement")]
+    pub involvement:
+        t3_contracts::forward_compat::NullableOptional<crate::generated::issue::IssueInvolvement>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "projectId")]
+    pub project_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "excludeProjectIds")]
+    pub exclude_project_ids: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::issue::IssueListInputExcludeProjectIds,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "host")]
+    pub host:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "limit")]
+    pub limit: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::issue::IssueListInputLimit,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cursors")]
+    pub cursors:
+        t3_contracts::forward_compat::NullableOptional<crate::generated::issue::IssueListCursors>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "refresh")]
+    pub refresh: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "query")]
+    pub query: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::issue::IssueListInputQuery,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "labels")]
+    pub labels: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::issue::IssueListInputLabels,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "assignee")]
+    pub assignee: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::issue::IssueListInputAssignee,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "sort")]
+    pub sort:
+        t3_contracts::forward_compat::NullableOptional<crate::generated::issue::IssueListSort>,
+}
+
+impl<'de> serde::Deserialize<'de> for IssueListInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let state = generated_object_field!(&mut object, "state", required)?;
+        let involvement = generated_object_field!(&mut object, "involvement", nullable_optional)?;
+        let project_id = generated_object_field!(&mut object, "projectId", nullable_optional)?;
+        let exclude_project_ids =
+            generated_object_field!(&mut object, "excludeProjectIds", nullable_optional)?;
+        let host = generated_object_field!(&mut object, "host", nullable_optional)?;
+        let limit = generated_object_field!(&mut object, "limit", nullable_optional)?;
+        let cursors = generated_object_field!(&mut object, "cursors", nullable_optional)?;
+        let refresh = generated_object_field!(&mut object, "refresh", nullable_optional)?;
+        let query = generated_object_field!(&mut object, "query", nullable_optional)?;
+        let labels = generated_object_field!(&mut object, "labels", nullable_optional)?;
+        let assignee = generated_object_field!(&mut object, "assignee", nullable_optional)?;
+        let sort = generated_object_field!(&mut object, "sort", nullable_optional)?;
+        Ok(Self {
+            state,
+            involvement,
+            project_id,
+            exclude_project_ids,
+            host,
+            limit,
+            cursors,
+            refresh,
+            query,
+            labels,
+            assignee,
+            sort,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct IssueListProjectError {
     #[serde(rename = "projectId")]
     pub project_id: t3_contracts::base::TrimmedNonEmptyString,
@@ -1186,6 +1537,7 @@ impl<'de> serde::Deserialize<'de> for IssueListProjectError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let project_title = generated_object_field!(&mut object, "projectTitle", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
@@ -1193,6 +1545,93 @@ impl<'de> serde::Deserialize<'de> for IssueListProjectError {
             project_id,
             project_title,
             message,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueListResultViewers(
+    t3_contracts::forward_compat::JsRecord<t3_contracts::base::TrimmedNonEmptyString>,
+);
+
+impl<'de> serde::Deserialize<'de> for IssueListResultViewers {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                wire_value.clone(),
+            )
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct IssueListResult {
+    #[serde(rename = "viewers")]
+    pub viewers: crate::generated::issue::IssueListResultViewers,
+    #[serde(rename = "trackers")]
+    pub trackers: Vec<crate::generated::issue::IssueTrackerSummary>,
+    #[serde(rename = "entries")]
+    pub entries: Vec<crate::generated::issue::IssueListEntry>,
+    #[serde(rename = "errors")]
+    pub errors: Vec<crate::generated::issue::IssueListProjectError>,
+    #[serde(rename = "nextCursors")]
+    pub next_cursors: crate::generated::issue::IssueListCursors,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "scopes")]
+    pub scopes:
+        t3_contracts::forward_compat::NullableOptional<Vec<crate::generated::issue::IssueScopeRef>>,
+}
+
+impl<'de> serde::Deserialize<'de> for IssueListResult {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let viewers = generated_object_field!(&mut object, "viewers", required)?;
+        let trackers = generated_object_field!(&mut object, "trackers", required)?;
+        let entries = generated_object_field!(&mut object, "entries", required)?;
+        let errors = generated_object_field!(&mut object, "errors", required)?;
+        let next_cursors = generated_object_field!(&mut object, "nextCursors", required)?;
+        let scopes = generated_object_field!(&mut object, "scopes", nullable_optional)?;
+        Ok(Self {
+            viewers,
+            trackers,
+            entries,
+            errors,
+            next_cursors,
+            scopes,
         })
     }
 }
@@ -1290,6 +1729,7 @@ impl<'de> serde::Deserialize<'de> for IssueOperationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -1343,6 +1783,7 @@ impl<'de> serde::Deserialize<'de> for IssueReactionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -1389,6 +1830,7 @@ impl<'de> serde::Deserialize<'de> for IssueRef {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -1427,6 +1869,7 @@ impl<'de> serde::Deserialize<'de> for IssueScopeRef {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -1467,6 +1910,7 @@ impl<'de> serde::Deserialize<'de> for IssueSetStateInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -1505,6 +1949,7 @@ impl<'de> serde::Deserialize<'de> for IssueState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let category = generated_object_field!(&mut object, "category", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let close_reason = generated_object_field!(&mut object, "closeReason", nullable_optional)?;
@@ -1566,6 +2011,7 @@ impl<'de> serde::Deserialize<'de> for IssueSummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let scope = generated_object_field!(&mut object, "scope", required)?;
@@ -1625,6 +2071,7 @@ impl<'de> serde::Deserialize<'de> for IssueTemplate {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let key = generated_object_field!(&mut object, "key", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let about = generated_object_field!(&mut object, "about", required)?;
@@ -1666,6 +2113,7 @@ impl<'de> serde::Deserialize<'de> for IssueTemplateList {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let templates = generated_object_field!(&mut object, "templates", required)?;
         let external_templates =
             generated_object_field!(&mut object, "externalTemplates", nullable_optional)?;
@@ -1700,7 +2148,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerAccountId {
                 "IssueTrackerAccountId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_10(&value)) {
+        if !(crate::generated::generated_pattern_15(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "IssueTrackerAccountId: pattern mismatch",
             ));
@@ -1730,7 +2178,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerBindProjectInputAccountId {
                 "IssueTrackerBindProjectInputAccountId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_10(&value)) {
+        if !(crate::generated::generated_pattern_15(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "IssueTrackerBindProjectInputAccountId: pattern mismatch",
             ));
@@ -1761,6 +2209,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerBindProjectInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let binding = generated_object_field!(&mut object, "binding", required)?;
         let account_id = generated_object_field!(&mut object, "accountId", optional_key)?;
@@ -1861,6 +2310,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerConnectInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let account_id = generated_object_field!(&mut object, "accountId", nullable_optional)?;
         let add_account = generated_object_field!(&mut object, "addAccount", nullable_optional)?;
@@ -1893,6 +2343,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerConnectionCredentialFieldsItem
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let key = generated_object_field!(&mut object, "key", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let placeholder = generated_object_field!(&mut object, "placeholder", required)?;
@@ -1927,6 +2378,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerConnectionCredential {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let label = generated_object_field!(&mut object, "label", required)?;
         let help_url = generated_object_field!(&mut object, "helpUrl", required)?;
         let fields = generated_object_field!(&mut object, "fields", nullable_optional)?;
@@ -1991,6 +2443,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let display_name = generated_object_field!(&mut object, "displayName", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -2083,6 +2536,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerConnectionError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -2094,6 +2548,137 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerConnectionError {
             reason,
             detail,
             cause,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueTrackerConnectionListBindings(
+    t3_contracts::forward_compat::JsRecord<crate::generated::issue::IssueTrackerProjectBinding>,
+);
+
+impl<'de> serde::Deserialize<'de> for IssueTrackerConnectionListBindings {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value =
+                serde_json::from_value::<crate::generated::issue::IssueTrackerProjectBinding>(
+                    wire_value.clone(),
+                )
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct IssueTrackerConnectionListAccountBindings(
+    t3_contracts::forward_compat::JsRecord<crate::generated::issue::IssueTrackerProjectBinding>,
+);
+
+impl<'de> serde::Deserialize<'de> for IssueTrackerConnectionListAccountBindings {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<t3_contracts::base::TrimmedNonEmptyString>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value =
+                serde_json::from_value::<crate::generated::issue::IssueTrackerProjectBinding>(
+                    wire_value.clone(),
+                )
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct IssueTrackerConnectionList {
+    #[serde(rename = "trackers")]
+    pub trackers: Vec<crate::generated::issue::IssueTrackerConnection>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "accounts")]
+    pub accounts: t3_contracts::forward_compat::NullableOptional<
+        Vec<crate::generated::issue::IssueTrackerConnection>,
+    >,
+    #[serde(rename = "bindings")]
+    pub bindings: crate::generated::issue::IssueTrackerConnectionListBindings,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "accountBindings")]
+    pub account_bindings: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::issue::IssueTrackerConnectionListAccountBindings,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for IssueTrackerConnectionList {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let trackers = generated_object_field!(&mut object, "trackers", required)?;
+        let accounts = generated_object_field!(&mut object, "accounts", nullable_optional)?;
+        let bindings = generated_object_field!(&mut object, "bindings", required)?;
+        let account_bindings =
+            generated_object_field!(&mut object, "accountBindings", nullable_optional)?;
+        Ok(Self {
+            trackers,
+            accounts,
+            bindings,
+            account_bindings,
         })
     }
 }
@@ -2119,7 +2704,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerKind {
                 "IssueTrackerKind: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_7(&value)) {
+        if !(crate::generated::generated_pattern_12(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "IssueTrackerKind: pattern mismatch",
             ));
@@ -2182,6 +2767,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerProjectBinding {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let account_id = generated_object_field!(&mut object, "accountId", nullable_optional)?;
         let scope = generated_object_field!(&mut object, "scope", required)?;
@@ -2210,6 +2796,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerScope {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let key = generated_object_field!(&mut object, "key", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         Ok(Self { key, name })
@@ -2240,6 +2827,7 @@ impl<'de> serde::Deserialize<'de> for IssueTrackerSummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let project_count = generated_object_field!(&mut object, "projectCount", required)?;
@@ -2313,6 +2901,7 @@ impl<'de> serde::Deserialize<'de> for IssueUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", nullable_optional)?;
@@ -2437,6 +3026,7 @@ impl<'de> serde::Deserialize<'de> for IssueUpdateInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", nullable_optional)?;
@@ -2480,6 +3070,7 @@ impl<'de> serde::Deserialize<'de> for IssueViewerPermissions {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let set_state = generated_object_field!(&mut object, "setState", required)?;
         let comment = generated_object_field!(&mut object, "comment", required)?;
         let edit = generated_object_field!(&mut object, "edit", required)?;
@@ -2515,6 +3106,7 @@ impl<'de> serde::Deserialize<'de> for StandaloneIssueTrackerDescriptor {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let display_name = generated_object_field!(&mut object, "displayName", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
@@ -2548,6 +3140,7 @@ impl<'de> serde::Deserialize<'de> for ThreadIssueKey {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let scope = generated_object_field!(&mut object, "scope", required)?;
@@ -2591,6 +3184,7 @@ impl<'de> serde::Deserialize<'de> for ThreadIssueLink {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tracker = generated_object_field!(&mut object, "tracker", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         let scope = generated_object_field!(&mut object, "scope", required)?;

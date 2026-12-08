@@ -44,9 +44,120 @@ impl<'de> serde::Deserialize<'de> for FeedbackAwaitingApproval {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let note = generated_object_field!(&mut object, "note", required)?;
         Ok(Self { status, note })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct FeedbackInputExpected(String);
+
+impl<'de> serde::Deserialize<'de> for FeedbackInputExpected {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::code_point_length(&value) <= 300) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "FeedbackInputExpected: code points above 300",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct FeedbackInputWorkaround(String);
+
+impl<'de> serde::Deserialize<'de> for FeedbackInputWorkaround {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::code_point_length(&value) <= 300) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "FeedbackInputWorkaround: code points above 300",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct FeedbackInputTurns(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for FeedbackInputTurns {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "FeedbackInputTurns: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "FeedbackInputTurns: below 1",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct FeedbackInput {
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::agent_feedback::AgentFeedbackKind,
+    #[serde(rename = "subject")]
+    pub subject: String,
+    #[serde(rename = "expected")]
+    pub expected: crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputExpected,
+    #[serde(rename = "actual")]
+    pub actual: crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputExpected,
+    #[serde(rename = "workaround")]
+    pub workaround:
+        crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputWorkaround,
+    #[serde(rename = "userRequested")]
+    pub user_requested: bool,
+    #[serde(rename = "turns")]
+    pub turns: crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputTurns,
+}
+
+impl<'de> serde::Deserialize<'de> for FeedbackInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let subject = generated_object_field!(&mut object, "subject", required)?;
+        let expected = generated_object_field!(&mut object, "expected", required)?;
+        let actual = generated_object_field!(&mut object, "actual", required)?;
+        let workaround = generated_object_field!(&mut object, "workaround", required)?;
+        let user_requested =
+            generated_object_field!(&mut object, "userRequested", decoding_default, "false")?;
+        let turns = generated_object_field!(&mut object, "turns", decoding_default, "1")?;
+        Ok(Self {
+            kind,
+            subject,
+            expected,
+            actual,
+            workaround,
+            user_requested,
+            turns,
+        })
     }
 }
 
@@ -103,6 +214,7 @@ impl<'de> serde::Deserialize<'de> for FeedbackLimitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let scope = generated_object_field!(&mut object, "scope", required)?;
         Ok(Self { tag, scope })
@@ -162,6 +274,7 @@ impl<'de> serde::Deserialize<'de> for FeedbackNotRequestedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;
         Ok(Self { tag, source })
@@ -209,8 +322,85 @@ impl<'de> serde::Deserialize<'de> for FeedbackOffError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum FeedbackReportSource {
+    #[serde(rename = "mcp")]
+    Mcp,
+    #[serde(rename = "cli")]
+    Cli,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct FeedbackReport {
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::agent_feedback::AgentFeedbackKind,
+    #[serde(rename = "subject")]
+    pub subject: String,
+    #[serde(rename = "expected")]
+    pub expected: crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputExpected,
+    #[serde(rename = "actual")]
+    pub actual: crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputExpected,
+    #[serde(rename = "workaround")]
+    pub workaround:
+        crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputWorkaround,
+    #[serde(rename = "userRequested")]
+    pub user_requested: bool,
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "threadId")]
+    pub thread_id: Option<String>,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "source")]
+    pub source: crate::generated::apps_server_src_feedback_feedback_report::FeedbackReportSource,
+    #[serde(rename = "sent")]
+    pub sent: bool,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "trace")]
+    pub trace: Option<crate::generated::agent_feedback::AgentFeedbackTrace>,
+}
+
+impl<'de> serde::Deserialize<'de> for FeedbackReport {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let subject = generated_object_field!(&mut object, "subject", required)?;
+        let expected = generated_object_field!(&mut object, "expected", required)?;
+        let actual = generated_object_field!(&mut object, "actual", required)?;
+        let workaround = generated_object_field!(&mut object, "workaround", required)?;
+        let user_requested =
+            generated_object_field!(&mut object, "userRequested", decoding_default, "false")?;
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let created_at = generated_object_field!(&mut object, "createdAt", required)?;
+        let source = generated_object_field!(&mut object, "source", required)?;
+        let sent = generated_object_field!(&mut object, "sent", required)?;
+        let trace = generated_object_field!(&mut object, "trace", required)?;
+        Ok(Self {
+            kind,
+            subject,
+            expected,
+            actual,
+            workaround,
+            user_requested,
+            id,
+            thread_id,
+            created_at,
+            source,
+            sent,
+            trace,
+        })
     }
 }
 
@@ -257,8 +447,128 @@ impl<'de> serde::Deserialize<'de> for FeedbackStorageError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct FeedbackSubmitResultTraceTurns(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for FeedbackSubmitResultTraceTurns {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "FeedbackSubmitResultTraceTurns: expected an integer",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct FeedbackSubmitResultTrace {
+    #[serde(rename = "turns")]
+    pub turns:
+        crate::generated::apps_server_src_feedback_feedback_report::FeedbackSubmitResultTraceTurns,
+    #[serde(rename = "textTurns")]
+    pub text_turns:
+        crate::generated::apps_server_src_feedback_feedback_report::FeedbackSubmitResultTraceTurns,
+    #[serde(rename = "truncated")]
+    pub truncated: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for FeedbackSubmitResultTrace {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let turns = generated_object_field!(&mut object, "turns", required)?;
+        let text_turns = generated_object_field!(&mut object, "textTurns", required)?;
+        let truncated = generated_object_field!(&mut object, "truncated", required)?;
+        Ok(Self {
+            turns,
+            text_turns,
+            truncated,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct FeedbackSubmitResult {
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::agent_feedback::AgentFeedbackKind,
+    #[serde(rename = "subject")]
+    pub subject: String,
+    #[serde(rename = "expected")]
+    pub expected: crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputExpected,
+    #[serde(rename = "actual")]
+    pub actual: crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputExpected,
+    #[serde(rename = "workaround")]
+    pub workaround:
+        crate::generated::apps_server_src_feedback_feedback_report::FeedbackInputWorkaround,
+    #[serde(rename = "userRequested")]
+    pub user_requested: bool,
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "threadId")]
+    pub thread_id: Option<String>,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "source")]
+    pub source: crate::generated::apps_server_src_feedback_feedback_report::FeedbackReportSource,
+    #[serde(rename = "sent")]
+    pub sent: bool,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "trace")]
+    pub trace: Option<
+        crate::generated::apps_server_src_feedback_feedback_report::FeedbackSubmitResultTrace,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for FeedbackSubmitResult {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let subject = generated_object_field!(&mut object, "subject", required)?;
+        let expected = generated_object_field!(&mut object, "expected", required)?;
+        let actual = generated_object_field!(&mut object, "actual", required)?;
+        let workaround = generated_object_field!(&mut object, "workaround", required)?;
+        let user_requested =
+            generated_object_field!(&mut object, "userRequested", decoding_default, "false")?;
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let thread_id = generated_object_field!(&mut object, "threadId", required)?;
+        let created_at = generated_object_field!(&mut object, "createdAt", required)?;
+        let source = generated_object_field!(&mut object, "source", required)?;
+        let sent = generated_object_field!(&mut object, "sent", required)?;
+        let trace = generated_object_field!(&mut object, "trace", required)?;
+        Ok(Self {
+            kind,
+            subject,
+            expected,
+            actual,
+            workaround,
+            user_requested,
+            id,
+            thread_id,
+            created_at,
+            source,
+            sent,
+            trace,
+        })
     }
 }

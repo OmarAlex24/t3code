@@ -49,6 +49,7 @@ impl<'de> serde::Deserialize<'de> for ProviderCommandNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let binary_path = generated_object_field!(&mut object, "binaryPath", required)?;
         let exit_code = generated_object_field!(&mut object, "exitCode", required)?;
@@ -117,6 +118,7 @@ impl<'de> serde::Deserialize<'de> for ProviderProbeOutputLimitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let stream = generated_object_field!(&mut object, "stream", required)?;
         let max_bytes = generated_object_field!(&mut object, "maxBytes", required)?;

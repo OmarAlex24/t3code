@@ -61,6 +61,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptHandoffInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let attempt_id = generated_object_field!(&mut object, "attemptId", required)?;
@@ -73,6 +74,141 @@ impl<'de> serde::Deserialize<'de> for ChatGptHandoffInput {
             return_url,
             profile,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ChatGptHandoffStateChatGptHandoffStateMember1Phase;
+
+impl serde::Serialize for ChatGptHandoffStateChatGptHandoffStateMember1Phase {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("auth")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ChatGptHandoffStateChatGptHandoffStateMember1Phase {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("auth") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"auth\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ChatGptHandoffStateChatGptHandoffStateMember1 {
+    #[serde(rename = "phase")]
+    pub phase: crate::generated::provider_setup::ChatGptHandoffStateChatGptHandoffStateMember1Phase,
+    #[serde(rename = "state")]
+    pub state: crate::generated::provider_setup::ProviderAuthState,
+}
+
+impl<'de> serde::Deserialize<'de> for ChatGptHandoffStateChatGptHandoffStateMember1 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let phase = generated_object_field!(&mut object, "phase", required)?;
+        let state = generated_object_field!(&mut object, "state", required)?;
+        Ok(Self { phase, state })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ChatGptHandoffStateChatGptHandoffStateMember2Phase;
+
+impl serde::Serialize for ChatGptHandoffStateChatGptHandoffStateMember2Phase {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("finished")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ChatGptHandoffStateChatGptHandoffStateMember2Phase {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("finished") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"finished\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ChatGptHandoffStateChatGptHandoffStateMember2 {
+    #[serde(rename = "phase")]
+    pub phase: crate::generated::provider_setup::ChatGptHandoffStateChatGptHandoffStateMember2Phase,
+    #[serde(rename = "profile")]
+    pub profile: crate::generated::provider_setup::ChatGptTransferredProfile,
+}
+
+impl<'de> serde::Deserialize<'de> for ChatGptHandoffStateChatGptHandoffStateMember2 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let phase = generated_object_field!(&mut object, "phase", required)?;
+        let profile = generated_object_field!(&mut object, "profile", required)?;
+        Ok(Self { phase, profile })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ChatGptHandoffState {
+    ChatGptHandoffStateMember1(
+        crate::generated::provider_setup::ChatGptHandoffStateChatGptHandoffStateMember1,
+    ),
+    ChatGptHandoffStateMember2(
+        crate::generated::provider_setup::ChatGptHandoffStateChatGptHandoffStateMember2,
+    ),
+}
+
+impl<'de> serde::Deserialize<'de> for ChatGptHandoffState {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::provider_setup::ChatGptHandoffStateChatGptHandoffStateMember1,
+        >(raw.clone())
+        {
+            return Ok(Self::ChatGptHandoffStateMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::provider_setup::ChatGptHandoffStateChatGptHandoffStateMember2,
+        >(raw.clone())
+        {
+            return Ok(Self::ChatGptHandoffStateMember2(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
     }
 }
 
@@ -90,6 +226,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptImportProfileInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let profile = generated_object_field!(&mut object, "profile", required)?;
         Ok(Self {
@@ -110,7 +247,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptReconnectProfileClientId {
     {
         let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
         let value = raw;
-        if !(crate::generated::generated_pattern_17(&value)) {
+        if !(crate::generated::generated_pattern_24(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ChatGptReconnectProfileClientId: pattern mismatch",
             ));
@@ -130,7 +267,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptReconnectProfileRedirectUri {
     {
         let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
         let value = raw;
-        if !(crate::generated::generated_pattern_18(&value)) {
+        if !(crate::generated::generated_pattern_25(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ChatGptReconnectProfileRedirectUri: pattern mismatch",
             ));
@@ -212,6 +349,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptReconnectProfile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
         let subject = generated_object_field!(&mut object, "subject", optional_key)?;
         let email = generated_object_field!(&mut object, "email", nullable_optional)?;
@@ -246,6 +384,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptReconnectProfileInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let method_id = generated_object_field!(&mut object, "methodId", required)?;
         Ok(Self {
@@ -361,6 +500,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptTransferredProfileCredentials {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let client_id = generated_object_field!(&mut object, "clientId", required)?;
         let access_token = generated_object_field!(&mut object, "accessToken", required)?;
         let refresh_token = generated_object_field!(&mut object, "refreshToken", required)?;
@@ -401,6 +541,7 @@ impl<'de> serde::Deserialize<'de> for ChatGptTransferredProfile {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let registration = generated_object_field!(&mut object, "registration", required)?;
         let credentials = generated_object_field!(&mut object, "credentials", required)?;
         Ok(Self {
@@ -449,6 +590,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAuthCancelInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let flow_id = generated_object_field!(&mut object, "flowId", required)?;
         Ok(Self {
@@ -499,6 +641,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAuthCompleteInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let flow_id = generated_object_field!(&mut object, "flowId", required)?;
         let callback_url = generated_object_field!(&mut object, "callbackUrl", required)?;
@@ -595,6 +738,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAuthInteractionCredentialsFieldsIt
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let secret = generated_object_field!(&mut object, "secret", required)?;
@@ -811,6 +955,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAuthMethod {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let account_email =
             generated_object_field!(&mut object, "accountEmail", nullable_optional)?;
@@ -843,12 +988,295 @@ impl<'de> serde::Deserialize<'de> for ProviderAuthRemoveMethodInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let method_id = generated_object_field!(&mut object, "methodId", required)?;
         Ok(Self {
             instance_id,
             method_id,
         })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderAuthRespondInput {
+    #[serde(rename = "instanceId")]
+    pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "flowId")]
+    pub flow_id: crate::generated::provider_setup::ProviderAuthCancelInputFlowId,
+    #[serde(rename = "interactionId")]
+    pub interaction_id: crate::generated::provider_setup::ProviderAuthCancelInputFlowId,
+    #[serde(rename = "response")]
+    pub response: crate::generated::provider_setup::ProviderAuthResponse,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthRespondInput {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
+        let flow_id = generated_object_field!(&mut object, "flowId", required)?;
+        let interaction_id = generated_object_field!(&mut object, "interactionId", required)?;
+        let response = generated_object_field!(&mut object, "response", required)?;
+        Ok(Self {
+            instance_id,
+            flow_id,
+            interaction_id,
+            response,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ProviderAuthResponseBrowserAction {
+    #[serde(rename = "accept")]
+    Accept,
+    #[serde(rename = "decline")]
+    Decline,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderAuthResponseTerminalData(String);
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthResponseTerminalData {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 4096) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderAuthResponseTerminalData: length above 4096",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderAuthResponseTerminalSizeCols(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthResponseTerminalSizeCols {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderAuthResponseTerminalSizeCols: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64 && value.0 <= 500_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderAuthResponseTerminalSizeCols: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderAuthResponseTerminalSizeRows(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthResponseTerminalSizeRows {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderAuthResponseTerminalSizeRows: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64 && value.0 <= 200_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderAuthResponseTerminalSizeRows: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderAuthResponseTerminalSize {
+    #[serde(rename = "cols")]
+    pub cols: crate::generated::provider_setup::ProviderAuthResponseTerminalSizeCols,
+    #[serde(rename = "rows")]
+    pub rows: crate::generated::provider_setup::ProviderAuthResponseTerminalSizeRows,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthResponseTerminalSize {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let cols = generated_object_field!(&mut object, "cols", required)?;
+        let rows = generated_object_field!(&mut object, "rows", required)?;
+        Ok(Self { cols, rows })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderAuthResponseCredentialsValuesValue(String);
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthResponseCredentialsValuesValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 16384) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ProviderAuthResponseCredentialsValuesValue: length above 16384",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderAuthResponseCredentialsValues(
+    t3_contracts::forward_compat::JsRecord<
+        crate::generated::provider_setup::ProviderAuthResponseCredentialsValuesValue,
+    >,
+);
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthResponseCredentialsValues {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<
+                crate::generated::provider_setup::ProviderAuthCancelInputFlowId,
+            >(serde_json::Value::String(wire_key.clone()))
+            {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<
+                crate::generated::provider_setup::ProviderAuthResponseCredentialsValuesValue,
+            >(wire_value.clone())
+            .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProviderAuthResponse {
+    Browser {
+        action: crate::generated::provider_setup::ProviderAuthResponseBrowserAction,
+    },
+    Terminal {
+        data: crate::generated::provider_setup::ProviderAuthResponseTerminalData,
+        binary: Option<bool>,
+        size: Option<crate::generated::provider_setup::ProviderAuthResponseTerminalSize>,
+    },
+    Credentials {
+        values: crate::generated::provider_setup::ProviderAuthResponseCredentialsValues,
+    },
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthResponse {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        let tag = match object.get("type") {
+            Some(serde_json::Value::String(tag)) => tag.clone(),
+            Some(_) => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "expected a string `type`",
+                ));
+            }
+            None => {
+                return Err(<D::Error as serde::de::Error>::custom(
+                    "missing field `type`",
+                ));
+            }
+        };
+        match tag.as_str() {
+            "browser" => {
+                let action = generated_object_field!(&mut object, "action", required)?;
+                Ok(Self::Browser { action })
+            }
+            "terminal" => {
+                let data = generated_object_field!(&mut object, "data", required)?;
+                let binary = generated_object_field!(&mut object, "binary", optional_key)?;
+                let size = generated_object_field!(&mut object, "size", optional_key)?;
+                Ok(Self::Terminal { data, binary, size })
+            }
+            "credentials" => {
+                let values = generated_object_field!(&mut object, "values", required)?;
+                Ok(Self::Credentials { values })
+            }
+            _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                "unknown `type` variant: {}",
+                tag
+            ))),
+        }
+    }
+}
+
+impl serde::Serialize for ProviderAuthResponse {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap as _;
+        let mut object = serializer.serialize_map(None)?;
+        match self {
+            Self::Browser { action } => {
+                object.serialize_entry("type", "browser")?;
+                object.serialize_entry("action", action)?;
+            }
+            Self::Terminal { data, binary, size } => {
+                object.serialize_entry("type", "terminal")?;
+                object.serialize_entry("data", data)?;
+                if let Some(value) = binary {
+                    object.serialize_entry("binary", value)?;
+                }
+                if let Some(value) = size {
+                    object.serialize_entry("size", value)?;
+                }
+            }
+            Self::Credentials { values } => {
+                object.serialize_entry("type", "credentials")?;
+                object.serialize_entry("values", values)?;
+            }
+        }
+        object.end()
     }
 }
 
@@ -918,6 +1346,7 @@ impl<'de> serde::Deserialize<'de> for ProviderAuthStartInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let method_id = generated_object_field!(&mut object, "methodId", optional_key)?;
         let return_url = generated_object_field!(&mut object, "returnUrl", optional_key)?;
@@ -927,6 +1356,132 @@ impl<'de> serde::Deserialize<'de> for ProviderAuthStartInput {
             method_id,
             return_url,
             callback_mode,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ProviderAuthStatePhase {
+    #[serde(rename = "idle")]
+    Idle,
+    #[serde(rename = "starting")]
+    Starting,
+    #[serde(rename = "waiting")]
+    Waiting,
+    #[serde(rename = "verifying")]
+    Verifying,
+    #[serde(rename = "succeeded")]
+    Succeeded,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ProviderAuthStateMethods(Vec<crate::generated::provider_setup::ProviderAuthMethod>);
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthStateMethods {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <Vec<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Self(
+            raw.into_iter()
+                .filter_map(|value| {
+                    serde_json::from_value::<crate::generated::provider_setup::ProviderAuthMethod>(
+                        value,
+                    )
+                    .ok()
+                })
+                .collect(),
+        ))
+    }
+}
+
+pub type ProviderAuthStateInteraction =
+    Option<crate::generated::provider_setup::ProviderAuthInteraction>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ProviderAuthStateCredentialOwner {
+    #[serde(rename = "provider")]
+    Provider,
+    #[serde(rename = "t3")]
+    T3,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ProviderAuthState {
+    #[serde(rename = "instanceId")]
+    pub instance_id: crate::generated::provider_instance::ProviderDriverKind,
+    #[serde(rename = "phase")]
+    pub phase: crate::generated::provider_setup::ProviderAuthStatePhase,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "flowId")]
+    pub flow_id: Option<crate::generated::provider_setup::ProviderAuthCancelInputFlowId>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "authorizationUrl")]
+    pub authorization_url: Option<crate::generated::provider_setup::SignInUrl>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Option<String>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "message")]
+    pub message: Option<String>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "methods")]
+    pub methods: Option<crate::generated::provider_setup::ProviderAuthStateMethods>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::forward_compatible_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "interaction")]
+    pub interaction: Option<crate::generated::provider_setup::ProviderAuthStateInteraction>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::forward_compatible_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "credentialOwner")]
+    pub credential_owner:
+        Option<crate::generated::provider_setup::ProviderAuthStateCredentialOwner>,
+}
+
+impl<'de> serde::Deserialize<'de> for ProviderAuthState {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
+        let phase = generated_object_field!(&mut object, "phase", required)?;
+        let flow_id = generated_object_field!(&mut object, "flowId", required)?;
+        let authorization_url = generated_object_field!(&mut object, "authorizationUrl", required)?;
+        let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        let methods = generated_object_field!(&mut object, "methods", optional_key)?;
+        let interaction =
+            generated_object_field!(&mut object, "interaction", forward_compatible_optional)?;
+        let credential_owner =
+            generated_object_field!(&mut object, "credentialOwner", forward_compatible_optional)?;
+        Ok(Self {
+            instance_id,
+            phase,
+            flow_id,
+            authorization_url,
+            expires_at,
+            message,
+            methods,
+            interaction,
+            credential_owner,
         })
     }
 }
@@ -945,6 +1500,7 @@ impl<'de> serde::Deserialize<'de> for ProviderInstallCancelInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let operation_id = generated_object_field!(&mut object, "operationId", required)?;
         Ok(Self {
@@ -1052,6 +1608,7 @@ impl<'de> serde::Deserialize<'de> for ProviderInstallState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let operation_id = generated_object_field!(&mut object, "operationId", required)?;
         let phase = generated_object_field!(&mut object, "phase", required)?;
@@ -1133,6 +1690,7 @@ impl<'de> serde::Deserialize<'de> for ProviderSetupError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
@@ -1160,6 +1718,7 @@ impl<'de> serde::Deserialize<'de> for ProviderSetupInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
         Ok(Self { instance_id })
     }
@@ -1186,7 +1745,7 @@ impl<'de> serde::Deserialize<'de> for SignInUrl {
                 "SignInUrl: length above 16384",
             ));
         }
-        if !(crate::generated::generated_pattern_19(&value)) {
+        if !(crate::generated::generated_pattern_26(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "SignInUrl: pattern mismatch",
             ));

@@ -21,7 +21,7 @@ impl<'de> serde::Deserialize<'de> for ComposerContextId {
                 "ComposerContextId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_5(&value)) {
+        if !(crate::generated::generated_pattern_7(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ComposerContextId: pattern mismatch",
             ));
@@ -46,7 +46,7 @@ impl<'de> serde::Deserialize<'de> for ComposerContextKind {
                 "ComposerContextKind: blank string",
             ));
         }
-        if !(crate::generated::generated_pattern_6(&value)) {
+        if !(crate::generated::generated_pattern_8(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ComposerContextKind: pattern mismatch",
             ));
@@ -76,7 +76,7 @@ impl<'de> serde::Deserialize<'de> for ComposerContextReferenceId {
                 "ComposerContextReferenceId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_5(&value)) {
+        if !(crate::generated::generated_pattern_7(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "ComposerContextReferenceId: pattern mismatch",
             ));
@@ -240,6 +240,7 @@ impl<'de> serde::Deserialize<'de> for ElementContextDetails {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let page_url = generated_object_field!(&mut object, "pageUrl", required)?;
         let page_title = generated_object_field!(&mut object, "pageTitle", required)?;
         let tag_name = generated_object_field!(&mut object, "tagName", required)?;
@@ -377,6 +378,7 @@ impl<'de> serde::Deserialize<'de> for ElementContextRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let context_id = generated_object_field!(&mut object, "contextId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -428,6 +430,7 @@ impl<'de> serde::Deserialize<'de> for ElementContextSource {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let function_name = generated_object_field!(&mut object, "functionName", required)?;
         let file_name = generated_object_field!(&mut object, "fileName", required)?;
         let line_number = generated_object_field!(&mut object, "lineNumber", required)?;
@@ -490,6 +493,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentContextRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let context_id = generated_object_field!(&mut object, "contextId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -555,7 +559,7 @@ impl<'de> serde::Deserialize<'de> for FileContextRecordAttachmentId {
                 "FileContextRecordAttachmentId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_5(&value)) {
+        if !(crate::generated::generated_pattern_7(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "FileContextRecordAttachmentId: pattern mismatch",
             ));
@@ -640,6 +644,7 @@ impl<'de> serde::Deserialize<'de> for FileContextRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let context_id = generated_object_field!(&mut object, "contextId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -729,6 +734,7 @@ impl<'de> serde::Deserialize<'de> for GuestMessageAttribution {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let guest_message_id = generated_object_field!(&mut object, "guestMessageId", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
@@ -816,6 +822,7 @@ impl<'de> serde::Deserialize<'de> for MentionContextRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let context_id = generated_object_field!(&mut object, "contextId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -1030,6 +1037,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationContextRecordStyleChangeD
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let target_id = generated_object_field!(&mut object, "targetId", required)?;
         let selector = generated_object_field!(&mut object, "selector", required)?;
         let property = generated_object_field!(&mut object, "property", required)?;
@@ -1087,7 +1095,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationContextRecordScreenshotCo
                 "PreviewAnnotationContextRecordScreenshotContextId: length above 128",
             ));
         }
-        if !(crate::generated::generated_pattern_5(&value)) {
+        if !(crate::generated::generated_pattern_7(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "PreviewAnnotationContextRecordScreenshotContextId: pattern mismatch",
             ));
@@ -1178,6 +1186,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationContextRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let context_id = generated_object_field!(&mut object, "contextId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -1251,6 +1260,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestContextMetadata {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -1344,6 +1354,7 @@ impl<'de> serde::Deserialize<'de> for SkillContextRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let context_id = generated_object_field!(&mut object, "contextId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
@@ -1412,6 +1423,7 @@ impl<'de> serde::Deserialize<'de> for ThreadContextRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let context_id = generated_object_field!(&mut object, "contextId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;

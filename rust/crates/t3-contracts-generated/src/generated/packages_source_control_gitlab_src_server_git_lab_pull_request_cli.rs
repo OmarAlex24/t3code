@@ -111,6 +111,7 @@ impl<'de> serde::Deserialize<'de> for GitLabBranchDeletionRefusedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -200,6 +201,7 @@ impl<'de> serde::Deserialize<'de> for GitLabDiffCommitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -283,6 +285,7 @@ impl<'de> serde::Deserialize<'de> for GitLabDiffCommitParentUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -370,6 +373,7 @@ impl<'de> serde::Deserialize<'de> for GitLabDiffCursorError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -463,6 +467,7 @@ impl<'de> serde::Deserialize<'de> for GitLabDiffFileContentsUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -554,6 +559,7 @@ impl<'de> serde::Deserialize<'de> for GitLabDiffRefsUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -645,6 +651,7 @@ impl<'de> serde::Deserialize<'de> for GitLabMergeRequestReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -738,6 +745,7 @@ impl<'de> serde::Deserialize<'de> for GitLabMutationRefusedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -839,6 +847,7 @@ impl<'de> serde::Deserialize<'de> for GitLabRevertUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -930,6 +939,7 @@ impl<'de> serde::Deserialize<'de> for GitLabUnknownLabelError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -1017,6 +1027,7 @@ impl<'de> serde::Deserialize<'de> for GitLabViewerUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command = generated_object_field!(&mut object, "command", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;

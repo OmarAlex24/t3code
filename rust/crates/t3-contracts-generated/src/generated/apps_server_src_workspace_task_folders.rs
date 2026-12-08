@@ -46,6 +46,7 @@ impl<'de> serde::Deserialize<'de> for TaskFolderCheckoutBlockedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let worktree_path = generated_object_field!(&mut object, "worktreePath", required)?;
         let folder = generated_object_field!(&mut object, "folder", required)?;

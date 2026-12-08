@@ -35,6 +35,7 @@ impl<'de> serde::Deserialize<'de> for HostAccountChoice {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let account = generated_object_field!(&mut object, "account", optional_key)?;
         let enabled =
             generated_object_field!(&mut object, "enabled", decoding_default_or_null, "true")?;

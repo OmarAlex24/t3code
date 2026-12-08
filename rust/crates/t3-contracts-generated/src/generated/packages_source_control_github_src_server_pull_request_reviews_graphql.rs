@@ -36,6 +36,7 @@ impl<'de> serde::Deserialize<'de> for Actor {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         let avatar_url = generated_object_field!(&mut object, "avatarUrl", required)?;
@@ -65,6 +66,7 @@ impl<'de> serde::Deserialize<'de> for Commit {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let oid = generated_object_field!(&mut object, "oid", required)?;
         let message_headline = generated_object_field!(&mut object, "messageHeadline", required)?;
         let committed_date = generated_object_field!(&mut object, "committedDate", required)?;
@@ -96,6 +98,7 @@ impl<'de> serde::Deserialize<'de> for GitActor {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let avatar_url = generated_object_field!(&mut object, "avatarUrl", required)?;
         let user = generated_object_field!(&mut object, "user", required)?;
@@ -122,6 +125,7 @@ impl<'de> serde::Deserialize<'de> for GitActorConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { nodes })
     }
@@ -148,6 +152,7 @@ impl<'de> serde::Deserialize<'de> for IssueComment {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let last_edited_at = generated_object_field!(&mut object, "lastEditedAt", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
@@ -176,6 +181,7 @@ impl<'de> serde::Deserialize<'de> for IssueCommentConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { nodes })
     }
@@ -214,6 +220,7 @@ impl<'de> serde::Deserialize<'de> for LatestReviewsNodesPullRequestReview {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let state = generated_object_field!(&mut object, "state", required)?;
         let is_minimized = generated_object_field!(&mut object, "isMinimized", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
@@ -240,6 +247,7 @@ impl<'de> serde::Deserialize<'de> for LatestReviewsPullRequestReviewConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { nodes })
     }
@@ -288,6 +296,7 @@ impl<'de> serde::Deserialize<'de> for Mannequin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         Ok(Self { typename, login })
@@ -311,6 +320,7 @@ impl<'de> serde::Deserialize<'de> for NodeCommentsPullRequestReviewCommentConnec
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let page_info = generated_object_field!(&mut object, "pageInfo", required)?;
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { page_info, nodes })
@@ -349,6 +359,7 @@ impl<'de> serde::Deserialize<'de> for NodeOther {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         Ok(Self { typename })
     }
@@ -399,6 +410,7 @@ impl<'de> serde::Deserialize<'de> for NodePullRequestReviewThread {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
         let comments = generated_object_field!(&mut object, "comments", required)?;
@@ -453,6 +465,7 @@ impl<'de> serde::Deserialize<'de> for NodesBot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         Ok(Self { typename, login })
@@ -478,6 +491,7 @@ impl<'de> serde::Deserialize<'de> for NodesCommentsPullRequestReviewCommentConne
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let total_count = generated_object_field!(&mut object, "totalCount", required)?;
         let page_info = generated_object_field!(&mut object, "pageInfo", required)?;
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
@@ -530,6 +544,7 @@ impl<'de> serde::Deserialize<'de> for NodesPullRequestReviewThread {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let is_resolved = generated_object_field!(&mut object, "isResolved", required)?;
         let is_outdated = generated_object_field!(&mut object, "isOutdated", required)?;
@@ -592,6 +607,7 @@ impl<'de> serde::Deserialize<'de> for NodesUser {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         Ok(Self { typename, login })
@@ -641,6 +657,7 @@ impl<'de> serde::Deserialize<'de> for Organization {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         Ok(Self { typename, login })
@@ -662,6 +679,7 @@ impl<'de> serde::Deserialize<'de> for PageInfo {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let has_next_page = generated_object_field!(&mut object, "hasNextPage", required)?;
         let end_cursor = generated_object_field!(&mut object, "endCursor", required)?;
         Ok(Self {
@@ -683,6 +701,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestCommit {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let commit = generated_object_field!(&mut object, "commit", required)?;
         Ok(Self { commit })
     }
@@ -703,6 +722,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestCommitConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { nodes })
     }
@@ -720,6 +740,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestReviewPullRequestReview {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let url = generated_object_field!(&mut object, "url", required)?;
         Ok(Self { url })
     }
@@ -767,6 +788,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestTimelineItemsConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let page_info = generated_object_field!(&mut object, "pageInfo", required)?;
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { page_info, nodes })
@@ -805,6 +827,7 @@ impl<'de> serde::Deserialize<'de> for PullRequestTimelineItemsOther {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         Ok(Self { typename })
     }
@@ -842,6 +865,7 @@ impl<'de> serde::Deserialize<'de> for ReactionGroup {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let content = generated_object_field!(&mut object, "content", required)?;
         let viewer_has_reacted =
             generated_object_field!(&mut object, "viewerHasReacted", required)?;
@@ -889,6 +913,7 @@ impl<'de> serde::Deserialize<'de> for Reactions {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let reaction_groups = generated_object_field!(&mut object, "reactionGroups", required)?;
         Ok(Self {
@@ -952,6 +977,7 @@ impl<'de> serde::Deserialize<'de> for ReactorConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let total_count = generated_object_field!(&mut object, "totalCount", required)?;
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { total_count, nodes })
@@ -993,6 +1019,7 @@ impl<'de> serde::Deserialize<'de> for ReactorOther {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         Ok(Self { typename })
     }
@@ -1043,6 +1070,7 @@ impl<'de> serde::Deserialize<'de> for RequestedReviewerBot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         let avatar_url = generated_object_field!(&mut object, "avatarUrl", required)?;
@@ -1086,6 +1114,7 @@ impl<'de> serde::Deserialize<'de> for RequestedReviewerOther {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         Ok(Self { typename })
     }
@@ -1139,6 +1168,7 @@ impl<'de> serde::Deserialize<'de> for RequestedReviewerUser {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let login = generated_object_field!(&mut object, "login", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
@@ -1164,6 +1194,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDismissalsRepositoryPullRequestPullR
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let timeline_items = generated_object_field!(&mut object, "timelineItems", required)?;
         Ok(Self { timeline_items })
     }
@@ -1182,6 +1213,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDismissalsRepositoryRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
         Ok(Self { pull_request })
     }
@@ -1234,6 +1266,7 @@ impl<'de> serde::Deserialize<'de> for ReviewDismissedEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let dismissal_message = generated_object_field!(&mut object, "dismissalMessage", required)?;
         let review = generated_object_field!(&mut object, "review", required)?;
@@ -1257,6 +1290,7 @@ impl<'de> serde::Deserialize<'de> for ReviewPullRequestReview {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         Ok(Self { id })
     }
@@ -1308,6 +1342,7 @@ impl<'de> serde::Deserialize<'de> for ReviewRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let requested_reviewer =
             generated_object_field!(&mut object, "requestedReviewer", required)?;
         Ok(Self { requested_reviewer })
@@ -1329,6 +1364,7 @@ impl<'de> serde::Deserialize<'de> for ReviewRequestConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { nodes })
     }
@@ -1355,6 +1391,7 @@ impl<'de> serde::Deserialize<'de> for ReviewsNodesPullRequestReview {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let last_edited_at = generated_object_field!(&mut object, "lastEditedAt", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
@@ -1383,6 +1420,7 @@ impl<'de> serde::Deserialize<'de> for ReviewsPullRequestReviewConnection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
         Ok(Self { nodes })
     }
@@ -1400,6 +1438,7 @@ impl<'de> serde::Deserialize<'de> for ReviewThreadCommentsRepositoryPullRequestP
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         Ok(Self { id })
     }
@@ -1418,6 +1457,7 @@ impl<'de> serde::Deserialize<'de> for ReviewThreadCommentsRepositoryRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
         Ok(Self { pull_request })
     }
@@ -1442,6 +1482,7 @@ impl<'de> serde::Deserialize<'de> for ReviewThreadPage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let total_count = generated_object_field!(&mut object, "totalCount", required)?;
         let page_info = generated_object_field!(&mut object, "pageInfo", required)?;
         let nodes = generated_object_field!(&mut object, "nodes", required)?;
@@ -1465,6 +1506,7 @@ impl<'de> serde::Deserialize<'de> for ReviewThreadPagesRepositoryPullRequestPull
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let review_threads = generated_object_field!(&mut object, "reviewThreads", required)?;
         Ok(Self { review_threads })
     }
@@ -1483,6 +1525,7 @@ impl<'de> serde::Deserialize<'de> for ReviewThreadPagesRepositoryRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
         Ok(Self { pull_request })
     }
@@ -1525,6 +1568,7 @@ impl<'de> serde::Deserialize<'de> for ReviewThreadsRepositoryPullRequestPullRequ
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let review_threads = generated_object_field!(&mut object, "reviewThreads", required)?;
         let viewer_can_update = generated_object_field!(&mut object, "viewerCanUpdate", required)?;
         let viewer_did_author = generated_object_field!(&mut object, "viewerDidAuthor", required)?;
@@ -1565,6 +1609,7 @@ impl<'de> serde::Deserialize<'de> for ReviewThreadsRepositoryRepository {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
         Ok(Self { pull_request })
     }
@@ -1618,6 +1663,7 @@ impl<'de> serde::Deserialize<'de> for Team {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let typename = generated_object_field!(&mut object, "__typename", required)?;
         let combined_slug = generated_object_field!(&mut object, "combinedSlug", required)?;
         let team_name = generated_object_field!(&mut object, "teamName", required)?;
@@ -1663,6 +1709,7 @@ impl<'de> serde::Deserialize<'de> for ThreadComment {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
         let body = generated_object_field!(&mut object, "body", required)?;
@@ -1699,6 +1746,7 @@ impl<'de> serde::Deserialize<'de> for ViewerUser {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let login = generated_object_field!(&mut object, "login", required)?;
         Ok(Self { login })
     }

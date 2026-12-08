@@ -49,6 +49,7 @@ impl<'de> serde::Deserialize<'de> for HtmlRenderFileError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -102,6 +103,7 @@ impl<'de> serde::Deserialize<'de> for HtmlRenderFileTooLargeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let size_bytes = generated_object_field!(&mut object, "sizeBytes", required)?;
@@ -157,6 +159,7 @@ impl<'de> serde::Deserialize<'de> for HtmlRenderImagesNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let paths = generated_object_field!(&mut object, "paths", required)?;
         Ok(Self { tag, paths })
@@ -209,6 +212,7 @@ impl<'de> serde::Deserialize<'de> for HtmlRenderImageTooLargeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let size_bytes = generated_object_field!(&mut object, "sizeBytes", required)?;
@@ -263,6 +267,7 @@ impl<'de> serde::Deserialize<'de> for HtmlRenderLocalImagesDeniedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let paths = generated_object_field!(&mut object, "paths", required)?;
         Ok(Self { tag, paths })
@@ -313,6 +318,7 @@ impl<'de> serde::Deserialize<'de> for HtmlRenderPageTooLargeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let size_bytes = generated_object_field!(&mut object, "sizeBytes", required)?;
         Ok(Self { tag, size_bytes })
@@ -362,6 +368,7 @@ impl<'de> serde::Deserialize<'de> for HtmlRenderStoreError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -412,6 +419,7 @@ impl<'de> serde::Deserialize<'de> for HtmlRenderViewportHeightError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let found = generated_object_field!(&mut object, "found", required)?;
         Ok(Self { tag, found })

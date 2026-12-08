@@ -29,6 +29,7 @@ impl<'de> serde::Deserialize<'de> for GuestThreadModel {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let driver = generated_object_field!(&mut object, "driver", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let short_name = generated_object_field!(&mut object, "shortName", nullable_optional)?;

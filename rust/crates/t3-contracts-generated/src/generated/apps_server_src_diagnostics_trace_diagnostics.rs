@@ -47,6 +47,7 @@ impl<'de> serde::Deserialize<'de> for TraceFileReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let trace_file_path = generated_object_field!(&mut object, "traceFilePath", required)?;
         let cause_tag = generated_object_field!(&mut object, "causeTag", required)?;

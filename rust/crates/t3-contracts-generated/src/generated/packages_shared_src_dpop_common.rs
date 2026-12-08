@@ -116,6 +116,7 @@ impl<'de> serde::Deserialize<'de> for DpopPublicJwk {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kty = generated_object_field!(&mut object, "kty", required)?;
         let crv = generated_object_field!(&mut object, "crv", required)?;
         let x = generated_object_field!(&mut object, "x", required)?;

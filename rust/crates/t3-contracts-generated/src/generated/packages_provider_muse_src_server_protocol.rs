@@ -33,6 +33,7 @@ impl<'de> serde::Deserialize<'de> for MuseApprovalSubagentOrigin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let subagent_id = generated_object_field!(&mut object, "subagentId", required)?;
         Ok(Self { subagent_id })
     }
@@ -71,6 +72,7 @@ impl<'de> serde::Deserialize<'de> for MuseApprovalCurrentRequirementId {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let approval_id = generated_object_field!(&mut object, "approvalId", required)?;
         let source_index = generated_object_field!(&mut object, "sourceIndex", required)?;
         Ok(Self {
@@ -100,6 +102,7 @@ impl<'de> serde::Deserialize<'de> for MuseApprovalAvailableChoicesItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let choice_id = generated_object_field!(&mut object, "choiceId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let decision = generated_object_field!(&mut object, "decision", required)?;
@@ -155,6 +158,7 @@ impl<'de> serde::Deserialize<'de> for MuseApprovalSubject {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let access = generated_object_field!(&mut object, "access", nullable_optional)?;
         let command = generated_object_field!(&mut object, "command", nullable_optional)?;
@@ -213,6 +217,7 @@ impl<'de> serde::Deserialize<'de> for MuseApproval {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let approval_id = generated_object_field!(&mut object, "approvalId", required)?;
         let protected_write =
             generated_object_field!(&mut object, "protectedWrite", nullable_optional)?;
@@ -264,6 +269,7 @@ impl<'de> serde::Deserialize<'de> for MuseCompactResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
         Ok(Self { status, reason })
@@ -339,6 +345,7 @@ impl<'de> serde::Deserialize<'de> for MuseContextUsage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let used_tokens = generated_object_field!(&mut object, "usedTokens", required)?;
         let window_tokens =
             generated_object_field!(&mut object, "windowTokens", nullable_optional)?;
@@ -370,6 +377,7 @@ impl<'de> serde::Deserialize<'de> for MuseDelta {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let item_id = generated_object_field!(&mut object, "itemId", required)?;
         let delta = generated_object_field!(&mut object, "delta", required)?;
         let field = generated_object_field!(&mut object, "field", nullable_optional)?;
@@ -412,6 +420,7 @@ impl<'de> serde::Deserialize<'de> for MuseItemChildrenItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let child_id = generated_object_field!(&mut object, "childId", required)?;
         let attempt = generated_object_field!(&mut object, "attempt", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -478,6 +487,7 @@ impl<'de> serde::Deserialize<'de> for MuseItemResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let summary = generated_object_field!(&mut object, "summary", required)?;
         let text = generated_object_field!(&mut object, "text", nullable_optional)?;
         Ok(Self { summary, text })
@@ -666,6 +676,7 @@ impl<'de> serde::Deserialize<'de> for MuseItemUsage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let input_tokens = generated_object_field!(&mut object, "inputTokens", required)?;
         let output_tokens = generated_object_field!(&mut object, "outputTokens", required)?;
         let cached_tokens = generated_object_field!(&mut object, "cachedTokens", required)?;
@@ -778,6 +789,7 @@ impl<'de> serde::Deserialize<'de> for MuseItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let entry_id = generated_object_field!(&mut object, "entryId", nullable_optional)?;
         let children = generated_object_field!(&mut object, "children", nullable_optional)?;
         let final_summary =
@@ -859,6 +871,7 @@ impl<'de> serde::Deserialize<'de> for MuseItemEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let item = generated_object_field!(&mut object, "item", required)?;
         Ok(Self { item })
     }
@@ -972,6 +985,7 @@ impl<'de> serde::Deserialize<'de> for MuseRetryScheduledSourceRangeFirst {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         Ok(Self { id })
     }
@@ -989,6 +1003,7 @@ impl<'de> serde::Deserialize<'de> for MuseRetryScheduledSourceRange {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let first = generated_object_field!(&mut object, "first", required)?;
         Ok(Self { first })
     }
@@ -1025,6 +1040,7 @@ impl<'de> serde::Deserialize<'de> for MuseRetryScheduled {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let turn_id = generated_object_field!(&mut object, "turnId", required)?;
         let attempt = generated_object_field!(&mut object, "attempt", required)?;
         let next_attempt = generated_object_field!(&mut object, "nextAttempt", required)?;
@@ -1070,6 +1086,7 @@ impl<'de> serde::Deserialize<'de> for MuseSessionResultSession {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let model_id = generated_object_field!(&mut object, "modelId", nullable_optional)?;
         let active_turn_id =
@@ -1094,6 +1111,7 @@ impl<'de> serde::Deserialize<'de> for MuseSessionResultHistorySnapshotValueState
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         Ok(Self { items })
     }
@@ -1114,6 +1132,7 @@ impl<'de> serde::Deserialize<'de> for MuseSessionResultHistorySnapshotValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let schema_version =
             generated_object_field!(&mut object, "schemaVersion", nullable_optional)?;
         let state = generated_object_field!(&mut object, "state", required)?;
@@ -1145,6 +1164,7 @@ impl<'de> serde::Deserialize<'de> for MuseSessionResultHistory {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let none_reason = generated_object_field!(&mut object, "noneReason", nullable_optional)?;
         let snapshot = generated_object_field!(&mut object, "snapshot", nullable_optional)?;
@@ -1177,6 +1197,7 @@ impl<'de> serde::Deserialize<'de> for MuseSessionResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session = generated_object_field!(&mut object, "session", required)?;
         let history = generated_object_field!(&mut object, "history", nullable_optional)?;
         Ok(Self { session, history })
@@ -1276,6 +1297,7 @@ impl<'de> serde::Deserialize<'de> for MuseSubscriptionUsageWindow {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let used_percent = generated_object_field!(&mut object, "usedPercent", required)?;
         let window_duration_mins =
             generated_object_field!(&mut object, "windowDurationMins", required)?;
@@ -1326,6 +1348,7 @@ impl<'de> serde::Deserialize<'de> for MuseSubscriptionUsageWeekly {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let used_percent = generated_object_field!(&mut object, "usedPercent", required)?;
         let resets_at_ms = generated_object_field!(&mut object, "resetsAtMs", required)?;
         Ok(Self {
@@ -1353,6 +1376,7 @@ impl<'de> serde::Deserialize<'de> for MuseSubscriptionUsage {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let observed_at_ms = generated_object_field!(&mut object, "observedAtMs", required)?;
         let tier = generated_object_field!(&mut object, "tier", required)?;
         let window = generated_object_field!(&mut object, "window", required)?;
@@ -1380,6 +1404,7 @@ impl<'de> serde::Deserialize<'de> for MuseTodoListItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let text = generated_object_field!(&mut object, "text", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         Ok(Self { text, status })
@@ -1399,6 +1424,7 @@ impl<'de> serde::Deserialize<'de> for MuseTodoList {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         Ok(Self { items })
     }
@@ -1444,6 +1470,7 @@ impl<'de> serde::Deserialize<'de> for MuseTokenUsageEvent {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let turn_id = generated_object_field!(&mut object, "turnId", required)?;
         let prompt_tokens = generated_object_field!(&mut object, "promptTokens", required)?;
         let usage = generated_object_field!(&mut object, "usage", required)?;
@@ -1467,6 +1494,7 @@ impl<'de> serde::Deserialize<'de> for MuseTurnCompletedErrorQuota {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let resets_at_ms = generated_object_field!(&mut object, "resetsAtMs", required)?;
         Ok(Self { resets_at_ms })
     }
@@ -1492,6 +1520,7 @@ impl<'de> serde::Deserialize<'de> for MuseTurnCompletedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let message = generated_object_field!(&mut object, "message", required)?;
         let quota = generated_object_field!(&mut object, "quota", nullable_optional)?;
         Ok(Self { message, quota })
@@ -1536,6 +1565,7 @@ impl<'de> serde::Deserialize<'de> for MuseTurnCompleted {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let turn_id = generated_object_field!(&mut object, "turnId", required)?;
         let terminal = generated_object_field!(&mut object, "terminal", required)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
@@ -1564,6 +1594,7 @@ impl<'de> serde::Deserialize<'de> for MuseTurnStartResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let turn_id = generated_object_field!(&mut object, "turnId", required)?;
         Ok(Self { turn_id })
     }
@@ -1587,6 +1618,7 @@ impl<'de> serde::Deserialize<'de> for MuseUserInputQuestionsItemOptionsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let label = generated_object_field!(&mut object, "label", required)?;
         let description = generated_object_field!(&mut object, "description", nullable_optional)?;
         Ok(Self { label, description })
@@ -1619,6 +1651,7 @@ impl<'de> serde::Deserialize<'de> for MuseUserInputQuestionsItemSelection {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let mode = generated_object_field!(&mut object, "mode", required)?;
         let min_selections =
             generated_object_field!(&mut object, "minSelections", nullable_optional)?;
@@ -1652,6 +1685,7 @@ impl<'de> serde::Deserialize<'de> for MuseUserInputQuestionsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let header = generated_object_field!(&mut object, "header", required)?;
         let question = generated_object_field!(&mut object, "question", required)?;
@@ -1690,6 +1724,7 @@ impl<'de> serde::Deserialize<'de> for MuseUserInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let user_input_id = generated_object_field!(&mut object, "userInputId", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let turn_id = generated_object_field!(&mut object, "turnId", required)?;

@@ -72,6 +72,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceEntriesCurrentProjectRequiredErro
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let partial_path = generated_object_field!(&mut object, "partialPath", required)?;
         Ok(Self { tag, partial_path })
@@ -177,6 +178,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceEntriesReadDirectoryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
         let partial_path = generated_object_field!(&mut object, "partialPath", required)?;
@@ -240,6 +242,7 @@ impl<'de> serde::Deserialize<'de> for WorkspaceEntriesWindowsPathUnsupportedErro
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", nullable_optional)?;
         let partial_path = generated_object_field!(&mut object, "partialPath", required)?;

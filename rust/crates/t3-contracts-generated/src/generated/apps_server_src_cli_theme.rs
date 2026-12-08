@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for ThemeDestinationDirectoryError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let theme_id = generated_object_field!(&mut object, "themeId", required)?;
         let destination_path = generated_object_field!(&mut object, "destinationPath", required)?;
@@ -99,6 +100,7 @@ impl<'de> serde::Deserialize<'de> for ThemeFileColorlessError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let file_path = generated_object_field!(&mut object, "filePath", required)?;
         Ok(Self { tag, file_path })
@@ -150,6 +152,7 @@ impl<'de> serde::Deserialize<'de> for ThemeFileIdInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let theme_id = generated_object_field!(&mut object, "themeId", required)?;
         let file_path = generated_object_field!(&mut object, "filePath", required)?;
@@ -206,6 +209,7 @@ impl<'de> serde::Deserialize<'de> for ThemeFileInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let file_path = generated_object_field!(&mut object, "filePath", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -262,6 +266,7 @@ impl<'de> serde::Deserialize<'de> for ThemeFileTooLargeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let file_path = generated_object_field!(&mut object, "filePath", required)?;
         let limit = generated_object_field!(&mut object, "limit", required)?;
@@ -322,6 +327,7 @@ impl<'de> serde::Deserialize<'de> for ThemeFileUnreadableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let file_path = generated_object_field!(&mut object, "filePath", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -376,6 +382,7 @@ impl<'de> serde::Deserialize<'de> for ThemeIdFlagUnusedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let theme_id = generated_object_field!(&mut object, "themeId", required)?;
         Ok(Self { tag, theme_id })
@@ -425,6 +432,7 @@ impl<'de> serde::Deserialize<'de> for ThemeIdInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let theme_id = generated_object_field!(&mut object, "themeId", required)?;
         Ok(Self { tag, theme_id })
@@ -476,6 +484,7 @@ impl<'de> serde::Deserialize<'de> for ThemeIdUnknownError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let theme_id = generated_object_field!(&mut object, "themeId", required)?;
         let known = generated_object_field!(&mut object, "known", required)?;
@@ -532,6 +541,7 @@ impl<'de> serde::Deserialize<'de> for ThemePublishError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let themes_dir = generated_object_field!(&mut object, "themesDir", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -588,6 +598,7 @@ impl<'de> serde::Deserialize<'de> for ThemeSettingsBusyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let settings_path = generated_object_field!(&mut object, "settingsPath", required)?;
         let attempts = generated_object_field!(&mut object, "attempts", required)?;
@@ -644,6 +655,7 @@ impl<'de> serde::Deserialize<'de> for ThemeSettingsMalformedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let settings_path = generated_object_field!(&mut object, "settingsPath", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -700,6 +712,7 @@ impl<'de> serde::Deserialize<'de> for ThemeSettingsUnreadableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let settings_path = generated_object_field!(&mut object, "settingsPath", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -756,6 +769,7 @@ impl<'de> serde::Deserialize<'de> for ThemeSettingsWriteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let settings_path = generated_object_field!(&mut object, "settingsPath", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -808,6 +822,7 @@ impl<'de> serde::Deserialize<'de> for ThemeTargetMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }

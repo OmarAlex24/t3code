@@ -50,6 +50,7 @@ impl<'de> serde::Deserialize<'de> for SourceCheckRun {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let job_id = generated_object_field!(&mut object, "jobId", nullable_optional)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let view = generated_object_field!(&mut object, "view", nullable_optional)?;
@@ -94,6 +95,7 @@ impl<'de> serde::Deserialize<'de> for SourceCiRunDetailJobsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let key = generated_object_field!(&mut object, "key", required)?;
         let name = generated_object_field!(&mut object, "name", required)?;
         let job_id = generated_object_field!(&mut object, "jobId", required)?;
@@ -115,6 +117,7 @@ impl<'de> serde::Deserialize<'de> for SourceCiRunDetail {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let jobs = generated_object_field!(&mut object, "jobs", required)?;
         Ok(Self { id, jobs })
@@ -141,6 +144,7 @@ impl<'de> serde::Deserialize<'de> for SourceCiRunsItemsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let workflow = generated_object_field!(&mut object, "workflow", required)?;
         let head_sha = generated_object_field!(&mut object, "headSha", required)?;
@@ -171,6 +175,7 @@ impl<'de> serde::Deserialize<'de> for SourceCiRuns {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -195,6 +200,7 @@ impl<'de> serde::Deserialize<'de> for SourceCommitsCommitsItemAuthor {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let timestamp = generated_object_field!(&mut object, "timestamp", required)?;
         Ok(Self { name, timestamp })
@@ -217,6 +223,7 @@ impl<'de> serde::Deserialize<'de> for SourceCommitsCommitsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let sha = generated_object_field!(&mut object, "sha", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
@@ -257,6 +264,7 @@ impl<'de> serde::Deserialize<'de> for SourceCommits {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let base_sha = generated_object_field!(&mut object, "baseSha", required)?;
         let head_sha = generated_object_field!(&mut object, "headSha", required)?;
         let merge_base_sha = generated_object_field!(&mut object, "mergeBaseSha", required)?;
@@ -295,6 +303,7 @@ impl<'de> serde::Deserialize<'de> for SourceContents {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let binary = generated_object_field!(&mut object, "binary", required)?;
         let truncated = generated_object_field!(&mut object, "truncated", required)?;
         let content = generated_object_field!(&mut object, "content", required)?;
@@ -339,6 +348,7 @@ impl<'de> serde::Deserialize<'de> for SourceDiff {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let base_sha = generated_object_field!(&mut object, "baseSha", required)?;
         let head_sha = generated_object_field!(&mut object, "headSha", required)?;
         let merge_base_sha = generated_object_field!(&mut object, "mergeBaseSha", required)?;
@@ -407,6 +417,7 @@ impl<'de> serde::Deserialize<'de> for SourceFilesFilesItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let old_path = generated_object_field!(&mut object, "oldPath", nullable_optional)?;
         let status = generated_object_field!(&mut object, "status", required)?;
@@ -457,6 +468,7 @@ impl<'de> serde::Deserialize<'de> for SourceFiles {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let base_sha = generated_object_field!(&mut object, "baseSha", required)?;
         let head_sha = generated_object_field!(&mut object, "headSha", required)?;
         let merge_base_sha = generated_object_field!(&mut object, "mergeBaseSha", required)?;
@@ -498,6 +510,7 @@ impl<'de> serde::Deserialize<'de> for SourceLabelsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let color = generated_object_field!(&mut object, "color", required)?;
         let description = generated_object_field!(&mut object, "description", nullable_optional)?;
@@ -532,6 +545,7 @@ impl<'de> serde::Deserialize<'de> for SourceMergeChecksChecksItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
@@ -570,6 +584,7 @@ impl<'de> serde::Deserialize<'de> for SourceMergeChecks {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let head_sha = generated_object_field!(&mut object, "headSha", nullable_optional)?;
         let checks = generated_object_field!(&mut object, "checks", required)?;
         let up_to_date = generated_object_field!(&mut object, "upToDate", nullable_optional)?;
@@ -626,6 +641,7 @@ impl<'de> serde::Deserialize<'de> for SourcePull {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
@@ -667,6 +683,7 @@ impl<'de> serde::Deserialize<'de> for SourcePullDetailAutoMergeValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let method = generated_object_field!(&mut object, "method", nullable_optional)?;
         Ok(Self { method })
     }
@@ -749,6 +766,7 @@ impl<'de> serde::Deserialize<'de> for SourcePullDetail {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
@@ -819,6 +837,7 @@ impl<'de> serde::Deserialize<'de> for SourcePulls {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let items = generated_object_field!(&mut object, "items", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { items, next })
@@ -845,6 +864,7 @@ impl<'de> serde::Deserialize<'de> for SourceStackMembersItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let head_ref = generated_object_field!(&mut object, "headRef", required)?;
@@ -872,6 +892,7 @@ impl<'de> serde::Deserialize<'de> for SourceStack {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let members = generated_object_field!(&mut object, "members", required)?;
         Ok(Self { members })
     }
@@ -913,6 +934,7 @@ impl<'de> serde::Deserialize<'de> for SourceThreadsItemCommentsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let comment = generated_object_field!(&mut object, "comment", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
@@ -956,6 +978,7 @@ impl<'de> serde::Deserialize<'de> for SourceThreadsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let html_url = generated_object_field!(&mut object, "htmlUrl", nullable_optional)?;
         let path = generated_object_field!(&mut object, "path", required)?;
@@ -1028,6 +1051,7 @@ impl<'de> serde::Deserialize<'de> for SourceTimelineTimelineItemSourceTimelineTi
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let comment = generated_object_field!(&mut object, "comment", required)?;
         let author = generated_object_field!(&mut object, "author", required)?;
@@ -1065,6 +1089,7 @@ impl<'de> serde::Deserialize<'de> for SourceTimelineTimelineItemSourceTimelineTi
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let event = generated_object_field!(&mut object, "event", required)?;
         Ok(Self { event })
     }
@@ -1110,6 +1135,7 @@ impl<'de> serde::Deserialize<'de> for SourceTimeline {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let timeline = generated_object_field!(&mut object, "timeline", required)?;
         let next = generated_object_field!(&mut object, "next", required)?;
         Ok(Self { timeline, next })
@@ -1128,6 +1154,7 @@ impl<'de> serde::Deserialize<'de> for SourceUser {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let username = generated_object_field!(&mut object, "username", required)?;
         Ok(Self { username })
     }

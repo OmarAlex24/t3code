@@ -79,6 +79,7 @@ impl<'de> serde::Deserialize<'de> for PinnedRuntimeInstallError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let step = generated_object_field!(&mut object, "step", required)?;
         let exit_code = generated_object_field!(&mut object, "exitCode", nullable_optional)?;
@@ -148,6 +149,7 @@ impl<'de> serde::Deserialize<'de> for PinnedRuntimePreflightBlockedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let version = generated_object_field!(&mut object, "version", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;

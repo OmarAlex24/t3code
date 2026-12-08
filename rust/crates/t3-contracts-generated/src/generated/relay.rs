@@ -28,6 +28,7 @@ impl<'de> serde::Deserialize<'de> for RelayAgentActivityAggregateRow {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let project_title = generated_object_field!(&mut object, "projectTitle", required)?;
@@ -95,6 +96,7 @@ impl<'de> serde::Deserialize<'de> for RelayAgentActivityAggregateState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let title = generated_object_field!(&mut object, "title", required)?;
         let subtitle = generated_object_field!(&mut object, "subtitle", required)?;
         let active_count = generated_object_field!(&mut object, "activeCount", required)?;
@@ -184,6 +186,7 @@ impl<'de> serde::Deserialize<'de> for RelayAgentActivityPublishProofExpiredError
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let trace_id = generated_object_field!(&mut object, "traceId", required)?;
@@ -271,6 +274,7 @@ impl<'de> serde::Deserialize<'de> for RelayAgentActivityPublishProofInvalidError
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -340,6 +344,7 @@ impl<'de> serde::Deserialize<'de> for RelayAgentActivityPublishProofPayload {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let iss = generated_object_field!(&mut object, "iss", required)?;
         let aud = generated_object_field!(&mut object, "aud", required)?;
         let sub = generated_object_field!(&mut object, "sub", required)?;
@@ -376,6 +381,7 @@ impl<'de> serde::Deserialize<'de> for RelayAgentActivitySnapshotResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let aggregate = generated_object_field!(&mut object, "aggregate", required)?;
         Ok(Self { aggregate })
     }
@@ -416,6 +422,7 @@ impl<'de> serde::Deserialize<'de> for RelayAgentActivityState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let project_title = generated_object_field!(&mut object, "projectTitle", required)?;
@@ -489,6 +496,7 @@ impl<'de> serde::Deserialize<'de> for RelayAgentAwarenessPreferences {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let live_activities_enabled =
             generated_object_field!(&mut object, "liveActivitiesEnabled", required)?;
         let notifications_enabled =
@@ -618,6 +626,7 @@ impl<'de> serde::Deserialize<'de> for RelayAuthInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -759,6 +768,7 @@ impl<'de> serde::Deserialize<'de> for RelayAuthorizationServerMetadata {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let issuer = generated_object_field!(&mut object, "issuer", required)?;
         let token_endpoint = generated_object_field!(&mut object, "token_endpoint", required)?;
         let grant_types_supported =
@@ -794,6 +804,7 @@ impl<'de> serde::Deserialize<'de> for RelayBearerRequestHeaders {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let authorization = generated_object_field!(&mut object, "authorization", required)?;
         Ok(Self { authorization })
     }
@@ -846,6 +857,7 @@ impl<'de> serde::Deserialize<'de> for RelayClientDeviceRecordNotifications {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enabled = generated_object_field!(&mut object, "enabled", required)?;
         let notify_on_approval =
             generated_object_field!(&mut object, "notifyOnApproval", required)?;
@@ -875,6 +887,7 @@ impl<'de> serde::Deserialize<'de> for RelayClientDeviceRecordLiveActivities {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enabled = generated_object_field!(&mut object, "enabled", required)?;
         Ok(Self { enabled })
     }
@@ -916,6 +929,7 @@ impl<'de> serde::Deserialize<'de> for RelayClientDeviceRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
@@ -958,6 +972,7 @@ impl<'de> serde::Deserialize<'de> for RelayClientEnvironmentRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let endpoint = generated_object_field!(&mut object, "endpoint", required)?;
@@ -1028,6 +1043,7 @@ impl<'de> serde::Deserialize<'de> for RelayCloudEnvironmentHealthProofPayload {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let iss = generated_object_field!(&mut object, "iss", required)?;
         let aud = generated_object_field!(&mut object, "aud", required)?;
         let sub = generated_object_field!(&mut object, "sub", required)?;
@@ -1063,6 +1079,7 @@ impl<'de> serde::Deserialize<'de> for RelayCloudEnvironmentHealthRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let proof = generated_object_field!(&mut object, "proof", required)?;
         Ok(Self { proof })
     }
@@ -1080,6 +1097,7 @@ impl<'de> serde::Deserialize<'de> for RelayCloudMintCredentialProofPayloadCnf {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let jkt = generated_object_field!(&mut object, "jkt", required)?;
         Ok(Self { jkt })
     }
@@ -1153,6 +1171,7 @@ impl<'de> serde::Deserialize<'de> for RelayCloudMintCredentialProofPayload {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let iss = generated_object_field!(&mut object, "iss", required)?;
         let aud = generated_object_field!(&mut object, "aud", required)?;
         let sub = generated_object_field!(&mut object, "sub", required)?;
@@ -1195,6 +1214,7 @@ impl<'de> serde::Deserialize<'de> for RelayCloudMintCredentialRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let proof = generated_object_field!(&mut object, "proof", required)?;
         Ok(Self { proof })
     }
@@ -1243,6 +1263,7 @@ impl<'de> serde::Deserialize<'de> for RelayDeliveryResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let ok = generated_object_field!(&mut object, "ok", required)?;
@@ -1274,6 +1295,7 @@ impl<'de> serde::Deserialize<'de> for RelayDeviceUnregistrationParams {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         Ok(Self { device_id })
     }
@@ -1381,6 +1403,7 @@ impl<'de> serde::Deserialize<'de> for RelayDpopAccessTokenResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let access_token = generated_object_field!(&mut object, "access_token", required)?;
         let issued_token_type =
             generated_object_field!(&mut object, "issued_token_type", required)?;
@@ -1419,6 +1442,7 @@ impl<'de> serde::Deserialize<'de> for RelayDpopProofRequestHeaders {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let dpop = generated_object_field!(&mut object, "dpop", required)?;
         Ok(Self { dpop })
     }
@@ -1438,6 +1462,7 @@ impl<'de> serde::Deserialize<'de> for RelayDpopRequestHeaders {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let authorization = generated_object_field!(&mut object, "authorization", required)?;
         let dpop = generated_object_field!(&mut object, "dpop", required)?;
         Ok(Self {
@@ -1474,6 +1499,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentConfigRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let relay_url = generated_object_field!(&mut object, "relayUrl", required)?;
         let relay_issuer = generated_object_field!(&mut object, "relayIssuer", nullable_optional)?;
         let cloud_user_id = generated_object_field!(&mut object, "cloudUserId", required)?;
@@ -1575,6 +1601,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentConnectNotAuthorizedError 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
@@ -1626,6 +1653,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentConnectResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let endpoint = generated_object_field!(&mut object, "endpoint", required)?;
         let credential = generated_object_field!(&mut object, "credential", required)?;
@@ -1733,6 +1761,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentEndpointTimedOutError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let trace_id = generated_object_field!(&mut object, "traceId", required)?;
@@ -1855,6 +1884,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentEndpointUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -1881,6 +1911,160 @@ pub enum RelayEnvironmentEndpointUnavailableReason {
     EndpointResponseInvalid,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct RelayEnvironmentHealthResponseStatus;
+
+impl serde::Serialize for RelayEnvironmentHealthResponseStatus {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("online")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for RelayEnvironmentHealthResponseStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("online") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"online\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RelayEnvironmentHealthResponse {
+    #[serde(rename = "environmentId")]
+    pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "status")]
+    pub status: crate::generated::relay::RelayEnvironmentHealthResponseStatus,
+    #[serde(rename = "descriptor")]
+    pub descriptor: crate::generated::environment::ExecutionEnvironmentDescriptor,
+    #[serde(rename = "checkedAt")]
+    pub checked_at: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "proof")]
+    pub proof: t3_contracts::base::TrimmedNonEmptyString,
+}
+
+impl<'de> serde::Deserialize<'de> for RelayEnvironmentHealthResponse {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let descriptor = generated_object_field!(&mut object, "descriptor", required)?;
+        let checked_at = generated_object_field!(&mut object, "checkedAt", required)?;
+        let proof = generated_object_field!(&mut object, "proof", required)?;
+        Ok(Self {
+            environment_id,
+            status,
+            descriptor,
+            checked_at,
+            proof,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct RelayEnvironmentHealthResponseProofPayloadStatus;
+
+impl serde::Serialize for RelayEnvironmentHealthResponseProofPayloadStatus {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("online")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for RelayEnvironmentHealthResponseProofPayloadStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("online") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"online\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RelayEnvironmentHealthResponseProofPayload {
+    #[serde(rename = "iss")]
+    pub iss: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "aud")]
+    pub aud: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "sub")]
+    pub sub: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "jti")]
+    pub jti: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "iat")]
+    pub iat: crate::generated::relay::RelayAgentActivityPublishProofPayloadIat,
+    #[serde(rename = "exp")]
+    pub exp: crate::generated::relay::RelayAgentActivityPublishProofPayloadIat,
+    #[serde(rename = "environmentId")]
+    pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "requestNonce")]
+    pub request_nonce: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "status")]
+    pub status: crate::generated::relay::RelayEnvironmentHealthResponseProofPayloadStatus,
+    #[serde(rename = "descriptor")]
+    pub descriptor: crate::generated::environment::ExecutionEnvironmentDescriptor,
+    #[serde(rename = "checkedAt")]
+    pub checked_at: t3_contracts::base::TrimmedNonEmptyString,
+}
+
+impl<'de> serde::Deserialize<'de> for RelayEnvironmentHealthResponseProofPayload {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let iss = generated_object_field!(&mut object, "iss", required)?;
+        let aud = generated_object_field!(&mut object, "aud", required)?;
+        let sub = generated_object_field!(&mut object, "sub", required)?;
+        let jti = generated_object_field!(&mut object, "jti", required)?;
+        let iat = generated_object_field!(&mut object, "iat", required)?;
+        let exp = generated_object_field!(&mut object, "exp", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let request_nonce = generated_object_field!(&mut object, "requestNonce", required)?;
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let descriptor = generated_object_field!(&mut object, "descriptor", required)?;
+        let checked_at = generated_object_field!(&mut object, "checkedAt", required)?;
+        Ok(Self {
+            iss,
+            aud,
+            sub,
+            jti,
+            iat,
+            exp,
+            environment_id,
+            request_nonce,
+            status,
+            descriptor,
+            checked_at,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct RelayEnvironmentLinkChallengeRequest {
     #[serde(rename = "notificationsEnabled")]
@@ -1897,6 +2081,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkChallengeRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let notifications_enabled =
             generated_object_field!(&mut object, "notificationsEnabled", required)?;
         let live_activities_enabled =
@@ -1925,6 +2110,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkChallengeResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let challenge = generated_object_field!(&mut object, "challenge", required)?;
         let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
         Ok(Self {
@@ -2010,6 +2196,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkFailedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -2111,6 +2298,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkLimitExceededError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let max_tunnels = generated_object_field!(&mut object, "maxTunnels", required)?;
@@ -2136,6 +2324,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkPreferencesRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let hold_webhooks_while_offline =
             generated_object_field!(&mut object, "holdWebhooksWhileOffline", required)?;
         Ok(Self {
@@ -2218,6 +2407,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkProofExpiredError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let trace_id = generated_object_field!(&mut object, "traceId", required)?;
@@ -2305,6 +2495,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkProofInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -2337,6 +2528,75 @@ pub enum RelayEnvironmentLinkProofInvalidReason {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RelayEnvironmentLinkProofPayload {
+    #[serde(rename = "iss")]
+    pub iss: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "aud")]
+    pub aud: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "sub")]
+    pub sub: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "jti")]
+    pub jti: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "iat")]
+    pub iat: crate::generated::relay::RelayAgentActivityPublishProofPayloadIat,
+    #[serde(rename = "exp")]
+    pub exp: crate::generated::relay::RelayAgentActivityPublishProofPayloadIat,
+    #[serde(rename = "challenge")]
+    pub challenge: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "descriptor")]
+    pub descriptor: crate::generated::environment::ExecutionEnvironmentDescriptor,
+    #[serde(rename = "environmentId")]
+    pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "environmentPublicKey")]
+    pub environment_public_key: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "endpoint")]
+    pub endpoint: crate::generated::relay::RelayManagedEndpoint,
+    #[serde(rename = "origin")]
+    pub origin: crate::generated::relay::RelayManagedEndpointOrigin,
+    #[serde(rename = "scopes")]
+    pub scopes: Vec<crate::generated::relay::RelayEnvironmentLinkScope>,
+}
+
+impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkProofPayload {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let iss = generated_object_field!(&mut object, "iss", required)?;
+        let aud = generated_object_field!(&mut object, "aud", required)?;
+        let sub = generated_object_field!(&mut object, "sub", required)?;
+        let jti = generated_object_field!(&mut object, "jti", required)?;
+        let iat = generated_object_field!(&mut object, "iat", required)?;
+        let exp = generated_object_field!(&mut object, "exp", required)?;
+        let challenge = generated_object_field!(&mut object, "challenge", required)?;
+        let descriptor = generated_object_field!(&mut object, "descriptor", required)?;
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let environment_public_key =
+            generated_object_field!(&mut object, "environmentPublicKey", required)?;
+        let endpoint = generated_object_field!(&mut object, "endpoint", required)?;
+        let origin = generated_object_field!(&mut object, "origin", required)?;
+        let scopes = generated_object_field!(&mut object, "scopes", required)?;
+        Ok(Self {
+            iss,
+            aud,
+            sub,
+            jti,
+            iat,
+            exp,
+            challenge,
+            descriptor,
+            environment_id,
+            environment_public_key,
+            endpoint,
+            origin,
+            scopes,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct RelayEnvironmentLinkResponse {
     #[serde(rename = "ok")]
     pub ok: bool,
@@ -2363,6 +2623,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ok = generated_object_field!(&mut object, "ok", required)?;
         let cloud_user_id = generated_object_field!(&mut object, "cloudUserId", required)?;
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
@@ -2498,6 +2759,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentLinkUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -2538,6 +2800,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentMintResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let credential = generated_object_field!(&mut object, "credential", required)?;
         let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
         let proof = generated_object_field!(&mut object, "proof", required)?;
@@ -2579,6 +2842,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentMintResponseProofPayload {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let iss = generated_object_field!(&mut object, "iss", required)?;
         let aud = generated_object_field!(&mut object, "aud", required)?;
         let sub = generated_object_field!(&mut object, "sub", required)?;
@@ -2606,6 +2870,103 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentMintResponseProofPayload {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum RelayEnvironmentStatusResponseOfflineReason {
+    #[serde(rename = "tunnel_released")]
+    TunnelReleased,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RelayEnvironmentStatusResponse {
+    #[serde(rename = "environmentId")]
+    pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "endpoint")]
+    pub endpoint: crate::generated::relay::RelayManagedEndpoint,
+    #[serde(rename = "status")]
+    pub status: crate::generated::relay::RelayEnvironmentStatusValue,
+    #[serde(rename = "checkedAt")]
+    pub checked_at: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "descriptor")]
+    pub descriptor: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::environment::ExecutionEnvironmentDescriptor,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "error")]
+    pub error:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "endpointFailure")]
+    pub endpoint_failure: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::relay::RelayEnvironmentEndpointFailure,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "endpointStatus")]
+    pub endpoint_status: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::JsNumber>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "offlineReason")]
+    pub offline_reason: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::relay::RelayEnvironmentStatusResponseOfflineReason,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "traceId")]
+    pub trace_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+}
+
+impl<'de> serde::Deserialize<'de> for RelayEnvironmentStatusResponse {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let endpoint = generated_object_field!(&mut object, "endpoint", required)?;
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let checked_at = generated_object_field!(&mut object, "checkedAt", required)?;
+        let descriptor = generated_object_field!(&mut object, "descriptor", nullable_optional)?;
+        let error = generated_object_field!(&mut object, "error", nullable_optional)?;
+        let endpoint_failure =
+            generated_object_field!(&mut object, "endpointFailure", nullable_optional)?;
+        let endpoint_status =
+            generated_object_field!(&mut object, "endpointStatus", nullable_optional)?;
+        let offline_reason =
+            generated_object_field!(&mut object, "offlineReason", nullable_optional)?;
+        let trace_id = generated_object_field!(&mut object, "traceId", nullable_optional)?;
+        Ok(Self {
+            environment_id,
+            endpoint,
+            status,
+            checked_at,
+            descriptor,
+            error,
+            endpoint_failure,
+            endpoint_status,
+            offline_reason,
+            trace_id,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum RelayEnvironmentStatusValue {
     #[serde(rename = "online")]
     Online,
@@ -2625,6 +2986,7 @@ impl<'de> serde::Deserialize<'de> for RelayEnvironmentUnlinkParams {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         Ok(Self { environment_id })
     }
@@ -2673,6 +3035,7 @@ impl<'de> serde::Deserialize<'de> for RelayHealthResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ok = generated_object_field!(&mut object, "ok", required)?;
         let service = generated_object_field!(&mut object, "service", required)?;
         Ok(Self { ok, service })
@@ -2709,6 +3072,7 @@ impl<'de> serde::Deserialize<'de> for RelayHookDeliveryProofPayload {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let iss = generated_object_field!(&mut object, "iss", required)?;
         let aud = generated_object_field!(&mut object, "aud", required)?;
         let sub = generated_object_field!(&mut object, "sub", required)?;
@@ -2810,6 +3174,7 @@ impl<'de> serde::Deserialize<'de> for RelayInternalError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -2853,6 +3218,7 @@ impl<'de> serde::Deserialize<'de> for RelayLinkProofRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let challenge = generated_object_field!(&mut object, "challenge", required)?;
         let relay_issuer = generated_object_field!(&mut object, "relayIssuer", required)?;
         let endpoint = generated_object_field!(&mut object, "endpoint", required)?;
@@ -2878,6 +3244,7 @@ impl<'de> serde::Deserialize<'de> for RelayListDevicesResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let devices = generated_object_field!(&mut object, "devices", required)?;
         Ok(Self { devices })
     }
@@ -2972,6 +3339,7 @@ impl<'de> serde::Deserialize<'de> for RelayListDevicesResponseV1DevicesItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
@@ -3008,6 +3376,7 @@ impl<'de> serde::Deserialize<'de> for RelayListDevicesResponseV1 {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let devices = generated_object_field!(&mut object, "devices", required)?;
         Ok(Self { devices })
     }
@@ -3025,6 +3394,7 @@ impl<'de> serde::Deserialize<'de> for RelayListEnvironmentsResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environments = generated_object_field!(&mut object, "environments", required)?;
         Ok(Self { environments })
     }
@@ -3044,6 +3414,7 @@ impl<'de> serde::Deserialize<'de> for RelayLiveActivityRegistrationRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         let activity_push_token =
             generated_object_field!(&mut object, "activityPushToken", required)?;
@@ -3070,6 +3441,7 @@ impl<'de> serde::Deserialize<'de> for RelayManagedEndpoint {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let http_base_url = generated_object_field!(&mut object, "httpBaseUrl", required)?;
         let ws_base_url = generated_object_field!(&mut object, "wsBaseUrl", required)?;
         let provider_kind = generated_object_field!(&mut object, "providerKind", required)?;
@@ -3124,6 +3496,7 @@ impl<'de> serde::Deserialize<'de> for RelayManagedEndpointOrigin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let local_http_host = generated_object_field!(&mut object, "localHttpHost", required)?;
         let local_http_port = generated_object_field!(&mut object, "localHttpPort", required)?;
         Ok(Self {
@@ -3203,6 +3576,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let iss = generated_object_field!(&mut object, "iss", required)?;
         let aud = generated_object_field!(&mut object, "aud", required)?;
         let sub = generated_object_field!(&mut object, "sub", required)?;
@@ -3288,6 +3662,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let iss = generated_object_field!(&mut object, "iss", required)?;
         let aud = generated_object_field!(&mut object, "aud", required)?;
         let sub = generated_object_field!(&mut object, "sub", required)?;
@@ -3356,6 +3731,7 @@ impl<'de> serde::Deserialize<'de> for RelayManagedEndpointRecoveryRegistrationRe
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cloud_user_id = generated_object_field!(&mut object, "cloudUserId", required)?;
         let tunnel_id = generated_object_field!(&mut object, "tunnelId", required)?;
         let origin = generated_object_field!(&mut object, "origin", required)?;
@@ -3389,6 +3765,7 @@ impl<'de> serde::Deserialize<'de> for RelayManagedEndpointRecoveryRegistrationRe
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         Ok(Self { status })
     }
@@ -3410,6 +3787,7 @@ impl<'de> serde::Deserialize<'de> for RelayManagedEndpointRecoveryRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cloud_user_id = generated_object_field!(&mut object, "cloudUserId", required)?;
         let origin = generated_object_field!(&mut object, "origin", required)?;
         let proof = generated_object_field!(&mut object, "proof", required)?;
@@ -3435,6 +3813,7 @@ impl<'de> serde::Deserialize<'de> for RelayManagedEndpointRecoveryResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let endpoint = generated_object_field!(&mut object, "endpoint", required)?;
         let endpoint_runtime = generated_object_field!(&mut object, "endpointRuntime", required)?;
         Ok(Self {
@@ -3472,6 +3851,7 @@ impl<'de> serde::Deserialize<'de> for RelayManagedEndpointRuntimeConfig {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let provider_kind = generated_object_field!(&mut object, "providerKind", required)?;
         let connector_token = generated_object_field!(&mut object, "connectorToken", required)?;
         let tunnel_id = generated_object_field!(&mut object, "tunnelId", nullable_optional)?;
@@ -3507,6 +3887,7 @@ impl<'de> serde::Deserialize<'de> for RelayOkResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ok = generated_object_field!(&mut object, "ok", required)?;
         Ok(Self { ok })
     }
@@ -3668,6 +4049,7 @@ impl<'de> serde::Deserialize<'de> for RelayProtectedResourceMetadata {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let resource = generated_object_field!(&mut object, "resource", required)?;
         let authorization_servers =
             generated_object_field!(&mut object, "authorization_servers", required)?;
@@ -3708,6 +4090,7 @@ impl<'de> serde::Deserialize<'de> for RelayPublishResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ok = generated_object_field!(&mut object, "ok", required)?;
         let deliveries = generated_object_field!(&mut object, "deliveries", required)?;
         Ok(Self { ok, deliveries })
@@ -3728,6 +4111,7 @@ impl<'de> serde::Deserialize<'de> for RelayT3ChatLink {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let email = generated_object_field!(&mut object, "email", required)?;
         let plan = generated_object_field!(&mut object, "plan", required)?;
         Ok(Self { email, plan })
@@ -3746,6 +4130,7 @@ impl<'de> serde::Deserialize<'de> for RelayT3ChatLinkRequestResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let url = generated_object_field!(&mut object, "url", required)?;
         Ok(Self { url })
     }
@@ -3773,6 +4158,7 @@ impl<'de> serde::Deserialize<'de> for RelayT3ChatLinkResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let available = generated_object_field!(&mut object, "available", required)?;
         let link = generated_object_field!(&mut object, "link", required)?;
         let max_tunnels_override =
@@ -3807,6 +4193,7 @@ impl<'de> serde::Deserialize<'de> for RelayWakeHeldHooksResponse {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pending = generated_object_field!(&mut object, "pending", required)?;
         Ok(Self { pending })
     }

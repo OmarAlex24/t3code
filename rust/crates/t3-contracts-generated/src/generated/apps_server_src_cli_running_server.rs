@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for RunningServerNoReplyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let origin = generated_object_field!(&mut object, "origin", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -97,6 +98,7 @@ impl<'de> serde::Deserialize<'de> for RunningServerUnreachableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let origin = generated_object_field!(&mut object, "origin", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;

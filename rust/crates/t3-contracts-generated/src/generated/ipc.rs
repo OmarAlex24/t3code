@@ -77,6 +77,7 @@ impl<'de> serde::Deserialize<'de> for ContextMenuItemSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let detail = generated_object_field!(&mut object, "detail", optional_key)?;
@@ -129,6 +130,7 @@ impl<'de> serde::Deserialize<'de> for DesktopAppBrandingSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let base_name = generated_object_field!(&mut object, "baseName", required)?;
         let stage_label = generated_object_field!(&mut object, "stageLabel", required)?;
         let display_name = generated_object_field!(&mut object, "displayName", required)?;
@@ -187,6 +189,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ok = generated_object_field!(&mut object, "ok", required)?;
         let value = generated_object_field!(&mut object, "value", required)?;
         Ok(Self { ok, value })
@@ -250,6 +253,7 @@ impl<'de> serde::Deserialize<'de>
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ok = generated_object_field!(&mut object, "ok", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
         Ok(Self { ok, code })
@@ -285,6 +289,47 @@ return Ok(Self::DesktopAppleSpeechResultSchemaMember2(value));
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct DesktopAppleSpeechTranscribeInputSchemaLocale(String);
+
+impl<'de> serde::Deserialize<'de> for DesktopAppleSpeechTranscribeInputSchemaLocale {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(t3_contracts::js::js_length(&value) <= 64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "DesktopAppleSpeechTranscribeInputSchemaLocale: length above 64",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DesktopAppleSpeechTranscribeInputSchema {
+    #[serde(rename = "locale")]
+    pub locale: crate::generated::ipc::DesktopAppleSpeechTranscribeInputSchemaLocale,
+    #[serde(rename = "pcm")]
+    pub pcm: t3_contracts::js::JsUint8Array,
+}
+
+impl<'de> serde::Deserialize<'de> for DesktopAppleSpeechTranscribeInputSchema {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let locale = generated_object_field!(&mut object, "locale", required)?;
+        let pcm = generated_object_field!(&mut object, "pcm", required)?;
+        Ok(Self { locale, pcm })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum DesktopAppStageLabelSchema {
     #[serde(rename = "Alpha")]
@@ -313,6 +358,7 @@ impl<'de> serde::Deserialize<'de> for DesktopCaptureConfigApplied {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let backup_path = generated_object_field!(&mut object, "backupPath", required)?;
         let warning = generated_object_field!(&mut object, "warning", required)?;
         Ok(Self {
@@ -354,6 +400,7 @@ impl<'de> serde::Deserialize<'de> for DesktopCaptureConfigPreview {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let resolved_path = generated_object_field!(&mut object, "resolvedPath", required)?;
@@ -423,6 +470,7 @@ impl<'de> serde::Deserialize<'de> for DesktopCaptureConfigRequest {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let choose_file = generated_object_field!(&mut object, "chooseFile", required)?;
         let shortcut = generated_object_field!(&mut object, "shortcut", nullable_optional)?;
@@ -468,6 +516,7 @@ impl<'de> serde::Deserialize<'de> for DesktopCaptureExtensionState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { status, message })
@@ -506,6 +555,7 @@ impl<'de> serde::Deserialize<'de> for DesktopCaptureHelperState {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         let feedback_available =
@@ -532,6 +582,7 @@ impl<'de> serde::Deserialize<'de> for DesktopCliCommandStateSchemaPathSetup {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let file = generated_object_field!(&mut object, "file", required)?;
         let added = generated_object_field!(&mut object, "added", required)?;
         Ok(Self { file, added })
@@ -572,6 +623,7 @@ impl<'de> serde::Deserialize<'de> for DesktopCliCommandStateSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let supported = generated_object_field!(&mut object, "supported", required)?;
         let installed_path = generated_object_field!(&mut object, "installedPath", required)?;
         let on_path = generated_object_field!(&mut object, "onPath", required)?;
@@ -611,6 +663,7 @@ impl<'de> serde::Deserialize<'de> for DesktopDiscoveredSshHostSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let alias = generated_object_field!(&mut object, "alias", required)?;
         let hostname = generated_object_field!(&mut object, "hostname", required)?;
         let username = generated_object_field!(&mut object, "username", required)?;
@@ -659,6 +712,7 @@ impl<'de> serde::Deserialize<'de> for DesktopEnvironmentBootstrapSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let running_distro =
@@ -678,6 +732,34 @@ impl<'de> serde::Deserialize<'de> for DesktopEnvironmentBootstrapSchema {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DesktopMediaReadSchema {
+    #[serde(rename = "status")]
+    pub status: t3_contracts::js::JsNumber,
+    #[serde(rename = "mimeType")]
+    pub mime_type: String,
+    #[serde(rename = "data")]
+    pub data: t3_contracts::js::JsUint8Array,
+}
+
+impl<'de> serde::Deserialize<'de> for DesktopMediaReadSchema {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let mime_type = generated_object_field!(&mut object, "mimeType", required)?;
+        let data = generated_object_field!(&mut object, "data", required)?;
+        Ok(Self {
+            status,
+            mime_type,
+            data,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct DesktopPortForwardInputSchema {
     #[serde(rename = "environmentId")]
     pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
@@ -691,6 +773,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPortForwardInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let remote_port = generated_object_field!(&mut object, "remotePort", required)?;
         Ok(Self {
@@ -716,6 +799,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPortForwardSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let remote_port = generated_object_field!(&mut object, "remotePort", required)?;
         let local_port = generated_object_field!(&mut object, "localPort", required)?;
@@ -741,6 +825,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewAnnotationSendEnabledInputSc
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let enabled = generated_object_field!(&mut object, "enabled", required)?;
         Ok(Self { tab_id, enabled })
@@ -759,6 +844,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewAnnotationThemeInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let theme = generated_object_field!(&mut object, "theme", required)?;
         Ok(Self { theme })
     }
@@ -816,6 +902,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewAnnotationThemeSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let color_scheme = generated_object_field!(&mut object, "colorScheme", required)?;
         let radius = generated_object_field!(&mut object, "radius", required)?;
         let background = generated_object_field!(&mut object, "background", required)?;
@@ -912,6 +999,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewAnnotationVoiceConfigSchema 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let shortcuts = generated_object_field!(&mut object, "shortcuts", required)?;
         Ok(Self {
@@ -1105,6 +1193,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewAnnotationVoiceEventSchemaKe
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let key = generated_object_field!(&mut object, "key", required)?;
         let code = generated_object_field!(&mut object, "code", required)?;
@@ -1160,6 +1249,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewAnnotationVoiceEventSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
@@ -1255,6 +1345,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewAnnotationVoiceStateSchemaDr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let text = generated_object_field!(&mut object, "text", required)?;
         let cursor = generated_object_field!(&mut object, "cursor", required)?;
         Ok(Self { text, cursor })
@@ -1301,6 +1392,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewAnnotationVoiceStateSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let available = generated_object_field!(&mut object, "available", required)?;
@@ -1367,6 +1459,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewArtifactInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         Ok(Self { path })
     }
@@ -1392,6 +1485,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewClearDataInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let profile_id = generated_object_field!(&mut object, "profileId", nullable_optional)?;
         Ok(Self {
@@ -1437,6 +1531,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewConfigInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let profile_id = generated_object_field!(&mut object, "profileId", nullable_optional)?;
         let tunnel_loopback =
@@ -1482,6 +1577,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewCreateTabInputSchemaServerTa
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         Ok(Self { thread_id, tab_id })
@@ -1524,6 +1620,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewCreateTabInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let zoom_factor = generated_object_field!(&mut object, "zoomFactor", nullable_optional)?;
         let color_scheme = generated_object_field!(&mut object, "colorScheme", nullable_optional)?;
@@ -1580,6 +1677,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewFindInPageInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
         let forward = generated_object_field!(&mut object, "forward", required)?;
@@ -1607,6 +1705,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewNavigateInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         Ok(Self { tab_id, url })
@@ -1633,6 +1732,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewPickElementInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let voice = generated_object_field!(&mut object, "voice", nullable_optional)?;
         Ok(Self { tab_id, voice })
@@ -1702,6 +1802,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewReadArtifactInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let artifact_id = generated_object_field!(&mut object, "artifactId", required)?;
         let max_bytes = generated_object_field!(&mut object, "maxBytes", required)?;
         Ok(Self {
@@ -1733,6 +1834,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewRecordingArtifactSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
@@ -1956,6 +2058,59 @@ impl serde::Serialize for DesktopPreviewRecordingInputSchema {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct DesktopPreviewRecordingSaveInputSchemaMimeType(String);
+
+impl<'de> serde::Deserialize<'de> for DesktopPreviewRecordingSaveInputSchemaMimeType {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = raw;
+        if !(value == t3_contracts::js::js_trim(&value)) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "DesktopPreviewRecordingSaveInputSchemaMimeType: not trimmed",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) >= 1) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "DesktopPreviewRecordingSaveInputSchemaMimeType: length below 1",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DesktopPreviewRecordingSaveInputSchema {
+    #[serde(rename = "tabId")]
+    pub tab_id: crate::generated::ipc::DesktopPreviewTabIdSchema,
+    #[serde(rename = "mimeType")]
+    pub mime_type: crate::generated::ipc::DesktopPreviewRecordingSaveInputSchemaMimeType,
+    #[serde(rename = "data")]
+    pub data: t3_contracts::js::JsUint8Array,
+}
+
+impl<'de> serde::Deserialize<'de> for DesktopPreviewRecordingSaveInputSchema {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let tab_id = generated_object_field!(&mut object, "tabId", required)?;
+        let mime_type = generated_object_field!(&mut object, "mimeType", required)?;
+        let data = generated_object_field!(&mut object, "data", required)?;
+        Ok(Self {
+            tab_id,
+            mime_type,
+            data,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 #[serde(transparent)]
 pub struct DesktopPreviewRegisterWebviewInputSchemaWebContentsId(t3_contracts::js::JsNumber);
@@ -1995,6 +2150,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewRegisterWebviewInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let web_contents_id = generated_object_field!(&mut object, "webContentsId", required)?;
         Ok(Self {
@@ -2055,6 +2211,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewScreenshotArtifactSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
@@ -2086,6 +2243,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewSetAudioMutedInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let audio_muted = generated_object_field!(&mut object, "audioMuted", required)?;
         Ok(Self {
@@ -2109,6 +2267,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewSetCaptureDrawnInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let drawn = generated_object_field!(&mut object, "drawn", required)?;
         Ok(Self { tab_id, drawn })
@@ -2129,6 +2288,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewSetColorSchemeInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let color_scheme = generated_object_field!(&mut object, "colorScheme", required)?;
         Ok(Self {
@@ -2152,6 +2312,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewSetShownInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let shown = generated_object_field!(&mut object, "shown", required)?;
         Ok(Self { tab_id, shown })
@@ -2191,6 +2352,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewSetZoomFactorInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         let zoom_factor = generated_object_field!(&mut object, "zoomFactor", required)?;
         Ok(Self {
@@ -2237,6 +2399,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewTabInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tab_id = generated_object_field!(&mut object, "tabId", required)?;
         Ok(Self { tab_id })
     }
@@ -2257,6 +2420,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewTunnelAccessResolutionInputS
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
         Ok(Self { request_id, url })
@@ -2280,6 +2444,7 @@ impl<'de> serde::Deserialize<'de> for DesktopPreviewWebviewConfigSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let partition = generated_object_field!(&mut object, "partition", required)?;
         let web_preferences = generated_object_field!(&mut object, "webPreferences", required)?;
         let preload_url = generated_object_field!(&mut object, "preloadUrl", required)?;
@@ -2331,6 +2496,7 @@ impl<'de> serde::Deserialize<'de> for DesktopServerExposureStateSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let mode = generated_object_field!(&mut object, "mode", required)?;
         let endpoint_url = generated_object_field!(&mut object, "endpointUrl", required)?;
         let advertised_host = generated_object_field!(&mut object, "advertisedHost", required)?;
@@ -2360,6 +2526,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSharesLoopbackInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         Ok(Self { environment_id })
     }
@@ -2383,6 +2550,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSnapShotAnimationDestinationViewpor
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let x = generated_object_field!(&mut object, "x", required)?;
         let y = generated_object_field!(&mut object, "y", required)?;
         let width = generated_object_field!(&mut object, "width", required)?;
@@ -2462,7 +2630,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSnapShotAnimationDestinationDetails
                 "DesktopSnapShotAnimationDestinationDetailsAppIconDataUrl: length above 100000",
             ));
         }
-        if !(crate::generated::generated_pattern_8(&value)) {
+        if !(crate::generated::generated_pattern_13(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "DesktopSnapShotAnimationDestinationDetailsAppIconDataUrl: pattern mismatch",
             ));
@@ -2493,6 +2661,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSnapShotAnimationDestinationDetails
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let app_name = generated_object_field!(&mut object, "appName", required)?;
         let window_title = generated_object_field!(&mut object, "windowTitle", required)?;
         let app_icon_data_url =
@@ -2535,6 +2704,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSnapShotAnimationDestination {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let viewport_frame = generated_object_field!(&mut object, "viewportFrame", required)?;
         let background_color = generated_object_field!(&mut object, "backgroundColor", required)?;
@@ -2673,7 +2843,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSnapShotId {
                 "DesktopSnapShotId: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_9(&value)) {
+        if !(crate::generated::generated_pattern_14(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "DesktopSnapShotId: pattern mismatch",
             ));
@@ -2733,9 +2903,246 @@ impl<'de> serde::Deserialize<'de> for DesktopSnapShotShortcutAvailability {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let available = generated_object_field!(&mut object, "available", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { available, message })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum DesktopSnapShotStateLinuxDesktop {
+    #[serde(rename = "gnome")]
+    Gnome,
+    #[serde(rename = "kde")]
+    Kde,
+    #[serde(rename = "niri")]
+    Niri,
+    #[serde(rename = "hyprland")]
+    Hyprland,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum DesktopSnapShotStateLinuxBackend {
+    #[serde(rename = "screenshot-portal")]
+    ScreenshotPortal,
+    #[serde(rename = "gnome-extension")]
+    GnomeExtension,
+    #[serde(rename = "niri")]
+    Niri,
+    #[serde(rename = "kde")]
+    Kde,
+    #[serde(rename = "hyprland")]
+    Hyprland,
+    #[serde(rename = "picker")]
+    Picker,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DesktopSnapShotStateMacPermissions {
+    #[serde(rename = "screenRecording")]
+    pub screen_recording: bool,
+    #[serde(rename = "accessibility")]
+    pub accessibility: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for DesktopSnapShotStateMacPermissions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let screen_recording = generated_object_field!(&mut object, "screenRecording", required)?;
+        let accessibility = generated_object_field!(&mut object, "accessibility", required)?;
+        Ok(Self {
+            screen_recording,
+            accessibility,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DesktopSnapShotState {
+    #[serde(rename = "mode")]
+    pub mode: crate::generated::ipc::DesktopSnapShotMode,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "windows")]
+    pub windows: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "linuxDesktop")]
+    pub linux_desktop: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::ipc::DesktopSnapShotStateLinuxDesktop,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "linuxBackend")]
+    pub linux_backend: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::ipc::DesktopSnapShotStateLinuxBackend,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "linuxFeedbackAvailable")]
+    pub linux_feedback_available: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(rename = "shortcut")]
+    pub shortcut: crate::generated::settings::SnapShotShortcut,
+    #[serde(rename = "shortcutRegistered")]
+    pub shortcut_registered: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "shortcutPending")]
+    pub shortcut_pending: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "shortcutCanRetry")]
+    pub shortcut_can_retry: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "shortcutLabel")]
+    pub shortcut_label: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "shortcutMessage")]
+    pub shortcut_message: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "shortcutBinding")]
+    pub shortcut_binding: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "shortcutConfigPath")]
+    pub shortcut_config_path: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "shortcutActionRegistered")]
+    pub shortcut_action_registered: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "gnomeExtension")]
+    pub gnome_extension: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::ipc::DesktopCaptureExtensionState,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "kdeHelper")]
+    pub kde_helper: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::ipc::DesktopCaptureHelperState,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "hyprlandHelper")]
+    pub hyprland_helper: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::ipc::DesktopCaptureHelperState,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "macPermissions")]
+    pub mac_permissions: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::ipc::DesktopSnapShotStateMacPermissions,
+    >,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "shortcutVerified")]
+    pub shortcut_verified: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(with = "t3_contracts::forward_compat::required_nullable")]
+    #[serde(rename = "message")]
+    pub message: Option<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for DesktopSnapShotState {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let mode = generated_object_field!(&mut object, "mode", required)?;
+        let windows = generated_object_field!(&mut object, "windows", nullable_optional)?;
+        let linux_desktop =
+            generated_object_field!(&mut object, "linuxDesktop", nullable_optional)?;
+        let linux_backend =
+            generated_object_field!(&mut object, "linuxBackend", nullable_optional)?;
+        let linux_feedback_available =
+            generated_object_field!(&mut object, "linuxFeedbackAvailable", nullable_optional)?;
+        let shortcut = generated_object_field!(&mut object, "shortcut", required)?;
+        let shortcut_registered =
+            generated_object_field!(&mut object, "shortcutRegistered", required)?;
+        let shortcut_pending =
+            generated_object_field!(&mut object, "shortcutPending", nullable_optional)?;
+        let shortcut_can_retry =
+            generated_object_field!(&mut object, "shortcutCanRetry", nullable_optional)?;
+        let shortcut_label =
+            generated_object_field!(&mut object, "shortcutLabel", nullable_optional)?;
+        let shortcut_message = generated_object_field!(&mut object, "shortcutMessage", required)?;
+        let shortcut_binding =
+            generated_object_field!(&mut object, "shortcutBinding", nullable_optional)?;
+        let shortcut_config_path =
+            generated_object_field!(&mut object, "shortcutConfigPath", nullable_optional)?;
+        let shortcut_action_registered =
+            generated_object_field!(&mut object, "shortcutActionRegistered", nullable_optional)?;
+        let gnome_extension =
+            generated_object_field!(&mut object, "gnomeExtension", nullable_optional)?;
+        let kde_helper = generated_object_field!(&mut object, "kdeHelper", nullable_optional)?;
+        let hyprland_helper =
+            generated_object_field!(&mut object, "hyprlandHelper", nullable_optional)?;
+        let mac_permissions =
+            generated_object_field!(&mut object, "macPermissions", nullable_optional)?;
+        let shortcut_verified =
+            generated_object_field!(&mut object, "shortcutVerified", nullable_optional)?;
+        let message = generated_object_field!(&mut object, "message", required)?;
+        Ok(Self {
+            mode,
+            windows,
+            linux_desktop,
+            linux_backend,
+            linux_feedback_available,
+            shortcut,
+            shortcut_registered,
+            shortcut_pending,
+            shortcut_can_retry,
+            shortcut_label,
+            shortcut_message,
+            shortcut_binding,
+            shortcut_config_path,
+            shortcut_action_registered,
+            gnome_extension,
+            kde_helper,
+            hyprland_helper,
+            mac_permissions,
+            shortcut_verified,
+            message,
+        })
     }
 }
 
@@ -2753,6 +3160,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshBearerBootstrapInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let http_base_url = generated_object_field!(&mut object, "httpBaseUrl", required)?;
         let credential = generated_object_field!(&mut object, "credential", required)?;
         Ok(Self {
@@ -2776,6 +3184,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshBearerRequestInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let http_base_url = generated_object_field!(&mut object, "httpBaseUrl", required)?;
         let bearer_token = generated_object_field!(&mut object, "bearerToken", required)?;
         Ok(Self {
@@ -2834,6 +3243,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshEnvironmentBootstrapSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let target = generated_object_field!(&mut object, "target", required)?;
         let http_base_url = generated_object_field!(&mut object, "httpBaseUrl", required)?;
         let ws_base_url = generated_object_field!(&mut object, "wsBaseUrl", required)?;
@@ -2878,6 +3288,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshEnvironmentEnsureInputSchemaOpti
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let issue_pairing_token =
             generated_object_field!(&mut object, "issuePairingToken", optional_key)?;
         let claim_tunnel = generated_object_field!(&mut object, "claimTunnel", optional_key)?;
@@ -2907,6 +3318,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshEnvironmentEnsureInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let target = generated_object_field!(&mut object, "target", required)?;
         let options = generated_object_field!(&mut object, "options", optional_key)?;
         Ok(Self { target, options })
@@ -2937,6 +3349,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshEnvironmentEnsureOptionsSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let issue_pairing_token =
             generated_object_field!(&mut object, "issuePairingToken", optional_key)?;
         let claim_tunnel = generated_object_field!(&mut object, "claimTunnel", optional_key)?;
@@ -3002,6 +3415,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshEnvironmentTargetSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let alias = generated_object_field!(&mut object, "alias", required)?;
         let hostname = generated_object_field!(&mut object, "hostname", required)?;
         let username = generated_object_field!(&mut object, "username", required)?;
@@ -3035,6 +3449,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshHttpBaseUrlInputSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let http_base_url = generated_object_field!(&mut object, "httpBaseUrl", required)?;
         Ok(Self { http_base_url })
     }
@@ -3083,6 +3498,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshPasswordPromptCancelledResultSch
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let r#type = generated_object_field!(&mut object, "type", required)?;
         let message = generated_object_field!(&mut object, "message", required)?;
         Ok(Self { r#type, message })
@@ -3104,6 +3520,7 @@ impl<'de> serde::Deserialize<'de> for DesktopSshPasswordPromptResolutionInputSch
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let request_id = generated_object_field!(&mut object, "requestId", required)?;
         let password = generated_object_field!(&mut object, "password", required)?;
         Ok(Self {
@@ -3139,6 +3556,7 @@ impl<'de> serde::Deserialize<'de> for DesktopUpdateActionResultSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let accepted = generated_object_field!(&mut object, "accepted", required)?;
         let completed = generated_object_field!(&mut object, "completed", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
@@ -3172,6 +3590,7 @@ impl<'de> serde::Deserialize<'de> for DesktopUpdateCheckResultSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let checked = generated_object_field!(&mut object, "checked", required)?;
         let state = generated_object_field!(&mut object, "state", required)?;
         Ok(Self { checked, state })
@@ -3222,6 +3641,7 @@ impl<'de> serde::Deserialize<'de> for DesktopUpdateReleaseNoteSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let version = generated_object_field!(&mut object, "version", required)?;
         let items = generated_object_field!(&mut object, "items", required)?;
         let total_items = generated_object_field!(&mut object, "totalItems", required)?;
@@ -3292,6 +3712,7 @@ impl<'de> serde::Deserialize<'de> for DesktopUpdateStateSchemaTrackMismatch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let build_channel = generated_object_field!(&mut object, "buildChannel", required)?;
         Ok(Self { build_channel })
     }
@@ -3367,6 +3788,7 @@ impl<'de> serde::Deserialize<'de> for DesktopUpdateStateSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enabled = generated_object_field!(&mut object, "enabled", required)?;
         let status = generated_object_field!(&mut object, "status", required)?;
         let channel = generated_object_field!(&mut object, "channel", required)?;
@@ -3540,6 +3962,7 @@ impl<'de> serde::Deserialize<'de> for DesktopWslDistroSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let is_default = generated_object_field!(&mut object, "isDefault", required)?;
         let version = generated_object_field!(&mut object, "version", required)?;
@@ -3575,6 +3998,7 @@ impl<'de> serde::Deserialize<'de> for DesktopWslStateSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enabled = generated_object_field!(&mut object, "enabled", required)?;
         let distro = generated_object_field!(&mut object, "distro", required)?;
         let available = generated_object_field!(&mut object, "available", required)?;
@@ -3612,6 +4036,7 @@ impl<'de> serde::Deserialize<'de> for PersistedSavedEnvironmentRecordSchemaDeskt
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let alias = generated_object_field!(&mut object, "alias", required)?;
         let hostname = generated_object_field!(&mut object, "hostname", required)?;
         let username = generated_object_field!(&mut object, "username", required)?;
@@ -3637,6 +4062,7 @@ impl<'de> serde::Deserialize<'de> for PersistedSavedEnvironmentRecordSchemaRelay
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let relay_url = generated_object_field!(&mut object, "relayUrl", required)?;
         Ok(Self { relay_url })
     }
@@ -3680,6 +4106,7 @@ impl<'de> serde::Deserialize<'de> for PersistedSavedEnvironmentRecordSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let ws_base_url = generated_object_field!(&mut object, "wsBaseUrl", required)?;
@@ -3735,6 +4162,7 @@ impl<'de> serde::Deserialize<'de> for PickedElementPayloadSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let page_url = generated_object_field!(&mut object, "pageUrl", required)?;
         let page_title = generated_object_field!(&mut object, "pageTitle", required)?;
         let tag_name = generated_object_field!(&mut object, "tagName", required)?;
@@ -3782,6 +4210,7 @@ impl<'de> serde::Deserialize<'de> for PickedElementStackFrameSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let function_name = generated_object_field!(&mut object, "functionName", required)?;
         let file_name = generated_object_field!(&mut object, "fileName", required)?;
         let line_number = generated_object_field!(&mut object, "lineNumber", required)?;
@@ -3811,6 +4240,7 @@ impl<'de> serde::Deserialize<'de> for PickedThemeFileSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let size = generated_object_field!(&mut object, "size", required)?;
         let text = generated_object_field!(&mut object, "text", required)?;
@@ -3841,6 +4271,7 @@ impl<'de> serde::Deserialize<'de> for PickFolderOptionsSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let initial_path = generated_object_field!(&mut object, "initialPath", nullable_optional)?;
         let target_environment_id =
             generated_object_field!(&mut object, "targetEnvironmentId", optional_key)?;
@@ -3867,6 +4298,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationElementTargetSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let element = generated_object_field!(&mut object, "element", required)?;
         let rect = generated_object_field!(&mut object, "rect", required)?;
@@ -3906,6 +4338,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationPayloadSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let page_url = generated_object_field!(&mut object, "pageUrl", required)?;
         let page_title = generated_object_field!(&mut object, "pageTitle", required)?;
@@ -3945,6 +4378,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationPointSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let x = generated_object_field!(&mut object, "x", required)?;
         let y = generated_object_field!(&mut object, "y", required)?;
         Ok(Self { x, y })
@@ -3969,6 +4403,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationRectSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let x = generated_object_field!(&mut object, "x", required)?;
         let y = generated_object_field!(&mut object, "y", required)?;
         let width = generated_object_field!(&mut object, "width", required)?;
@@ -3996,6 +4431,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationRegionTargetSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let rect = generated_object_field!(&mut object, "rect", required)?;
         Ok(Self { id, rect })
@@ -4020,6 +4456,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationScreenshotSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let data_url = generated_object_field!(&mut object, "dataUrl", required)?;
         let width = generated_object_field!(&mut object, "width", required)?;
         let height = generated_object_field!(&mut object, "height", required)?;
@@ -4053,6 +4490,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationStrokeTargetSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let color = generated_object_field!(&mut object, "color", required)?;
         let width = generated_object_field!(&mut object, "width", required)?;
@@ -4089,6 +4527,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationStyleChangeSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let target_id = generated_object_field!(&mut object, "targetId", required)?;
         let selector = generated_object_field!(&mut object, "selector", required)?;
         let property = generated_object_field!(&mut object, "property", required)?;
@@ -4125,6 +4564,7 @@ impl<'de> serde::Deserialize<'de> for PreviewAnnotationSubmissionResultSchema {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let annotation = generated_object_field!(&mut object, "annotation", required)?;
         let submission = generated_object_field!(&mut object, "submission", required)?;
         let screenshot_failed =

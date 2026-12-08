@@ -597,6 +597,7 @@ impl<'de> serde::Deserialize<'de> for DeviceActionUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
@@ -705,6 +706,7 @@ impl<'de> serde::Deserialize<'de> for DeviceBootError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
@@ -754,6 +756,7 @@ impl<'de> serde::Deserialize<'de> for DeviceCloseInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let device_id = generated_object_field!(&mut object, "deviceId", nullable_optional)?;
@@ -809,6 +812,7 @@ impl<'de> serde::Deserialize<'de> for DeviceConfigureInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enabled = generated_object_field!(&mut object, "enabled", nullable_optional)?;
         let agent_access_enabled =
             generated_object_field!(&mut object, "agentAccessEnabled", nullable_optional)?;
@@ -843,6 +847,7 @@ impl<'de> serde::Deserialize<'de> for DeviceDetail {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         let settings = generated_object_field!(&mut object, "settings", required)?;
@@ -877,6 +882,7 @@ impl<'de> serde::Deserialize<'de> for DeviceDetailInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         Ok(Self { host_id, device_id })
@@ -907,6 +913,7 @@ impl<'de> serde::Deserialize<'de> for DeviceEasAccountAppsItem {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let full_name = generated_object_field!(&mut object, "fullName", required)?;
         Ok(Self { id, full_name })
@@ -929,6 +936,7 @@ impl<'de> serde::Deserialize<'de> for DeviceEasAccount {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let signed_in_as = generated_object_field!(&mut object, "signedInAs", required)?;
         let credential_source = generated_object_field!(&mut object, "credentialSource", required)?;
         let apps = generated_object_field!(&mut object, "apps", required)?;
@@ -983,6 +991,7 @@ impl<'de> serde::Deserialize<'de> for DeviceEasAccountError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         Ok(Self { tag, reason })
@@ -1014,6 +1023,7 @@ impl<'de> serde::Deserialize<'de> for DeviceEasAccountInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
         let access_token = generated_object_field!(&mut object, "accessToken", nullable_optional)?;
         Ok(Self {
@@ -1103,6 +1113,7 @@ impl<'de> serde::Deserialize<'de> for DeviceForegroundApp {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let name = generated_object_field!(&mut object, "name", nullable_optional)?;
         let version = generated_object_field!(&mut object, "version", nullable_optional)?;
@@ -1151,6 +1162,97 @@ pub enum DeviceHostStatus {
     Failed,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DeviceHostStatusesValue {
+    #[serde(rename = "status")]
+    pub status: crate::generated::device::DeviceHostStatus,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "detail")]
+    pub detail: t3_contracts::forward_compat::NullableOptional<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "androidDiscoveryIncomplete")]
+    pub android_discovery_incomplete: t3_contracts::forward_compat::NullableOptional<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "incompletePlatforms")]
+    pub incomplete_platforms: t3_contracts::forward_compat::NullableOptional<
+        Vec<crate::generated::device::DevicePlatform>,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceHostStatusesValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let status = generated_object_field!(&mut object, "status", required)?;
+        let detail = generated_object_field!(&mut object, "detail", nullable_optional)?;
+        let android_discovery_incomplete =
+            generated_object_field!(&mut object, "androidDiscoveryIncomplete", nullable_optional)?;
+        let incomplete_platforms =
+            generated_object_field!(&mut object, "incompletePlatforms", nullable_optional)?;
+        Ok(Self {
+            status,
+            detail,
+            android_discovery_incomplete,
+            incomplete_platforms,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct DeviceHostStatuses(
+    t3_contracts::forward_compat::JsRecord<crate::generated::device::DeviceHostStatusesValue>,
+);
+
+impl<'de> serde::Deserialize<'de> for DeviceHostStatuses {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<crate::generated::device::DeviceHostId>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value =
+                serde_json::from_value::<crate::generated::device::DeviceHostStatusesValue>(
+                    wire_value.clone(),
+                )
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum DeviceHostSummaryDeviceHostSummaryMember1Kind {
     #[serde(rename = "local")]
@@ -1195,6 +1297,7 @@ impl<'de> serde::Deserialize<'de> for DeviceHostSummaryDeviceHostSummaryMember1 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let platforms = generated_object_field!(&mut object, "platforms", required)?;
@@ -1283,6 +1386,7 @@ impl<'de> serde::Deserialize<'de> for DeviceHostSummaryDeviceHostSummaryMember2 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let platforms = generated_object_field!(&mut object, "platforms", required)?;
@@ -1371,6 +1475,7 @@ impl<'de> serde::Deserialize<'de> for DeviceHostSummaryDeviceHostSummaryMember3 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let id = generated_object_field!(&mut object, "id", required)?;
         let label = generated_object_field!(&mut object, "label", required)?;
         let platforms = generated_object_field!(&mut object, "platforms", required)?;
@@ -1489,6 +1594,7 @@ impl<'de> serde::Deserialize<'de> for DeviceHostUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let host_label = generated_object_field!(&mut object, "hostLabel", nullable_optional)?;
@@ -1568,6 +1674,7 @@ impl<'de> serde::Deserialize<'de> for DeviceListInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let update_tool = generated_object_field!(&mut object, "updateTool", nullable_optional)?;
         let inspect_only = generated_object_field!(&mut object, "inspectOnly", nullable_optional)?;
         let retry_host_id = generated_object_field!(&mut object, "retryHostId", nullable_optional)?;
@@ -1624,6 +1731,7 @@ impl<'de> serde::Deserialize<'de> for DeviceNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
@@ -1664,6 +1772,7 @@ impl<'de> serde::Deserialize<'de> for DeviceOpenInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
@@ -1748,6 +1857,7 @@ impl<'de> serde::Deserialize<'de> for DeviceOperationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -1829,6 +1939,7 @@ impl<'de> serde::Deserialize<'de> for DevicePlatformAvailability {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let platform = generated_object_field!(&mut object, "platform", required)?;
         let available = generated_object_field!(&mut object, "available", required)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
@@ -1887,6 +1998,7 @@ impl<'de> serde::Deserialize<'de> for DevicePlatformUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
@@ -1920,6 +2032,7 @@ impl<'de> serde::Deserialize<'de> for DeviceSession {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
@@ -1957,6 +2070,7 @@ impl<'de> serde::Deserialize<'de> for DeviceSettingsLocationValue {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let latitude = generated_object_field!(&mut object, "latitude", required)?;
         let longitude = generated_object_field!(&mut object, "longitude", required)?;
         Ok(Self {
@@ -2051,6 +2165,7 @@ impl<'de> serde::Deserialize<'de> for DeviceSettings {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let appearance = generated_object_field!(&mut object, "appearance", nullable_optional)?;
         let text_size = generated_object_field!(&mut object, "textSize", nullable_optional)?;
         let reduce_motion =
@@ -2103,6 +2218,7 @@ impl<'de> serde::Deserialize<'de> for DeviceShutdownInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
         let device_id = generated_object_field!(&mut object, "deviceId", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
@@ -2140,6 +2256,7 @@ impl<'de> serde::Deserialize<'de> for DeviceSimlockIdentity {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let gateway_url = generated_object_field!(&mut object, "gatewayUrl", required)?;
         let signed_in_as = generated_object_field!(&mut object, "signedInAs", required)?;
         let token_source = generated_object_field!(&mut object, "tokenSource", required)?;
@@ -2194,6 +2311,7 @@ impl<'de> serde::Deserialize<'de> for DeviceSimlockIdentityError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         Ok(Self { tag, reason })
@@ -2232,6 +2350,7 @@ impl<'de> serde::Deserialize<'de> for DeviceSimlockIdentityInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let gateway_url = generated_object_field!(&mut object, "gatewayUrl", nullable_optional)?;
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
         let agent_token = generated_object_field!(&mut object, "agentToken", nullable_optional)?;
@@ -2267,6 +2386,7 @@ impl<'de> serde::Deserialize<'de> for DeviceSummary {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let host_id = generated_object_field!(&mut object, "hostId", required)?;
         let id = generated_object_field!(&mut object, "id", required)?;
         let platform = generated_object_field!(&mut object, "platform", required)?;
@@ -2354,6 +2474,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolCloseInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device_id = generated_object_field!(&mut object, "deviceId", nullable_optional)?;
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
         let shutdown = generated_object_field!(&mut object, "shutdown", nullable_optional)?;
@@ -2425,6 +2546,59 @@ impl<'de> serde::Deserialize<'de> for DeviceToolError {
         Err(<D::Error as serde::de::Error>::custom(
             "data did not match any untagged union variant",
         ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DeviceToolListResultOpenItem {
+    #[serde(rename = "hostId")]
+    pub host_id: crate::generated::device::DeviceHostId,
+    #[serde(rename = "deviceId")]
+    pub device_id: crate::generated::device::DeviceId,
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceToolListResultOpenItem {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let host_id = generated_object_field!(&mut object, "hostId", required)?;
+        let device_id = generated_object_field!(&mut object, "deviceId", required)?;
+        Ok(Self { host_id, device_id })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DeviceToolListResult {
+    #[serde(rename = "hostStatuses")]
+    pub host_statuses: crate::generated::device::DeviceHostStatuses,
+    #[serde(rename = "hosts")]
+    pub hosts: Vec<crate::generated::device::DeviceHostSummary>,
+    #[serde(rename = "devices")]
+    pub devices: Vec<crate::generated::device::DeviceSummary>,
+    #[serde(rename = "open")]
+    pub open: Vec<crate::generated::device::DeviceToolListResultOpenItem>,
+}
+
+impl<'de> serde::Deserialize<'de> for DeviceToolListResult {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let host_statuses = generated_object_field!(&mut object, "hostStatuses", required)?;
+        let hosts = generated_object_field!(&mut object, "hosts", required)?;
+        let devices = generated_object_field!(&mut object, "devices", required)?;
+        let open = generated_object_field!(&mut object, "open", required)?;
+        Ok(Self {
+            host_statuses,
+            hosts,
+            devices,
+            open,
+        })
     }
 }
 
@@ -2520,6 +2694,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolOpenInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device_id = generated_object_field!(&mut object, "deviceId", nullable_optional)?;
         let platform = generated_object_field!(&mut object, "platform", nullable_optional)?;
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
@@ -2547,6 +2722,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolOpenResultAgentDevice {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let command = generated_object_field!(&mut object, "command", required)?;
         let target_args = generated_object_field!(&mut object, "targetArgs", required)?;
         let session = generated_object_field!(&mut object, "session", required)?;
@@ -2574,6 +2750,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolOpenResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device = generated_object_field!(&mut object, "device", required)?;
         let agent_device = generated_object_field!(&mut object, "agentDevice", required)?;
         let quick_start = generated_object_field!(&mut object, "quickStart", required)?;
@@ -2651,6 +2828,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolScreenshotResultScreenshot {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let mime_type = generated_object_field!(&mut object, "mimeType", required)?;
         let data = generated_object_field!(&mut object, "data", required)?;
         let width = generated_object_field!(&mut object, "width", required)?;
@@ -2678,6 +2856,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolScreenshotResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device = generated_object_field!(&mut object, "device", required)?;
         let screenshot = generated_object_field!(&mut object, "screenshot", required)?;
         Ok(Self { device, screenshot })
@@ -2734,6 +2913,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolTargetInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let device_id = generated_object_field!(&mut object, "deviceId", nullable_optional)?;
         let host_id = generated_object_field!(&mut object, "hostId", nullable_optional)?;
         Ok(Self { device_id, host_id })
@@ -2789,6 +2969,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -2813,6 +2994,7 @@ impl<'de> serde::Deserialize<'de> for DeviceToolVersion {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let required_version = generated_object_field!(&mut object, "requiredVersion", required)?;
         let installed_versions =
             generated_object_field!(&mut object, "installedVersions", required)?;
@@ -2839,8 +3021,636 @@ impl<'de> serde::Deserialize<'de> for DeviceToolVersions {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let hub = generated_object_field!(&mut object, "hub", required)?;
         let agent = generated_object_field!(&mut object, "agent", required)?;
         Ok(Self { hub, agent })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct EasDeviceHostConfigKind;
+
+impl serde::Serialize for EasDeviceHostConfigKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("eas")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for EasDeviceHostConfigKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("eas") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"eas\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct EasDeviceHostConfigId(String);
+
+impl<'de> serde::Deserialize<'de> for EasDeviceHostConfigId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigId: blank string",
+            ));
+        }
+        if !(t3_contracts::js::js_length(&value) <= 128) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigId: length above 128",
+            ));
+        }
+        if !(crate::generated::generated_pattern_9(&value)) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigId: pattern mismatch",
+            ));
+        }
+        if !(value != "local") {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigId: reserved local host id",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum EasDeviceHostConfigAccessToken {
+    EasDeviceHostConfigAccessTokenMember1(t3_contracts::base::TrimmedString),
+    EasDeviceHostConfigAccessTokenMember2(crate::generated::secret_reference::SecretReference),
+}
+
+impl<'de> serde::Deserialize<'de> for EasDeviceHostConfigAccessToken {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<t3_contracts::base::TrimmedString>(raw.clone())
+        {
+            return Ok(Self::EasDeviceHostConfigAccessTokenMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::secret_reference::SecretReference,
+        >(raw.clone())
+        {
+            return Ok(Self::EasDeviceHostConfigAccessTokenMember2(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct EasDeviceHostConfigMaxSessionMinutes(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for EasDeviceHostConfigMaxSessionMinutes {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigMaxSessionMinutes: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64 && value.0 <= 115_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigMaxSessionMinutes: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct EasDeviceHostConfigIdleMinutes(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for EasDeviceHostConfigIdleMinutes {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigIdleMinutes: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64 && value.0 <= 60_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigIdleMinutes: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct EasDeviceHostConfigMaxConcurrentSessions(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for EasDeviceHostConfigMaxConcurrentSessions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigMaxConcurrentSessions: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64 && value.0 <= 20_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigMaxConcurrentSessions: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct EasDeviceHostConfig {
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::device::EasDeviceHostConfigKind,
+    #[serde(rename = "id")]
+    pub id: crate::generated::device::EasDeviceHostConfigId,
+    #[serde(rename = "label")]
+    pub label: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "appId")]
+    pub app_id:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(rename = "accessToken")]
+    pub access_token: crate::generated::device::EasDeviceHostConfigAccessToken,
+    #[serde(rename = "maxSessionMinutes")]
+    pub max_session_minutes: crate::generated::device::EasDeviceHostConfigMaxSessionMinutes,
+    #[serde(rename = "idleMinutes")]
+    pub idle_minutes: crate::generated::device::EasDeviceHostConfigIdleMinutes,
+    #[serde(rename = "maxConcurrentSessions")]
+    pub max_concurrent_sessions: crate::generated::device::EasDeviceHostConfigMaxConcurrentSessions,
+}
+
+impl<'de> serde::Deserialize<'de> for EasDeviceHostConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+        if !(match (
+            object
+                .get("idleMinutes")
+                .and_then(serde_json::Value::as_f64),
+            object
+                .get("maxSessionMinutes")
+                .and_then(serde_json::Value::as_f64),
+        ) {
+            (Some(idle), Some(maximum)) => idle < maximum,
+            _ => true,
+        }) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfig: idle minutes must be smaller than session minutes",
+            ));
+        }
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let label = generated_object_field!(&mut object, "label", required)?;
+        let app_id = generated_object_field!(&mut object, "appId", nullable_optional)?;
+        let access_token =
+            generated_object_field!(&mut object, "accessToken", decoding_default, "\"\"")?;
+        let max_session_minutes =
+            generated_object_field!(&mut object, "maxSessionMinutes", decoding_default, "30")?;
+        let idle_minutes =
+            generated_object_field!(&mut object, "idleMinutes", decoding_default, "10")?;
+        let max_concurrent_sessions =
+            generated_object_field!(&mut object, "maxConcurrentSessions", decoding_default, "2")?;
+        Ok(Self {
+            kind,
+            id,
+            label,
+            app_id,
+            access_token,
+            max_session_minutes,
+            idle_minutes,
+            max_concurrent_sessions,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct EasDeviceHostConfigs(Vec<crate::generated::device::EasDeviceHostConfig>);
+
+impl<'de> serde::Deserialize<'de> for EasDeviceHostConfigs {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::device::EasDeviceHostConfig> as serde::Deserialize>::deserialize(deserializer)?;
+        if !({
+            let mut seen = std::collections::HashSet::new();
+            value.iter().all(|item| {
+                let key = serde_json::to_value(&item.id)
+                    .ok()
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                seen.insert(key)
+            })
+        }) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "EasDeviceHostConfigs: duplicate id",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct SimlockDeviceHostConfigKind;
+
+impl serde::Serialize for SimlockDeviceHostConfigKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("simlock")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SimlockDeviceHostConfigKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("simlock") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"simlock\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct SimlockDeviceHostConfigGatewayUrl(String);
+
+impl<'de> serde::Deserialize<'de> for SimlockDeviceHostConfigGatewayUrl {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SimlockDeviceHostConfigGatewayUrl: blank string",
+            ));
+        }
+        if !(crate::generated::generated_pattern_10(&value)) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SimlockDeviceHostConfigGatewayUrl: pattern mismatch",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum SimlockDeviceHostConfigAgentToken {
+    SimlockDeviceHostConfigAgentTokenMember1(t3_contracts::base::TrimmedString),
+    SimlockDeviceHostConfigAgentTokenMember2(crate::generated::secret_reference::SecretReference),
+}
+
+impl<'de> serde::Deserialize<'de> for SimlockDeviceHostConfigAgentToken {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) = serde_json::from_value::<t3_contracts::base::TrimmedString>(raw.clone())
+        {
+            return Ok(Self::SimlockDeviceHostConfigAgentTokenMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::secret_reference::SecretReference,
+        >(raw.clone())
+        {
+            return Ok(Self::SimlockDeviceHostConfigAgentTokenMember2(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct SimlockDeviceHostConfigMaxLeases(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for SimlockDeviceHostConfigMaxLeases {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SimlockDeviceHostConfigMaxLeases: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64 && value.0 <= 20_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SimlockDeviceHostConfigMaxLeases: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct SimlockDeviceHostConfigMaxLeaseMinutes(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for SimlockDeviceHostConfigMaxLeaseMinutes {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SimlockDeviceHostConfigMaxLeaseMinutes: expected an integer",
+            ));
+        }
+        if !(value.0 >= 5_f64 && value.0 <= 240_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SimlockDeviceHostConfigMaxLeaseMinutes: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SimlockDeviceHostConfig {
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::device::SimlockDeviceHostConfigKind,
+    #[serde(rename = "id")]
+    pub id: crate::generated::device::EasDeviceHostConfigId,
+    #[serde(rename = "label")]
+    pub label: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "gatewayUrl")]
+    pub gateway_url: crate::generated::device::SimlockDeviceHostConfigGatewayUrl,
+    #[serde(rename = "agentToken")]
+    pub agent_token: crate::generated::device::SimlockDeviceHostConfigAgentToken,
+    #[serde(rename = "maxLeases")]
+    pub max_leases: crate::generated::device::SimlockDeviceHostConfigMaxLeases,
+    #[serde(rename = "maxLeaseMinutes")]
+    pub max_lease_minutes: crate::generated::device::SimlockDeviceHostConfigMaxLeaseMinutes,
+}
+
+impl<'de> serde::Deserialize<'de> for SimlockDeviceHostConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", required)?;
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let label = generated_object_field!(&mut object, "label", required)?;
+        let gateway_url = generated_object_field!(&mut object, "gatewayUrl", required)?;
+        let agent_token =
+            generated_object_field!(&mut object, "agentToken", decoding_default, "\"\"")?;
+        let max_leases = generated_object_field!(&mut object, "maxLeases", decoding_default, "2")?;
+        let max_lease_minutes =
+            generated_object_field!(&mut object, "maxLeaseMinutes", decoding_default, "60")?;
+        Ok(Self {
+            kind,
+            id,
+            label,
+            gateway_url,
+            agent_token,
+            max_leases,
+            max_lease_minutes,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct SimlockDeviceHostConfigs(Vec<crate::generated::device::SimlockDeviceHostConfig>);
+
+impl<'de> serde::Deserialize<'de> for SimlockDeviceHostConfigs {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::device::SimlockDeviceHostConfig> as serde::Deserialize>::deserialize(deserializer)?;
+        if !({
+            let mut seen = std::collections::HashSet::new();
+            value.iter().all(|item| {
+                let key = serde_json::to_value(&item.id)
+                    .ok()
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                seen.insert(key)
+            })
+        }) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SimlockDeviceHostConfigs: duplicate id",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct SshDeviceHostConfigKind;
+
+impl serde::Serialize for SshDeviceHostConfigKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("ssh")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SshDeviceHostConfigKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("ssh") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"ssh\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct SshDeviceHostConfigTarget(String);
+
+impl<'de> serde::Deserialize<'de> for SshDeviceHostConfigTarget {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let value = t3_contracts::js::js_trim(&raw).to_string();
+        if !(!t3_contracts::js::js_trim(&value).is_empty()) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SshDeviceHostConfigTarget: blank string",
+            ));
+        }
+        if !(crate::generated::generated_pattern_11(&value)) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SshDeviceHostConfigTarget: pattern mismatch",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct SshDeviceHostConfigPort(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for SshDeviceHostConfigPort {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SshDeviceHostConfigPort: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64 && value.0 <= 65535_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SshDeviceHostConfigPort: outside range",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SshDeviceHostConfig {
+    #[serde(rename = "kind")]
+    pub kind: crate::generated::device::SshDeviceHostConfigKind,
+    #[serde(rename = "id")]
+    pub id: crate::generated::device::EasDeviceHostConfigId,
+    #[serde(rename = "label")]
+    pub label: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "target")]
+    pub target: crate::generated::device::SshDeviceHostConfigTarget,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "identityFile")]
+    pub identity_file:
+        t3_contracts::forward_compat::NullableOptional<t3_contracts::base::TrimmedNonEmptyString>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "port")]
+    pub port: t3_contracts::forward_compat::NullableOptional<
+        crate::generated::device::SshDeviceHostConfigPort,
+    >,
+}
+
+impl<'de> serde::Deserialize<'de> for SshDeviceHostConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let kind = generated_object_field!(&mut object, "kind", decoding_default, "\"ssh\"")?;
+        let id = generated_object_field!(&mut object, "id", required)?;
+        let label = generated_object_field!(&mut object, "label", required)?;
+        let target = generated_object_field!(&mut object, "target", required)?;
+        let identity_file =
+            generated_object_field!(&mut object, "identityFile", nullable_optional)?;
+        let port = generated_object_field!(&mut object, "port", nullable_optional)?;
+        Ok(Self {
+            kind,
+            id,
+            label,
+            target,
+            identity_file,
+            port,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct SshDeviceHostConfigs(Vec<crate::generated::device::SshDeviceHostConfig>);
+
+impl<'de> serde::Deserialize<'de> for SshDeviceHostConfigs {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <Vec<crate::generated::device::SshDeviceHostConfig> as serde::Deserialize>::deserialize(deserializer)?;
+        if !({
+            let mut seen = std::collections::HashSet::new();
+            value.iter().all(|item| {
+                let key = serde_json::to_value(&item.id)
+                    .ok()
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                seen.insert(key)
+            })
+        }) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "SshDeviceHostConfigs: duplicate id",
+            ));
+        }
+        Ok(Self(value))
     }
 }

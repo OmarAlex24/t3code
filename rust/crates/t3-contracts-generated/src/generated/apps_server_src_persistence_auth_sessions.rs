@@ -27,6 +27,7 @@ impl<'de> serde::Deserialize<'de> for AuthSessionClientMetadataRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let label = generated_object_field!(&mut object, "label", required)?;
         let ip_address = generated_object_field!(&mut object, "ipAddress", required)?;
         let user_agent = generated_object_field!(&mut object, "userAgent", required)?;
@@ -74,6 +75,7 @@ impl<'de> serde::Deserialize<'de> for AuthSessionRecord {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let subject = generated_object_field!(&mut object, "subject", required)?;
         let scopes = generated_object_field!(&mut object, "scopes", required)?;
@@ -124,6 +126,7 @@ impl<'de> serde::Deserialize<'de> for CreateAuthSessionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let subject = generated_object_field!(&mut object, "subject", required)?;
         let scopes = generated_object_field!(&mut object, "scopes", required)?;
@@ -183,6 +186,7 @@ impl<'de> serde::Deserialize<'de> for CreateReplacingActiveAuthSessionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session = generated_object_field!(&mut object, "session", required)?;
         let revoked_at = generated_object_field!(&mut object, "revokedAt", required)?;
         let replace_session_id =
@@ -218,6 +222,7 @@ impl<'de> serde::Deserialize<'de> for ExtendAuthSessionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let expires_at = generated_object_field!(&mut object, "expiresAt", required)?;
         let now = generated_object_field!(&mut object, "now", required)?;
@@ -244,6 +249,7 @@ impl<'de> serde::Deserialize<'de> for GetAuthSessionByIdInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         Ok(Self { session_id })
     }
@@ -268,6 +274,7 @@ impl<'de> serde::Deserialize<'de> for ListActiveAuthSessionsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let now = generated_object_field!(&mut object, "now", required)?;
         let connected_session_ids =
             generated_object_field!(&mut object, "connectedSessionIds", optional_key)?;
@@ -292,6 +299,7 @@ impl<'de> serde::Deserialize<'de> for RevokeAuthSessionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let revoked_at = generated_object_field!(&mut object, "revokedAt", required)?;
         Ok(Self {
@@ -315,6 +323,7 @@ impl<'de> serde::Deserialize<'de> for RevokeAuthSessionsByProofKeyInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let proof_key_thumbprint =
             generated_object_field!(&mut object, "proofKeyThumbprint", required)?;
         let revoked_at = generated_object_field!(&mut object, "revokedAt", required)?;
@@ -339,6 +348,7 @@ impl<'de> serde::Deserialize<'de> for RevokeOtherAuthSessionsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let current_session_id =
             generated_object_field!(&mut object, "currentSessionId", required)?;
         let revoked_at = generated_object_field!(&mut object, "revokedAt", required)?;
@@ -363,6 +373,7 @@ impl<'de> serde::Deserialize<'de> for SetAuthSessionLastConnectedAtInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let session_id = generated_object_field!(&mut object, "sessionId", required)?;
         let last_connected_at = generated_object_field!(&mut object, "lastConnectedAt", required)?;
         Ok(Self {

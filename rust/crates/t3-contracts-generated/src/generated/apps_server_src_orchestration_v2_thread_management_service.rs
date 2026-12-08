@@ -60,6 +60,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementBackgroundWaitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -118,6 +119,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementDurableRunProjectionError 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let message_id = generated_object_field!(&mut object, "messageId", required)?;
@@ -243,6 +245,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementNoSteerableRunError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let mode = generated_object_field!(&mut object, "mode", required)?;
@@ -301,6 +304,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementProjectionLoadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -360,6 +364,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementProjectThreadsListError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", nullable_optional)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -416,6 +421,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementProviderInstanceDisabledEr
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let instance_id = generated_object_field!(&mut object, "instanceId", required)?;
@@ -472,6 +478,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementRunNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
@@ -531,6 +538,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementRunOutputRejectedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let problem = generated_object_field!(&mut object, "problem", required)?;
@@ -587,6 +595,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementThreadArchivedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { tag, thread_id })
@@ -638,6 +647,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementThreadNotFoundError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
@@ -694,6 +704,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementThreadNotInterruptibleErro
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let run_id = generated_object_field!(&mut object, "runId", required)?;
@@ -750,6 +761,7 @@ impl<'de> serde::Deserialize<'de> for ThreadManagementWorktreeRestoreError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -804,6 +816,7 @@ impl<'de> serde::Deserialize<'de> for ThreadTranscriptTooLargeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self { tag, thread_id })

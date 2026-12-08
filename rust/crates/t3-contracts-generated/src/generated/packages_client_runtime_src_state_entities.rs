@@ -43,6 +43,7 @@ impl<'de> serde::Deserialize<'de> for InvalidScopedProjectKeyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let key = generated_object_field!(&mut object, "key", required)?;
         Ok(Self { tag, key })
@@ -94,6 +95,7 @@ impl<'de> serde::Deserialize<'de> for InvalidScopedProjectRefCollectionKeyError 
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let key = generated_object_field!(&mut object, "key", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -144,6 +146,7 @@ impl<'de> serde::Deserialize<'de> for InvalidScopedThreadKeyError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let key = generated_object_field!(&mut object, "key", required)?;
         Ok(Self { tag, key })

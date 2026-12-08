@@ -63,6 +63,7 @@ impl<'de> serde::Deserialize<'de> for RemoteBackendUrlInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -117,6 +118,7 @@ impl<'de> serde::Deserialize<'de> for RemoteBackendUrlMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         Ok(Self { tag })
     }
@@ -165,6 +167,7 @@ impl<'de> serde::Deserialize<'de> for RemotePairingCodeMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { tag, host })
@@ -276,6 +279,7 @@ impl<'de> serde::Deserialize<'de> for RemotePairingTokenMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let host = generated_object_field!(&mut object, "host", required)?;
         Ok(Self { tag, host })
@@ -335,6 +339,7 @@ impl<'de> serde::Deserialize<'de> for RemotePairingUrlInvalidError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
         let protocol = generated_object_field!(&mut object, "protocol", nullable_optional)?;

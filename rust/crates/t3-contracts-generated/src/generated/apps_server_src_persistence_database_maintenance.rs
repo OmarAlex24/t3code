@@ -46,6 +46,7 @@ impl<'de> serde::Deserialize<'de> for DatabaseCompactError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -99,6 +100,7 @@ impl<'de> serde::Deserialize<'de> for DatabaseInspectError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -185,6 +187,7 @@ impl<'de> serde::Deserialize<'de> for DatabaseInUseError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -245,6 +248,7 @@ impl<'de> serde::Deserialize<'de> for DatabaseMissingError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         Ok(Self { tag, path })
@@ -297,6 +301,7 @@ impl<'de> serde::Deserialize<'de> for DiskSpaceCheckError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -349,6 +354,7 @@ impl<'de> serde::Deserialize<'de> for LegacyDatabaseHasUnmigratedRecordsError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let projects = generated_object_field!(&mut object, "projects", required)?;
         let threads = generated_object_field!(&mut object, "threads", required)?;
@@ -405,6 +411,7 @@ impl<'de> serde::Deserialize<'de> for LegacyDatabaseRemoveError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;

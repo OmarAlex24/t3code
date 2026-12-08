@@ -46,6 +46,7 @@ impl<'de> serde::Deserialize<'de> for CommandReceiptStoreReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -128,6 +129,7 @@ impl<'de> serde::Deserialize<'de> for CommandReceiptStoreWriteError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -164,6 +166,7 @@ impl<'de> serde::Deserialize<'de> for CommandReceiptV2 {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let command_type = generated_object_field!(&mut object, "commandType", required)?;
@@ -216,6 +219,7 @@ impl<'de> serde::Deserialize<'de> for ProjectCommandReceiptV2 {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let command_id = generated_object_field!(&mut object, "commandId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         let command_type = generated_object_field!(&mut object, "commandType", required)?;

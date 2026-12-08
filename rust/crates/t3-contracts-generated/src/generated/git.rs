@@ -351,6 +351,132 @@ pub enum GitActionProgressStream {
     Stderr,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct GitCommandErrorTag;
+
+impl serde::Serialize for GitCommandErrorTag {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str("GitCommandError")
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for GitCommandErrorTag {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if value == serde_json::json!("GitCommandError") {
+            Ok(Self)
+        } else {
+            Err(<D::Error as serde::de::Error>::custom(concat!(
+                "expected literal ",
+                "\"GitCommandError\""
+            )))
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct GitCommandError {
+    #[serde(rename = "_tag")]
+    pub tag: crate::generated::git::GitCommandErrorTag,
+    #[serde(rename = "operation")]
+    pub operation: String,
+    #[serde(rename = "command")]
+    pub command: String,
+    #[serde(rename = "cwd")]
+    pub cwd: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "argumentCount")]
+    pub argument_count: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::JsNumber>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "exitCode")]
+    pub exit_code: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::JsNumber>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "stdoutLength")]
+    pub stdout_length: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::JsNumber>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "stderrLength")]
+    pub stderr_length: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::JsNumber>,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "outputLength")]
+    pub output_length: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::JsNumber>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::forward_compatible_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "reason")]
+    pub reason: Option<crate::generated::git::GitCommandFailureReason>,
+    #[serde(rename = "detail")]
+    pub detail: String,
+    #[serde(
+        default,
+        skip_serializing_if = "t3_contracts::forward_compat::NullableOptional::is_absent"
+    )]
+    #[serde(rename = "cause")]
+    pub cause: t3_contracts::forward_compat::NullableOptional<t3_contracts::js::DefectJson>,
+}
+
+impl<'de> serde::Deserialize<'de> for GitCommandError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let tag = generated_object_field!(&mut object, "_tag", required)?;
+        let operation = generated_object_field!(&mut object, "operation", required)?;
+        let command = generated_object_field!(&mut object, "command", required)?;
+        let cwd = generated_object_field!(&mut object, "cwd", required)?;
+        let argument_count =
+            generated_object_field!(&mut object, "argumentCount", nullable_optional)?;
+        let exit_code = generated_object_field!(&mut object, "exitCode", nullable_optional)?;
+        let stdout_length =
+            generated_object_field!(&mut object, "stdoutLength", nullable_optional)?;
+        let stderr_length =
+            generated_object_field!(&mut object, "stderrLength", nullable_optional)?;
+        let output_length =
+            generated_object_field!(&mut object, "outputLength", nullable_optional)?;
+        let reason = generated_object_field!(&mut object, "reason", forward_compatible_optional)?;
+        let detail = generated_object_field!(&mut object, "detail", required)?;
+        let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
+        Ok(Self {
+            tag,
+            operation,
+            command,
+            cwd,
+            argument_count,
+            exit_code,
+            stdout_length,
+            stderr_length,
+            output_length,
+            reason,
+            detail,
+            cause,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum GitCommandFailureReason {
     #[serde(rename = "authentication_failed")]
@@ -434,6 +560,7 @@ impl<'de> serde::Deserialize<'de> for GitManagerError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
@@ -446,6 +573,55 @@ impl<'de> serde::Deserialize<'de> for GitManagerError {
             detail,
             cause,
         })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum GitManagerServiceError {
+    GitManagerServiceErrorMember1(crate::generated::git::GitManagerError),
+    GitManagerServiceErrorMember2(crate::generated::git::GitPullRequestMaterializationError),
+    GitManagerServiceErrorMember3(crate::generated::git::GitCommandError),
+    GitManagerServiceErrorMember4(crate::generated::source_control::SourceControlProviderError),
+    GitManagerServiceErrorMember5(crate::generated::git::TextGenerationError),
+}
+
+impl<'de> serde::Deserialize<'de> for GitManagerServiceError {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if let Ok(value) =
+            serde_json::from_value::<crate::generated::git::GitManagerError>(raw.clone())
+        {
+            return Ok(Self::GitManagerServiceErrorMember1(value));
+        }
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::git::GitPullRequestMaterializationError,
+        >(raw.clone())
+        {
+            return Ok(Self::GitManagerServiceErrorMember2(value));
+        }
+        if let Ok(value) =
+            serde_json::from_value::<crate::generated::git::GitCommandError>(raw.clone())
+        {
+            return Ok(Self::GitManagerServiceErrorMember3(value));
+        }
+        if let Ok(value) = serde_json::from_value::<
+            crate::generated::source_control::SourceControlProviderError,
+        >(raw.clone())
+        {
+            return Ok(Self::GitManagerServiceErrorMember4(value));
+        }
+        if let Ok(value) =
+            serde_json::from_value::<crate::generated::git::TextGenerationError>(raw.clone())
+        {
+            return Ok(Self::GitManagerServiceErrorMember5(value));
+        }
+        Err(<D::Error as serde::de::Error>::custom(
+            "data did not match any untagged union variant",
+        ))
     }
 }
 
@@ -480,6 +656,7 @@ impl<'de> serde::Deserialize<'de> for GitPreparePullRequestThreadInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let reference = generated_object_field!(&mut object, "reference", required)?;
         let mode = generated_object_field!(&mut object, "mode", required)?;
@@ -525,6 +702,7 @@ impl<'de> serde::Deserialize<'de> for GitPreparePullRequestThreadResultPullReque
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -561,6 +739,7 @@ impl<'de> serde::Deserialize<'de> for GitPreparePullRequestThreadResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
         let branch = generated_object_field!(&mut object, "branch", required)?;
         let worktree_path = generated_object_field!(&mut object, "worktreePath", required)?;
@@ -629,6 +808,7 @@ impl<'de> serde::Deserialize<'de> for GitPullRequestMaterializationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let pull_request_number =
@@ -663,6 +843,7 @@ impl<'de> serde::Deserialize<'de> for GitPullRequestRefInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let reference = generated_object_field!(&mut object, "reference", required)?;
         Ok(Self { cwd, reference })
@@ -681,6 +862,7 @@ impl<'de> serde::Deserialize<'de> for GitResolvePullRequestResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let pull_request = generated_object_field!(&mut object, "pullRequest", required)?;
         Ok(Self { pull_request })
     }
@@ -811,6 +993,7 @@ impl<'de> serde::Deserialize<'de> for GitRunStackedActionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let action_id = generated_object_field!(&mut object, "actionId", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let action = generated_object_field!(&mut object, "action", required)?;
@@ -863,6 +1046,7 @@ impl<'de> serde::Deserialize<'de> for GitRunStackedActionResultBranch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let name = generated_object_field!(&mut object, "name", nullable_optional)?;
         Ok(Self { status, name })
@@ -905,6 +1089,7 @@ impl<'de> serde::Deserialize<'de> for GitRunStackedActionResultCommit {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let commit_sha = generated_object_field!(&mut object, "commitSha", nullable_optional)?;
         let subject = generated_object_field!(&mut object, "subject", nullable_optional)?;
@@ -957,6 +1142,7 @@ impl<'de> serde::Deserialize<'de> for GitRunStackedActionResultPush {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let branch = generated_object_field!(&mut object, "branch", nullable_optional)?;
         let upstream_branch =
@@ -1024,6 +1210,7 @@ impl<'de> serde::Deserialize<'de> for GitRunStackedActionResultPr {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let url = generated_object_field!(&mut object, "url", nullable_optional)?;
         let number = generated_object_field!(&mut object, "number", nullable_optional)?;
@@ -1140,6 +1327,7 @@ impl<'de> serde::Deserialize<'de> for GitRunStackedActionResultToast {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let title = generated_object_field!(&mut object, "title", required)?;
         let description = generated_object_field!(&mut object, "description", nullable_optional)?;
         let cta = generated_object_field!(&mut object, "cta", required)?;
@@ -1173,6 +1361,7 @@ impl<'de> serde::Deserialize<'de> for GitRunStackedActionResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let action = generated_object_field!(&mut object, "action", required)?;
         let branch = generated_object_field!(&mut object, "branch", required)?;
         let commit = generated_object_field!(&mut object, "commit", required)?;
@@ -1202,6 +1391,7 @@ impl<'de> serde::Deserialize<'de> for GitRunStackedActionToastRunAction {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         Ok(Self { kind })
     }
@@ -1272,6 +1462,7 @@ impl<'de> serde::Deserialize<'de> for TextGenerationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -1304,6 +1495,7 @@ impl<'de> serde::Deserialize<'de> for VcsBranchStatus {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ref_name = generated_object_field!(&mut object, "refName", required)?;
         let is_repo = generated_object_field!(&mut object, "isRepo", nullable_optional)?;
         Ok(Self { ref_name, is_repo })
@@ -1330,6 +1522,7 @@ impl<'de> serde::Deserialize<'de> for VcsCreateRefInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let ref_name = generated_object_field!(&mut object, "refName", required)?;
         let switch_ref = generated_object_field!(&mut object, "switchRef", nullable_optional)?;
@@ -1353,6 +1546,7 @@ impl<'de> serde::Deserialize<'de> for VcsCreateRefResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ref_name = generated_object_field!(&mut object, "refName", required)?;
         Ok(Self { ref_name })
     }
@@ -1389,6 +1583,7 @@ impl<'de> serde::Deserialize<'de> for VcsCreateWorktreeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let ref_name = generated_object_field!(&mut object, "refName", required)?;
         let new_ref_name = generated_object_field!(&mut object, "newRefName", nullable_optional)?;
@@ -1418,6 +1613,7 @@ impl<'de> serde::Deserialize<'de> for VcsCreateWorktreeResultWorktree {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let ref_name = generated_object_field!(&mut object, "refName", required)?;
         Ok(Self { path, ref_name })
@@ -1436,6 +1632,7 @@ impl<'de> serde::Deserialize<'de> for VcsCreateWorktreeResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let worktree = generated_object_field!(&mut object, "worktree", required)?;
         Ok(Self { worktree })
     }
@@ -1459,6 +1656,7 @@ impl<'de> serde::Deserialize<'de> for VcsInitInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let kind = generated_object_field!(&mut object, "kind", nullable_optional)?;
         Ok(Self { cwd, kind })
@@ -1583,6 +1781,7 @@ impl<'de> serde::Deserialize<'de> for VcsListRefsInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let query = generated_object_field!(&mut object, "query", nullable_optional)?;
         let cursor = generated_object_field!(&mut object, "cursor", nullable_optional)?;
@@ -1630,6 +1829,7 @@ impl<'de> serde::Deserialize<'de> for VcsListRefsResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let is_at_repository_root =
             generated_object_field!(&mut object, "isAtRepositoryRoot", nullable_optional)?;
         let refs = generated_object_field!(&mut object, "refs", required)?;
@@ -1661,6 +1861,7 @@ impl<'de> serde::Deserialize<'de> for VcsPullInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { cwd })
     }
@@ -1691,6 +1892,7 @@ impl<'de> serde::Deserialize<'de> for VcsPullResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let status = generated_object_field!(&mut object, "status", required)?;
         let ref_name = generated_object_field!(&mut object, "refName", required)?;
         let upstream_ref = generated_object_field!(&mut object, "upstreamRef", required)?;
@@ -1740,6 +1942,7 @@ impl<'de> serde::Deserialize<'de> for VcsRef {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let is_remote = generated_object_field!(&mut object, "isRemote", nullable_optional)?;
         let remote_name = generated_object_field!(&mut object, "remoteName", nullable_optional)?;
@@ -1775,6 +1978,7 @@ impl<'de> serde::Deserialize<'de> for VcsRefreshStatusResultWorkingTreeFilesItem
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let path = generated_object_field!(&mut object, "path", required)?;
         let insertions = generated_object_field!(&mut object, "insertions", required)?;
         let deletions = generated_object_field!(&mut object, "deletions", required)?;
@@ -1810,6 +2014,7 @@ impl<'de> serde::Deserialize<'de> for VcsRefreshStatusResultWorkingTree {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let root_path = generated_object_field!(&mut object, "rootPath", nullable_optional)?;
         let files = generated_object_field!(&mut object, "files", required)?;
         let insertions = generated_object_field!(&mut object, "insertions", required)?;
@@ -1840,6 +2045,7 @@ impl<'de> serde::Deserialize<'de> for VcsRefreshStatusResultBranchChanges {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let base_ref = generated_object_field!(&mut object, "baseRef", required)?;
         let insertions = generated_object_field!(&mut object, "insertions", required)?;
         let deletions = generated_object_field!(&mut object, "deletions", required)?;
@@ -1899,6 +2105,7 @@ impl<'de> serde::Deserialize<'de> for VcsRefreshStatusResultPr {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let number = generated_object_field!(&mut object, "number", required)?;
         let title = generated_object_field!(&mut object, "title", required)?;
         let url = generated_object_field!(&mut object, "url", required)?;
@@ -1989,6 +2196,7 @@ impl<'de> serde::Deserialize<'de> for VcsRefreshStatusResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let is_repo = generated_object_field!(&mut object, "isRepo", required)?;
         let source_control_provider =
             generated_object_field!(&mut object, "sourceControlProvider", nullable_optional)?;
@@ -2050,6 +2258,7 @@ impl<'de> serde::Deserialize<'de> for VcsRemoveWorktreeInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let force = generated_object_field!(&mut object, "force", nullable_optional)?;
@@ -2069,6 +2278,7 @@ impl<'de> serde::Deserialize<'de> for VcsStatusInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { cwd })
     }
@@ -2113,6 +2323,7 @@ impl<'de> serde::Deserialize<'de> for VcsStatusLocalResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let is_repo = generated_object_field!(&mut object, "isRepo", required)?;
         let source_control_provider =
             generated_object_field!(&mut object, "sourceControlProvider", nullable_optional)?;
@@ -2171,6 +2382,7 @@ impl<'de> serde::Deserialize<'de> for VcsStatusRemoteResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let has_upstream = generated_object_field!(&mut object, "hasUpstream", required)?;
         let ahead_count = generated_object_field!(&mut object, "aheadCount", required)?;
         let behind_count = generated_object_field!(&mut object, "behindCount", required)?;
@@ -2252,6 +2464,7 @@ impl<'de> serde::Deserialize<'de> for VcsStatusResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let is_repo = generated_object_field!(&mut object, "isRepo", required)?;
         let source_control_provider =
             generated_object_field!(&mut object, "sourceControlProvider", nullable_optional)?;
@@ -2390,6 +2603,7 @@ impl<'de> serde::Deserialize<'de> for VcsStatusSubscriptionInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let include_remote =
             generated_object_field!(&mut object, "includeRemote", nullable_optional)?;
@@ -2414,6 +2628,7 @@ impl<'de> serde::Deserialize<'de> for VcsSwitchRefInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let ref_name = generated_object_field!(&mut object, "refName", required)?;
         Ok(Self { cwd, ref_name })
@@ -2433,6 +2648,7 @@ impl<'de> serde::Deserialize<'de> for VcsSwitchRefResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let ref_name = generated_object_field!(&mut object, "refName", required)?;
         Ok(Self { ref_name })
     }

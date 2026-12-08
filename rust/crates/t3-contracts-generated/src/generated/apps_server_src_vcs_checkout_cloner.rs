@@ -57,6 +57,7 @@ impl<'de> serde::Deserialize<'de> for CheckoutCloneError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let source = generated_object_field!(&mut object, "source", required)?;
         let destination = generated_object_field!(&mut object, "destination", required)?;

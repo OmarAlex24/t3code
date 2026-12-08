@@ -78,6 +78,7 @@ impl<'de> serde::Deserialize<'de> for GitHubBranchDeletionRefusedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
@@ -132,6 +133,7 @@ impl<'de> serde::Deserialize<'de> for GitHubDiffCommitError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { tag, cwd })
@@ -181,6 +183,7 @@ impl<'de> serde::Deserialize<'de> for GitHubDiffCursorError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { tag, cwd })
@@ -242,6 +245,7 @@ impl<'de> serde::Deserialize<'de> for GitHubDiffFileContentsUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
@@ -303,6 +307,7 @@ impl<'de> serde::Deserialize<'de> for GitHubDiffRevisionsUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -363,6 +368,7 @@ impl<'de> serde::Deserialize<'de> for GitHubPullRequestReadError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
@@ -421,6 +427,7 @@ impl<'de> serde::Deserialize<'de> for GitHubRepositorySelectorError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
@@ -477,6 +484,7 @@ impl<'de> serde::Deserialize<'de> for GitHubSubjectScopeError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
@@ -531,6 +539,7 @@ impl<'de> serde::Deserialize<'de> for GitHubViewerLoginUnavailableError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         Ok(Self { tag, cwd })
@@ -582,6 +591,7 @@ impl<'de> serde::Deserialize<'de> for GitHubWorkflowApprovalHeadChangedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -634,6 +644,7 @@ impl<'de> serde::Deserialize<'de> for GitHubWorkflowApprovalHeadUnavailableError
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;
@@ -702,6 +713,7 @@ impl<'de> serde::Deserialize<'de> for GitHubWorkflowApprovalRefusedError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cwd = generated_object_field!(&mut object, "cwd", required)?;
         let number = generated_object_field!(&mut object, "number", required)?;

@@ -189,6 +189,7 @@ impl<'de> serde::Deserialize<'de> for DesktopBackendBootstrap {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let mode = generated_object_field!(&mut object, "mode", required)?;
         let no_browser = generated_object_field!(&mut object, "noBrowser", required)?;
         let port = generated_object_field!(&mut object, "port", required)?;

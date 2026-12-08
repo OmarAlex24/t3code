@@ -45,6 +45,7 @@ impl<'de> serde::Deserialize<'de> for NativeTelemetryCommandFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -99,6 +100,7 @@ impl<'de> serde::Deserialize<'de> for NativeTelemetryDecodeFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
         Ok(Self { tag, cause })
@@ -148,6 +150,7 @@ impl<'de> serde::Deserialize<'de> for NativeTelemetryExited {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let exit_code = generated_object_field!(&mut object, "exitCode", required)?;
         Ok(Self { tag, exit_code })
@@ -197,6 +200,7 @@ impl<'de> serde::Deserialize<'de> for NativeTelemetryHandshakeTimedOut {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let timeout_ms = generated_object_field!(&mut object, "timeoutMs", required)?;
         Ok(Self { tag, timeout_ms })
@@ -248,6 +252,7 @@ impl<'de> serde::Deserialize<'de> for NativeTelemetryProtocolMismatch {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let expected_version = generated_object_field!(&mut object, "expectedVersion", required)?;
         let received_version = generated_object_field!(&mut object, "receivedVersion", required)?;
@@ -304,6 +309,7 @@ impl<'de> serde::Deserialize<'de> for NativeTelemetrySpawnFailed {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let path = generated_object_field!(&mut object, "path", required)?;
         let cause = generated_object_field!(&mut object, "cause", required)?;
@@ -354,6 +360,7 @@ impl<'de> serde::Deserialize<'de> for NativeTelemetryUnavailable {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let reason = generated_object_field!(&mut object, "reason", required)?;
         Ok(Self { tag, reason })

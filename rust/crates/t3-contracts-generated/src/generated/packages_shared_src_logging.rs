@@ -56,6 +56,7 @@ impl<'de> serde::Deserialize<'de> for RotatingFileSinkConfigurationError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let option = generated_object_field!(&mut object, "option", required)?;
         let received = generated_object_field!(&mut object, "received", required)?;
@@ -130,6 +131,7 @@ impl<'de> serde::Deserialize<'de> for RotatingFileSinkError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let operation = generated_object_field!(&mut object, "operation", required)?;
         let file_path = generated_object_field!(&mut object, "filePath", required)?;

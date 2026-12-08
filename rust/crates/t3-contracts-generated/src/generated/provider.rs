@@ -79,6 +79,7 @@ impl<'de> serde::Deserialize<'de> for McpGatewayServer {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let name = generated_object_field!(&mut object, "name", required)?;
         let summary = generated_object_field!(&mut object, "summary", required)?;
         let unavailable = generated_object_field!(&mut object, "unavailable", optional_key)?;
@@ -106,6 +107,7 @@ impl<'de> serde::Deserialize<'de> for McpGatewayServerInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let server = generated_object_field!(&mut object, "server", required)?;
         Ok(Self { server })
     }
@@ -125,6 +127,7 @@ impl<'de> serde::Deserialize<'de> for McpGatewayServers {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let enabled = generated_object_field!(&mut object, "enabled", required)?;
         let servers = generated_object_field!(&mut object, "servers", required)?;
         Ok(Self { enabled, servers })
@@ -170,6 +173,7 @@ impl<'de> serde::Deserialize<'de> for McpGatewaySignInCompleteInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let server = generated_object_field!(&mut object, "server", required)?;
         let callback_url = generated_object_field!(&mut object, "callbackUrl", required)?;
         Ok(Self {
@@ -189,6 +193,62 @@ pub enum McpGatewayUnavailableReason {
     RunsLocally,
     #[serde(rename = "insecure-address")]
     InsecureAddress,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct McpServerIconsIcons(t3_contracts::forward_compat::JsRecord<String>);
+
+impl<'de> serde::Deserialize<'de> for McpServerIconsIcons {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = <t3_contracts::forward_compat::JsRecord<serde_json::Value> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut out = t3_contracts::forward_compat::JsRecord::from_entries(Vec::new());
+        for (wire_key, wire_value) in raw.entries() {
+            let key = match serde_json::from_value::<crate::generated::provider::McpGatewayServerName>(
+                serde_json::Value::String(wire_key.clone()),
+            ) {
+                Ok(key) => match serde_json::to_value(key) {
+                    Ok(serde_json::Value::String(key)) => key,
+                    _ => {
+                        return Err(<D::Error as serde::de::Error>::custom(
+                            "record key did not encode as a string",
+                        ));
+                    }
+                },
+                Err(_error) => {
+                    return Err(<D::Error as serde::de::Error>::custom(format!(
+                        "invalid record key: {}",
+                        _error
+                    )));
+                }
+            };
+            let value = serde_json::from_value::<String>(wire_value.clone())
+                .map_err(<D::Error as serde::de::Error>::custom)?;
+            out.insert_replacing(key, value);
+        }
+        Ok(Self(out))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct McpServerIcons {
+    #[serde(rename = "icons")]
+    pub icons: crate::generated::provider::McpServerIconsIcons,
+}
+
+impl<'de> serde::Deserialize<'de> for McpServerIcons {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let icons = generated_object_field!(&mut object, "icons", required)?;
+        Ok(Self { icons })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
@@ -234,6 +294,7 @@ impl<'de> serde::Deserialize<'de> for ProviderMcpSignInCompleteInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let provider_thread_id =
             generated_object_field!(&mut object, "providerThreadId", required)?;
@@ -260,6 +321,7 @@ impl<'de> serde::Deserialize<'de> for ProviderMcpSignInCompleteResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let signed_in_at = generated_object_field!(&mut object, "signedInAt", required)?;
         Ok(Self { signed_in_at })
     }
@@ -310,6 +372,7 @@ impl<'de> serde::Deserialize<'de> for ProviderMcpSignInError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let server = generated_object_field!(&mut object, "server", required)?;
         let detail = generated_object_field!(&mut object, "detail", required)?;
@@ -337,6 +400,7 @@ impl<'de> serde::Deserialize<'de> for ProviderMcpSignInStartInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let provider_thread_id =
             generated_object_field!(&mut object, "providerThreadId", required)?;
@@ -365,6 +429,7 @@ impl<'de> serde::Deserialize<'de> for ProviderMcpSignInStartResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let authorization_url = generated_object_field!(&mut object, "authorizationUrl", required)?;
         let signed_in_at = generated_object_field!(&mut object, "signedInAt", required)?;
         Ok(Self {
@@ -423,6 +488,7 @@ impl<'de> serde::Deserialize<'de> for ProviderUploadFeedbackError {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let tag = generated_object_field!(&mut object, "_tag", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let cause = generated_object_field!(&mut object, "cause", nullable_optional)?;
@@ -453,6 +519,7 @@ impl<'de> serde::Deserialize<'de> for ProviderUploadFeedbackInput {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         let reason = generated_object_field!(&mut object, "reason", nullable_optional)?;
         Ok(Self { thread_id, reason })
@@ -471,6 +538,7 @@ impl<'de> serde::Deserialize<'de> for ProviderUploadFeedbackResult {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let feedback_id = generated_object_field!(&mut object, "feedbackId", required)?;
         Ok(Self { feedback_id })
     }

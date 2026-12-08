@@ -18,6 +18,1101 @@ pub enum EnvironmentMachineKind {
     MacStudio,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ExecutionEnvironmentCapabilitiesFileAttachmentsMaxUploadBytes(
+    t3_contracts::js::JsNumber,
+);
+
+impl<'de> serde::Deserialize<'de>
+    for ExecutionEnvironmentCapabilitiesFileAttachmentsMaxUploadBytes
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ExecutionEnvironmentCapabilitiesFileAttachmentsMaxUploadBytes: expected an integer",
+            ));
+        }
+        if !(value.0 >= 1_f64) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ExecutionEnvironmentCapabilitiesFileAttachmentsMaxUploadBytes: below 1",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ExecutionEnvironmentCapabilitiesFileAttachments {
+#[serde(rename = "maxUploadBytes")]
+pub max_upload_bytes: crate::generated::environment::ExecutionEnvironmentCapabilitiesFileAttachmentsMaxUploadBytes,
+}
+
+impl<'de> serde::Deserialize<'de> for ExecutionEnvironmentCapabilitiesFileAttachments {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let max_upload_bytes = generated_object_field!(&mut object, "maxUploadBytes", required)?;
+        Ok(Self { max_upload_bytes })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ExecutionEnvironmentCapabilitiesServerSelfUpdate {
+    #[serde(rename = "boot-service")]
+    BootService,
+    #[serde(rename = "respawn")]
+    Respawn,
+    #[serde(rename = "desktop-managed")]
+    DesktopManaged,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ExecutionEnvironmentCapabilities {
+    #[serde(rename = "repositoryIdentity")]
+    pub repository_identity: bool,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "connectionProbe")]
+    pub connection_probe: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "accessTokenRenewal")]
+    pub access_token_renewal: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "attachmentUploads")]
+    pub attachment_uploads: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "questionAttachments")]
+    pub question_attachments: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "fileAttachments")]
+    pub file_attachments:
+        Option<crate::generated::environment::ExecutionEnvironmentCapabilitiesFileAttachments>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "pullRequests")]
+    pub pull_requests: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "pullRequestChecks")]
+    pub pull_request_checks: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "issues")]
+    pub issues: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "sideChats")]
+    pub side_chats: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "vcsBranchStatus")]
+    pub vcs_branch_status: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "inlineMessageContext")]
+    pub inline_message_context: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "requiredWorktreeBootstrap")]
+    pub required_worktree_bootstrap: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadSettlement")]
+    pub thread_settlement: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadAutoSettlement")]
+    pub thread_auto_settlement: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "storageCleanup")]
+    pub storage_cleanup: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "storageCleanupRun")]
+    pub storage_cleanup_run: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "databaseStorage")]
+    pub database_storage: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "otlpEndpointCheck")]
+    pub otlp_endpoint_check: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "secretSourceCheck")]
+    pub secret_source_check: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "projectWorktreeCleanup")]
+    pub project_worktree_cleanup: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "settledWorktreeCleanup")]
+    pub settled_worktree_cleanup: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "worktreesDirectory")]
+    pub worktrees_directory: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "fastWorktreeCheckout")]
+    pub fast_worktree_checkout: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadAutoSettlementScope")]
+    pub thread_auto_settlement_scope: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadRestartContinuation")]
+    pub thread_restart_continuation: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "projectSettingsOverrides")]
+    pub project_settings_overrides: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "projectProviderInstanceOverrides")]
+    pub project_provider_instance_overrides: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadSnooze")]
+    pub thread_snooze: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadForceStop")]
+    pub thread_force_stop: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "hostPressure")]
+    pub host_pressure: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "environmentThemes")]
+    pub environment_themes: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "usageLimitSources")]
+    pub usage_limit_sources: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "providerWorkspaceSnapshotsOnDemand")]
+    pub provider_workspace_snapshots_on_demand: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "modelCatalogRefresh")]
+    pub model_catalog_refresh: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "usagePriceOverrides")]
+    pub usage_price_overrides: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "usageModelAliases")]
+    pub usage_model_aliases: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadPinning")]
+    pub thread_pinning: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadPinReorder")]
+    pub thread_pin_reorder: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadActiveReorder")]
+    pub thread_active_reorder: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadAutoSettleOptOut")]
+    pub thread_auto_settle_opt_out: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadProjectFromScratch")]
+    pub thread_project_from_scratch: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadTitleRegeneration")]
+    pub thread_title_regeneration: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadVisitedTracking")]
+    pub thread_visited_tracking: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadPullRequestLinking")]
+    pub thread_pull_request_linking: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "serverResolvedCommandContext")]
+    pub server_resolved_command_context: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadStop")]
+    pub thread_stop: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "localServerStop")]
+    pub local_server_stop: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "previewTunnelSetting")]
+    pub preview_tunnel_setting: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadPullRequests")]
+    pub thread_pull_requests: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadPullRequestWatch")]
+    pub thread_pull_request_watch: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "pullRequestStackActions")]
+    pub pull_request_stack_actions: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "serverSelfUpdate")]
+    pub server_self_update:
+        Option<crate::generated::environment::ExecutionEnvironmentCapabilitiesServerSelfUpdate>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "npmReleaseLookup")]
+    pub npm_release_lookup: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::forward_compatible_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "serverInstallation")]
+    pub server_installation: Option<crate::generated::environment::ServerInstallation>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "serverSelfUpdateProgress")]
+    pub server_self_update_progress: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "serverUpdateStaging")]
+    pub server_update_staging: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "serverUpdateThreadContinuation")]
+    pub server_update_thread_continuation: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "agentActivityPublishing")]
+    pub agent_activity_publishing: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "projectCloneTracking")]
+    pub project_clone_tracking: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "projectOrganization")]
+    pub project_organization: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadWorkspaceMoves")]
+    pub thread_workspace_moves: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "ignoredFileListing")]
+    pub ignored_file_listing: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "ignoredFileSearch")]
+    pub ignored_file_search: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "environmentIcon")]
+    pub environment_icon: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "desktopAppUpdate")]
+    pub desktop_app_update: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "desktopAppChannelSwitch")]
+    pub desktop_app_channel_switch: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "commandOutputStreaming")]
+    pub command_output_streaming: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "serverBrowser")]
+    pub server_browser: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "peerLinks")]
+    pub peer_links: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "mcpModeLimitHeader")]
+    pub mcp_mode_limit_header: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "linkFence")]
+    pub link_fence: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "linkThreadStream")]
+    pub link_thread_stream: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "linkClientPairing")]
+    pub link_client_pairing: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "linkPairingForLink")]
+    pub link_pairing_for_link: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "threadImport")]
+    pub thread_import: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "mcpApprovalCodes")]
+    pub mcp_approval_codes: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "peerLinkPairingCodes")]
+    pub peer_link_pairing_codes: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "mcpHostedApproval")]
+    pub mcp_hosted_approval: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "triage")]
+    pub triage: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "oneTimeSchedules")]
+    pub one_time_schedules: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "freshContext")]
+    pub fresh_context: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "scheduledTaskThreadModes")]
+    pub scheduled_task_thread_modes: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "voiceTranscription")]
+    pub voice_transcription: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "cloudVoiceTranscription")]
+    pub cloud_voice_transcription: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "shellThreadFamilies")]
+    pub shell_thread_families: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "shellOlderSettled")]
+    pub shell_older_settled: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "htmlPreviewTheme")]
+    pub html_preview_theme: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "linkedThreadRefreshes")]
+    pub linked_thread_refreshes: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "agentFeedback")]
+    pub agent_feedback: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "issueLinkedThreads")]
+    pub issue_linked_threads: Option<bool>,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "issueTrackerAccounts")]
+    pub issue_tracker_accounts: Option<bool>,
+}
+
+impl<'de> serde::Deserialize<'de> for ExecutionEnvironmentCapabilities {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let repository_identity = generated_object_field!(
+            &mut object,
+            "repositoryIdentity",
+            decoding_default_or_null,
+            "false"
+        )?;
+        let connection_probe =
+            generated_object_field!(&mut object, "connectionProbe", optional_key)?;
+        let access_token_renewal =
+            generated_object_field!(&mut object, "accessTokenRenewal", optional_key)?;
+        let attachment_uploads =
+            generated_object_field!(&mut object, "attachmentUploads", optional_key)?;
+        let question_attachments =
+            generated_object_field!(&mut object, "questionAttachments", optional_key)?;
+        let file_attachments =
+            generated_object_field!(&mut object, "fileAttachments", optional_key)?;
+        let pull_requests = generated_object_field!(&mut object, "pullRequests", optional_key)?;
+        let pull_request_checks =
+            generated_object_field!(&mut object, "pullRequestChecks", optional_key)?;
+        let issues = generated_object_field!(&mut object, "issues", optional_key)?;
+        let side_chats = generated_object_field!(&mut object, "sideChats", optional_key)?;
+        let vcs_branch_status =
+            generated_object_field!(&mut object, "vcsBranchStatus", optional_key)?;
+        let inline_message_context =
+            generated_object_field!(&mut object, "inlineMessageContext", optional_key)?;
+        let required_worktree_bootstrap =
+            generated_object_field!(&mut object, "requiredWorktreeBootstrap", optional_key)?;
+        let thread_settlement =
+            generated_object_field!(&mut object, "threadSettlement", optional_key)?;
+        let thread_auto_settlement =
+            generated_object_field!(&mut object, "threadAutoSettlement", optional_key)?;
+        let storage_cleanup = generated_object_field!(&mut object, "storageCleanup", optional_key)?;
+        let storage_cleanup_run =
+            generated_object_field!(&mut object, "storageCleanupRun", optional_key)?;
+        let database_storage =
+            generated_object_field!(&mut object, "databaseStorage", optional_key)?;
+        let otlp_endpoint_check =
+            generated_object_field!(&mut object, "otlpEndpointCheck", optional_key)?;
+        let secret_source_check =
+            generated_object_field!(&mut object, "secretSourceCheck", optional_key)?;
+        let project_worktree_cleanup =
+            generated_object_field!(&mut object, "projectWorktreeCleanup", optional_key)?;
+        let settled_worktree_cleanup =
+            generated_object_field!(&mut object, "settledWorktreeCleanup", optional_key)?;
+        let worktrees_directory =
+            generated_object_field!(&mut object, "worktreesDirectory", optional_key)?;
+        let fast_worktree_checkout =
+            generated_object_field!(&mut object, "fastWorktreeCheckout", optional_key)?;
+        let thread_auto_settlement_scope =
+            generated_object_field!(&mut object, "threadAutoSettlementScope", optional_key)?;
+        let thread_restart_continuation =
+            generated_object_field!(&mut object, "threadRestartContinuation", optional_key)?;
+        let project_settings_overrides =
+            generated_object_field!(&mut object, "projectSettingsOverrides", optional_key)?;
+        let project_provider_instance_overrides = generated_object_field!(
+            &mut object,
+            "projectProviderInstanceOverrides",
+            optional_key
+        )?;
+        let thread_snooze = generated_object_field!(&mut object, "threadSnooze", optional_key)?;
+        let thread_force_stop =
+            generated_object_field!(&mut object, "threadForceStop", optional_key)?;
+        let host_pressure = generated_object_field!(&mut object, "hostPressure", optional_key)?;
+        let environment_themes =
+            generated_object_field!(&mut object, "environmentThemes", optional_key)?;
+        let usage_limit_sources =
+            generated_object_field!(&mut object, "usageLimitSources", optional_key)?;
+        let provider_workspace_snapshots_on_demand = generated_object_field!(
+            &mut object,
+            "providerWorkspaceSnapshotsOnDemand",
+            optional_key
+        )?;
+        let model_catalog_refresh =
+            generated_object_field!(&mut object, "modelCatalogRefresh", optional_key)?;
+        let usage_price_overrides =
+            generated_object_field!(&mut object, "usagePriceOverrides", optional_key)?;
+        let usage_model_aliases =
+            generated_object_field!(&mut object, "usageModelAliases", optional_key)?;
+        let thread_pinning = generated_object_field!(&mut object, "threadPinning", optional_key)?;
+        let thread_pin_reorder =
+            generated_object_field!(&mut object, "threadPinReorder", optional_key)?;
+        let thread_active_reorder =
+            generated_object_field!(&mut object, "threadActiveReorder", optional_key)?;
+        let thread_auto_settle_opt_out =
+            generated_object_field!(&mut object, "threadAutoSettleOptOut", optional_key)?;
+        let thread_project_from_scratch =
+            generated_object_field!(&mut object, "threadProjectFromScratch", optional_key)?;
+        let thread_title_regeneration =
+            generated_object_field!(&mut object, "threadTitleRegeneration", optional_key)?;
+        let thread_visited_tracking =
+            generated_object_field!(&mut object, "threadVisitedTracking", optional_key)?;
+        let thread_pull_request_linking =
+            generated_object_field!(&mut object, "threadPullRequestLinking", optional_key)?;
+        let server_resolved_command_context =
+            generated_object_field!(&mut object, "serverResolvedCommandContext", optional_key)?;
+        let thread_stop = generated_object_field!(&mut object, "threadStop", optional_key)?;
+        let local_server_stop =
+            generated_object_field!(&mut object, "localServerStop", optional_key)?;
+        let preview_tunnel_setting =
+            generated_object_field!(&mut object, "previewTunnelSetting", optional_key)?;
+        let thread_pull_requests =
+            generated_object_field!(&mut object, "threadPullRequests", optional_key)?;
+        let thread_pull_request_watch =
+            generated_object_field!(&mut object, "threadPullRequestWatch", optional_key)?;
+        let pull_request_stack_actions =
+            generated_object_field!(&mut object, "pullRequestStackActions", optional_key)?;
+        let server_self_update =
+            generated_object_field!(&mut object, "serverSelfUpdate", optional_key)?;
+        let npm_release_lookup =
+            generated_object_field!(&mut object, "npmReleaseLookup", optional_key)?;
+        let server_installation = generated_object_field!(
+            &mut object,
+            "serverInstallation",
+            forward_compatible_optional
+        )?;
+        let server_self_update_progress =
+            generated_object_field!(&mut object, "serverSelfUpdateProgress", optional_key)?;
+        let server_update_staging =
+            generated_object_field!(&mut object, "serverUpdateStaging", optional_key)?;
+        let server_update_thread_continuation =
+            generated_object_field!(&mut object, "serverUpdateThreadContinuation", optional_key)?;
+        let agent_activity_publishing =
+            generated_object_field!(&mut object, "agentActivityPublishing", optional_key)?;
+        let project_clone_tracking =
+            generated_object_field!(&mut object, "projectCloneTracking", optional_key)?;
+        let project_organization =
+            generated_object_field!(&mut object, "projectOrganization", optional_key)?;
+        let thread_workspace_moves =
+            generated_object_field!(&mut object, "threadWorkspaceMoves", optional_key)?;
+        let ignored_file_listing =
+            generated_object_field!(&mut object, "ignoredFileListing", optional_key)?;
+        let ignored_file_search =
+            generated_object_field!(&mut object, "ignoredFileSearch", optional_key)?;
+        let environment_icon =
+            generated_object_field!(&mut object, "environmentIcon", optional_key)?;
+        let desktop_app_update =
+            generated_object_field!(&mut object, "desktopAppUpdate", optional_key)?;
+        let desktop_app_channel_switch =
+            generated_object_field!(&mut object, "desktopAppChannelSwitch", optional_key)?;
+        let command_output_streaming =
+            generated_object_field!(&mut object, "commandOutputStreaming", optional_key)?;
+        let server_browser = generated_object_field!(&mut object, "serverBrowser", optional_key)?;
+        let peer_links = generated_object_field!(&mut object, "peerLinks", optional_key)?;
+        let mcp_mode_limit_header =
+            generated_object_field!(&mut object, "mcpModeLimitHeader", optional_key)?;
+        let link_fence = generated_object_field!(&mut object, "linkFence", optional_key)?;
+        let link_thread_stream =
+            generated_object_field!(&mut object, "linkThreadStream", optional_key)?;
+        let link_client_pairing =
+            generated_object_field!(&mut object, "linkClientPairing", optional_key)?;
+        let link_pairing_for_link =
+            generated_object_field!(&mut object, "linkPairingForLink", optional_key)?;
+        let thread_import = generated_object_field!(&mut object, "threadImport", optional_key)?;
+        let mcp_approval_codes =
+            generated_object_field!(&mut object, "mcpApprovalCodes", optional_key)?;
+        let peer_link_pairing_codes =
+            generated_object_field!(&mut object, "peerLinkPairingCodes", optional_key)?;
+        let mcp_hosted_approval =
+            generated_object_field!(&mut object, "mcpHostedApproval", optional_key)?;
+        let triage = generated_object_field!(&mut object, "triage", optional_key)?;
+        let one_time_schedules =
+            generated_object_field!(&mut object, "oneTimeSchedules", optional_key)?;
+        let fresh_context = generated_object_field!(&mut object, "freshContext", optional_key)?;
+        let scheduled_task_thread_modes =
+            generated_object_field!(&mut object, "scheduledTaskThreadModes", optional_key)?;
+        let voice_transcription =
+            generated_object_field!(&mut object, "voiceTranscription", optional_key)?;
+        let cloud_voice_transcription =
+            generated_object_field!(&mut object, "cloudVoiceTranscription", optional_key)?;
+        let shell_thread_families =
+            generated_object_field!(&mut object, "shellThreadFamilies", optional_key)?;
+        let shell_older_settled =
+            generated_object_field!(&mut object, "shellOlderSettled", optional_key)?;
+        let html_preview_theme =
+            generated_object_field!(&mut object, "htmlPreviewTheme", optional_key)?;
+        let linked_thread_refreshes =
+            generated_object_field!(&mut object, "linkedThreadRefreshes", optional_key)?;
+        let agent_feedback = generated_object_field!(&mut object, "agentFeedback", optional_key)?;
+        let issue_linked_threads =
+            generated_object_field!(&mut object, "issueLinkedThreads", optional_key)?;
+        let issue_tracker_accounts =
+            generated_object_field!(&mut object, "issueTrackerAccounts", optional_key)?;
+        Ok(Self {
+            repository_identity,
+            connection_probe,
+            access_token_renewal,
+            attachment_uploads,
+            question_attachments,
+            file_attachments,
+            pull_requests,
+            pull_request_checks,
+            issues,
+            side_chats,
+            vcs_branch_status,
+            inline_message_context,
+            required_worktree_bootstrap,
+            thread_settlement,
+            thread_auto_settlement,
+            storage_cleanup,
+            storage_cleanup_run,
+            database_storage,
+            otlp_endpoint_check,
+            secret_source_check,
+            project_worktree_cleanup,
+            settled_worktree_cleanup,
+            worktrees_directory,
+            fast_worktree_checkout,
+            thread_auto_settlement_scope,
+            thread_restart_continuation,
+            project_settings_overrides,
+            project_provider_instance_overrides,
+            thread_snooze,
+            thread_force_stop,
+            host_pressure,
+            environment_themes,
+            usage_limit_sources,
+            provider_workspace_snapshots_on_demand,
+            model_catalog_refresh,
+            usage_price_overrides,
+            usage_model_aliases,
+            thread_pinning,
+            thread_pin_reorder,
+            thread_active_reorder,
+            thread_auto_settle_opt_out,
+            thread_project_from_scratch,
+            thread_title_regeneration,
+            thread_visited_tracking,
+            thread_pull_request_linking,
+            server_resolved_command_context,
+            thread_stop,
+            local_server_stop,
+            preview_tunnel_setting,
+            thread_pull_requests,
+            thread_pull_request_watch,
+            pull_request_stack_actions,
+            server_self_update,
+            npm_release_lookup,
+            server_installation,
+            server_self_update_progress,
+            server_update_staging,
+            server_update_thread_continuation,
+            agent_activity_publishing,
+            project_clone_tracking,
+            project_organization,
+            thread_workspace_moves,
+            ignored_file_listing,
+            ignored_file_search,
+            environment_icon,
+            desktop_app_update,
+            desktop_app_channel_switch,
+            command_output_streaming,
+            server_browser,
+            peer_links,
+            mcp_mode_limit_header,
+            link_fence,
+            link_thread_stream,
+            link_client_pairing,
+            link_pairing_for_link,
+            thread_import,
+            mcp_approval_codes,
+            peer_link_pairing_codes,
+            mcp_hosted_approval,
+            triage,
+            one_time_schedules,
+            fresh_context,
+            scheduled_task_thread_modes,
+            voice_transcription,
+            cloud_voice_transcription,
+            shell_thread_families,
+            shell_older_settled,
+            html_preview_theme,
+            linked_thread_refreshes,
+            agent_feedback,
+            issue_linked_threads,
+            issue_tracker_accounts,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(transparent)]
+pub struct ExecutionEnvironmentDescriptorOrchestrationProtocolVersion(t3_contracts::js::JsNumber);
+
+impl<'de> serde::Deserialize<'de> for ExecutionEnvironmentDescriptorOrchestrationProtocolVersion {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = <t3_contracts::js::JsNumber as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.0.fract() == 0.0 && value.0.abs() <= 9_007_199_254_740_991.0) {
+            return Err(<D::Error as serde::de::Error>::custom(
+                "ExecutionEnvironmentDescriptorOrchestrationProtocolVersion: expected an integer",
+            ));
+        }
+        Ok(Self(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ExecutionEnvironmentDescriptor {
+    #[serde(rename = "environmentId")]
+    pub environment_id: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "label")]
+    pub label: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(rename = "platform")]
+    pub platform: crate::generated::environment::ExecutionEnvironmentPlatform,
+    #[serde(rename = "serverVersion")]
+    pub server_version: t3_contracts::base::TrimmedNonEmptyString,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "orchestrationProtocolVersion")]
+    pub orchestration_protocol_version: Option<
+        crate::generated::environment::ExecutionEnvironmentDescriptorOrchestrationProtocolVersion,
+    >,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::optional_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "databaseMigration")]
+    pub database_migration: Option<
+        crate::generated::environment::ExecutionEnvironmentDescriptorOrchestrationProtocolVersion,
+    >,
+    #[serde(rename = "capabilities")]
+    pub capabilities: crate::generated::environment::ExecutionEnvironmentCapabilities,
+}
+
+impl<'de> serde::Deserialize<'de> for ExecutionEnvironmentDescriptor {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
+        let label = generated_object_field!(&mut object, "label", required)?;
+        let platform = generated_object_field!(&mut object, "platform", required)?;
+        let server_version = generated_object_field!(&mut object, "serverVersion", required)?;
+        let orchestration_protocol_version =
+            generated_object_field!(&mut object, "orchestrationProtocolVersion", optional_key)?;
+        let database_migration =
+            generated_object_field!(&mut object, "databaseMigration", optional_key)?;
+        let capabilities = generated_object_field!(&mut object, "capabilities", required)?;
+        Ok(Self {
+            environment_id,
+            label,
+            platform,
+            server_version,
+            orchestration_protocol_version,
+            database_migration,
+            capabilities,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ExecutionEnvironmentPlatform {
+    #[serde(rename = "os")]
+    pub os: crate::generated::environment::ExecutionEnvironmentPlatformOs,
+    #[serde(rename = "arch")]
+    pub arch: crate::generated::environment::ExecutionEnvironmentPlatformArch,
+    #[serde(
+        default,
+        with = "t3_contracts::forward_compat::forward_compatible_optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[serde(rename = "machine")]
+    pub machine: Option<crate::generated::environment::EnvironmentMachineKind>,
+}
+
+impl<'de> serde::Deserialize<'de> for ExecutionEnvironmentPlatform {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut object = generated_object_guard!(deserializer)?;
+
+        let os = generated_object_field!(&mut object, "os", required)?;
+        let arch = generated_object_field!(&mut object, "arch", required)?;
+        let machine = generated_object_field!(&mut object, "machine", forward_compatible_optional)?;
+        Ok(Self { os, arch, machine })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ExecutionEnvironmentPlatformArch {
     #[serde(rename = "arm64")]
@@ -81,7 +1176,7 @@ impl<'de> serde::Deserialize<'de> for RepositoryIdentityProvider {
                 "RepositoryIdentityProvider: length above 64",
             ));
         }
-        if !(crate::generated::generated_pattern_7(&value)) {
+        if !(crate::generated::generated_pattern_12(&value)) {
             return Err(<D::Error as serde::de::Error>::custom(
                 "RepositoryIdentityProvider: pattern mismatch",
             ));
@@ -116,6 +1211,7 @@ impl<'de> serde::Deserialize<'de> for RepositoryIdentityOrigin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let canonical_key = generated_object_field!(&mut object, "canonicalKey", required)?;
         let remote_url = generated_object_field!(&mut object, "remoteUrl", optional_key)?;
         let display_name = generated_object_field!(&mut object, "displayName", optional_key)?;
@@ -190,6 +1286,7 @@ impl<'de> serde::Deserialize<'de> for RepositoryIdentity {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let canonical_key = generated_object_field!(&mut object, "canonicalKey", required)?;
         let locator = generated_object_field!(&mut object, "locator", required)?;
         let web_url = generated_object_field!(&mut object, "webUrl", optional_key)?;
@@ -258,6 +1355,7 @@ impl<'de> serde::Deserialize<'de> for RepositoryIdentityLocator {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let source = generated_object_field!(&mut object, "source", required)?;
         let remote_name = generated_object_field!(&mut object, "remoteName", required)?;
         let remote_url = generated_object_field!(&mut object, "remoteUrl", required)?;
@@ -295,6 +1393,7 @@ impl<'de> serde::Deserialize<'de> for RepositoryOrigin {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let canonical_key = generated_object_field!(&mut object, "canonicalKey", required)?;
         let remote_url = generated_object_field!(&mut object, "remoteUrl", optional_key)?;
         let display_name = generated_object_field!(&mut object, "displayName", optional_key)?;
@@ -320,6 +1419,7 @@ impl<'de> serde::Deserialize<'de> for ScopedProjectRef {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let project_id = generated_object_field!(&mut object, "projectId", required)?;
         Ok(Self {
@@ -343,6 +1443,7 @@ impl<'de> serde::Deserialize<'de> for ScopedThreadRef {
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let environment_id = generated_object_field!(&mut object, "environmentId", required)?;
         let thread_id = generated_object_field!(&mut object, "threadId", required)?;
         Ok(Self {
@@ -374,6 +1475,7 @@ impl<'de> serde::Deserialize<'de> for ServerInstallationServerInstallationMember
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         Ok(Self { kind })
     }
@@ -422,6 +1524,7 @@ impl<'de> serde::Deserialize<'de> for ServerInstallationServerInstallationMember
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let prefix = generated_object_field!(&mut object, "prefix", required)?;
         Ok(Self { kind, prefix })
@@ -495,6 +1598,7 @@ impl<'de> serde::Deserialize<'de> for ServerInstallationServerInstallationMember
         D: serde::Deserializer<'de>,
     {
         let mut object = generated_object_guard!(deserializer)?;
+
         let kind = generated_object_field!(&mut object, "kind", required)?;
         let launcher = generated_object_field!(&mut object, "launcher", required)?;
         let base_dir = generated_object_field!(&mut object, "baseDir", required)?;
