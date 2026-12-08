@@ -772,6 +772,10 @@ async fn config_value(ctx: Arc<ServerContext>) -> Result<Value, ServerError> {
         config.insert("keybindings".to_owned(), Value::Array(keybindings));
         config.insert("issues".to_owned(), Value::Array(issues));
     }
+    // A client never sees a saved secret, whether the settings are live or the startup ones.
+    if let Some(Value::Object(settings)) = value.get_mut("settings") {
+        *settings = crate::handlers_settings::redact_settings_for_client(settings);
+    }
     Ok(value)
 }
 
