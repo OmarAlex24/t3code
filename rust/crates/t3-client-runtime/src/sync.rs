@@ -161,6 +161,32 @@ pub async fn load_vcs_status(
     Ok(())
 }
 
+/// Fetches a checkout's VCS status and branches into the store.
+pub async fn load_vcs(
+    client: &T3Client,
+    store: &StoreHandle,
+    cwd: &str,
+) -> Result<(), ClientError> {
+    let (status, refs) = tokio::join!(client.vcs_refresh_status(cwd), client.vcs_list_refs(cwd));
+    let (status, refs) = (status?, refs?);
+    store.update(|store| {
+        store.set_vcs_status(cwd, status);
+        store.set_vcs_refs(cwd, refs);
+    });
+    Ok(())
+}
+
+/// Fetches the MCP gateway's servers and the config they come from into the store.
+pub async fn load_mcp(client: &T3Client, store: &StoreHandle) -> Result<(), ClientError> {
+    let (gateway, config) = tokio::join!(client.mcp_gateway_servers(), client.get_config());
+    let (gateway, config) = (gateway?, config?);
+    store.update(|store| {
+        store.set_config(config);
+        store.set_mcp_gateway(gateway);
+    });
+    Ok(())
+}
+
 /// Applies one terminal session's events to the store until the session's stream ends.
 pub async fn run_terminal_sync(
     client: &T3Client,

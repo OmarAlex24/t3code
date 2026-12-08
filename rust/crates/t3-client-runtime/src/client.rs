@@ -8,8 +8,9 @@ use crate::auth::{AccessToken, ServerEndpoint, exchange_bootstrap_token};
 use crate::error::ClientError;
 use crate::rpc::{ConnectionState, RpcConnection, RpcStream};
 use crate::wire::{
-    ArchivedShellSnapshot, DispatchReceipt, ServerSettings, ShellStreamItem, SubscribeShellOptions,
-    TerminalOpenInput, TerminalSnapshot, TerminalStreamEvent, VcsStatusSummary,
+    ArchivedShellSnapshot, DispatchReceipt, KeybindingsSnapshot, McpGateway, ServerSettings,
+    ShellStreamItem, SubscribeShellOptions, TerminalOpenInput, TerminalSnapshot,
+    TerminalStreamEvent, VcsPullResult, VcsRefList, VcsStatusSummary,
 };
 
 fn decode<T: serde::de::DeserializeOwned>(what: &str, value: Value) -> Result<T, ClientError> {
@@ -256,6 +257,83 @@ impl T3Client {
             .call("vcs.refreshStatus", json!({ "cwd": cwd }))
             .await?;
         decode("vcs status", value)
+    }
+
+    /// `vcs.listRefs`: the first page of local and remote branches.
+    pub async fn vcs_list_refs(&self, cwd: &str) -> Result<VcsRefList, ClientError> {
+        let value = self
+            .connection
+            .call("vcs.listRefs", json!({ "cwd": cwd, "limit": 100 }))
+            .await?;
+        decode("vcs refs", value)
+    }
+
+    /// `vcs.switchRef`: checks out `ref_name`.
+    pub async fn vcs_switch_ref(&self, cwd: &str, ref_name: &str) -> Result<(), ClientError> {
+        self.connection
+            .call("vcs.switchRef", json!({ "cwd": cwd, "refName": ref_name }))
+            .await
+            .map(drop)
+    }
+
+    /// `vcs.pull`: pulls the current branch from its upstream.
+    pub async fn vcs_pull(&self, cwd: &str) -> Result<VcsPullResult, ClientError> {
+        let value = self
+            .connection
+            .call("vcs.pull", json!({ "cwd": cwd }))
+            .await?;
+        decode("vcs pull", value)
+    }
+
+    /// `vcs.init`: makes `cwd` a Git repository.
+    pub async fn vcs_init(&self, cwd: &str) -> Result<(), ClientError> {
+        self.connection
+            .call("vcs.init", json!({ "cwd": cwd }))
+            .await
+            .map(drop)
+    }
+
+    /// `mcpGateway.servers`.
+    pub async fn mcp_gateway_servers(&self) -> Result<McpGateway, ClientError> {
+        let value = self
+            .connection
+            .call("mcpGateway.servers", json!({}))
+            .await?;
+        decode("mcp gateway servers", value)
+    }
+
+    /// `server.upsertKeybinding`: binds `command` to `key` (`mod+shift+g`) under `when`.
+    pub async fn upsert_keybinding(
+        &self,
+        key: &str,
+        command: &str,
+        when: Option<&str>,
+    ) -> Result<KeybindingsSnapshot, ClientError> {
+        let mut payload = json!({ "key": key, "command": command });
+        if let Some(when) = when {
+            payload["when"] = Value::from(when);
+        }
+        let value = self
+            .connection
+            .call("server.upsertKeybinding", payload)
+            .await?;
+        decode("keybindings", value)
+    }
+
+    /// `server.removeKeybinding`: drops the user's `key` rule for `command`.
+    pub async fn remove_keybinding(
+        &self,
+        key: &str,
+        command: &str,
+    ) -> Result<KeybindingsSnapshot, ClientError> {
+        let value = self
+            .connection
+            .call(
+                "server.removeKeybinding",
+                json!({ "key": key, "command": command }),
+            )
+            .await?;
+        decode("keybindings", value)
     }
 }
 

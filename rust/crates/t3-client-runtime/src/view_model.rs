@@ -17,6 +17,7 @@ use crate::store::{ClientStore, ConnectionStatus, Notice, SettingsSave};
 use crate::wire::ProviderSummary;
 
 pub mod diff;
+pub mod keybindings;
 pub mod palette;
 pub mod requests;
 

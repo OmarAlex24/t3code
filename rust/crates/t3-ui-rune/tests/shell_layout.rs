@@ -5,11 +5,12 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use serde_json::{Value, json};
 use t3_client_runtime::StoreHandle;
 use t3_client_runtime::commands::{ApprovalDecision, ModelSelection, RuntimeMode, RuntimeResponse};
-use t3_client_runtime::store::{ConnectionStatus, SettingsSave};
+use t3_client_runtime::store::{ConnectionStatus, SettingsSave, VcsOutcome};
 use t3_client_runtime::wire::{
     ServerSettings, ShellStreamItem, TerminalStreamEvent, VcsStatusSummary,
 };
-use t3_ui_rune::app::{App, Link, Overlay, UiCommand};
+use t3_ui_rune::app::{App, GitOp, Link, Overlay, Panel, UiCommand};
+use t3_ui_rune::bridge::Target;
 use tokio::sync::mpsc;
 
 const NOW: i64 = 1_796_649_600_000;
@@ -1023,4 +1024,236 @@ fn the_composer_switches_runtime_mode_and_sends_with_the_picked_model() {
             .is_some_and(|model| model.model != "haiku"),
         "the pick applies once"
     );
+}
+
+fn vcs(store: &StoreHandle, cwd: &str) {
+    let status: VcsStatusSummary = serde_json::from_value(json!({
+        "isRepo": true, "refName": "t3/share-links", "hasWorkingTreeChanges": true,
+        "workingTree": { "files": [{ "path": "src/links.ts", "insertions": 3, "deletions": 1 }],
+                         "insertions": 3, "deletions": 1 },
+        "aheadCount": 1, "behindCount": 0,
+    }))
+    .expect("a status");
+    let refs: t3_client_runtime::wire::VcsRefList = serde_json::from_value(json!({
+        "isRepo": true,
+        "refs": [
+            { "name": "main", "current": false },
+            { "name": "t3/share-links", "current": true, "upstreamRef": "origin/t3/share-links" },
+            { "name": "origin/main", "isRemote": true, "current": false },
+        ],
+    }))
+    .expect("refs");
+    store.update(|state| {
+        state.set_vcs_status(cwd, status);
+        state.set_vcs_refs(cwd, refs);
+    });
+}
+
+#[test]
+fn the_git_panel_opens_from_its_shortcut_topbar_and_palette_and_runs_live_vcs_commands() {
+    let store = store();
+    vcs(&store, "/w/postplan");
+    let (mut runtime, mut commands) = shell_over(store.clone(), (1280.0, 820.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    drain(&mut commands);
+
+    let shift_ctrl = Mods {
+        shift: true,
+        ..ctrl()
+    };
+    press(&mut runtime, Key::Command('g'), shift_ctrl);
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, Some(Panel::Git));
+    assert!(
+        matches!(one(&mut commands), UiCommand::LoadGit { cwd } if cwd == "/w/postplan"),
+        "the panel loads the thread's checkout"
+    );
+    assert!(runtime.presented("panel").is_some());
+    assert!(
+        runtime.presented("composer").is_none(),
+        "the panel takes the thread's place"
+    );
+    let repo = runtime.state.git.repo.clone().expect("the live status");
+    assert_eq!(repo.upstream.as_deref(), Some("origin/t3/share-links"));
+    assert_eq!(repo.unstaged.len(), 1);
+    assert!(
+        repo.branches.iter().any(|branch| branch.remote),
+        "remote branches list too"
+    );
+    assert!(
+        runtime.presented("git/push").is_none(),
+        "no push the server can't run"
+    );
+    assert!(
+        runtime.presented("git/composer").is_none(),
+        "no commit the server can't run"
+    );
+    assert!(runtime.presented("git/read-only").is_some());
+
+    runtime.click("git/branch/main");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::Git {
+            cwd: "/w/postplan".into(),
+            op: GitOp::Checkout("main".into())
+        }
+    );
+    store.update(|state| {
+        state.push_vcs_outcome(VcsOutcome {
+            cwd: "/w/postplan".into(),
+            result: Err("error: Your local changes would be overwritten by checkout".into()),
+        });
+    });
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("git/error").is_some(),
+        "a refused checkout says why"
+    );
+    assert!(runtime.state.git.busy.is_none());
+    runtime.click("git/fetch");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::Git {
+            cwd: "/w/postplan".into(),
+            op: GitOp::Fetch
+        }
+    );
+
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, None, "Escape goes back to the thread");
+    assert!(runtime.presented("composer").is_some());
+    runtime.click("header/git");
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.state.panel,
+        Some(Panel::Git),
+        "the topbar opens it too"
+    );
+    runtime.click("header/close-panel");
+    press(&mut runtime, Key::Command('k'), ctrl());
+    type_text(&mut runtime, "git");
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, Some(Panel::Git), "and the palette");
+}
+
+fn linear_server() -> t3_ui_rune::view::mcp_panel::McpServer {
+    t3_ui_rune::view::mcp_panel::McpServer {
+        id: "linear".into(),
+        name: "linear".into(),
+        transport: t3_ui_rune::view::mcp_panel::Transport::Http,
+        endpoint: "https://mcp.linear.app/mcp".into(),
+        project_override: false,
+        health: t3_ui_rune::view::mcp_panel::Health::Connected,
+        tools: Vec::new(),
+    }
+}
+
+fn terminal_toggle_binding() -> t3_ui_rune::view::keybindings_panel::Keybinding {
+    t3_ui_rune::view::keybindings_panel::Keybinding {
+        command: "terminal.toggle".into(),
+        title: "Terminal toggle".into(),
+        category: t3_ui_rune::view::keybindings_panel::Category::Terminal,
+        keys: vec!["Ctrl".into(), "J".into()],
+        default_keys: vec!["Ctrl".into(), "J".into()],
+        when: None,
+    }
+}
+
+#[test]
+fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette() {
+    let (mut runtime, mut commands) = shell((1280.0, 820.0));
+    settle(&mut runtime);
+    drain(&mut commands);
+
+    press(&mut runtime, Key::Command('k'), ctrl());
+    type_text(&mut runtime, "MCP");
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, Some(Panel::Mcp));
+    assert_eq!(one(&mut commands), UiCommand::LoadMcp);
+    runtime.state.mcp.servers = vec![linear_server()];
+    settle(&mut runtime);
+    runtime.click("mcp/server/linear/enabled");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::SetMcpEnabled {
+            name: "linear".into(),
+            enabled: false
+        },
+        "turning a server off saves it on the server"
+    );
+
+    runtime.click("sidebar/keybindings");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, Some(Panel::Keybindings));
+    runtime.state.keys.bindings = vec![terminal_toggle_binding()];
+    settle(&mut runtime);
+    runtime.click("keys/row/0/terminal.toggle/edit");
+    settle(&mut runtime);
+    assert!(runtime.state.keys.recording.is_some(), "recording starts");
+    press(
+        &mut runtime,
+        Key::Command('y'),
+        Mods {
+            shift: true,
+            ..ctrl()
+        },
+    );
+    settle(&mut runtime);
+    assert_eq!(
+        runtime
+            .state
+            .keys
+            .recording
+            .as_ref()
+            .map(|r| r.captured.clone()),
+        Some(vec!["Ctrl".to_owned(), "Shift".to_owned(), "Y".to_owned()]),
+        "the chord is captured, not run"
+    );
+    assert_eq!(runtime.state.panel, Some(Panel::Keybindings));
+    runtime.click("keys/recording/save");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::SaveKeybinding {
+            command: "terminal.toggle".into(),
+            key: "mod+shift+y".into(),
+            when: None,
+            replace: None,
+        }
+    );
+
+    runtime.click("sidebar/settings");
+    settle(&mut runtime);
+    drain(&mut commands);
+    runtime.click("settings/open-environments");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::None);
+    assert_eq!(runtime.state.panel, Some(Panel::Environments));
+    assert!(
+        runtime.presented("env/local").is_some(),
+        "this computer is listed"
+    );
+    runtime.state.environments.pairing.token =
+        TextEdit::new("http://100.64.0.7:3773/pair#token=one-time");
+    settle(&mut runtime);
+    runtime.click("pair/connect");
+    settle(&mut runtime);
+    assert_eq!(
+        one(&mut commands),
+        UiCommand::Connect(Target::Remote {
+            origin: "http://100.64.0.7:3773".into(),
+            bootstrap_token: "one-time".into(),
+        }),
+        "a pasted pairing link switches servers live"
+    );
+    runtime.click("sidebar/environment");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.panel, None, "the connection pill toggles it");
 }

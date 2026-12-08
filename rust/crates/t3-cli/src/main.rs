@@ -1,16 +1,25 @@
-//! `t3-cli`: the standalone T3 Code server binary and its `pair` / `auth` / `update` subcommands.
+//! `t3-cli`: the standalone T3 Code server binary, its `pair` / `auth` / `update` subcommands, and
+//! `t3 ui`, which opens the native desktop app.
 
 mod args;
 mod auth_cli;
+mod launch;
 mod pair;
 mod update;
 
 use args::{ArgsError, Invocation};
+use t3_client_runtime::local_server;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args::parse(args) {
-        Ok(Invocation::Serve(server_args)) => serve(server_args),
+        Ok(Invocation::Serve(server_args)) if server_args.is_empty() => plug_and_play(),
+        Ok(Invocation::Serve(server_args)) => serve(args::with_serve_defaults(
+            server_args,
+            local_server::default_t3_home(),
+            launch::locate_web_dist(),
+        )),
+        Ok(Invocation::Ui(ui_args)) => std::process::exit(launch::open_ui(&ui_args)),
         Ok(Invocation::Version) => println!("{}", t3_server::SERVER_VERSION),
         Ok(Invocation::Pair(pair_args)) => {
             if let Err(error) = pair::pair(&pair_args) {
@@ -55,6 +64,36 @@ fn serve(server_args: Vec<String>) {
         }
     };
     std::process::exit(code);
+}
+
+/// `t3` with no arguments: serves the app's state directory on 3773 (or a free port when that is
+/// taken) and prints a pairing link once it listens; when a server already runs there, prints a
+/// link to it instead of starting a second one.
+fn plug_and_play() {
+    let Some(home) = local_server::default_t3_home() else {
+        eprintln!("t3: set HOME or T3CODE_HOME, or pass --t3-home <dir>");
+        std::process::exit(2);
+    };
+    if let Some(origin) = launch::running_origin(&home) {
+        println!(
+            "T3 Code is already running at {origin} for {}.",
+            home.display()
+        );
+        launch::announce(&home);
+        return;
+    }
+    let mut server_args =
+        args::with_serve_defaults(Vec::new(), Some(home.clone()), launch::locate_web_dist());
+    if !launch::port_is_free(launch::DEFAULT_PORT) {
+        server_args.extend(["--port".to_owned(), "0".to_owned()]);
+    }
+    let announced = home.clone();
+    std::thread::spawn(move || {
+        if launch::wait_until_running(&announced) {
+            launch::announce(&announced);
+        }
+    });
+    serve(server_args);
 }
 
 fn run_auth(result: Result<(), auth_cli::AuthCliError>) {

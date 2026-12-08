@@ -4545,6 +4545,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
+ "t3-client-runtime",
  "t3-contracts",
  "t3-rpc",
  "t3-server",

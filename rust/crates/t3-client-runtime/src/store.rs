@@ -13,8 +13,8 @@ use tokio::sync::watch;
 
 use crate::ansi::{StyledLine, TerminalScreen};
 use crate::wire::{
-    ArchivedShellSnapshot, ServerSettings, ShellLocation, ShellStreamItem, TerminalSnapshot,
-    TerminalStreamEvent, VcsStatusSummary,
+    ArchivedShellSnapshot, KeybindingsSnapshot, McpGateway, ServerSettings, ShellLocation,
+    ShellStreamItem, TerminalSnapshot, TerminalStreamEvent, VcsRefList, VcsStatusSummary,
 };
 
 /// The most terminal scrollback a client keeps per session, in bytes.
@@ -171,6 +171,41 @@ impl TerminalBuffer {
     }
 }
 
+/// The server the window is connected to, as the runtime thread reached it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerLink {
+    /// Its HTTP origin.
+    pub origin: String,
+    /// How the window reached it.
+    pub kind: ServerLinkKind,
+}
+
+/// How the window reached its server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerLinkKind {
+    /// A server this app started for a state directory, and stops on exit.
+    Started {
+        /// The state directory.
+        t3_home: String,
+    },
+    /// A server already running for the state directory, joined with a pairing credential.
+    Joined {
+        /// The state directory.
+        t3_home: String,
+    },
+    /// A server paired with by URL and token.
+    Paired,
+}
+
+/// How a git command the window asked for ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VcsOutcome {
+    /// The checkout.
+    pub cwd: String,
+    /// What the user can read: a success summary, or why it failed.
+    pub result: Result<String, String>,
+}
+
 /// The client's copy of one server's state.
 #[derive(Debug, Default)]
 pub struct ClientStore {
@@ -195,6 +230,10 @@ pub struct ClientStore {
     projections: HashMap<String, OrchestrationV2ThreadProjection>,
     terminals: HashMap<(String, String), TerminalBuffer>,
     vcs: HashMap<String, VcsStatusSummary>,
+    vcs_refs: HashMap<String, VcsRefList>,
+    vcs_outcomes: Vec<VcsOutcome>,
+    mcp_gateway: Option<McpGateway>,
+    server_link: Option<ServerLink>,
     revision: u64,
     view_revision: u64,
 }
@@ -675,6 +714,87 @@ impl ClientStore {
             self.vcs.insert(cwd.to_owned(), status);
             self.changed();
         }
+    }
+
+    /// The branches of `cwd`, once loaded.
+    #[must_use]
+    pub fn vcs_refs(&self, cwd: &str) -> Option<&VcsRefList> {
+        self.vcs_refs.get(cwd)
+    }
+
+    /// Records the branches of `cwd`.
+    pub fn set_vcs_refs(&mut self, cwd: &str, refs: VcsRefList) {
+        if self.vcs_refs.get(cwd) != Some(&refs) {
+            self.vcs_refs.insert(cwd.to_owned(), refs);
+            self.changed();
+        }
+    }
+
+    /// Records how a git command ended; the window takes it with [`Self::take_vcs_outcomes`].
+    pub fn push_vcs_outcome(&mut self, outcome: VcsOutcome) {
+        self.vcs_outcomes.push(outcome);
+        self.changed();
+    }
+
+    /// The git commands that ended since the last call.
+    pub fn take_vcs_outcomes(&mut self) -> Vec<VcsOutcome> {
+        std::mem::take(&mut self.vcs_outcomes)
+    }
+
+    /// The MCP servers `mcpGateway.servers` reported, once loaded.
+    #[must_use]
+    pub fn mcp_gateway(&self) -> Option<&McpGateway> {
+        self.mcp_gateway.as_ref()
+    }
+
+    /// Records the MCP gateway's servers.
+    pub fn set_mcp_gateway(&mut self, gateway: McpGateway) {
+        if self.mcp_gateway.as_ref() != Some(&gateway) {
+            self.mcp_gateway = Some(gateway);
+            self.changed();
+        }
+    }
+
+    /// Replaces the config's keybindings with what a keybinding edit answered.
+    pub fn set_keybindings(&mut self, snapshot: KeybindingsSnapshot) {
+        if let Some(config) = &mut self.config {
+            config.keybindings = snapshot.keybindings;
+            config.issues = snapshot.issues;
+            self.changed();
+        }
+    }
+
+    /// The server the window is connected to, once reached.
+    #[must_use]
+    pub fn server_link(&self) -> Option<&ServerLink> {
+        self.server_link.as_ref()
+    }
+
+    /// Records the server the window reached.
+    pub fn set_server_link(&mut self, link: ServerLink) {
+        if self.server_link.as_ref() != Some(&link) {
+            self.server_link = Some(link);
+            self.changed();
+        }
+    }
+
+    /// Forgets everything the previous server sent, before the window joins another one; the
+    /// revisions keep counting so every reader re-derives.
+    pub fn reset_for_new_server(&mut self) {
+        let (revision, view_revision, next_notice, notice) = (
+            self.revision,
+            self.view_revision,
+            self.next_notice,
+            self.notice.take(),
+        );
+        *self = Self {
+            notice,
+            next_notice,
+            revision,
+            view_revision,
+            ..Self::default()
+        };
+        self.changed();
     }
 }
 

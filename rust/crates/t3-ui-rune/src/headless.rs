@@ -1,8 +1,11 @@
 //! `--headless-snapshot <out-dir>`: starts a real `t3-server` in a scratch state directory, fills
-//! it through the client runtime (projects, threads, Replay (dev) turns, a terminal session),
-//! synchronises a store from it and renders the workspace shell to PNGs and layout trees with
-//! Rune's real renderer, no display server needed.
+//! it through the client runtime (projects, threads, Replay (dev) turns, a terminal session, MCP
+//! servers and a rebound shortcut), synchronises a store from it and renders the workspace shell
+//! to PNGs and layout trees with Rune's real renderer, no display server needed. Every panel
+//! variant is also laid out headless and audited (overlaps, offscreen and spilling boxes,
+//! duplicate keys) into `audit.txt`; a problem fails the run.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -11,11 +14,11 @@ use rune::TextEdit;
 use serde_json::{Value, json};
 use t3_client_runtime::commands::{self, ModelSelection, RuntimeMode};
 use t3_client_runtime::local_server::{LocalServer, LocalServerOptions};
-use t3_client_runtime::store::{ClientStore, ConnectionStatus};
+use t3_client_runtime::store::{ClientStore, ConnectionStatus, ServerLink, ServerLinkKind};
 use t3_client_runtime::wire::TerminalOpenInput;
 use t3_client_runtime::{ClientError, StoreHandle, T3Client, sync};
 
-use crate::app::{self, App, DRAWER_TERMINAL_ID, Overlay};
+use crate::app::{self, App, DRAWER_TERMINAL_ID, Overlay, Panel};
 use crate::error::UiError;
 
 const WAIT: Duration = Duration::from_secs(60);
@@ -43,6 +46,8 @@ pub struct Variant {
     /// conversation then holds a pending approval and a recorded edit (see
     /// [`overlay_agent_requests`]).
     pub details: bool,
+    /// The panel shown in the workspace's place.
+    pub panel: Option<Panel>,
     /// Keys the layout tree must hold besides the shell's own.
     pub expect: &'static [&'static str],
 }
@@ -58,11 +63,38 @@ const SHELL: Variant = Variant {
     sidebar: None,
     overlay: Overlay::None,
     details: false,
+    panel: None,
     expect: &[],
 };
 
+/// A panel variant: `panel` open in the shell at `width` x `height`.
+const fn panel_variant(
+    name: &'static str,
+    panel: Panel,
+    dark: bool,
+    (width, height): (u32, u32),
+    expect: &'static [&'static str],
+) -> Variant {
+    Variant {
+        name,
+        width,
+        height,
+        dark,
+        panel: Some(panel),
+        expect,
+        ..SHELL
+    }
+}
+
+const WIDE: (u32, u32) = (1280, 820);
+const SMALL: (u32, u32) = (640, 480);
+const GIT: &[&str] = &["panel", "git", "git/header", "git/unstaged", "git/branches"];
+const MCP: &[&str] = &["panel", "mcp", "mcp/summary", "mcp/server/linear"];
+const KEYS: &[&str] = &["panel", "keys", "keys/list"];
+const ENV: &[&str] = &["panel", "env", "env/local"];
+
 /// The variants a snapshot run renders.
-pub const VARIANTS: [Variant; 10] = [
+pub const VARIANTS: [Variant; 26] = [
     Variant {
         name: "dark-1440x900",
         width: 1440,
@@ -154,6 +186,85 @@ pub const VARIANTS: [Variant; 10] = [
         expect: &["settings", "settings/runtime-mode", "settings/worktrees"],
         ..SHELL
     },
+    panel_variant("dark-git-1280x820", Panel::Git, true, WIDE, GIT),
+    panel_variant("light-git-1280x820", Panel::Git, false, WIDE, GIT),
+    panel_variant("dark-git-640x480", Panel::Git, true, SMALL, GIT),
+    panel_variant("light-git-640x480", Panel::Git, false, SMALL, GIT),
+    panel_variant("dark-mcp-1280x820", Panel::Mcp, true, WIDE, MCP),
+    panel_variant("light-mcp-1280x820", Panel::Mcp, false, WIDE, MCP),
+    panel_variant("dark-mcp-640x480", Panel::Mcp, true, SMALL, MCP),
+    panel_variant("light-mcp-640x480", Panel::Mcp, false, SMALL, MCP),
+    panel_variant(
+        "dark-keybindings-1280x820",
+        Panel::Keybindings,
+        true,
+        WIDE,
+        KEYS,
+    ),
+    panel_variant(
+        "light-keybindings-1280x820",
+        Panel::Keybindings,
+        false,
+        WIDE,
+        KEYS,
+    ),
+    panel_variant(
+        "dark-keybindings-640x480",
+        Panel::Keybindings,
+        true,
+        SMALL,
+        KEYS,
+    ),
+    panel_variant(
+        "light-keybindings-640x480",
+        Panel::Keybindings,
+        false,
+        SMALL,
+        KEYS,
+    ),
+    panel_variant(
+        "dark-environments-1280x820",
+        Panel::Environments,
+        true,
+        WIDE,
+        ENV,
+    ),
+    panel_variant(
+        "light-environments-1280x820",
+        Panel::Environments,
+        false,
+        WIDE,
+        ENV,
+    ),
+    panel_variant(
+        "dark-environments-640x480",
+        Panel::Environments,
+        true,
+        SMALL,
+        ENV,
+    ),
+    panel_variant(
+        "light-environments-640x480",
+        Panel::Environments,
+        false,
+        SMALL,
+        ENV,
+    ),
+];
+
+/// The keys a duplicate counts for in the shell: its own and the panels'.
+const AUDITED_KEYS: [&str; 11] = [
+    "root",
+    "shell",
+    "sidebar",
+    "workspace",
+    "header",
+    "panel",
+    "git",
+    "mcp",
+    "keys",
+    "env",
+    "pair",
 ];
 
 /// One seeded thread: where it lives, what it is called and what was asked on it.
@@ -516,6 +627,26 @@ async fn seed_terminal(
     Ok(observer)
 }
 
+/// Three MCP servers (one turned off, one at a plain-http address agents won't send credentials
+/// to) and a rebound shortcut, so the MCP and keybindings panels show real server state.
+async fn seed_tools(client: &T3Client) -> Result<(), UiError> {
+    let servers = json!({
+        "playwright": { "transport": { "type": "stdio", "command": "npx",
+            "args": ["@playwright/mcp@latest", "--headless"] } },
+        "linear": { "transport": { "type": "http", "url": "https://mcp.linear.app/mcp" } },
+        "metrics": { "transport": { "type": "http", "url": "http://metrics.internal:9000/mcp" } },
+        "postgres": { "enabled": false, "transport": { "type": "stdio", "command": "uvx",
+            "args": ["mcp-server-postgres", "--dsn", "postgres://app@localhost/app"] } },
+    });
+    let mut patch = serde_json::Map::new();
+    patch.insert("mcpServers".into(), servers);
+    client.update_settings(patch).await?;
+    client
+        .upsert_keybinding("mod+shift+y", "terminal.toggle", None)
+        .await?;
+    Ok(())
+}
+
 /// The live server a snapshot run seeded, kept running while the variants render.
 struct Live {
     store: StoreHandle,
@@ -561,10 +692,20 @@ async fn live_store(server_bin: PathBuf, scratch: &Path) -> Result<Live, UiError
     .await?;
     let (thread_id, repo) = seed(&client, &store, &scratch.join("workspaces")).await?;
     let observer = seed_terminal(&client, &store, &thread_id, &repo).await?;
+    seed_tools(&client).await?;
     sync::load_projection(&client, &store, &thread_id).await?;
-    sync::load_vcs_status(&client, &store, &repo).await?;
+    sync::load_vcs(&client, &store, &repo).await?;
     sync::load_settings(&client, &store).await?;
     sync::load_archived(&client, &store).await?;
+    sync::load_mcp(&client, &store).await?;
+    store.update(|state| {
+        state.set_server_link(ServerLink {
+            origin: server.endpoint().origin().trim_end_matches('/').to_owned(),
+            kind: ServerLinkKind::Started {
+                t3_home: scratch.join("t3home").display().to_string(),
+            },
+        });
+    });
     // The store is complete: freeze it so every variant renders the same state.
     shell.abort();
     observer.abort();
@@ -681,18 +822,16 @@ fn overlay_agent_requests(store: &StoreHandle, thread_id: &str, repo: &str) -> R
     Ok(())
 }
 
-fn render(
+/// The window a variant shows, over `store`.
+fn window(
     variant: Variant,
     store: &StoreHandle,
     thread_id: &str,
-    out_dir: &Path,
-) -> Result<PathBuf, UiError> {
-    let png = out_dir.join(format!("{}.png", variant.name));
-    let tree = out_dir.join(format!("{}.json", variant.name));
+) -> impl FnOnce() -> App + 'static {
     let store = store.clone();
     let thread_id = thread_id.to_owned();
     let now = app::now_ms();
-    let state = move || {
+    move || {
         let mut app = App::new(store, None, now);
         app.ui.selected_thread = Some(thread_id);
         app.ui.terminal_open = variant.terminal_open;
@@ -712,8 +851,35 @@ fn render(
             app.palette_edited();
             app.palette_move(1);
         }
+        if let Some(panel) = variant.panel {
+            app.open_panel(panel);
+        }
         app
-    };
+    }
+}
+
+/// Lays `variant` out headless and audits its geometry.
+fn audit(variant: Variant, store: &StoreHandle, thread_id: &str) -> (usize, Vec<String>) {
+    let points = |value: u32| f32::from(u16::try_from(value).unwrap_or(u16::MAX));
+    let size = (points(variant.width), points(variant.height));
+    let mut runtime = crate::app()
+        .init(window(variant, store, thread_id))
+        .headless_runtime(size, rune::Env::new(variant.dark, 2.0));
+    for _ in 0..90 {
+        runtime.frame(1.0 / 60.0);
+    }
+    crate::audit::audit(&runtime, size, &AUDITED_KEYS)
+}
+
+fn render(
+    variant: Variant,
+    store: &StoreHandle,
+    thread_id: &str,
+    out_dir: &Path,
+) -> Result<PathBuf, UiError> {
+    let png = out_dir.join(format!("{}.png", variant.name));
+    let tree = out_dir.join(format!("{}.json", variant.name));
+    let state = window(variant, store, thread_id);
     let argv = vec![
         "--snap".to_owned(),
         png.display().to_string(),
@@ -747,7 +913,26 @@ pub fn run(out_dir: &Path, server_bin: PathBuf) -> Result<Vec<PathBuf>, UiError>
         .map_err(|error| UiError::Seed(error.to_string()))?;
     let live = runtime.block_on(live_store(server_bin, scratch.path()))?;
     let mut overlaid = false;
-    let rendered = VARIANTS
+    let mut report = String::new();
+    let mut failed = Vec::new();
+    for variant in VARIANTS.iter().filter(|variant| variant.panel.is_some()) {
+        let (elements, problems) = audit(*variant, &live.store, &live.thread_id);
+        let _ = writeln!(
+            report,
+            "{}: {elements} elements, {} problems",
+            variant.name,
+            problems.len()
+        );
+        for problem in &problems {
+            let _ = writeln!(report, "  {problem}");
+        }
+        if !problems.is_empty() {
+            failed.push(variant.name);
+        }
+    }
+    std::fs::write(out_dir.join("audit.txt"), &report)
+        .map_err(|error| UiError::Render(error.to_string()))?;
+    let rendered: Result<Vec<PathBuf>, UiError> = VARIANTS
         .iter()
         .map(|variant| {
             if variant.details && !overlaid {
@@ -766,6 +951,11 @@ pub fn run(out_dir: &Path, server_bin: PathBuf) -> Result<Vec<PathBuf>, UiError>
         })
         .collect();
     runtime.block_on(live.shutdown());
+    if !failed.is_empty() {
+        return Err(UiError::Render(format!(
+            "layout problems in {failed:?}:\n{report}"
+        )));
+    }
     rendered
 }
 

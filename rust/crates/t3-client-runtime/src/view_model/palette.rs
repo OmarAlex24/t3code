@@ -26,6 +26,14 @@ pub enum PaletteAction {
     OpenSettings,
     /// Reconnects to the server now.
     Reconnect,
+    /// Opens the git panel on the open thread's checkout.
+    OpenGit,
+    /// Opens the MCP servers panel.
+    OpenMcp,
+    /// Opens the keybindings editor.
+    OpenKeybindings,
+    /// Opens the environments switcher and pairing form.
+    OpenEnvironments,
 }
 
 /// The palette group an item belongs to, in display order.
@@ -132,6 +140,19 @@ fn actions(context: PaletteContext) -> Vec<PaletteItem> {
             Some("Ctrl ,"),
             PaletteAction::OpenSettings,
         ),
+        ("mcp", "MCP Servers", None, PaletteAction::OpenMcp),
+        (
+            "keybindings",
+            "Keyboard Shortcuts",
+            None,
+            PaletteAction::OpenKeybindings,
+        ),
+        (
+            "environments",
+            "Switch Environment / Pair",
+            None,
+            PaletteAction::OpenEnvironments,
+        ),
     ];
     if context.has_thread {
         items.push((
@@ -145,6 +166,12 @@ fn actions(context: PaletteContext) -> Vec<PaletteItem> {
             "Toggle thread details",
             Some("Ctrl I"),
             PaletteAction::ToggleInspector,
+        ));
+        items.push((
+            "git",
+            "Git & Changes",
+            Some("Ctrl Shift G"),
+            PaletteAction::OpenGit,
         ));
     }
     if context.can_reconnect {

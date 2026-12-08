@@ -47,7 +47,7 @@ fn main() {
             } else {
                 store.update(|state| {
                     state.set_connection(ConnectionStatus::Offline(
-                        "no server; pass --server or --t3-home".into(),
+                        "offline (--offline): restart without it to connect".into(),
                     ));
                 });
                 (None, None)
@@ -56,7 +56,7 @@ fn main() {
                 .init(move || App::new(store, link, now_ms()))
                 .args(rune_args)
                 .try_run();
-            // Stops the local server and joins the runtime thread before the process exits.
+            // Stops every server the window started and joins the runtime thread before exiting.
             drop(bridge);
             if let Err(error) = ran {
                 eprintln!("{error}");

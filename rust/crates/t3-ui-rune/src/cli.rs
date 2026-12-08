@@ -1,7 +1,9 @@
-//! The command line: snapshot mode, a remote server, a local server, or Rune's own flags.
+//! The command line: snapshot mode, a remote server, a local server, or Rune's own flags. With
+//! none of its own flags the window joins (or starts) the app's own local server.
 
 use std::path::PathBuf;
 
+use crate::autostart::{AutoStart, Plan};
 use crate::bridge::Target;
 use crate::error::UiError;
 
@@ -15,7 +17,8 @@ pub enum Mode {
         /// The `t3-server` binary, when given.
         server_bin: Option<PathBuf>,
     },
-    /// Open the window; `target` is `None` for an offline window (Rune's own flags still apply).
+    /// Open the window; `target` is `None` for an offline window (`--offline`; Rune's own flags
+    /// still apply).
     Window {
         /// The server to connect to.
         target: Option<Target>,
@@ -26,9 +29,12 @@ pub enum Mode {
 
 /// The usage text.
 pub const USAGE: &str = "usage:
-  t3-ui-rune --headless-snapshot <out-dir> [--server-bin <path>]
+  t3-ui-rune [--state-dir <dir> | --isolated] [--server-bin <path>] [rune flags]
+      joins the server running for <dir> (default: $T3CODE_HOME, else ~/.t3-rune), else starts one
   t3-ui-rune --server <http-origin> --bootstrap-token <token> [rune flags]
-  t3-ui-rune --t3-home <scratch-dir> [--server-bin <path>] [rune flags]";
+  t3-ui-rune --t3-home <scratch-dir> [--server-bin <path>] [rune flags]
+  t3-ui-rune --offline [rune flags]
+  t3-ui-rune --headless-snapshot <out-dir> [--server-bin <path>]";
 
 /// Parses the arguments after the program name.
 pub fn parse(args: Vec<String>) -> Result<Mode, UiError> {
@@ -37,6 +43,9 @@ pub fn parse(args: Vec<String>) -> Result<Mode, UiError> {
     let mut origin = None;
     let mut token = None;
     let mut t3_home = None;
+    let mut state_dir = None;
+    let mut isolated = false;
+    let mut offline = false;
     let mut rune_args = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -50,6 +59,9 @@ pub fn parse(args: Vec<String>) -> Result<Mode, UiError> {
             "--server" => origin = Some(value("--server")?),
             "--bootstrap-token" => token = Some(value("--bootstrap-token")?),
             "--t3-home" => t3_home = Some(PathBuf::from(value("--t3-home")?)),
+            "--state-dir" => state_dir = Some(PathBuf::from(value("--state-dir")?)),
+            "--isolated" => isolated = true,
+            "--offline" => offline = true,
             _ => rune_args.push(arg),
         }
     }
@@ -59,7 +71,38 @@ pub fn parse(args: Vec<String>) -> Result<Mode, UiError> {
             server_bin,
         });
     }
+    let auto = match (state_dir, isolated, offline) {
+        (None, false, false) => None,
+        (Some(dir), false, false) => Some(Some(Plan::Home(dir))),
+        (None, true, false) => Some(Some(Plan::Isolated)),
+        (None, false, true) => Some(None),
+        _ => {
+            return Err(UiError::Usage(format!(
+                "pass one of --state-dir, --isolated and --offline\n{USAGE}"
+            )));
+        }
+    };
     let target = match (origin, token, t3_home) {
+        (None, None, None) => match auto {
+            Some(None) => None,
+            Some(Some(plan)) => Some(Target::Auto(AutoStart {
+                plan,
+                server_bin,
+                cli_bin: None,
+            })),
+            None => Some(Target::Auto(AutoStart {
+                plan: t3_client_runtime::local_server::default_t3_home()
+                    .map_or(Plan::Isolated, Plan::Home),
+                server_bin,
+                cli_bin: None,
+            })),
+        },
+        _ if auto.is_some() => {
+            return Err(UiError::Usage(format!(
+                "--state-dir, --isolated and --offline open the app's own server; drop --server \
+and --t3-home\n{USAGE}"
+            )));
+        }
         (Some(origin), Some(bootstrap_token), None) => Some(Target::Remote {
             origin,
             bootstrap_token,
@@ -72,7 +115,6 @@ pub fn parse(args: Vec<String>) -> Result<Mode, UiError> {
                 })?,
             t3_home,
         }),
-        (None, None, None) => None,
         _ => {
             return Err(UiError::Usage(format!(
                 "pass --server with --bootstrap-token, or --t3-home\n{USAGE}"
@@ -131,11 +173,52 @@ mod tests {
     }
 
     #[test]
-    fn no_server_flags_open_an_offline_window() {
+    fn no_server_flags_join_or_start_the_apps_own_server() {
         let Mode::Window { target, rune_args } = parse(args(&["--theme", "light"])).unwrap() else {
             panic!("window mode");
         };
-        assert!(target.is_none());
+        assert!(
+            matches!(
+                target,
+                Some(Target::Auto(AutoStart {
+                    plan: Plan::Home(_) | Plan::Isolated,
+                    ..
+                }))
+            ),
+            "{target:?}"
+        );
         assert_eq!(rune_args, args(&["--theme", "light"]));
+        let Mode::Window { target, .. } = parse(args(&["--state-dir", "/tmp/t3-state"])).unwrap()
+        else {
+            panic!("window mode");
+        };
+        assert!(
+            matches!(target, Some(Target::Auto(AutoStart { plan: Plan::Home(ref dir), .. })) if dir == &PathBuf::from("/tmp/t3-state"))
+        );
+        let Mode::Window { target, .. } = parse(args(&["--isolated"])).unwrap() else {
+            panic!("window mode");
+        };
+        assert!(matches!(
+            target,
+            Some(Target::Auto(AutoStart {
+                plan: Plan::Isolated,
+                ..
+            }))
+        ));
+        let Mode::Window { target, .. } = parse(args(&["--offline"])).unwrap() else {
+            panic!("window mode");
+        };
+        assert!(target.is_none(), "--offline keeps the old offline window");
+        assert!(parse(args(&["--isolated", "--state-dir", "/tmp/x"])).is_err());
+        assert!(
+            parse(args(&[
+                "--isolated",
+                "--server",
+                "http://x",
+                "--bootstrap-token",
+                "t"
+            ]))
+            .is_err()
+        );
     }
 }

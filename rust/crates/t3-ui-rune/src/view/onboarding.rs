@@ -483,7 +483,7 @@ fn pairing_fields<S: 'static>(
         .field(
             &model.pairing.server_url,
             |model| &mut model.pairing.server_url,
-            "https://my-server.tailnet.ts.net",
+            "http://my-server.tailnet.ts.net:3773",
             "Server URL",
         )
         .leading_icon(&GLOBE)

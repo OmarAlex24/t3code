@@ -166,6 +166,9 @@ pub struct GitPanel {
     pub subject: TextEdit,
     /// The remote operation running now.
     pub busy: Option<RemoteOp>,
+    /// The server reads status, switches branches and pulls, but serves no staging, commit or
+    /// push: those controls are left out rather than shown failing.
+    pub read_only: bool,
 }
 
 /// What the panel asks for.
@@ -247,6 +250,7 @@ fn status_ink(status: FileStatus, palette: &Palette) -> rune::Color {
 fn file_row<S: 'static>(
     file: &GitFile,
     staged: bool,
+    read_only: bool,
     bind: Bind<S, GitPanel, GitAction>,
     palette: &Palette,
 ) -> El {
@@ -305,7 +309,7 @@ fn file_row<S: 'static>(
                 ),
         )
         .child(line_counts(file.additions, file.deletions, palette))
-        .child(
+        .children((!read_only).then(|| {
             row()
                 .key(format!("git/{side}/{}/toggle", file.path))
                 .role("button")
@@ -321,15 +325,17 @@ fn file_row<S: 'static>(
                     text(verb)
                         .font(type_::SMALL_MEDIUM)
                         .color(palette.foreground),
-                ),
-        )
+                )
+        }))
 }
 
+#[allow(clippy::too_many_arguments)] // One section of the working tree and how it reads.
 fn changes<S: 'static>(
     key: &str,
     title: &str,
     files: &[GitFile],
     staged: bool,
+    read_only: bool,
     trailing: Option<El>,
     bind: Bind<S, GitPanel, GitAction>,
     palette: &Palette,
@@ -347,6 +353,8 @@ fn changes<S: 'static>(
         list = list.child(
             text(if staged {
                 "Nothing staged. Stage changes below to commit them."
+            } else if read_only {
+                "The working tree is clean."
             } else {
                 "No unstaged changes."
             })
@@ -357,7 +365,7 @@ fn changes<S: 'static>(
         );
     }
     for file in files {
-        list = list.child(file_row(file, staged, bind, palette));
+        list = list.child(file_row(file, staged, read_only, bind, palette));
     }
     list
 }
@@ -646,6 +654,7 @@ fn remote_buttons<S: 'static>(
         (RemoteOp::Push, "Push", &icons::ARROW_UP),
     ]
     .into_iter()
+    .filter(|(op, _, _)| !(model.read_only && *op == RemoteOp::Push))
     .map(|(op, label, glyph_icon)| {
         let key = format!("git/{}", label.to_lowercase());
         let control = if narrow {
@@ -788,12 +797,33 @@ fn working_tree<S: 'static>(
             palette,
         ));
     }
+    if model.read_only {
+        main = main.child(banner(
+            "git/read-only",
+            Tone::Info,
+            "Commit and push from the terminal",
+            "This server reads changes, switches branches and pulls; staging, commits and pushes \
+run in the terminal drawer (Ctrl J).",
+            palette,
+        ));
+        return main.child(changes(
+            "git/unstaged",
+            "Changes",
+            &repo.unstaged,
+            false,
+            true,
+            None,
+            bind,
+            palette,
+        ));
+    }
     main = main.child(composer(model, bind, palette));
     main = main.child(changes(
         "git/staged",
         "Staged",
         &repo.staged,
         true,
+        false,
         None,
         bind,
         palette,
@@ -812,6 +842,7 @@ fn working_tree<S: 'static>(
         "git/unstaged",
         "Changes",
         &repo.unstaged,
+        false,
         false,
         stage_all,
         bind,

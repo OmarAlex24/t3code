@@ -2,7 +2,7 @@
 //! their state helpers and actions, a layout audit of every scene in both appearances, and real
 //! PNG renders with their layout trees, decoded and checked for content.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -272,6 +272,7 @@ fn git_fixture() -> GitPanel {
         branch_filter: TextEdit::default(),
         subject: TextEdit::new("Add expiring share links"),
         busy: None,
+        read_only: false,
     }
 }
 
@@ -1116,95 +1117,11 @@ fn first_run_welcomes_and_blocks_connect_until_the_form_is_valid() {
 // ---------------------------------------------------------------------------------------------
 // Layout audit and renders
 
-/// Problems with a laid-out scene: overlapping siblings, collapsed boxes, boxes off the window,
-/// boxes spilling out of their parent, and keys used twice.
-fn audit<S>(runtime: &Runtime<S>, (width, height): (f32, f32)) -> (usize, Vec<String>) {
-    let elements = runtime.elements();
-    let area = |rect: [f32; 4]| rect[2] > 0.01 && rect[3] > 0.01;
-    let name = |index: usize| {
-        let element = &elements[index];
-        element
-            .key
-            .clone()
-            .or_else(|| element.text.clone().map(|text| format!("text {text:?}")))
-            .unwrap_or_else(|| format!("{} {}", element.role, element.path))
-    };
-    let mut problems = Vec::new();
-    let mut siblings: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
-    for (index, element) in elements.iter().enumerate() {
-        if element.exiting || element.opacity <= 0.0 || element.virtual_extent {
-            continue;
-        }
-        let parent_visible = element
-            .parent
-            .map_or([0.0, 0.0, width, height], |parent| elements[parent].visible);
-        let [x, y, w, h] = element.rect;
-        let inside_parent = area(parent_visible)
-            && x >= parent_visible[0] - 0.5
-            && y >= parent_visible[1] - 0.5
-            && x <= parent_visible[0] + parent_visible[2] + 0.5
-            && y <= parent_visible[1] + parent_visible[3] + 0.5;
-        if inside_parent && (w <= 0.01 || h <= 0.01) {
-            problems.push(format!("{} has no size: {:?}", name(index), element.rect));
-        }
-        let visible = element.visible;
-        if !area(visible) {
-            continue;
-        }
-        if visible[0] < -0.5
-            || visible[1] < -0.5
-            || visible[0] + visible[2] > width + 0.5
-            || visible[1] + visible[3] > height + 0.5
-        {
-            problems.push(format!("{} leaves the window: {visible:?}", name(index)));
-        }
-        if let Some(parent) = element.parent
-            && area(parent_visible)
-            && (visible[0] < parent_visible[0] - 0.5
-                || visible[1] < parent_visible[1] - 0.5
-                || visible[0] + visible[2] > parent_visible[0] + parent_visible[2] + 0.5
-                || visible[1] + visible[3] > parent_visible[1] + parent_visible[3] + 0.5)
-        {
-            problems.push(format!(
-                "{} spills out of {}: {visible:?} in {parent_visible:?}",
-                name(index),
-                name(parent)
-            ));
-        }
-        siblings.entry(element.parent).or_default().push(index);
-    }
-    // Only the panels' own keys: kit controls key their parts (`input`, `value`) per control.
-    let owned = ["root", "broken", "git", "mcp", "keys", "env", "pair"];
-    let mut keys: BTreeMap<&str, usize> = BTreeMap::new();
-    for element in &elements {
-        if let Some(key) = &element.key
-            && owned.contains(&key.split('/').next().unwrap_or_default())
-        {
-            *keys.entry(key.as_str()).or_default() += 1;
-        }
-    }
-    for (key, count) in keys {
-        if count > 1 {
-            problems.push(format!("{key} is keyed {count} times"));
-        }
-    }
-    for group in siblings.values() {
-        for (at, &left) in group.iter().enumerate() {
-            for &right in &group[at + 1..] {
-                let (a, b) = (elements[left].visible, elements[right].visible);
-                let overlap_x = (a[0] + a[2]).min(b[0] + b[2]) - a[0].max(b[0]);
-                let overlap_y = (a[1] + a[3]).min(b[1] + b[3]) - a[1].max(b[1]);
-                if overlap_x > 0.5 && overlap_y > 0.5 {
-                    problems.push(format!(
-                        "{} overlaps {} by {overlap_x:.1}x{overlap_y:.1}",
-                        name(left),
-                        name(right)
-                    ));
-                }
-            }
-        }
-    }
-    (elements.len(), problems)
+/// The panels' own keys, the ones a duplicate counts for.
+const OWNED: [&str; 7] = ["root", "broken", "git", "mcp", "keys", "env", "pair"];
+
+fn audit<S>(runtime: &Runtime<S>, size: (f32, f32)) -> (usize, Vec<String>) {
+    t3_ui_rune::audit::audit(runtime, size, &OWNED)
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // `AppSpec::view` takes the state by reference.

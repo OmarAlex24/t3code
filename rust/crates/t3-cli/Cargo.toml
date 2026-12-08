@@ -16,6 +16,7 @@ t3-shared.workspace = true
 t3-sqlite.workspace = true
 t3-rpc.workspace = true
 t3-server.workspace = true
+t3-client-runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
