@@ -17,6 +17,23 @@ members = [
   "crates/t3-client-runtime",
   "crates/t3-ui-rune",
 ]
+# Keep plain `cargo check` / `cargo test` on the fast core. The generated-contracts
+# and Rune UI crates remain in `--workspace` and explicit `-p` builds/tests.
+default-members = [
+  "crates/t3-contracts",
+  "crates/t3-shared",
+  "crates/t3-sqlite",
+  "crates/t3-rpc",
+  "crates/t3-server",
+  "crates/t3-parity-harness",
+  "crates/t3-orchestrator",
+  "crates/t3-git",
+  "crates/t3-provider",
+  "crates/t3-pty",
+  "crates/t3-mcp",
+  "crates/t3-cli",
+  "crates/t3-client-runtime",
+]
 
 [workspace.package]
 version = "0.0.0"
@@ -24,6 +41,15 @@ edition = "2024"
 rust-version = "1.90"
 license = "MIT"
 publish = false
+
+# Local dev/test binaries only need enough debug info for useful backtraces. External
+# dependency objects get none at all, cutting compile time, linker input, peak RSS, and target/ disk.
+# `test` inherits `dev` in Cargo, so these settings cover `cargo test` too.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
 
 [workspace.dependencies]
 t3-contracts = { path = "crates/t3-contracts" }

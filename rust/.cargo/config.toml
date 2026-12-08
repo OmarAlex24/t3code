@@ -1,2 +1,13 @@
-# Rust >= 1.90 already links x86_64-unknown-linux-gnu with the bundled rust-lld, so no linker override.
-# sccache is optional: rust/scripts/worker-env.sh enables it via RUSTC_WRAPPER only when installed.
+# Use the rustup-bundled LLD through the system C linker on Linux. Rust 1.99 already
+# defaults these targets to `gnu-lld-cc`; this keeps the fast linker explicit without
+# touching macOS (or any non-Linux) builds. `-C linker-features=+lld` is still unstable
+# on 1.99.1, so the stable spelling is `-C link-arg=-fuse-ld=lld`.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+
+[target.aarch64-unknown-linux-gnu]
+rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+
+# sccache is optional: rust/scripts/use-ci-cache.sh and worker-env.sh enable it through
+# RUSTC_WRAPPER only when installed and reachable. Keeping rustflags in this file (rather
+# than RUSTFLAGS in the environment) makes sandbox and CI compilation keys match.

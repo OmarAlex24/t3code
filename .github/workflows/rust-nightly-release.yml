@@ -24,7 +24,6 @@ env:
   SOURCE_REF: feat/rust-migration
   RELEASE_TAG: nightly-rust
   CARGO_TERM_COLOR: always
-  RUSTC_WRAPPER: ""
 
 jobs:
   gate:
@@ -42,6 +41,7 @@ jobs:
           filter: blob:none
           sparse-checkout: |
             rust/crates
+            rust/.cargo/config.toml
             rust/Cargo.toml
             rust/Cargo.lock
             apps/server/package.json
@@ -53,7 +53,7 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: |
           commit="$(git log -1 --format=%H -- \
-            rust/crates rust/Cargo.toml rust/Cargo.lock apps/server/package.json)"
+            rust/crates rust/.cargo/config.toml rust/Cargo.toml rust/Cargo.lock apps/server/package.json)"
           if [ -z "$commit" ]; then
             echo "no commit found for the Rust build inputs on ${SOURCE_REF}" >&2
             exit 1
@@ -71,20 +71,46 @@ jobs:
     if: needs.gate.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SCCACHE_IDLE_TIMEOUT: "0"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.gate.outputs.commit }}
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: ci-cache
+        id: cache
+        continue-on-error: true
+        uses: OmarAlex24/ci-cache/setup@7e28ec2f612f17cf6efc295cc025122e5cc528d8 # v1
         with:
+          url: ${{ secrets.CI_CACHE_URL }}
+      - name: ci-cache build directory
+        if: steps.cache.outputs.workdir != ''
+        env:
+          WORKDIR: ${{ steps.cache.outputs.workdir }}
+        run: echo "CI_WORKDIR=$WORKDIR" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        continue-on-error: true
+        with:
+          prefix-key: v2-rust
           workspaces: rust
           shared-key: nightly-test
+          cache-targets: false
+          cache-on-failure: true
       - name: Rust test gate
         run: |
-          if [ -d rust/crates/t3-contracts-generated ]; then EXCLUDE="--exclude t3-contracts-generated"; else EXCLUDE=""; fi
-          cd rust
+          cd "${CI_WORKDIR:-$GITHUB_WORKSPACE}/rust"
+          if [ -d crates/t3-contracts-generated ]; then EXCLUDE="--exclude t3-contracts-generated"; else EXCLUDE=""; fi
           cargo test --locked --workspace $EXCLUDE --no-fail-fast
+      - name: ci-cache report
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: OmarAlex24/ci-cache/report@7e28ec2f612f17cf6efc295cc025122e5cc528d8 # v1
+        with:
+          working-directory: ${{ steps.cache.outputs.workdir || github.workspace }}
 
   build:
     needs: [gate, test]
@@ -98,6 +124,11 @@ jobs:
             target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SCCACHE_IDLE_TIMEOUT: "0"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -105,15 +136,32 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: ci-cache
+        if: runner.os == 'Linux'
+        id: cache
+        continue-on-error: true
+        uses: OmarAlex24/ci-cache/setup@7e28ec2f612f17cf6efc295cc025122e5cc528d8 # v1
         with:
+          url: ${{ secrets.CI_CACHE_URL }}
+      - name: ci-cache build directory
+        if: runner.os == 'Linux' && steps.cache.outputs.workdir != ''
+        env:
+          WORKDIR: ${{ steps.cache.outputs.workdir }}
+        run: echo "CI_WORKDIR=$WORKDIR" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        continue-on-error: true
+        with:
+          prefix-key: v2-rust
           workspaces: rust
           shared-key: nightly-${{ matrix.target }}
+          cache-targets: ${{ runner.os != 'Linux' }}
+          cache-on-failure: true
       - name: Build release binaries
-        working-directory: rust
         env:
           T3_BUILD_COMMIT: ${{ needs.gate.outputs.commit }}
-        run: cargo build --locked --release --target "${{ matrix.target }}" -p t3-cli -p t3-server
+        run: |
+          cd "${CI_WORKDIR:-$GITHUB_WORKSPACE}/rust"
+          cargo build --locked --release --target "${{ matrix.target }}" -p t3-cli -p t3-server
       - name: Package
         run: |
           name="t3-rust-${{ matrix.target }}"
@@ -128,6 +176,12 @@ jobs:
           path: dist/t3-rust-${{ matrix.target }}.tar.gz
           if-no-files-found: error
           retention-days: 3
+      - name: ci-cache report
+        if: ${{ always() && runner.os == 'Linux' }}
+        continue-on-error: true
+        uses: OmarAlex24/ci-cache/report@7e28ec2f612f17cf6efc295cc025122e5cc528d8 # v1
+        with:
+          working-directory: ${{ steps.cache.outputs.workdir || github.workspace }}
 
   publish:
     needs: [gate, build]
