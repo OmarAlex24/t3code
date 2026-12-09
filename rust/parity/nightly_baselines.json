@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "source": "T3 Code Nightly web client (apps/web): w-60 settings nav, h-8 rows, gap-4 groups, h-12 settings header, lg:p-10 route modal capped at 80rem x 60rem, 16rem chat sidebar, 52pt chat topbar, 280pt inline Details card, hover-revealed AssistantMessageMeta. CSS points at a 1440x900 viewport.",
+  "viewport": [1440, 900],
+  "appearances": ["light", "dark"],
+  "scenarios": {
+    "chat-rich-markdown": {
+      "description": "A finished reply with a 3-column wide Markdown table, .rs file and folder chips, the Copy/Fork/Reply footer (hovered), the composer mic, and the inline Details card reading Previous agents 2 failed 20.",
+      "required_rects": ["sidebar", "header", "timeline", "composer", "composer/mic", "thread-details", "turn/a1/copy", "turn/a1/fork", "turn/a1/reply"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "header", "field": "h", "expect": 52, "tol": 4 }
+      ],
+      "metric_checks": [
+        { "metric": "details_card_width", "expect": 280, "tol": 4 },
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "max_table_right_overflow_pt", "max": 0.5 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Surface", "Nightly reference", "Rust shell today", "mod.rs", "inspector.rs", "view", "Previous agents", "2 failed", "20"],
+      "required_substrings": [],
+      "forbidden_substrings": ["ref=image_", "t3-context://"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]",
+          "composer/editor": "[data-testid=\"composer-editor\"]"
+        }
+      }
+    },
+    "chat-active-turn": {
+      "description": "A running turn's work log with the background line: Waiting on ... then Details and Stop.",
+      "required_rects": ["sidebar", "header", "timeline", "composer", "timeline/working", "timeline/background", "timeline/background/details", "timeline/background/stop"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "header", "field": "h", "expect": 52, "tol": 4 }
+      ],
+      "metric_checks": [
+        { "metric": "details_card_width", "expect": 280, "tol": 4 },
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Ran cargo", "Running cargo", "Details", "Stop"],
+      "required_substrings": ["Waiting on 1 subagent and 1 monitor"],
+      "forbidden_substrings": [],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]",
+          "composer/editor": "[data-testid=\"composer-editor\"]"
+        }
+      }
+    },
+    "chat-composer-image-chips": {
+      "description": "Inline image chips in the composer draft and in a sent bubble; no raw ref= or t3-context:// text anywhere.",
+      "required_rects": ["sidebar", "header", "timeline", "composer", "composer/editor", "turn/u1/bubble"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 }
+      ],
+      "metric_checks": [
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": [],
+      "required_substrings": ["shot.png", "image.png"],
+      "forbidden_substrings": ["ref=image_", "t3-context://", "[Image: "],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"composer-editor\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]",
+          "composer/editor": "[data-testid=\"composer-editor\"]"
+        }
+      }
+    },
+    "settings-general": {
+      "description": "Settings > General in the route modal: nav geometry, header and the gated Tools row hidden while the MCP gateway is off.",
+      "required_rects": ["settings", "settings/nav", "settings/nav/scroll", "settings/header", "settings/nav/general", "settings/nav/providers"],
+      "absent_rects": ["settings/nav/tools"],
+      "rect_checks": [
+        { "key": "settings/nav/scroll", "field": "w", "expect": 240, "tol": 4 },
+        { "key": "settings/header", "field": "h", "expect": 48, "tol": 4 }
+      ],
+      "metric_checks": [
+        { "metric": "modal_rect", "expect": [80, 40, 1280, 820], "tol": 6 },
+        { "metric": "nav_width", "expect": 240, "tol": 4 },
+        { "metric": "nav_row_height", "expect": 32, "tol": 4 },
+        { "metric": "nav_group_gap", "expect": 16, "tol": 4 },
+        { "metric": "header_height", "expect": 48, "tol": 4 },
+        { "metric": "nav_visible_sections", "includes": ["general", "appearance", "chat", "providers", "threads", "connections"], "excludes": ["tools"] },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["General", "Appearance", "Providers"],
+      "required_substrings": [],
+      "forbidden_substrings": [],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/settings/general",
+        "wait_for": "[data-settings-section=\"/settings/general\"]",
+        "selectors": {
+          "settings": "[data-app-modal][aria-label=\"Settings\"]",
+          "settings/nav/scroll": "[data-app-modal] nav[role=\"navigation\"]",
+          "settings/header": "[data-app-modal] header.h-12",
+          "settings/nav/general": "[data-settings-section=\"/settings/general\"]",
+          "settings/nav/providers": "[data-settings-section=\"/settings/providers\"]",
+          "settings/nav/tools": "[data-settings-section=\"/settings/tools\"]"
+        }
+      }
+    },
+    "settings-providers": {
+      "description": "Settings > Providers with one ready Claude provider.",
+      "required_rects": ["settings", "settings/nav", "settings/nav/scroll", "settings/header", "settings/nav/providers"],
+      "absent_rects": ["settings/nav/tools"],
+      "rect_checks": [
+        { "key": "settings/nav/scroll", "field": "w", "expect": 240, "tol": 4 }
+      ],
+      "metric_checks": [
+        { "metric": "modal_rect", "expect": [80, 40, 1280, 820], "tol": 6 },
+        { "metric": "nav_width", "expect": 240, "tol": 4 },
+        { "metric": "nav_row_height", "expect": 32, "tol": 4 },
+        { "metric": "header_height", "expect": 48, "tol": 4 },
+        { "metric": "nav_visible_sections", "includes": ["providers"], "excludes": ["tools"] },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Providers"],
+      "required_substrings": ["Claude"],
+      "forbidden_substrings": [],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/settings/providers",
+        "wait_for": "[data-settings-section=\"/settings/providers\"]",
+        "selectors": {
+          "settings": "[data-app-modal][aria-label=\"Settings\"]",
+          "settings/nav/scroll": "[data-app-modal] nav[role=\"navigation\"]",
+          "settings/header": "[data-app-modal] header.h-12",
+          "settings/nav/general": "[data-settings-section=\"/settings/general\"]",
+          "settings/nav/providers": "[data-settings-section=\"/settings/providers\"]",
+          "settings/nav/tools": "[data-settings-section=\"/settings/tools\"]"
+        }
+      }
+    },
+    "settings-environments-map": {
+      "description": "Settings > Environments as the map: this app, 3 machines and 2 peer links, one of them failing.",
+      "required_rects": ["settings", "settings/nav/scroll", "settings/header", "settings/env/map/canvas", "settings/env/map/legend", "settings/env/map/zoom", "settings/env/map/summary"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "settings/nav/scroll", "field": "w", "expect": 240, "tol": 4 }
+      ],
+      "metric_checks": [
+        { "metric": "modal_rect", "expect": [80, 40, 1280, 820], "tol": 6 },
+        { "metric": "nav_width", "expect": 240, "tol": 4 },
+        { "metric": "header_height", "expect": 48, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["This app", "Linked machines", "2 links out", "Read only · Failing", "3 machines, 2 links", "1 needs attention"],
+      "required_substrings": [],
+      "forbidden_substrings": [],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/settings/connections",
+        "wait_for": "[data-settings-section=\"/settings/connections\"]",
+        "selectors": {
+          "settings": "[data-app-modal][aria-label=\"Settings\"]",
+          "settings/nav/scroll": "[data-app-modal] nav[role=\"navigation\"]",
+          "settings/header": "[data-app-modal] header.h-12"
+        }
+      }
+    },
+    "issues-split": {
+      "description": "Issues list with one issue open beside it.",
+      "required_rects": ["sidebar", "header", "panel", "issues", "issues/list", "issues/close-detail", "issues/detail", "issues/detail/strip", "issues/detail/description"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 }
+      ],
+      "metric_checks": [
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Issues", "Start thread"],
+      "required_substrings": ["Start a thread straight from an issue"],
+      "forbidden_substrings": [],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/issues",
+        "wait_for": "[data-slot=\"sidebar\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]"
+        }
+      }
+    },
+    "pull-requests-split": {
+      "description": "Pull requests list with one pull request open beside it.",
+      "required_rects": ["sidebar", "header", "panel", "prs", "prs/list", "prs/close-detail", "prs/detail", "prs/detail/strip", "prs/detail/description"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 }
+      ],
+      "metric_checks": [
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Pull requests", "Start thread"],
+      "required_substrings": ["a native pull requests view"],
+      "forbidden_substrings": [],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/pull-requests",
+        "wait_for": "[data-slot=\"sidebar\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]"
+        }
+      }
+    }
+  }
+}

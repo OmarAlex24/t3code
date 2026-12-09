@@ -25,6 +25,10 @@ use crate::error::UiError;
 use crate::favicons::{self, FaviconCache};
 use crate::view::{issues_panel::IssuesPanel, pull_requests_panel::PullRequestsPanel};
 
+pub mod parity;
+
+pub use parity::export_ui_parity;
+
 const WAIT: Duration = Duration::from_secs(60);
 
 /// One rendered variant.

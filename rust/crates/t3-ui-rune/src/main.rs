@@ -39,6 +39,17 @@ fn main() {
                 }
             }
         }
+        Mode::UiParityExport { out_dir } => match headless::export_ui_parity(&out_dir) {
+            Ok(written) => {
+                for path in written {
+                    println!("{}", path.display());
+                }
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        },
         Mode::Window { target, rune_args } => {
             let store = StoreHandle::new();
             let (link, bridge) = if let Some(target) = target {

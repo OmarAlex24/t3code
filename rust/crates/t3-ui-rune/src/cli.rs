@@ -1,5 +1,6 @@
-//! The command line: snapshot mode, a remote server, a local server, or Rune's own flags. With
-//! none of its own flags the window joins (or starts) the app's own local server.
+//! The command line: snapshot mode, the UI parity export, a remote server, a local server, or
+//! Rune's own flags. With none of its own flags the window joins (or starts) the app's own local
+//! server.
 
 use std::path::PathBuf;
 
@@ -16,6 +17,11 @@ pub enum Mode {
         out_dir: PathBuf,
         /// The `t3-server` binary, when given.
         server_bin: Option<PathBuf>,
+    },
+    /// Render the UI parity scenarios offline into a directory (no server).
+    UiParityExport {
+        /// Where the PNGs and snapshot JSON go.
+        out_dir: PathBuf,
     },
     /// Open the window; `target` is `None` for an offline window (`--offline`; Rune's own flags
     /// still apply).
@@ -34,11 +40,13 @@ pub const USAGE: &str = "usage:
   t3-ui-rune --server <http-origin> --bootstrap-token <token> [rune flags]
   t3-ui-rune --t3-home <scratch-dir> [--server-bin <path>] [rune flags]
   t3-ui-rune --offline [rune flags]
-  t3-ui-rune --headless-snapshot <out-dir> [--server-bin <path>]";
+  t3-ui-rune --headless-snapshot <out-dir> [--server-bin <path>]
+  t3-ui-rune --ui-parity-export <out-dir>";
 
 /// Parses the arguments after the program name.
 pub fn parse(args: Vec<String>) -> Result<Mode, UiError> {
     let mut snapshot = None;
+    let mut parity = None;
     let mut server_bin = None;
     let mut origin = None;
     let mut token = None;
@@ -55,6 +63,7 @@ pub fn parse(args: Vec<String>) -> Result<Mode, UiError> {
         };
         match arg.as_str() {
             "--headless-snapshot" => snapshot = Some(PathBuf::from(value("--headless-snapshot")?)),
+            "--ui-parity-export" => parity = Some(PathBuf::from(value("--ui-parity-export")?)),
             "--server-bin" => server_bin = Some(PathBuf::from(value("--server-bin")?)),
             "--server" => origin = Some(value("--server")?),
             "--bootstrap-token" => token = Some(value("--bootstrap-token")?),
@@ -64,6 +73,14 @@ pub fn parse(args: Vec<String>) -> Result<Mode, UiError> {
             "--offline" => offline = true,
             _ => rune_args.push(arg),
         }
+    }
+    if let Some(out_dir) = parity {
+        if snapshot.is_some() {
+            return Err(UiError::Usage(format!(
+                "pass one of --headless-snapshot and --ui-parity-export\n{USAGE}"
+            )));
+        }
+        return Ok(Mode::UiParityExport { out_dir });
     }
     if let Some(out_dir) = snapshot {
         return Ok(Mode::HeadlessSnapshot {
@@ -149,6 +166,26 @@ mod tests {
         };
         assert_eq!(out_dir, PathBuf::from("/tmp/out"));
         assert_eq!(server_bin, Some(PathBuf::from("/bin/t3")));
+    }
+
+    #[test]
+    fn the_parity_export_needs_its_directory_and_no_snapshot() {
+        let Mode::UiParityExport { out_dir } =
+            parse(args(&["--ui-parity-export", "/tmp/parity"])).unwrap()
+        else {
+            panic!("parity export mode");
+        };
+        assert_eq!(out_dir, PathBuf::from("/tmp/parity"));
+        assert!(parse(args(&["--ui-parity-export"])).is_err());
+        assert!(
+            parse(args(&[
+                "--ui-parity-export",
+                "/tmp/parity",
+                "--headless-snapshot",
+                "/tmp/out"
+            ]))
+            .is_err()
+        );
     }
 
     #[test]
