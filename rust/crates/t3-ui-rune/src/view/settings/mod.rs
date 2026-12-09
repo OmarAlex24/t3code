@@ -217,7 +217,7 @@ fn nav_row(section: SettingsSection, active: bool, palette: &Palette) -> El {
         .radius(metrics::CONTROL_RADIUS)
         .hover_group_pointer()
         .hover_motion(Anim::INSTANT, Anim::INSTANT)
-        .press_fill(palette.row_active)
+        .press_fill(nav_tint(palette, 0.1, 0.13))
         .press_motion(Anim::INSTANT, Anim::INSTANT)
         .on_press(move |app: &mut App| app.open_settings_section(section))
         .child(glyph(section.glyph(), NAV_ICON, icon_ink).group_color(palette.sidebar_foreground))
@@ -230,10 +230,19 @@ fn nav_row(section: SettingsSection, active: bool, palette: &Palette) -> El {
                 .min_w(0.0),
         );
     if active {
-        item.current(Current::Page).fill(palette.row_selected)
+        item.current(Current::Page)
+            .fill(nav_tint(palette, 0.07, 0.1))
     } else {
-        item.hover_fill(palette.row_hover)
+        item.hover_fill(nav_tint(palette, 0.04, 0.06))
     }
+}
+
+/// A tonal fill the sidebar's ink lays over its surface: `--sidebar-row-selected` and
+/// `--sidebar-row-hover` are near-white on the light sidebar, which hides the selected page.
+fn nav_tint(palette: &Palette, light: f32, dark: f32) -> rune::Color {
+    palette
+        .sidebar_foreground
+        .alpha(if palette.dark { dark } else { light })
 }
 
 /// The navigation's foot, where the web's T3 Connect avatar sits: the window's environment as a

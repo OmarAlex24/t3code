@@ -227,6 +227,7 @@ async fn check_view_model(session: &Session, thread_id: &str) {
         selected_thread: Some(thread_id.to_owned()),
         terminal_open: false,
         terminal_id: TERMINAL.to_owned(),
+        inspector_open: true,
         ..UiState::default()
     };
     let view = store.read(|store| AppViewModel::derive(store, &ui, 0));
@@ -249,9 +250,10 @@ async fn check_view_model(session: &Session, thread_id: &str) {
         "the replayed reply is on the timeline: {:?}",
         conversation.entries
     );
-    let vcs = conversation.vcs.expect("the checkout's status");
-    assert_eq!(vcs.branch, "main");
-    assert_eq!(vcs.files, 1, "dirty.txt");
+    let details = view.inspector.expect("the details panel");
+    assert!(details.loaded && details.is_repo, "the checkout's status");
+    assert_eq!(details.branch.as_deref(), Some("main"));
+    assert_eq!(details.files.len(), 1, "dirty.txt");
     let row = view
         .sidebar
         .rows

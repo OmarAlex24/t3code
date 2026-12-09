@@ -61,7 +61,7 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     )));
     if let Some(model) = inspector {
         shell = shell.child(motion::panel_slide(
-            inspector::inspector(model, &palette, inspector_width),
+            inspector::inspector(app, model, &palette, inspector_width),
             Edge::Trailing,
         ));
     }

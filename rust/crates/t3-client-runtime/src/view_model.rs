@@ -474,6 +474,8 @@ pub enum TimelineEntry {
         text: String,
         /// Whether it is still streaming.
         streaming: bool,
+        /// When it last changed, in Unix milliseconds (`updatedAt`).
+        at: Option<i64>,
     },
     /// Model reasoning.
     Reasoning {
@@ -506,19 +508,6 @@ pub enum TimelineEntry {
     UserInput(UserInputCard),
 }
 
-/// The VCS line of the conversation header.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VcsLine {
-    /// The branch.
-    pub branch: String,
-    /// Changed files.
-    pub files: usize,
-    /// Added lines.
-    pub insertions: u64,
-    /// Deleted lines.
-    pub deletions: u64,
-}
-
 /// The open conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::struct_field_names)]
@@ -542,8 +531,6 @@ pub struct ConversationModel {
     pub loaded: bool,
     /// Why the projection last failed to load, until a retry starts or it arrives.
     pub load_error: Option<String>,
-    /// The VCS line, once fetched.
-    pub vcs: Option<VcsLine>,
     /// Whether the thread runs in its own worktree.
     pub worktree: bool,
 }
@@ -616,6 +603,19 @@ pub struct InspectorModel {
     pub files: Vec<InspectorFile>,
     /// The selected file and the diff this thread's edits recorded for it, when any.
     pub diff: Option<(String, Option<DiffModel>)>,
+    /// The subagents this thread started, oldest first (`ThreadRelationshipsPanel`'s lineage).
+    pub agents: Vec<InspectorAgent>,
+}
+
+/// A subagent thread the open thread started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectorAgent {
+    /// Its thread.
+    pub thread_id: String,
+    /// Its title.
+    pub title: String,
+    /// Whether it is still working; the rest are its previous agents.
+    pub running: bool,
 }
 
 /// What the settings view reads besides its own draft.
@@ -844,6 +844,11 @@ fn timeline_entry(
             id,
             text: text_of(item, &["text"]).unwrap_or_default(),
             streaming: item.get("streaming").and_then(Value::as_bool) == Some(true),
+            at: item
+                .get("updatedAt")
+                .and_then(Value::as_str)
+                .and_then(|raw| t3_contracts::DateTimeUtc::parse(raw).ok())
+                .map(t3_contracts::DateTimeUtc::epoch_millis),
         },
         "reasoning" => TimelineEntry::Reasoning {
             id,
@@ -1066,19 +1071,6 @@ fn conversation(
     let project_id = thread.project_id.to_string();
     let project = project_title(store, &project_id);
     let cwd = thread_cwd(store, thread);
-    let vcs = cwd
-        .as_deref()
-        .and_then(|cwd| store.vcs_status(cwd))
-        .filter(|status| status.is_repo)
-        .map(|status| VcsLine {
-            branch: status
-                .ref_name
-                .clone()
-                .unwrap_or_else(|| "detached".to_owned()),
-            files: status.working_tree.files.len(),
-            insertions: status.working_tree.insertions,
-            deletions: status.working_tree.deletions,
-        });
     ConversationModel {
         title: thread.title.clone(),
         badge: ProjectBadge::for_name(&project),
@@ -1088,7 +1080,6 @@ fn conversation(
         entries: cache.timeline(store, &thread_id),
         loaded: store.projection(&thread_id).is_some(),
         load_error: store.projection_error(&thread_id).map(str::to_owned),
-        vcs,
         worktree: thread.worktree_path.is_some(),
         thread_id,
     }
@@ -1166,6 +1157,24 @@ fn inspector(
             });
         (path.clone(), recorded)
     });
+    let agents = store
+        .threads()
+        .iter()
+        .filter(|thread| {
+            let lineage = |key: &str| thread.lineage.get(key).and_then(Value::as_str);
+            lineage("parentThreadId") == Some(conversation.thread_id.as_str())
+                && lineage("relationshipToParent") == Some("subagent")
+        })
+        .map(|thread| InspectorAgent {
+            thread_id: thread.id.as_str().to_owned(),
+            title: if thread.title.trim().is_empty() {
+                "Subagent".to_owned()
+            } else {
+                thread.title.clone()
+            },
+            running: row_status(thread) == RowStatus::Working,
+        })
+        .collect();
     InspectorModel {
         cwd: conversation.cwd.clone(),
         worktree: conversation.worktree,
@@ -1178,6 +1187,7 @@ fn inspector(
         deletions: status.map_or(0, |status| status.working_tree.deletions),
         files,
         diff,
+        agents,
     }
 }
 

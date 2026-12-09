@@ -1,41 +1,105 @@
-//! The thread details panel: the checkout, its branch and upstream, the changed files and the
-//! diff this thread's edits recorded for the selected one.
+//! The thread details panel (`ThreadDetailsPanel`), as sections parted by hairlines: where the
+//! thread runs, its git (branch, Commit, push & PR, and the changed files with the diff this
+//! thread's edits recorded), and the subagents it started.
 
-use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx, col, el, row, text};
-use t3_client_runtime::view_model::{InspectorFile, InspectorModel};
+use rune::{Color, Cursor, Drag, El, Icon, Phase, ScrollSpec, Tx, col, el, row, text};
+use t3_client_runtime::view_model::{InspectorAgent, InspectorFile, InspectorModel};
 
-use crate::app::App;
+use crate::app::{App, Panel};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::diff::diff_block;
+use crate::view::sidebar::{machine_icon, visible_rows};
 use crate::view::workspace::pointer;
 use crate::view::{glyph, mod_key};
 
-fn field(label: &str, value: El, palette: &Palette) -> El {
+/// The disclosure that lists the thread's agents, in the timeline's open set.
+const LINEAGE: &str = "inspector/lineage";
+
+/// `THREAD_DETAILS_PANEL_HOVER_SURFACE_CLASS`: black at 3.5%, white at 8% in the dark.
+fn hover_surface(palette: &Palette) -> Color {
+    if palette.dark {
+        Color::WHITE.alpha(0.08)
+    } else {
+        Color::BLACK.alpha(0.035)
+    }
+}
+
+/// `THREAD_DETAILS_PANEL_ROW_CLASS`: a 32-point row, its 16-point glyph muted, its label in the
+/// foreground at 80%, `trailing` at its end.
+fn panel_row(
+    key: &str,
+    glyph_icon: &'static Icon,
+    label: El,
+    trailing: Vec<El>,
+    palette: &Palette,
+) -> El {
     row()
+        .key(key.to_owned())
         .w_full()
-        .min_h(26.0)
+        .h(32.0)
+        .px(10.0)
         .gap(10.0)
         .center_y()
-        .child(
-            text(label.to_owned())
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .w(86.0),
+        .radius(metrics::RADIUS_LG)
+        .child(glyph(glyph_icon, 16.0, palette.muted))
+        .child(label.grow(1.0).min_w(0.0))
+        .children(trailing)
+}
+
+/// A [`panel_row`] that does something when pressed.
+fn panel_button(
+    key: &str,
+    glyph_icon: &'static Icon,
+    words: &str,
+    trailing: Vec<El>,
+    palette: &Palette,
+) -> El {
+    pointer(
+        panel_row(
+            key,
+            glyph_icon,
+            row_label(words, palette),
+            trailing,
+            palette,
         )
-        .child(value.grow(1.0).min_w(0.0))
+        .role("button")
+        .label(words.to_owned())
+        .hover_fill(hover_surface(palette))
+        .press_fill(hover_surface(palette)),
+    )
 }
 
-fn section_title(title: &str, palette: &Palette) -> El {
-    text(title.to_owned())
-        .font(type_::LABEL)
-        .color(palette.muted)
-        .pt(14.0)
-        .pb(6.0)
+fn row_label(words: &str, palette: &Palette) -> El {
+    text(words.to_owned())
+        .font(type_::BODY_MEDIUM)
+        .color(palette.foreground.alpha(0.8))
+        .truncate()
 }
 
-fn counts(insertions: u64, deletions: u64) -> (String, String) {
-    (format!("+{insertions}"), format!("-{deletions}"))
+/// A section of the panel (`data-thread-details-unit`), parted from the one above by a hairline.
+fn unit(key: &str, first: bool, palette: &Palette) -> El {
+    col()
+        .key(key.to_owned())
+        .w_full()
+        .padding(8.0)
+        .gap(2.0)
+        .border_sides(
+            [if first { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0],
+            palette.border.alpha(palette.border.a * 0.65),
+        )
+}
+
+fn counts(insertions: u64, deletions: u64, palette: &Palette) -> Vec<El> {
+    let count = |words: String, count: u64, ink: Color| {
+        text(words)
+            .font(type_::MONO_SMALL)
+            .color(if count > 0 { ink } else { palette.secondary })
+    };
+    vec![
+        count(format!("+{insertions}"), insertions, palette.addition),
+        count(format!("-{deletions}"), deletions, palette.deletion),
+    ]
 }
 
 fn file_row(file: &InspectorFile, palette: &Palette) -> El {
@@ -44,7 +108,6 @@ fn file_row(file: &InspectorFile, palette: &Palette) -> El {
         Some((folder, name)) => (name.to_owned(), format!("{folder}/")),
         None => (file.path.clone(), String::new()),
     };
-    let (plus, minus) = counts(file.insertions, file.deletions);
     let mut item = row()
         .key(format!("inspector/file/{}", file.path))
         .role("button")
@@ -53,30 +116,19 @@ fn file_row(file: &InspectorFile, palette: &Palette) -> El {
         .expanded(file.selected)
         .w_full()
         .h(28.0)
-        .px(8.0)
+        .pl(36.0)
+        .pr(10.0)
         .gap(8.0)
         .center_y()
-        .radius(6.0)
+        .radius(metrics::RADIUS_MD)
         .hover_group()
         .hover_fill(if file.selected {
             palette.accent
         } else {
-            palette.row_hover
+            hover_surface(palette)
         })
-        .press_fill(palette.row_active)
+        .press_fill(hover_surface(palette))
         .on_press(move |app: &mut App| app.select_inspector_file(&path))
-        .child(
-            glyph(
-                &icons::FILE_DIFF,
-                14.0,
-                if file.selected {
-                    palette.foreground
-                } else {
-                    palette.muted
-                },
-            )
-            .group_color(palette.foreground),
-        )
         .child(
             row()
                 .grow(1.0)
@@ -97,136 +149,176 @@ fn file_row(file: &InspectorFile, palette: &Palette) -> El {
                         .shrink(),
                 ),
         )
-        .child(muted_count(
-            plus,
-            file.insertions,
-            palette.addition,
-            palette,
-        ))
-        .child(muted_count(
-            minus,
-            file.deletions,
-            palette.deletion,
-            palette,
-        ));
+        .children(counts(file.insertions, file.deletions, palette));
     if file.selected {
         item = item.fill(palette.accent);
     }
     pointer(item)
 }
 
-fn muted_count(text_value: String, count: u64, ink: rune::Color, palette: &Palette) -> El {
-    text(text_value)
-        .font(type_::MONO_SMALL)
-        .color(if count > 0 { ink } else { palette.secondary })
-}
-
-fn checkout(model: &InspectorModel, palette: &Palette) -> El {
-    col()
-        .w_full()
-        .child(section_title("Checkout", palette))
-        .child(field(
-            "Path",
-            text(
-                model
-                    .cwd
-                    .clone()
-                    .unwrap_or_else(|| "No working directory".into()),
-            )
-            .font(type_::MONO_SMALL)
-            .color(palette.foreground)
-            .truncate_head()
-            .selectable(true)
-            .cursor(rune::Cursor::Text)
-            .shrink(),
-            palette,
-        ))
-        .child(field(
-            "Worktree",
-            text(if model.worktree {
-                "Own worktree"
-            } else {
-                "Project checkout"
-            })
-            .font(type_::SMALL)
-            .color(palette.foreground),
-            palette,
-        ))
-}
-
-fn upstream(model: &InspectorModel, palette: &Palette) -> El {
-    col()
-        .w_full()
-        .child(field(
-            "Branch",
-            row()
-                .gap(6.0)
-                .center_y()
-                .child(glyph(&icons::GIT_BRANCH, 13.0, palette.muted))
-                .child(
-                    text(model.branch.clone().unwrap_or_else(|| "detached".into()))
-                        .font(type_::SMALL_MEDIUM)
-                        .color(palette.foreground)
-                        .truncate()
-                        .shrink(),
-                ),
-            palette,
-        ))
-        .child(field(
-            "Upstream",
-            row()
-                .gap(10.0)
-                .center_y()
-                .child(
-                    text(format!("↑ {} ahead", model.ahead))
-                        .font(type_::SMALL)
-                        .color(if model.ahead > 0 {
-                            palette.foreground
-                        } else {
-                            palette.muted
-                        }),
-                )
-                .child(
-                    text(format!("↓ {} behind", model.behind))
-                        .font(type_::SMALL)
-                        .color(if model.behind > 0 {
-                            palette.warning
-                        } else {
-                            palette.muted
-                        }),
-                ),
-            palette,
-        ))
-}
-
-fn changed_files(model: &InspectorModel, palette: &Palette) -> El {
-    let (plus, minus) = counts(model.insertions, model.deletions);
-    let mut files = col().w_full().gap(1.0).child(
-        row()
-            .w_full()
-            .gap(8.0)
-            .center_y()
-            .child(
-                section_title(&format!("Changed files · {}", model.files.len()), palette).grow(1.0),
-            )
-            .child(muted_count(plus, model.insertions, palette.addition, palette).pt(8.0))
-            .child(muted_count(minus, model.deletions, palette.deletion, palette).pt(8.0)),
+/// Where the thread runs: the machine and its name, then the checkout and whether it is the
+/// thread's own worktree.
+fn host(app: &App, model: &InspectorModel, palette: &Palette) -> El {
+    let row_of_thread = visible_rows(&app.vm.sidebar).find(|(item, _)| item.selected);
+    let (label, machine) = row_of_thread.map_or_else(
+        || (app.vm.environment_label.clone(), None),
+        |(item, _)| (item.environment_label.clone(), item.environment_machine),
     );
-    if model.files.is_empty() {
-        files = files.child(
-            text("The working tree is clean.")
+    let checkout = model
+        .cwd
+        .clone()
+        .unwrap_or_else(|| "No working directory".into());
+    unit("inspector/host", true, palette)
+        .child(panel_row(
+            "inspector/host/machine",
+            machine_icon(machine),
+            row_label(&label, palette),
+            Vec::new(),
+            palette,
+        ))
+        .child(panel_row(
+            "inspector/host/checkout",
+            &icons::FOLDER,
+            text(checkout)
+                .font(type_::MONO_SMALL)
+                .color(palette.foreground.alpha(0.8))
+                .truncate_head()
+                .selectable(true)
+                .cursor(Cursor::Text),
+            vec![
+                text(if model.worktree { "Worktree" } else { "Local" })
+                    .font(type_::SMALL)
+                    .color(palette.muted),
+            ],
+            palette,
+        ))
+}
+
+/// The branch with its ahead and behind counts, Commit, push & PR, and the changed files.
+fn git(model: &InspectorModel, palette: &Palette) -> El {
+    let mut section = unit("inspector/git", false, palette);
+    if !model.loaded {
+        return section.child(status_line("Reading git status…", true, palette));
+    }
+    if !model.is_repo {
+        return section.child(status_line("Not a git repository.", false, palette));
+    }
+    let mut upstream = Vec::new();
+    if model.ahead > 0 {
+        upstream.push(
+            text(format!("↑{}", model.ahead))
+                .key("inspector/branch/ahead")
                 .font(type_::SMALL)
                 .color(palette.muted),
         );
     }
-    for file in &model.files {
-        files = files.child(file_row(file, palette));
+    if model.behind > 0 {
+        upstream.push(
+            text(format!("↓{}", model.behind))
+                .key("inspector/branch/behind")
+                .font(type_::SMALL)
+                .color(palette.warning),
+        );
     }
-    files
+    let branch = model.branch.clone().unwrap_or_else(|| "detached".into());
+    section = section
+        .child(
+            panel_button(
+                "inspector/branch",
+                &icons::GIT_BRANCH,
+                &branch,
+                upstream,
+                palette,
+            )
+            .help(format!("Branch {branch}"))
+            .on_press(|app: &mut App| app.open_panel(Panel::Git)),
+        )
+        .child(
+            panel_button(
+                "inspector/commit",
+                &icons::GIT_COMMIT,
+                "Commit, push & PR",
+                Vec::new(),
+                palette,
+            )
+            .on_press(|app: &mut App| app.open_panel(Panel::Git)),
+        )
+        .child(panel_row(
+            "inspector/changes",
+            &icons::FILE_DIFF,
+            row_label(&format!("Changes · {}", model.files.len()), palette),
+            counts(model.insertions, model.deletions, palette),
+            palette,
+        ));
+    if model.files.is_empty() {
+        section = section.child(
+            text("The working tree is clean.")
+                .font(type_::SMALL)
+                .color(palette.muted)
+                .pl(36.0)
+                .py(4.0),
+        );
+    }
+    section.children(model.files.iter().map(|file| file_row(file, palette)))
+}
+
+/// The subagents the thread started (`ThreadRelationshipsPanel`): the ones still running, then
+/// `Previous agents  N  ›`, which opens onto the list; a press on one opens its thread.
+fn lineage(app: &App, agents: &[InspectorAgent], palette: &Palette) -> Option<El> {
+    if agents.is_empty() {
+        return None;
+    }
+    let open = app.timeline_ui.is_expanded(LINEAGE);
+    let agent_row = |agent: &InspectorAgent| {
+        let thread_id = agent.thread_id.clone();
+        panel_button(
+            &format!("inspector/agent/{}", agent.thread_id),
+            if agent.running {
+                &icons::LOADER
+            } else {
+                &icons::BOT
+            },
+            &agent.title,
+            Vec::new(),
+            palette,
+        )
+        .on_press(move |app: &mut App| app.select_thread(&thread_id))
+    };
+    let previous: Vec<&InspectorAgent> = agents.iter().filter(|agent| !agent.running).collect();
+    let mut section = unit("inspector/lineage", false, palette)
+        .children(agents.iter().filter(|agent| agent.running).map(agent_row));
+    if !previous.is_empty() {
+        section = section.child(
+            panel_button(
+                "inspector/lineage/previous",
+                &icons::WORKFLOW,
+                "Previous agents",
+                vec![
+                    text(previous.len().to_string())
+                        .font(type_::SMALL)
+                        .color(palette.muted),
+                    glyph(&icons::CHEVRON_RIGHT, 14.0, palette.muted)
+                        .rotate(if open {
+                            std::f32::consts::FRAC_PI_2
+                        } else {
+                            0.0
+                        })
+                        .rotate_motion(crate::view::timeline::FOLD),
+                ],
+                palette,
+            )
+            .expanded(open)
+            .on_press(|app: &mut App| app.timeline_ui.toggle(LINEAGE)),
+        );
+        if open {
+            section = section.children(previous.into_iter().map(agent_row));
+        }
+    }
+    Some(section)
 }
 
 fn status_line(words: &str, loading: bool, palette: &Palette) -> El {
-    let mut line = row().gap(6.0).center_y().pt(10.0);
+    let mut line = row().gap(6.0).center_y().px(10.0).py(6.0);
     if loading {
         line = line.child(glyph(&icons::LOADER, 13.0, palette.muted));
     }
@@ -295,31 +387,37 @@ fn resize_handle(palette: &Palette) -> El {
 }
 
 /// The panel, `width` points wide (where its edge was dragged) at the right of the workspace.
-pub fn inspector(model: &InspectorModel, palette: &Palette, width: f32) -> El {
+pub fn inspector(app: &App, model: &InspectorModel, palette: &Palette, width: f32) -> El {
     let mut body = col()
         .w_full()
-        .px(16.0)
         .pb(16.0)
-        .child(checkout(model, palette));
-    body = if !model.loaded {
-        body.child(status_line("Reading git status…", true, palette))
-    } else if model.is_repo {
-        body.child(upstream(model, palette))
-            .child(changed_files(model, palette))
-    } else {
-        body.child(status_line("Not a git repository.", false, palette))
-    };
+        .child(host(app, model, palette))
+        .child(git(model, palette))
+        .children(lineage(app, &model.agents, palette));
     if let Some((path, diff)) = &model.diff {
-        body = body.child(section_title(path, palette)).child(match diff {
-            Some(diff) => diff_block("inspector/diff", diff, Some(path), palette),
-            None => {
-                text("This thread recorded no edit of this file; its change came from elsewhere.")
+        body = body.child(
+            col()
+                .w_full()
+                .px(16.0)
+                .gap(6.0)
+                .child(
+                    text(path.clone())
+                        .font(type_::LABEL)
+                        .color(palette.muted)
+                        .truncate_head()
+                        .pt(8.0),
+                )
+                .child(match diff {
+                    Some(diff) => diff_block("inspector/diff", diff, Some(path), palette),
+                    None => text(
+                        "This thread recorded no edit of this file; its change came from elsewhere.",
+                    )
                     .key("inspector/diff")
                     .font(type_::SMALL)
                     .color(palette.muted)
-                    .wrap()
-            }
-        });
+                    .wrap(),
+                }),
+        );
     }
     col()
         .key("inspector")
@@ -337,6 +435,7 @@ pub fn inspector(model: &InspectorModel, palette: &Palette, width: f32) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(ScrollSpec::default())
+                .scroll_edge_fade(16.0)
                 .child(body),
         )
         .child(resize_handle(palette))

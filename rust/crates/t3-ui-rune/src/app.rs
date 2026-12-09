@@ -534,6 +534,7 @@ impl App {
     pub fn new(store: StoreHandle, link: Option<Link>, now_ms: i64) -> Self {
         let ui = UiState {
             terminal_id: DRAWER_TERMINAL_ID.to_owned(),
+            working_open: true,
             ..UiState::default()
         };
         let mut cache = ViewModelCache::default();
@@ -2442,6 +2443,9 @@ mod tests {
     #[test]
     fn cmd_digits_jump_to_the_visible_rows_skipping_folded_shelves() {
         let (mut app, _sent) = app();
+        assert!(app.ui.working_open, "Working starts open, as on Nightly");
+        app.ui.working_open = false;
+        app.refresh();
         let visible: Vec<&str> = app.visible_threads().collect();
         assert_eq!(
             visible,
@@ -2484,6 +2488,8 @@ mod tests {
     #[test]
     fn cmd_shift_brackets_step_through_the_visible_rows_without_wrapping() {
         let (mut app, _sent) = app();
+        app.ui.working_open = false;
+        app.refresh();
         assert!(app.shortcut(&cmd(']', true)), "nothing open: the first row");
         assert_eq!(selected(&app), Some("pin"));
         // US layouts type `{` / `}` with Shift held.

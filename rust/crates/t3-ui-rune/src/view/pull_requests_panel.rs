@@ -313,8 +313,28 @@ pub fn row_frame(key: String, main: El, actions: Vec<El>, palette: &Palette) -> 
         )
 }
 
+/// A press that opens `url` in the browser, when it is an `http(s)` link; anything else (empty,
+/// a `file:` or `javascript:` URL a tracker handed back) is ignored rather than handed to the OS.
+pub fn open_link<S: 'static>(url: String) -> impl Fn(&mut S, &mut Tx) + 'static {
+    move |_: &mut S, tx: &mut Tx| {
+        let url = url.trim();
+        let web = url.split_once("://").is_some_and(|(scheme, rest)| {
+            !rest.is_empty() && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+        });
+        if web {
+            let _ = tx.open_url(url);
+        }
+    }
+}
+
 /// The pressable body of a row: the state glyph at the top, then the lines.
-pub fn row_body<S: 'static>(key: String, label: String, state: El, lines: El, url: String) -> El {
+pub fn row_body<S: 'static>(
+    key: String,
+    label: String,
+    state: El,
+    lines: El,
+    press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
     control_feel(
         row()
             .key(key)
@@ -327,11 +347,7 @@ pub fn row_body<S: 'static>(key: String, label: String, state: El, lines: El, ur
             .gap(8.0)
             .items_start()
             .cursor(Cursor::Pointer)
-            .on_press_tx(move |_: &mut S, tx: &mut Tx| {
-                if !url.is_empty() {
-                    let _ = tx.open_url(&url);
-                }
-            })
+            .on_press_tx(press)
             .child(state.mt(2.0))
             .child(lines),
     )
@@ -725,7 +741,7 @@ fn pull_request_row<S: 'static>(
         format!("{} #{}: {}", state.2, entry.number, entry.title),
         signal(format!("{key}/state"), state, 16.0),
         lines,
-        entry.url.clone(),
+        open_link::<S>(entry.url.clone()),
     );
     let mut actions = Vec::new();
     if let Some(thread_id) = cx.links.pull_request(entry) {

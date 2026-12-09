@@ -259,8 +259,6 @@ fn the_sidebar_folds_away_below_the_breakpoint_and_toggles_both_ways() {
 #[test]
 fn stop_interrupts_the_active_run_and_keeps_the_draft() {
     let (mut runtime, mut commands) = shell((1440.0, 900.0));
-    runtime.click("sidebar/working");
-    runtime.frame(0.016);
     runtime.click("thread/t2");
     runtime.frame(0.016);
     let _ = commands.try_recv();
@@ -297,12 +295,22 @@ fn the_working_shelf_folds_and_a_hovered_row_settles_or_unsettles() {
     let (mut runtime, mut commands) = shell_over(store, (1440.0, 900.0));
     settle(&mut runtime);
     assert!(
-        runtime.presented("thread/t2").is_none(),
-        "a running thread folds into Working"
+        runtime.presented("thread/t2").is_some(),
+        "Working starts open on its running thread, as on Nightly"
     );
-    runtime.click("sidebar/working");
-    settle(&mut runtime);
-    assert!(runtime.presented("thread/t2").is_some());
+    let inbox = runtime
+        .state
+        .vm
+        .sidebar
+        .inbox
+        .last()
+        .map(|row| format!("thread/{}", row.thread_id))
+        .expect("an inbox row");
+    let [_, top, _, height] = rect(&runtime, &inbox);
+    assert!(
+        rect(&runtime, "sidebar/working")[1] - (top + height) <= 12.0,
+        "the shelves follow the inbox; nothing holds them to the bottom"
+    );
     runtime.click("thread/t1/settle");
     runtime.frame(0.016);
     assert_eq!(
@@ -325,7 +333,10 @@ fn the_working_shelf_folds_and_a_hovered_row_settles_or_unsettles() {
     );
     runtime.click("sidebar/working");
     settle(&mut runtime);
-    assert!(runtime.presented("thread/t2").is_none(), "and folds again");
+    assert!(runtime.presented("thread/t2").is_none(), "Working folds");
+    runtime.click("sidebar/working");
+    settle(&mut runtime);
+    assert!(runtime.presented("thread/t2").is_some(), "and opens again");
 }
 
 #[test]
@@ -364,8 +375,6 @@ fn connection_trouble_shows_a_banner_and_live_hides_it() {
 #[test]
 fn opening_a_thread_selects_it_and_asks_for_its_projection() {
     let (mut runtime, mut commands) = shell((1440.0, 900.0));
-    runtime.click("sidebar/working");
-    runtime.frame(0.016);
     runtime.click("thread/t2");
     runtime.frame(0.016);
     assert_eq!(runtime.state.ui.selected_thread.as_deref(), Some("t2"));
@@ -1338,6 +1347,10 @@ fn reconnect_runs_from_the_offline_pill() {
         },
     ] {
         let (mut runtime, mut commands) = shell_over(store_with(status), (1440.0, 900.0));
+        assert!(
+            runtime.presented("sidebar/refresh/status").is_some(),
+            "the footer's Refresh marks the trouble"
+        );
         runtime.click("connection/reconnect");
         runtime.frame(0.016);
         assert_eq!(drain(&mut commands), [UiCommand::Reconnect]);
@@ -1662,9 +1675,9 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
         }),
         "a pasted pairing link switches servers live"
     );
-    runtime.click("sidebar/environment");
+    runtime.click("header/close-panel");
     settle(&mut runtime);
-    assert_eq!(runtime.state.panel, None, "the connection pill toggles it");
+    assert_eq!(runtime.state.panel, None, "Back to the thread closes it");
 }
 
 fn centre(runtime: &Runtime<App>, key: &str) -> (f32, f32) {
@@ -2129,7 +2142,7 @@ fn the_footer_is_settings_pull_requests_issues_and_usage() {
         "sidebar/pull-requests",
         "sidebar/issues",
         "sidebar/usage",
-        "sidebar/environment",
+        "sidebar/refresh",
     ];
     for pair in keys.windows(2) {
         assert!(
@@ -2142,7 +2155,14 @@ fn the_footer_is_settings_pull_requests_issues_and_usage() {
     for gone in ["sidebar/review", "sidebar/mcp", "sidebar/keybindings"] {
         assert!(runtime.presented(gone).is_none(), "{gone} left the footer");
     }
+    assert!(
+        runtime.presented("sidebar/refresh/status").is_none(),
+        "no status dot while live"
+    );
     drain(&mut commands);
+    runtime.click("sidebar/refresh");
+    runtime.frame(0.016);
+    assert_eq!(drain(&mut commands), [UiCommand::Reconnect]);
     runtime.click("sidebar/pull-requests");
     settle(&mut runtime);
     assert_eq!(runtime.state.panel, Some(Panel::PullRequests));

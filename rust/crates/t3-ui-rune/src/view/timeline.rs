@@ -394,7 +394,7 @@ fn code_frame(card: El, frame: &CodeFrame<'_>, owner: &str, copied: bool, palett
     });
     // Inset by the hairline so a block scrolling sideways never paints over it.
     col()
-        .key(block)
+        .key(block.clone())
         .w_full()
         .padding(1.0)
         .radius(metrics::RADIUS_MD)
@@ -409,13 +409,7 @@ fn code_frame(card: El, frame: &CodeFrame<'_>, owner: &str, copied: bool, palett
                 .pt(5.0)
                 .gap(8.0)
                 .center_y()
-                .child(
-                    text(language)
-                        .font(CODE_LABEL)
-                        .color(palette.code_foreground.alpha(0.72))
-                        .truncate()
-                        .shrink(),
-                )
+                .child(language_mark(&block, language, palette))
                 .child(el().grow(1.0))
                 .child(
                     row()
@@ -428,6 +422,44 @@ fn code_frame(card: El, frame: &CodeFrame<'_>, owner: &str, copied: bool, palett
                 ),
         )
         .child(card)
+}
+
+/// The languages `MarkdownCodeBlock` draws the shell file glyph for instead of their name.
+fn is_shell(language: &str) -> bool {
+    matches!(
+        language,
+        "sh" | "bash" | "zsh" | "fish" | "shell" | "powershell" | "pwsh"
+    )
+}
+
+/// Pierre's shell-script glyph: a `$` prompt over its cursor.
+static SHELL_PROMPT: rune::Icon = rune::Icon {
+    name: "t3-shell-prompt",
+    view: 16.0,
+    body: concat!(
+        r#"<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">"#,
+        r#"<path d="M8.5 4.5C8.1 3.9 7.4 3.5 6.5 3.5 5.3 3.5 4.5 4.2 4.5 5.1 4.5 7.3 8.5 6.2 8.5 8.6 8.5 9.6 7.6 10.3 6.5 10.3 5.5 10.3 4.8 9.9 4.4 9.2"/>"#,
+        r#"<path d="M6.5 2v1.5M6.5 10.3V12"/><path d="M10 12.5h3.5"/></g>"#,
+    ),
+};
+
+/// A code block's language at the left of its header (`MarkdownCodeBlockLanguage`): the shell
+/// glyph, named for assistive tech and its tooltip, for a shell; the name otherwise.
+fn language_mark(block: &str, language: String, palette: &Palette) -> El {
+    if !is_shell(&language) {
+        return text(language)
+            .font(CODE_LABEL)
+            .color(palette.code_foreground.alpha(0.72))
+            .truncate()
+            .shrink();
+    }
+    el().key(format!("{block}/shell"))
+        .role("img")
+        .label(format!("Language: {language}"))
+        .help(language)
+        .size(16.0, 16.0)
+        .center()
+        .child(glyph(&SHELL_PROMPT, 14.0, palette.success))
 }
 
 /// Whose words a Markdown body holds: the agent's reply, or the user's prompt in its bubble
@@ -647,7 +679,7 @@ fn assistant_turn(
     app: &App,
     id: &str,
     body: &str,
-    streaming: bool,
+    (streaming, at): (bool, Option<i64>),
     kit: &Kit,
     palette: &Palette,
 ) -> El {
@@ -667,7 +699,73 @@ fn assistant_turn(
             palette,
         )
     };
-    col().key(format!("turn/{id}")).w_full().child(reply)
+    let turn = col().key(format!("turn/{id}")).w_full().child(reply);
+    if streaming || body.trim().is_empty() {
+        return turn;
+    }
+    turn.child(reply_meta(app, id, body, at, palette))
+}
+
+/// `AssistantMessageMeta` under a finished reply: Copy, then when it last changed.
+fn reply_meta(app: &App, id: &str, body: &str, at: Option<i64>, palette: &Palette) -> El {
+    let owner = format!("{id}/message");
+    let copied = app.timeline_ui.copied_in(&owner).is_some();
+    let source = body.to_owned();
+    let copy = code_action(
+        format!("turn/{id}/copy"),
+        if copied { "Copied" } else { "Copy message" },
+        if copied { &icons::CHECK } else { &COPY },
+        false,
+        palette,
+    )
+    .on_press_tx(move |app: &mut App, tx: &mut Tx| {
+        tx.copy(source.clone());
+        app.timeline_ui.mark_copied(&owner, 0, tx.clock());
+        tx.wake_after(Duration::from_secs_f64(COPIED_FOR));
+    });
+    row()
+        .key(format!("turn/{id}/meta"))
+        .mt(2.0)
+        .gap(8.0)
+        .center_y()
+        .child(copy)
+        .children(at.map(|at| {
+            text(clock_label(at, app.now_ms, None))
+                .key(format!("turn/{id}/time"))
+                .font(type_::SMALL)
+                .color(palette.muted)
+        }))
+}
+
+/// `formatDayAwareTimestamp` on a 12-hour clock: `6:02 PM` today, `yesterday at 6:02 PM`, then
+/// `12/3 6:02 PM` (`12/3/2025 …` in another year). `offset` pins the zone (seconds east of UTC)
+/// for tests; `None` reads the OS time zone.
+pub fn clock_label(at_ms: i64, now_ms: i64, offset: Option<i32>) -> String {
+    let local = |ms: i64| match offset {
+        Some(offset) => rune::time::LocalTime::at_offset(ms, offset),
+        None => rune::time::LocalTime::at(ms),
+    };
+    let (at, now) = (local(at_ms), local(now_ms));
+    let hour = match at.hour % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    let time = format!(
+        "{hour}:{:02} {}",
+        at.minute,
+        if at.hour < 12 { "AM" } else { "PM" }
+    );
+    let day = |time: &rune::time::LocalTime| (time.year, time.month, time.day);
+    let yesterday = local(now_ms - 86_400_000);
+    if day(&at) >= day(&now) {
+        time
+    } else if day(&at) == day(&yesterday) {
+        format!("yesterday at {time}")
+    } else if at.year == now.year {
+        format!("{}/{} {time}", at.month, at.day)
+    } else {
+        format!("{}/{}/{} {time}", at.month, at.day, at.year)
+    }
 }
 
 /// One work-log line (`WorkLogLine`): a 24-point icon slot, the label and trailing status.
@@ -1293,7 +1391,8 @@ pub fn entry(app: &App, item: &TimelineEntry, kit: &Kit, palette: &Palette) -> E
             id,
             text: body,
             streaming,
-        } => assistant_turn(app, id, body, *streaming, kit, palette),
+            at,
+        } => assistant_turn(app, id, body, (*streaming, *at), kit, palette),
         TimelineEntry::Reasoning { id, text: body } => reasoning(app, id, body, kit, palette),
         TimelineEntry::Tool(card) => tool_card(app, card, palette),
         TimelineEntry::Notice {
@@ -1572,6 +1671,7 @@ mod tests {
                 id: "reply".into(),
                 text: REPLY.into(),
                 streaming: false,
+                at: None,
             },
         ]
     }
@@ -1760,6 +1860,7 @@ mod tests {
                 id: "reply".into(),
                 text: "Done.".into(),
                 streaming: false,
+                at: None,
             },
         ];
         assert_eq!(
@@ -1835,6 +1936,10 @@ mod tests {
         assert!(
             runtime.presented("code/reply/0/copy").is_some(),
             "its header"
+        );
+        assert!(
+            runtime.presented("turn/reply/copy").is_some(),
+            "a finished reply offers Copy under it"
         );
     }
 
@@ -2013,6 +2118,32 @@ mod tests {
         assert!(
             runtime.presented("code/reply/0/copy/t3-copy").is_some(),
             "and returns"
+        );
+    }
+
+    #[test]
+    fn a_reply_reads_its_time_on_a_day_aware_twelve_hour_clock() {
+        // 2026-12-08T18:02:00Z, read on a UTC clock.
+        let at = 1_796_752_920_000;
+        let hour = 3_600_000;
+        assert_eq!(super::clock_label(at, at + hour, Some(0)), "6:02 PM");
+        assert_eq!(super::clock_label(at - 18 * hour, at, Some(0)), "12:02 AM");
+        assert_eq!(
+            super::clock_label(at, at + 24 * hour, Some(0)),
+            "yesterday at 6:02 PM"
+        );
+        assert_eq!(
+            super::clock_label(at, at + 72 * hour, Some(0)),
+            "12/8 6:02 PM"
+        );
+        assert_eq!(
+            super::clock_label(at, at + 400 * 24 * hour, Some(0)),
+            "12/8/2026 6:02 PM"
+        );
+        assert_eq!(
+            super::clock_label(at, at + 4 * hour, Some(-5 * 3600)),
+            "1:02 PM",
+            "the clock's own zone"
         );
     }
 

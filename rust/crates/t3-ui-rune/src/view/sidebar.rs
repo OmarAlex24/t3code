@@ -5,8 +5,8 @@ use std::f32::consts::FRAC_PI_2;
 
 use rune::tok::TextStyle;
 use rune::{
-    Align, Anim, Color, Cursor, Curve, Drag, Easing, El, HasPopup, Icon, Key, Phase, ScrollSpec,
-    Side, TextEdit, Transition, Tx, col, el, row, text,
+    Align, Anim, Color, Cursor, Curve, Drag, Easing, El, HasPopup, Icon, Key, Phase, ScrollFade,
+    ScrollSpec, Side, TextEdit, Transition, Tx, col, el, row, text,
 };
 use rune_kit::TextInput;
 use t3_client_runtime::store::{ConnectionStatus, NoticeTone};
@@ -20,9 +20,9 @@ use crate::icons;
 use crate::motion::TRANSITION;
 use crate::provider_icons::provider_mark;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::parts::{GLOBE, LAPTOP, SERVER, dot};
+use crate::view::parts::{LAPTOP, SERVER};
 use crate::view::settings::general::CONFIRMATIONS;
-use crate::view::{ButtonLook, button, control_feel, glyph, kbd, monogram, status_style};
+use crate::view::{ButtonLook, button, control_feel, glyph, monogram, status_style};
 
 /// `--workspace-controls-left` off macOS; there [`super::titlebar_lead`] clears the traffic
 /// lights while they are drawn.
@@ -39,6 +39,10 @@ const ROW_INSET: f32 = 10.0;
 const SHELF_INSET: f32 = INSET + 2.0;
 /// `--control-radius`.
 const RADIUS: f32 = metrics::RADIUS_MD;
+/// The room above a shelf's header, after the rows before it.
+const SHELF_GAP: f32 = 8.0;
+/// How far the thread list fades at an edge rows hide behind.
+const LIST_FADE: f32 = 32.0;
 /// `text-2xs font-medium`.
 const TINY_MEDIUM: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
 /// How narrow and how wide the right edge drags the sidebar.
@@ -550,8 +554,7 @@ fn search(palette: &Palette) -> El {
                     .truncate()
                     .grow(1.0)
                     .min_w(0.0),
-            )
-            .child(kbd("Ctrl K", palette)),
+            ),
     );
     row()
         .key("sidebar/search-bar")
@@ -810,7 +813,7 @@ fn row_title(title: &str, quiet: bool, recede: bool, palette: &Palette) -> El {
 }
 
 /// `EnvironmentMachineIcon`: the machine the environment says it is; a server by default.
-fn machine_icon(kind: Option<EnvironmentMachineKind>) -> &'static Icon {
+pub(crate) fn machine_icon(kind: Option<EnvironmentMachineKind>) -> &'static Icon {
     match kind {
         Some(EnvironmentMachineKind::Laptop) => &LAPTOP,
         Some(EnvironmentMachineKind::Desktop) => &icons::MONITOR,
@@ -1424,45 +1427,35 @@ fn utility_button(
 }
 
 /// `SidebarChromeFooter`: Settings, then the Pull requests, Issues and Usage entries this device
-/// left on (`SidebarUtilityMenu`), then where this window is connected.
+/// left on (`SidebarUtilityMenu`), then Refresh at the end, which retries the connection now and
+/// wears a status dot only while the window is not live.
 fn footer(app: &App, palette: &Palette) -> El {
-    let remote = app.store.read(|state| {
-        state
-            .server_link()
-            .is_some_and(|link| link.kind == t3_client_runtime::store::ServerLinkKind::Paired)
-    });
-    let ink = match app.vm.connection {
-        ConnectionStatus::Live => palette.success,
-        ConnectionStatus::Offline(_) => palette.error,
-        _ => palette.warning,
+    let trouble = match &app.vm.connection {
+        ConnectionStatus::Live => None,
+        ConnectionStatus::Offline(_) => Some((palette.error, "offline")),
+        _ => Some((palette.warning, "reconnecting")),
     };
-    let environment = snappy(
-        row()
-            .key("sidebar/environment")
-            .role("button")
-            .label(if remote {
-                "Environments: a paired server"
-            } else {
-                "Environments: this computer"
-            })
-            .h(32.0)
-            .px(ROW_INSET)
-            .gap(8.0)
-            .center_y()
-            .radius(RADIUS)
-            .hover_fill(palette.row_hover)
-            .hover_group()
-            .on_press(|app: &mut App| app.toggle_panel(Panel::Environments))
-            .child(dot(ink))
-            .child(
-                glyph(
-                    if remote { &GLOBE } else { &LAPTOP },
-                    16.0,
-                    icon_ink(palette),
-                )
-                .group_color(palette.sidebar_foreground),
-            ),
-    );
+    let mut refresh = utility_button(
+        "sidebar/refresh",
+        &match trouble {
+            Some((_, state)) => format!("Refresh connection ({state})"),
+            None => "Refresh connection".to_owned(),
+        },
+        &icons::REFRESH,
+        false,
+        palette,
+    )
+    .help("Refresh connection")
+    .on_press(App::reconnect);
+    if let Some((ink, _)) = trouble {
+        refresh = refresh.child(
+            el().key("sidebar/refresh/status")
+                .pin(None, Some(7.0), Some(7.0), None)
+                .size(6.0, 6.0)
+                .radius(3.0)
+                .fill(ink),
+        );
+    }
     let device = &app.settings_ui.device;
     let mut footer = row()
         .key("sidebar/footer")
@@ -1518,7 +1511,7 @@ fn footer(app: &App, palette: &Palette) -> El {
             .on_press(|app: &mut App| app.open_overlay(Overlay::Usage)),
         );
     }
-    footer.child(row().grow(1.0).h(1.0)).child(environment)
+    footer.child(row().grow(1.0).h(1.0)).child(refresh)
 }
 
 /// The list's empty state: one quiet centred line, and the way to a first project.
@@ -1564,9 +1557,9 @@ fn empty(has_projects: bool, palette: &Palette) -> El {
     block
 }
 
-/// The sidebar column. The list runs as the web client's: pinned threads, the inbox, then the
-/// shelves (Working, Snoozed, Settled) held to the bottom while the list is short.
-pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
+/// The scrolling thread list, as the web client's: pinned threads, the inbox, then the shelves
+/// (Working, Snoozed, Settled) right below it, each a small gap after what came before.
+fn thread_list(app: &App, palette: &Palette) -> El {
     let model = &app.vm.sidebar;
     let mut list = col().key("sidebar/threads").gap(1.0).pb(INSET);
     // Before the shell is live an empty list means "not loaded", which the banner says.
@@ -1587,9 +1580,9 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
     for item in &model.inbox {
         list = list.child(thread_row(app, item, Shelf::Active, palette));
     }
-    list = list.child(el().key("sidebar/shelves-gap").grow(1.0).min_h(4.0));
+    let shelf_gap = |key: &str| el().key(format!("{key}/gap")).h(SHELF_GAP);
     if model.working_count > 0 {
-        list = list.child(
+        list = list.child(shelf_gap("sidebar/working")).child(
             section(
                 "sidebar/working",
                 "Working",
@@ -1607,7 +1600,7 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
         }
     }
     if model.snoozed_count > 0 {
-        list = list.child(
+        list = list.child(shelf_gap("sidebar/snoozed")).child(
             section(
                 "sidebar/snoozed",
                 "Snoozed",
@@ -1622,7 +1615,7 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
         }
     }
     if model.settled_count > 0 {
-        list = list.child(
+        list = list.child(shelf_gap("sidebar/settled")).child(
             section(
                 "sidebar/settled",
                 "Settled",
@@ -1636,6 +1629,18 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
             list = list.child(thread_row(app, item, Shelf::Settled, palette));
         }
     }
+    list.scroll(ScrollSpec::default())
+        // `virtualized-scroll-fade`: rows fade under the search bar and above the footer while
+        // more hide there, so none is cut off at a hard edge.
+        .scroll_fade(ScrollFade::strength(LIST_FADE).linear())
+        .scroll_margin(LIST_FADE)
+        .grow(1.0)
+        .min_h(0.0)
+}
+
+/// The sidebar column: the wordmark, search, the thread list and the footer.
+pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
+    let model = &app.vm.sidebar;
     let width = app.sidebar_width();
     let body = col()
         .key("sidebar/body")
@@ -1644,7 +1649,7 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
         .h_full()
         .child(wordmark(app, palette, titlebar_inset))
         .child(search(palette))
-        .child(list.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0))
+        .child(thread_list(app, palette))
         .child(footer(app, palette));
     let mut column = row()
         .key("sidebar")

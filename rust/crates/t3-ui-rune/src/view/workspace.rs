@@ -5,7 +5,8 @@ use std::sync::{Arc, PoisonError};
 
 use rune::tok::{TextStyle, motion};
 use rune::{
-    Anim, Color, Cursor, Curve, Easing, Edge, El, ScrollSpec, Transition, Tx, col, el, row, text,
+    Anim, Color, Cursor, Curve, Easing, Edge, El, ScrollFade, ScrollSpec, Transition, Tx, col, el,
+    row, text,
 };
 use rune_kit::Kit;
 use t3_client_runtime::store::ConnectionStatus;
@@ -35,7 +36,7 @@ pub fn utility_wake(app: &App) -> Option<Wake> {
 /// Takes the utility views' answers that landed; whether any did.
 pub fn take_utility_answers(app: &mut App) -> bool {
     let pull_requests = app.pull_requests.take_answer();
-    let issues = app.issues.take_answer();
+    let issues = issues_panel::take_answers(app);
     let usage = app.usage.take_answer();
     pull_requests || issues || usage
 }
@@ -142,52 +143,6 @@ fn toggle(
 /// `Source control` with its shortcut as this platform writes it.
 fn git_tip() -> String {
     format!("Source control ({})", shortcut_label("Ctrl Shift G", MAC))
-}
-
-/// The branch and its line counts, as one quiet outlined pill after the breadcrumb; a press
-/// opens the git panel.
-fn vcs_pill(vcs: &t3_client_runtime::view_model::VcsLine, palette: &Palette) -> El {
-    let mut pill = row()
-        .key("header/vcs")
-        .role("button")
-        .label(format!("Branch {}", vcs.branch))
-        .help(git_tip())
-        .h(22.0)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(11.0)
-        .border(1.0, palette.border)
-        .hover_group()
-        .hover_fill(palette.accent)
-        .hover_border(palette.input)
-        .press_scale(0.97)
-        .shrink()
-        .min_w(0.0)
-        .on_press(|app: &mut App| app.open_panel(Panel::Git))
-        .child(glyph(&icons::GIT_BRANCH, 12.0, palette.muted).group_color(palette.foreground))
-        .child(
-            text(vcs.branch.clone())
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .group_color(palette.foreground)
-                .truncate()
-                .shrink(),
-        );
-    if vcs.insertions > 0 || vcs.deletions > 0 {
-        pill = pill
-            .child(
-                text(format!("+{}", vcs.insertions))
-                    .font(type_::MONO_SMALL)
-                    .color(palette.addition),
-            )
-            .child(
-                text(format!("-{}", vcs.deletions))
-                    .font(type_::MONO_SMALL)
-                    .color(palette.deletion),
-            );
-    }
-    pointer(pill)
 }
 
 /// A breadcrumb's `/` (`WorkspaceBreadcrumbSeparator`, in `--icon-muted`).
@@ -324,16 +279,9 @@ fn project_crumb(conversation: &ConversationModel, palette: &Palette) -> El {
     )
 }
 
-/// Below this workspace width the branch pill yields its room to the thread title.
-const VCS_PILL_MIN_WIDTH: f32 = 820.0;
-
-fn header(
-    app: &App,
-    palette: &Palette,
-    sidebar_visible: bool,
-    titlebar_inset: f32,
-    width: f32,
-) -> El {
+/// The thread's topbar: `project / title` (the branch lives in the details panel), then the
+/// details, terminal and source-control toggles (`PanelLayoutControls`).
+fn header(app: &App, palette: &Palette, sidebar_visible: bool, titlebar_inset: f32) -> El {
     let mut crumbs = row().gap(12.0).center_y().grow(1.0).min_w(0.0);
     if let Some(conversation) = &app.vm.conversation {
         crumbs = crumbs
@@ -346,13 +294,6 @@ fn header(
                     .truncate()
                     .shrink(),
             );
-        if let Some(vcs) = conversation
-            .vcs
-            .as_ref()
-            .filter(|_| width >= VCS_PILL_MIN_WIDTH)
-        {
-            crumbs = crumbs.child(vcs_pill(vcs, palette));
-        }
     } else {
         // `NoActiveThreadState`'s Electron titlebar label.
         crumbs = crumbs.child(
@@ -387,7 +328,7 @@ fn header(
         } else {
             unavailable("Thread details")
         },
-        &icons::PANEL_RIGHT,
+        &icons::SQUARE_MENU,
         app.ui.inspector_open,
         has_thread,
         palette,
@@ -402,19 +343,18 @@ fn header(
                 .key("header/controls")
                 .gap(4.0)
                 .center_y()
-                .child(palette_button(palette))
+                .child(details_toggle)
+                .child(terminal_toggle)
                 .child(
                     titlebar_button(
                         "header/git",
                         "Source control (Ctrl Shift G)",
                         &git_tip(),
-                        &icons::GIT_BRANCH,
+                        &icons::PANEL_RIGHT,
                         palette,
                     )
                     .on_press(|app: &mut App| app.open_panel(Panel::Git)),
-                )
-                .child(terminal_toggle)
-                .child(details_toggle),
+                ),
         )
 }
 
@@ -530,8 +470,9 @@ fn timeline_view(app: &App, conversation: &ConversationModel, kit: &Kit, palette
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::stick_bottom())
-        // The web's `--workspace-titlebar-scroll-fade-height`: turns fade out under the header.
-        .scroll_edge_fade(24.0)
+        // The web's `--workspace-titlebar-scroll-fade-height` under the header, and a deeper fade
+        // above the composer, each only while turns hide past that edge.
+        .scroll_fade(ScrollFade::strength(24.0).with_end(ScrollFade::strength(36.0)))
         .on_scroll_tail_gap_if(SCROLL_TO_END_GAP, |app: &mut App, far| {
             app.timeline_ui.set_scrolled_up(far)
         })
@@ -812,7 +753,7 @@ pub fn workspace(
         .w(width.max(0.0))
         .h_full()
         .min_w(0.0)
-        .child(header(app, palette, sidebar_visible, titlebar_inset, width));
+        .child(header(app, palette, sidebar_visible, titlebar_inset));
     if let Some(banner) = connection_banner(&app.vm.connection, true, palette) {
         column = column.child(banner);
     }
@@ -854,6 +795,7 @@ mod tests {
                             so that forty of them overflow any window."
                             .into(),
                         streaming: false,
+                        at: None,
                     },
                 ]
             })
@@ -871,7 +813,6 @@ mod tests {
             entries: Arc::new(entries),
             loaded: true,
             load_error: None,
-            vcs: None,
             worktree: false,
         }
     }
@@ -889,6 +830,7 @@ mod tests {
             deletions: 0,
             files: Vec::new(),
             diff: None,
+            agents: Vec::new(),
         }
     }
 
@@ -1174,8 +1116,9 @@ mod utility_view_tests {
     use t3_client_runtime::StoreHandle;
     use t3_client_runtime::store::ConnectionStatus;
     use t3_client_runtime::utility_rpc::{
-        Fetched, IssueList, PullRequestList, PullRequestStateFilter, UsageReport, UtilityRequest,
-        decode_issues, decode_pull_requests, decode_usage_summary, provider_limits,
+        Fetched, IssueDetail, IssueList, PullRequestList, PullRequestStateFilter, UsageReport,
+        UtilityRequest, decode_issue_detail, decode_issues, decode_pull_requests,
+        decode_usage_summary, provider_limits,
     };
     use t3_client_runtime::wire::ShellStreamItem;
     use tokio::sync::mpsc::UnboundedReceiver;
@@ -1408,6 +1351,43 @@ mod utility_view_tests {
         .expect("issues")
     }
 
+    fn issue_detail() -> IssueDetail {
+        let mut detail = issue(
+            "4133",
+            "Start a thread straight from an issue, with its context already in the composer",
+            &json!({
+                "labels": [{ "name": "enhancement", "color": "a2eeef" }], "commentCount": 2,
+                "assignees": [{ "login": "t3dotgg", "name": null, "avatarUrl": null }],
+                "updatedAt": "2026-12-08T09:30:00.000Z"
+            }),
+        );
+        for (key, value) in json!({
+            "writable": true,
+            "capabilities": { "comment": true },
+            "viewerPermissions": { "setState": true, "comment": true, "edit": true,
+                                   "labels": true, "assignees": true },
+            "states": [], "viewer": "t3dotgg", "events": [], "linkedPullRequests": [],
+            "body": "## Why\n\nPicking an issue should open a thread **ready to work**:\n\n\
+                     - the title and link in the draft\n- the project's checkout\n\n\
+                     ```bash\nvp run dev --share\n```",
+            "comments": [
+                { "id": "c1", "author": { "login": "juliusmarminge" },
+                  "body": "The draft could carry the labels too.",
+                  "createdAt": "2026-12-07T12:00:00.000Z", "url": null },
+                { "id": "c2", "author": { "login": "octocat" }, "body": "+1, `Start thread` it is.",
+                  "createdAt": "2026-12-08T08:00:00.000Z", "url": null }
+            ],
+            "commentsCursor": null
+        })
+        .as_object()
+        .into_iter()
+        .flatten()
+        {
+            detail[key] = value.clone();
+        }
+        decode_issue_detail(&detail).expect("an issue detail")
+    }
+
     fn usage() -> UsageReport {
         let providers = json!([
             { "instanceId": "claudeAgent", "driver": "claudeAgent", "displayName": "Claude",
@@ -1461,6 +1441,10 @@ mod utility_view_tests {
                     ticket.answer(Fetched::Ready(pull_requests()));
                 }
                 UtilityRequest::Issues { ticket, .. } => ticket.answer(Fetched::Ready(issues())),
+                UtilityRequest::IssueDetail { ticket, .. } => {
+                    ticket.answer(Fetched::Ready(issue_detail()));
+                }
+                UtilityRequest::IssueComment { ticket, .. } => ticket.answer(Fetched::Ready(())),
                 UtilityRequest::Usage { ticket, .. } => ticket.answer(Fetched::Ready(usage())),
             }
             answered.push(request);
@@ -1663,6 +1647,89 @@ mod utility_view_tests {
     }
 
     #[test]
+    fn an_issue_row_opens_its_detail_beside_the_list_and_takes_a_comment() {
+        const ROW: &str = "issues/row/github/pingdotgg/t3code/4133";
+        for size in [(1440.0, 900.0), (900.0, 640.0)] {
+            for dark in [false, true] {
+                let (mut runtime, mut received) = open(View::Issues, size, dark);
+                answer(&mut received);
+                settle(&mut runtime);
+                runtime.click(&format!("{ROW}/open"));
+                settle(&mut runtime);
+                assert!(
+                    runtime.take_url_requests().is_empty(),
+                    "a row opens the issue here, not on its tracker"
+                );
+                let asked = answer(&mut received);
+                assert!(
+                    matches!(
+                        asked.as_slice(),
+                        [UtilityRequest::IssueDetail { issue, refresh: false, .. }]
+                            if issue.key == "4133" && issue.project_id == "p1"
+                    ),
+                    "{asked:?}"
+                );
+                settle(&mut runtime);
+                for key in [
+                    "issues/list",
+                    "issues/detail/strip",
+                    "issues/detail/state",
+                    "issues/detail/description",
+                    "issues/detail/comment/c2",
+                    "issues/detail/composer/card",
+                ] {
+                    assert!(runtime.presented(key).is_some(), "{key} {size:?}");
+                }
+                let found = problems(&runtime, size);
+                assert!(found.is_empty(), "{size:?} dark={dark}: {found:#?}");
+            }
+        }
+        let (mut runtime, mut received) = open(View::Issues, (1440.0, 900.0), false);
+        answer(&mut received);
+        settle(&mut runtime);
+        runtime.click(&format!("{ROW}/open"));
+        settle(&mut runtime);
+        answer(&mut received);
+        settle(&mut runtime);
+        runtime.click("issues/detail/link");
+        runtime.frame(0.016);
+        assert_eq!(
+            runtime.take_url_requests(),
+            ["https://github.com/pingdotgg/t3code/issues/4133"],
+            "only the issue's own link leaves for the tracker"
+        );
+        runtime.update(|app, _| app.issues.comment = rune::TextEdit::new("  On it.  "));
+        settle(&mut runtime);
+        runtime.click("issues/detail/composer/send");
+        settle(&mut runtime);
+        let sent: Vec<UtilityRequest> = std::iter::from_fn(|| received.try_recv().ok())
+            .filter_map(|command| match command {
+                UiCommand::Utility(request) => Some(request),
+                _ => None,
+            })
+            .collect();
+        let [UtilityRequest::IssueComment { body, ticket, .. }] = sent.as_slice() else {
+            panic!("one comment posts: {sent:?}");
+        };
+        assert_eq!(body, "On it.");
+        ticket.answer(Fetched::Ready(()));
+        settle(&mut runtime);
+        let reread = answer(&mut received);
+        assert!(
+            matches!(
+                reread.as_slice(),
+                [UtilityRequest::IssueDetail { refresh: true, .. }]
+            ),
+            "the issue is read again so the comment shows: {reread:?}"
+        );
+        assert!(read(&mut runtime, |app| app.issues.comment.text.is_empty()));
+        runtime.click("issues/close-detail");
+        settle(&mut runtime);
+        assert!(runtime.presented("issues/detail").is_none());
+        assert!(runtime.presented(ROW).is_some(), "the full list is back");
+    }
+
+    #[test]
     fn usage_reads_its_period_refreshes_and_closes_on_escape() {
         let (mut runtime, mut received) = open(View::Usage, (1440.0, 900.0), true);
         answer(&mut received);
@@ -1746,6 +1813,7 @@ mod utility_view_tests {
         for (view, name) in [
             (View::PullRequests, "pull-requests"),
             (View::Issues, "issues"),
+            (View::Issues, "issue-detail"),
             (View::Usage, "usage"),
         ] {
             for (width, height) in [(1440, 900), (900, 640)] {
@@ -1772,6 +1840,15 @@ mod utility_view_tests {
                             }
                             app.pull_requests.list = Some(pull_requests());
                             app.issues.list = Some(issues());
+                            if name == "issue-detail" {
+                                app.issues.selected = app.issues.list.as_ref().and_then(|list| {
+                                    list.entries
+                                        .iter()
+                                        .find(|entry| entry.key == "4133")
+                                        .cloned()
+                                });
+                                app.issues.detail = Some(issue_detail());
+                            }
                             app.usage.report = Some(usage());
                             app.refresh();
                             app

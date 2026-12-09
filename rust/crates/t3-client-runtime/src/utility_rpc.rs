@@ -206,6 +206,24 @@ pub enum UtilityRequest {
         /// Where the answer goes.
         ticket: Ticket<IssueList>,
     },
+    /// `issues.detail` for one issue.
+    IssueDetail {
+        /// The issue.
+        issue: IssueRef,
+        /// Read the tracker instead of a recently shared read.
+        refresh: bool,
+        /// Where the answer goes.
+        ticket: Ticket<IssueDetail>,
+    },
+    /// `issues.comment` on one issue.
+    IssueComment {
+        /// The issue.
+        issue: IssueRef,
+        /// The comment's Markdown.
+        body: String,
+        /// Where the answer goes.
+        ticket: Ticket<()>,
+    },
     /// The providers' limits (`server.getConfig`) and `server.getUsageSummary`.
     Usage {
         /// How many days, ending today, the summary covers.
@@ -233,6 +251,24 @@ impl UtilityRequest {
                     ticket.answer(list_issues(client, state).await);
                 }
             }
+            Self::IssueDetail {
+                issue,
+                refresh,
+                ticket,
+            } => {
+                if ticket.is_current() {
+                    ticket.answer(load_issue_detail(client, &issue, refresh).await);
+                }
+            }
+            Self::IssueComment {
+                issue,
+                body,
+                ticket,
+            } => {
+                if ticket.is_current() {
+                    ticket.answer(comment_on_issue(client, &issue, &body).await);
+                }
+            }
             Self::Usage {
                 days,
                 now_ms,
@@ -252,6 +288,8 @@ impl UtilityRequest {
         match self {
             Self::PullRequests { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
             Self::Issues { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
+            Self::IssueDetail { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
+            Self::IssueComment { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
             Self::Usage { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
         }
     }
@@ -879,6 +917,194 @@ pub async fn list_issues(client: &T3Client, state: IssueStateFilter) -> Fetched<
         .call("issues.list", issues_payload(state))
         .await;
     Fetched::from_result(answer.and_then(|value| decode_issues(&value)))
+}
+
+/// Addresses one issue (`IssueRef`): read through `project_id`'s credentials.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssueRef {
+    /// The project whose credentials serve the read.
+    pub project_id: String,
+    /// `github`, `gitlab`, `linear`, ...
+    pub tracker: String,
+    /// The tracker's host; omitted from the wire when empty (the kind's public host).
+    pub host: String,
+    /// The tracker's container: `owner/repo`, a team key.
+    pub scope: String,
+    /// The issue's native id in the scope.
+    pub key: String,
+}
+
+impl IssueRef {
+    /// The issue a listing row names.
+    #[must_use]
+    pub fn of(entry: &IssueEntry) -> Self {
+        Self {
+            project_id: entry.project_id.clone(),
+            tracker: entry.tracker.clone(),
+            host: entry.host.clone(),
+            scope: entry.scope.clone(),
+            key: entry.key.clone(),
+        }
+    }
+
+    /// The `IssueRef` fields of a payload; the web lowercases the host (`issuePanelReference`).
+    fn fields(&self) -> serde_json::Map<String, Value> {
+        let mut fields = serde_json::Map::new();
+        fields.insert("projectId".into(), json!(self.project_id));
+        fields.insert("tracker".into(), json!(self.tracker));
+        if !self.host.trim().is_empty() {
+            fields.insert("host".into(), json!(self.host.trim().to_lowercase()));
+        }
+        fields.insert("scope".into(), json!(self.scope));
+        fields.insert("key".into(), json!(self.key));
+        fields
+    }
+}
+
+/// One comment on an issue (`IssueComment`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueComment {
+    /// Stable per tracker.
+    pub id: String,
+    /// Who wrote it; `None` for a deleted account.
+    #[serde(default)]
+    pub author: Option<Actor>,
+    /// Its Markdown.
+    #[serde(default)]
+    pub body: String,
+    /// When it was written, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub created_at: Option<i64>,
+}
+
+/// What the viewer may do (`IssueCapabilities.comment`, `IssueViewerPermissions.comment`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+struct CommentGate {
+    #[serde(default = "yes")]
+    comment: bool,
+}
+
+impl Default for CommentGate {
+    fn default() -> Self {
+        Self { comment: true }
+    }
+}
+
+/// `issues.detail` (`IssueDetail`), as much of it as the detail pane shows.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueDetail {
+    /// `github`, `gitlab`, `linear`, `jira`, ...
+    #[serde(default)]
+    pub tracker: String,
+    /// The tracker's container.
+    #[serde(default)]
+    pub scope: String,
+    /// How people write it: `#123`, `ENG-123`.
+    pub display_key: String,
+    /// Its title.
+    pub title: String,
+    /// Where it lives on the tracker.
+    #[serde(default)]
+    pub url: String,
+    /// Who opened it.
+    #[serde(default)]
+    pub author: Option<Actor>,
+    /// Where it stands.
+    pub state: IssueState,
+    /// When it was opened, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub created_at: Option<i64>,
+    /// When it last changed, in Unix milliseconds.
+    #[serde(default, deserialize_with = "instant")]
+    pub updated_at: Option<i64>,
+    /// Who it is assigned to.
+    #[serde(default, deserialize_with = "lenient_actors")]
+    pub assignees: Vec<Actor>,
+    /// Its labels.
+    #[serde(default, deserialize_with = "lenient_labels")]
+    pub labels: Vec<Label>,
+    /// How many comments it has, older pages included.
+    #[serde(default)]
+    pub comment_count: u64,
+    /// False for an issue outside every project's scope, read-only through this server.
+    #[serde(default)]
+    pub writable: bool,
+    #[serde(default)]
+    capabilities: CommentGate,
+    #[serde(default)]
+    viewer_permissions: CommentGate,
+    /// Its Markdown description.
+    #[serde(default)]
+    pub body: String,
+    /// The newest page of its conversation.
+    #[serde(default, deserialize_with = "lenient_comments")]
+    pub comments: Vec<IssueComment>,
+    /// Where older comments carry on; `None` once the conversation is whole.
+    #[serde(default)]
+    pub comments_cursor: Option<String>,
+}
+
+fn lenient_comments<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<IssueComment>, D::Error> {
+    let raw = Option::<Value>::deserialize(deserializer)?;
+    Ok(lenient(raw.as_ref()))
+}
+
+impl IssueDetail {
+    /// Whether a comment can be left from here: a writable issue whose tracker and viewer allow it.
+    #[must_use]
+    pub fn can_comment(&self) -> bool {
+        self.writable && self.capabilities.comment && self.viewer_permissions.comment
+    }
+}
+
+/// Decodes an `IssueDetail`.
+pub fn decode_issue_detail(value: &Value) -> Result<IssueDetail, ClientError> {
+    serde_json::from_value(object("issue", value)?.clone())
+        .map_err(|error| ClientError::decode("issue", error.to_string()))
+}
+
+/// The `issues.detail` payload; `refresh` reads the tracker instead of a recently shared read.
+#[must_use]
+pub fn issue_detail_payload(issue: &IssueRef, refresh: bool) -> Value {
+    let mut fields = issue.fields();
+    if refresh {
+        fields.insert("refresh".into(), json!(true));
+    }
+    Value::Object(fields)
+}
+
+/// The `issues.comment` payload.
+#[must_use]
+pub fn issue_comment_payload(issue: &IssueRef, body: &str) -> Value {
+    let mut fields = issue.fields();
+    fields.insert("body".into(), json!(body));
+    Value::Object(fields)
+}
+
+/// `issues.detail` for one issue.
+pub async fn load_issue_detail(
+    client: &T3Client,
+    issue: &IssueRef,
+    refresh: bool,
+) -> Fetched<IssueDetail> {
+    let answer = client
+        .connection()
+        .call("issues.detail", issue_detail_payload(issue, refresh))
+        .await;
+    Fetched::from_result(answer.and_then(|value| decode_issue_detail(&value)))
+}
+
+/// `issues.comment`: leaves `body` on the issue.
+pub async fn comment_on_issue(client: &T3Client, issue: &IssueRef, body: &str) -> Fetched<()> {
+    let answer = client
+        .connection()
+        .call("issues.comment", issue_comment_payload(issue, body))
+        .await;
+    Fetched::from_result(answer.map(|_| ()))
 }
 
 /// One usage limit window (`ServerProviderUsageWindow`).
@@ -1952,6 +2178,84 @@ mod tests {
         assert_eq!(asked[1].1, json!({ "state": "closed", "limit": 50 }));
         assert_eq!(asked[2].1, json!({ "limitsOnly": true }));
         assert_eq!(asked[4].1["sinceDay"], json!("2026-12-02"));
+    }
+
+    #[tokio::test]
+    async fn an_issue_detail_and_a_comment_ride_the_wire_by_their_ref() {
+        let detail = json!({
+            "tracker": "github", "host": "github.com", "scope": "pingdotgg/t3code", "key": "946",
+            "displayKey": "#946", "title": "Sidebar loses its scroll fade",
+            "url": "https://github.com/pingdotgg/t3code/issues/946",
+            "author": { "login": "octocat", "name": null, "avatarUrl": null },
+            "state": { "category": "open", "name": "Open" },
+            "createdAt": "2026-11-14T10:00:00.000Z", "updatedAt": "2026-12-08T07:00:00.000Z",
+            "closedAt": null, "assignees": [{ "login": "t3dotgg" }],
+            "labels": [{ "name": "bug", "color": "d73a4a" }], "commentCount": 2,
+            "projectId": "p1", "projectTitle": "t3code", "writable": true,
+            "capabilities": { "comment": true, "setState": true },
+            "viewerPermissions": { "setState": true, "comment": false, "edit": false,
+                                   "labels": false, "assignees": false },
+            "states": [], "viewer": "t3dotgg", "body": "## Steps\n\n- open the sidebar",
+            "comments": [
+                { "id": "c1", "author": null, "body": "Seen on Linux too.",
+                  "createdAt": "2026-12-01T09:00:00.000Z", "url": null },
+                { "id": 7 }
+            ],
+            "commentsCursor": null, "events": [], "linkedPullRequests": []
+        });
+        let (client, server) = fake_server(vec![
+            ExitEncoded::Success { value: detail },
+            ExitEncoded::Success { value: Value::Null },
+        ])
+        .await;
+        let issue = IssueRef {
+            project_id: "p1".into(),
+            tracker: "github".into(),
+            host: "GitHub.com".into(),
+            scope: "pingdotgg/t3code".into(),
+            key: "946".into(),
+        };
+        let details = Feed::<IssueDetail>::default();
+        UtilityRequest::IssueDetail {
+            issue: issue.clone(),
+            refresh: true,
+            ticket: details.ask(None),
+        }
+        .run(&client)
+        .await;
+        let Some(Fetched::Ready(detail)) = details.take() else {
+            panic!("the detail answered");
+        };
+        assert_eq!(detail.display_key, "#946");
+        assert_eq!(detail.created_at, Some(1_794_650_400_000));
+        assert_eq!(detail.comments.len(), 1, "an unreadable comment is skipped");
+        assert!(
+            detail.writable && !detail.can_comment(),
+            "the viewer may not comment"
+        );
+        let comments = Feed::<()>::default();
+        UtilityRequest::IssueComment {
+            issue,
+            body: "On it.".into(),
+            ticket: comments.ask(None),
+        }
+        .run(&client)
+        .await;
+        assert_eq!(comments.take(), Some(Fetched::Ready(())));
+        let asked = server.await.expect("the fake server answered");
+        let reference = json!({ "projectId": "p1", "tracker": "github", "host": "github.com",
+                                "scope": "pingdotgg/t3code", "key": "946" });
+        let mut detail_payload = reference.clone();
+        detail_payload["refresh"] = json!(true);
+        let mut comment_payload = reference;
+        comment_payload["body"] = json!("On it.");
+        assert_eq!(
+            asked,
+            [
+                ("issues.detail".to_owned(), detail_payload),
+                ("issues.comment".to_owned(), comment_payload)
+            ]
+        );
     }
 
     #[test]
