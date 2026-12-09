@@ -3335,3 +3335,90 @@ fn a_hovered_card_ends_its_project_name_before_snooze_and_settle() {
     assert_eq!(runtime.state.sidebar_ui.hovered, None);
     assert!(runtime.presented("thread/t1/hover-actions").is_none());
 }
+
+/// `t1` parked on a subagent and a pull request watch after its run, with one finished turn.
+fn background_work_store() -> StoreHandle {
+    let store = store();
+    let mut parked = thread("t1", "Add expiring draft share links", "completed");
+    parked["latestRunId"] = json!("run-t1");
+    parked["activeRunId"] = Value::Null;
+    parked["activityRunStatus"] = Value::Null;
+    parked["pendingBackgroundTasks"] = json!([
+        { "taskId": "task-1", "kind": "subagent", "description": "Audit share-link expiry",
+          "childThreadId": "t2" },
+        { "taskId": "pull-request-watch:github.com/acme/app#3625", "kind": "monitor",
+          "description": "Watching pull request #3625", "awaited": true },
+    ]);
+    let item = ShellStreamItem::decode(&json!({
+        "kind": "thread.updated", "sequence": 7, "location": "active", "thread": parked,
+    }))
+    .expect("an upsert");
+    store.update(|state| {
+        state.apply_shell_item(item);
+        state.set_projection(conversation_projection(&[
+            ("u1", true, "Watch PR #3625 and audit the links"),
+            (
+                "a1",
+                false,
+                "Watching it while a subagent audits the links.",
+            ),
+        ]));
+    });
+    store
+}
+
+#[test]
+fn background_work_waits_at_the_end_with_details_and_a_stop() {
+    let (mut runtime, mut commands) = shell_over(background_work_store(), (1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    assert_eq!(
+        text_of(&runtime, "timeline/background/title").as_deref(),
+        Some("Waiting on 1 subagent and 1 monitor")
+    );
+    assert_eq!(
+        text_of(&runtime, "timeline/background/detail").as_deref(),
+        Some("Audit share-link expiry, Watching pull request #3625")
+    );
+    let line = rect(&runtime, "timeline/background");
+    let reply = rect(&runtime, "turn/a1");
+    assert!(line[1] > reply[1], "the line ends the timeline");
+
+    runtime.click("timeline/background/details");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::BackgroundWork);
+    assert_eq!(
+        text_of(&runtime, "background-work/title").as_deref(),
+        Some("Background work")
+    );
+    assert_eq!(
+        text_of(&runtime, "background-work/task-1/status").as_deref(),
+        Some("Waiting")
+    );
+    assert!(
+        runtime.presented("background-work/task-1/open").is_some(),
+        "a local subagent opens from the dialog"
+    );
+    runtime.click("background-work/close");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::None);
+
+    while commands.try_recv().is_ok() {}
+    runtime.click("timeline/background/stop");
+    settle(&mut runtime);
+    let sent: Vec<UiCommand> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+    assert!(
+        sent.iter().any(|command| matches!(
+            command,
+            UiCommand::Interrupt { thread_id, run_id } if thread_id == "t1" && run_id == "run-t1"
+        )),
+        "Stop interrupts the run that left the work running: {sent:?}"
+    );
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("Stopping...")),
+        "Stop waits on the work it stopped"
+    );
+}

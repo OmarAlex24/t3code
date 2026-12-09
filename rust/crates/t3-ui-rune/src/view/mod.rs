@@ -99,6 +99,7 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
         Overlay::RuntimeMode => layers.push(model_picker::mode_menu(app, &palette)),
         Overlay::AddProject => layers.push(overlays::add_project(app, &palette)),
         Overlay::Usage => layers.extend(usage_modal::modal(app, &palette, (width, height))),
+        Overlay::BackgroundWork => layers.extend(overlays::background_work(app, &palette, height)),
     }
     if let Some(toast) = overlays::notice(app, &palette) {
         layers.push(toast);

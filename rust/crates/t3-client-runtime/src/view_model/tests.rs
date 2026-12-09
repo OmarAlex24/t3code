@@ -534,7 +534,7 @@ fn the_timeline_maps_items_and_announces_completed_runs() {
         json!({"id": "e1", "type": "error", "runId": "r2", "message": "Rate limited"}),
         json!({"id": "a2", "type": "assistant_message", "runId": "r2", "text": "", "streaming": true}),
     ];
-    let entries = timeline_from_items(&items, &[("r1".into(), 20_400)], &[]);
+    let entries = timeline_from_items(&items, &[("r1".into(), 20_400)], &[], Some("/w/postplan"));
     let kinds: Vec<String> = entries
         .iter()
         .map(|entry| match entry {
@@ -581,7 +581,8 @@ fn the_timeline_maps_items_and_announces_completed_runs() {
     let TimelineEntry::Tool(command) = &entries[2] else {
         panic!("a command card");
     };
-    assert_eq!(command.title, "cargo test");
+    assert_eq!(command.label, "Ran cargo");
+    assert_eq!(command.command.as_deref(), Some("cargo test\n--all"));
     assert_eq!(command.output, vec!["running 3 tests", "ok", "ok", "ok"]);
     assert_eq!(command.state, ToolState::Done);
     let TimelineEntry::Tool(file) = &entries[3] else {
@@ -628,7 +629,7 @@ fn request_items_become_cards_and_file_changes_carry_their_diff() {
         json!({"id": "req-3", "kind": "file-change", "status": "pending",
                "responseCapability": {"type": "live", "providerSessionId": "s"}}),
     ];
-    let entries = timeline_from_items(&items, &[], &requests);
+    let entries = timeline_from_items(&items, &[], &requests, Some("/w/postplan"));
     let TimelineEntry::Tool(file) = &entries[0] else {
         panic!("a file card");
     };
@@ -1241,7 +1242,7 @@ fn a_user_message_lists_the_images_it_carried() {
         ],
     });
     let Some(TimelineEntry::User { text, images, .. }) =
-        timeline_entry(&item, &std::collections::HashMap::new())
+        timeline_entry(&item, &std::collections::HashMap::new(), None)
     else {
         panic!("a user entry");
     };

@@ -12,12 +12,14 @@ use rune::{
 };
 use rune_kit::{CodeFrame, Kit, Markdown, MarkdownStyle, TextInput};
 use t3_client_runtime::commands::ApprovalDecision;
+use t3_client_runtime::view_model::background_work::BackgroundWork;
 use t3_client_runtime::view_model::requests::{
     ApprovalCard, InputQuestion, RequestState, UserInputCard,
 };
+use t3_client_runtime::view_model::work_log::{WorkIcon, live_thought_line};
 use t3_client_runtime::view_model::{
-    MessageImage, RowStatus, SubagentCard, SubagentState, TimelineEntry, Tone, ToolCard, ToolKind,
-    ToolState, card_diff, duration_label,
+    MessageImage, SubagentCard, SubagentState, TimelineEntry, Tone, ToolCard, ToolKind, ToolState,
+    card_diff, duration_label,
 };
 
 use crate::app::{App, UiCommand};
@@ -1126,13 +1128,18 @@ fn subagent_row(app: &App, card: &SubagentCard, palette: &Palette) -> El {
 /// the "Working for" and elapsed labels read once a second, and the sidebar's durations when
 /// theirs change. True when the view should redraw.
 pub fn tick_clock(app: &mut App, tx: &mut Tx) -> bool {
-    let live = app.vm.conversation.as_ref().is_some_and(|conversation| {
-        (conversation.status == RowStatus::Working && conversation.working_since.is_some())
-            || conversation.entries.iter().rev().any(|entry| {
-                matches!(entry, TimelineEntry::Subagent(card)
+    let live = app.background_stopping()
+        || app.vm.conversation.as_ref().is_some_and(|conversation| {
+            (conversation.working && conversation.working_since.is_some())
+                || conversation
+                    .background_work
+                    .as_ref()
+                    .is_some_and(|work| work.started_at.is_some())
+                || conversation.entries.iter().rev().any(|entry| {
+                    matches!(entry, TimelineEntry::Subagent(card)
                     if card.state.active() && card.started_at.is_some())
-            })
-    });
+                })
+        });
     // The sidebar's Working and Waiting durations wake the window only when a label they show
     // changes: each second in a status's first minute, each minute after.
     let rows_due = crate::view::sidebar::next_duration_change(&app.vm.sidebar, app.now_ms);
@@ -1237,17 +1244,63 @@ pub fn thought_preview(body: &str) -> String {
     }
 }
 
+/// The running turn's thought (`LiveWorkEntryTimelineRow`'s thought line): the brain glyph at
+/// the top of its first sentence or heading (`liveThoughtLine`), wrapped over at most four lines
+/// (`line-clamp-4`) with no chevron. A press opens the whole thought.
+fn live_thought(id: &str, body: &str, palette: &Palette) -> El {
+    let line = live_thought_line(body);
+    let words = if line.is_empty() {
+        "Thinking".to_owned()
+    } else {
+        line
+    };
+    let row_el = row()
+        .w_full()
+        .min_h(24.0)
+        .px(2.0)
+        .gap(6.0)
+        .items_start()
+        .child(
+            el().size(24.0, 24.0)
+                .center()
+                .child(glyph(&icons::BRAIN, 16.0, palette.icon_muted)),
+        )
+        .child(
+            text(words.clone())
+                .key(format!("turn/{id}/thought-line"))
+                .font(PROSE)
+                .color(palette.secondary)
+                .group_color(palette.foreground)
+                .max_lines(4)
+                .grow(1.0)
+                .min_w(0.0)
+                .pt(1.0),
+        );
+    col().key(format!("turn/{id}")).w_full().child(toggle_line(
+        row_el,
+        format!("turn/{id}/row"),
+        words,
+        id,
+        false,
+        palette,
+    ))
+}
+
 /// A reasoning item: its first line under the brain glyph, opening onto the whole thought
 /// (`ReasoningTraceContent`), headed "Thinking" while open and still `active`, then "Thought".
+/// In the running turn (`running`) a closed thought wraps instead ([`live_thought`]).
 fn reasoning(
     app: &App,
     id: &str,
-    (body, active): (&str, bool),
+    (body, active, running): (&str, bool, bool),
     kit: &Kit,
     palette: &Palette,
 ) -> El {
     let has_detail = !body.trim().is_empty();
     let open = has_detail && app.timeline_ui.is_expanded(id);
+    if running && has_detail && !open {
+        return live_thought(id, body, palette);
+    }
     let headline = if open {
         if active { "Thinking" } else { "Thought" }.to_owned()
     } else {
@@ -1297,62 +1350,86 @@ fn reasoning(
     item
 }
 
-fn tool_glyph(kind: ToolKind) -> &'static rune::Icon {
-    match kind {
-        ToolKind::Command => &icons::TERMINAL,
-        ToolKind::FileChange => &icons::FILE_DIFF,
-        ToolKind::Search => &icons::SEARCH,
-        ToolKind::Tool => &icons::WRENCH,
+/// `WorkEntryIcon`: the Lucide glyph (or T3's own mark) each work row's icon names.
+fn work_glyph(icon: WorkIcon) -> &'static rune::Icon {
+    match icon {
+        WorkIcon::Bot => &icons::BOT,
+        WorkIcon::Brain => &icons::BRAIN,
+        WorkIcon::Browser => &icons::BROWSER_APP,
+        WorkIcon::CircleAlert => &icons::CIRCLE_ALERT,
+        WorkIcon::Code => &icons::CODE_XML,
+        WorkIcon::Device => &icons::SMARTPHONE,
+        WorkIcon::Eye => &icons::EYE,
+        WorkIcon::Globe => &icons::GLOBE,
+        WorkIcon::Hammer => &icons::HAMMER,
+        WorkIcon::ListTodo => &icons::LIST_TODO,
+        WorkIcon::MessageCircle => &icons::MESSAGE_CIRCLE,
+        WorkIcon::PullRequest => &icons::GIT_PULL_REQUEST_ARROW,
+        WorkIcon::Search => &icons::SEARCH,
+        WorkIcon::SquarePen => &icons::SQUARE_PEN,
+        WorkIcon::T3Code => &icons::T3_WORDMARK,
+        WorkIcon::Terminal => &icons::TERMINAL,
+        WorkIcon::Wrench => &icons::WRENCH,
+        WorkIcon::Zap => &icons::ZAP,
     }
 }
 
-fn tool_verb(kind: ToolKind, state: ToolState) -> &'static str {
-    match (kind, state) {
-        (ToolKind::Command, ToolState::Running) => "Running",
-        (ToolKind::Command, _) => "Ran",
-        (ToolKind::FileChange, ToolState::Running) => "Editing",
-        (ToolKind::FileChange, _) => "Edited",
-        (ToolKind::Search, ToolState::Running) => "Searching",
-        (ToolKind::Search, _) => "Searched",
-        (ToolKind::Tool, ToolState::Running) => "Calling",
-        (ToolKind::Tool, _) => "Called",
-    }
-}
-
-/// A tool call as the web's work-log row: a muted kind glyph, the verb and headline, the line
-/// counts and a status glyph. One with a diff or output starts closed; a press on the row
-/// opens it onto them, indented under the label.
-fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
-    let title_font = if card.kind == ToolKind::Command {
-        type_::MONO
+/// `InlineButton`: a medium-weight text action, underlined under the pointer, at 64% while
+/// disabled.
+fn inline_button(
+    key: String,
+    words: &str,
+    ink: Color,
+    enabled: bool,
+    font: TextStyle,
+    palette: &Palette,
+) -> El {
+    let control = col()
+        .key(key)
+        .role("button")
+        .label(words.to_owned())
+        .child(text(words.to_owned()).font(font).color(ink))
+        // `hover:underline underline-offset-2`.
+        .child(
+            el().h(1.0)
+                .w_full()
+                .mt(-2.0)
+                .fill(if enabled { palette.foreground } else { ink })
+                .group_opacity(0.0, if enabled { 1.0 } else { 0.0 }),
+        );
+    if enabled {
+        crate::view::control_feel(pointer(control.hover_group()))
     } else {
-        type_::BODY
-    };
-    let has_detail = card.diff.is_some() || !card.output.is_empty();
+        control
+            .disabled(true)
+            .opacity(0.64)
+            .cursor(Cursor::NotAllowed)
+    }
+}
+
+/// A work row as Nightly's `WorkEntryLogRow` draws it: the item's muted glyph, its words
+/// (`Ran ssh`, `Read t3code/src/app.ts`, `Watching PR #3625`), the line counts and a status
+/// mark. One with a command, diff or output starts closed; a press opens it onto the whole
+/// command, then the rest, indented under the label.
+fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
+    let has_detail = card.diff.is_some() || !card.output.is_empty() || card.command.is_some();
     let open = has_detail && app.timeline_ui.is_expanded(&card.id);
-    let icon_ink = match card.state {
-        ToolState::Failed => palette.error.alpha(0.7),
-        _ => palette.icon_muted,
+    let failed = card.state == ToolState::Failed;
+    let icon_ink = if failed {
+        palette.error.alpha(0.7)
+    } else {
+        palette.icon_muted
     };
-    let verb = tool_verb(card.kind, card.state);
-    let mut label = row()
-        .gap(6.0)
-        .center_y()
-        .child(
-            text(verb)
-                .font(type_::BODY)
-                .color(palette.secondary)
-                .group_color(palette.foreground),
-        )
-        .child(
-            text(card.title.clone())
-                .font(title_font)
-                .color(palette.foreground.alpha(0.8))
-                .group_color(palette.foreground)
-                .truncate()
-                .shrink(),
-        )
-        .child(el().grow(1.0));
+    let mut label = row().gap(6.0).center_y().child(
+        text(card.label.clone())
+            .key(format!("tool/{}/label", card.id))
+            .font(type_::BODY)
+            .color(palette.secondary)
+            .group_color(palette.foreground)
+            .truncate()
+            .shrink(),
+    );
+    label = label.child(el().grow(1.0));
     if let (Some(additions), Some(deletions)) = (card.additions, card.deletions) {
         label = label
             .child(
@@ -1366,8 +1443,25 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
                     .color(palette.deletion),
             );
     }
+    if let Some(child) = card.child_thread_id.clone().filter(|child| {
+        app.store
+            .read(|state| state.thread_or_archived(child).is_some())
+    }) {
+        label = label.child(
+            inline_button(
+                format!("tool/{}/open", card.id),
+                "Open subagent",
+                palette.foreground,
+                true,
+                type_::BODY_MEDIUM,
+                palette,
+            )
+            .on_press(move |app: &mut App| app.select_thread(&child)),
+        );
+    }
     label = match card.state {
         ToolState::Running => label.child(glyph(&icons::LOADER, 13.0, palette.info)),
+        ToolState::Failed if card.kind == ToolKind::Notification => label,
         ToolState::Failed => {
             let code = card
                 .exit_code
@@ -1378,7 +1472,7 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
         }
         ToolState::Done => label,
     };
-    let mut line = work_line(tool_glyph(card.kind), icon_ink, label);
+    let mut line = work_line(work_glyph(card.icon), icon_ink, label);
     let mut card_el = col().key(format!("tool/{}", card.id)).w_full();
     if !has_detail {
         return card_el.child(line);
@@ -1391,7 +1485,11 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
     card_el = card_el.child(toggle_line(
         line,
         format!("tool/{}/row", card.id),
-        format!("{verb} {}", card.title),
+        if failed {
+            format!("{}, tool call failed", card.label)
+        } else {
+            card.label.clone()
+        },
         &card.id,
         open,
         palette,
@@ -1411,8 +1509,27 @@ fn tool_card(app: &App, card: &ToolCard, palette: &Palette) -> El {
 /// monospace panel indented under the label.
 fn tool_details(card: &ToolCard, palette: &Palette) -> Vec<El> {
     let mut details = Vec::new();
+    if let Some(command) = &card.command {
+        details.push(
+            el().key(format!("tool/{}/command-block", card.id))
+                .w_full()
+                .pl(28.0)
+                .pr(2.0)
+                .pt(2.0)
+                .pb(4.0)
+                .child(
+                    text(command.clone())
+                        .font(TOOL_OUTPUT)
+                        .color(palette.foreground.alpha(0.85))
+                        .wrap_anywhere()
+                        .selectable(true)
+                        .cursor(Cursor::Text)
+                        .w_full(),
+                ),
+        );
+    }
     if let Some(diff) = &card.diff {
-        let path = (card.kind == ToolKind::FileChange).then_some(card.title.as_str());
+        let path = card.path.as_deref();
         details.push(el().w_full().pl(4.0).pt(2.0).pb(6.0).child(diff_block(
             &format!("tool/{}/diff", card.id),
             &card_diff(diff),
@@ -1775,8 +1892,125 @@ fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> 
     shell.child(actions)
 }
 
-/// One timeline entry; `meta` puts the turn's footer under a reply.
-fn entry(app: &App, item: &TimelineEntry, meta: bool, kit: &Kit, palette: &Palette) -> El {
+/// How many characters of the background line fit beside its actions before it is cut off,
+/// which reveals a Details that would otherwise only repeat it (`data-text-cut-off`).
+const BACKGROUND_LINE_FITS: usize = 88;
+
+/// `ThreadNowLine` of `backgroundWorkNowItem`: at the end of the timeline, the dashed circle (or
+/// the terminal glyph when only commands run), "Waiting on 1 subagent and 1 monitor", the work's
+/// progress or labels in a fainter ink, then how long a lone task has run, Details and Stop.
+fn background_line(app: &App, work: &BackgroundWork, palette: &Palette) -> El {
+    let (run_live, stopping) = (
+        app.vm
+            .conversation
+            .as_ref()
+            .is_some_and(|conversation| conversation.run_live),
+        app.background_stopping(),
+    );
+    let ink = palette.muted;
+    let faint = palette
+        .muted
+        .alpha(palette.muted.a * if palette.dark { 0.6 } else { 0.8 });
+    let mut words = row()
+        .key("timeline/background/text")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(6.0)
+        .center_y()
+        .child(
+            text(work.title.clone())
+                .key("timeline/background/title")
+                .role("status")
+                .font(type_::SMALL)
+                .color(ink)
+                .truncate()
+                .shrink(),
+        );
+    if let Some(detail) = &work.detail {
+        words = words.child(
+            text(detail.clone())
+                .key("timeline/background/detail")
+                .font(type_::SMALL)
+                .color(faint)
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0)
+                .ml(2.0),
+        );
+    }
+    let cut_off = work.title.chars().count()
+        + work.detail.as_deref().map_or(0, |d| d.chars().count() + 1)
+        > BACKGROUND_LINE_FITS;
+    let mut actions = row()
+        .key("timeline/background/actions")
+        .gap(10.0)
+        .ml(6.0)
+        .center_y();
+    if let Some(started) = work.started_at {
+        actions = actions.child(
+            text(duration_label((app.now_ms - started).max(1_000)))
+                .key("timeline/background/elapsed")
+                .font(type_::SMALL)
+                .color(ink)
+                .font_features([(*b"tnum", 1)]),
+        );
+    }
+    if work.details_add || cut_off {
+        actions = actions.child(
+            inline_button(
+                "timeline/background/details".to_owned(),
+                "Details",
+                palette.foreground,
+                true,
+                type_::SMALL_MEDIUM,
+                palette,
+            )
+            .on_press(|app: &mut App| app.open_overlay(crate::app::Overlay::BackgroundWork)),
+        );
+    }
+    let stop = inline_button(
+        "timeline/background/stop".to_owned(),
+        if stopping { "Stopping..." } else { "Stop" },
+        palette.foreground,
+        !(run_live || stopping),
+        type_::SMALL_MEDIUM,
+        palette,
+    );
+    actions = actions.child(if run_live || stopping {
+        stop
+    } else {
+        stop.on_press(App::stop_background_work)
+    });
+    row()
+        .key("timeline/background")
+        .w_full()
+        .min_w(0.0)
+        .px(4.0)
+        .pb(8.0)
+        .gap(6.0)
+        .center_y()
+        .child(el().size(14.0, 14.0).center().child(glyph(
+            if work.commands_only {
+                &icons::TERMINAL
+            } else {
+                &icons::CIRCLE_DASHED
+            },
+            14.0,
+            ink,
+        )))
+        .child(words)
+        .child(actions)
+}
+
+/// One timeline entry; `meta` puts the turn's footer under a reply, and `live` marks the
+/// running turn's work.
+fn entry(
+    app: &App,
+    item: &TimelineEntry,
+    (meta, live): (bool, bool),
+    kit: &Kit,
+    palette: &Palette,
+) -> El {
     match item {
         TimelineEntry::User {
             id,
@@ -1796,7 +2030,7 @@ fn entry(app: &App, item: &TimelineEntry, meta: bool, kit: &Kit, palette: &Palet
             id,
             text: body,
             active,
-        } => reasoning(app, id, (body, *active), kit, palette),
+        } => reasoning(app, id, (body, *active, live), kit, palette),
         TimelineEntry::Tool(card) => tool_card(app, card, palette),
         TimelineEntry::Subagent(card) => subagent_row(app, card, palette),
         TimelineEntry::Notice {
@@ -2039,7 +2273,7 @@ pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) 
         .vm
         .conversation
         .as_ref()
-        .filter(|conversation| conversation.status == RowStatus::Working)
+        .filter(|conversation| conversation.working)
         .map(|conversation| conversation.working_since);
     let footers = turn_footers(entries, &folded, working.is_some());
     // The running turn's "Working for" row heads it, under its prompt.
@@ -2072,7 +2306,7 @@ pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) 
         if matches!(item, TimelineEntry::WorkedFor { .. }) {
             close(&mut rows, &mut run);
             if folded.contains(&Some(index)) {
-                rows.push(entry(app, item, false, kit, palette));
+                rows.push(entry(app, item, (false, false), kit, palette));
             }
             continue;
         }
@@ -2080,7 +2314,8 @@ pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) 
             None => {
                 close(&mut rows, &mut run);
                 let inline = footers.contains(&(index, index));
-                rows.push(entry(app, item, inline, kit, palette));
+                let live = working.is_some() && head.is_none_or(|head| index > head);
+                rows.push(entry(app, item, (inline, live), kit, palette));
                 if let Some(&(reply, _)) = footers
                     .iter()
                     .find(|&&(reply, after)| after == index && reply != index)
@@ -2099,12 +2334,20 @@ pub fn rows(app: &App, entries: &[TimelineEntry], kit: &Kit, palette: &Palette) 
                 }
                 run.get_or_insert_with(|| (fold, index, Vec::new()))
                     .2
-                    .push(entry(app, item, false, kit, palette));
+                    .push(entry(app, item, (false, false), kit, palette));
             }
             Some(_) => close(&mut rows, &mut run),
         }
     }
     close(&mut rows, &mut run);
+    if let Some(work) = app
+        .vm
+        .conversation
+        .as_ref()
+        .and_then(|conversation| conversation.background_work.as_ref())
+    {
+        rows.push(background_line(app, work, palette));
+    }
     let anchor = rows.first().and_then(El::key_ref);
     if let Some(control) = history_control(app, anchor, palette) {
         rows.insert(0, control);
@@ -2127,7 +2370,11 @@ mod tests {
         ToolCard {
             id: id.to_owned(),
             kind: ToolKind::Command,
-            title: "pnpm test".to_owned(),
+            label: "Ran pnpm".to_owned(),
+            icon: WorkIcon::Terminal,
+            command: None,
+            path: None,
+            child_thread_id: None,
             output: output.iter().map(ToString::to_string).collect(),
             state,
             additions: None,
@@ -2140,7 +2387,9 @@ mod tests {
     fn turn() -> Vec<TimelineEntry> {
         let mut edit = tool("edit", ToolState::Done, &[]);
         edit.kind = ToolKind::FileChange;
-        edit.title = "src/links.ts".to_owned();
+        edit.label = "postplan/src/links.ts".to_owned();
+        edit.icon = WorkIcon::SquarePen;
+        edit.path = Some("src/links.ts".to_owned());
         edit.diff = Some(parse_unified_diff(
             "@@ -1 +1 @@\n-export const ttlDays = 30;\n+export const ttlDays = 7;\n",
             100,
@@ -2708,12 +2957,15 @@ mod tests {
                 project_title: "postplan".into(),
                 badge: t3_client_runtime::view_model::ProjectBadge::for_name("postplan"),
                 cwd: None,
-                status: RowStatus::Working,
+                status: t3_client_runtime::view_model::RowStatus::Working,
                 entries: std::sync::Arc::new(two_turns()),
                 loaded: true,
                 load_error: None,
                 worktree: false,
                 working_since: Some(app.now_ms - 7_000),
+                working: true,
+                run_live: true,
+                background_work: None,
             });
             tx.animated();
         });
@@ -2724,6 +2976,79 @@ mod tests {
         let answer = rect_of(&runtime, "turn/final2");
         assert!(prompt[1] < working[1] && working[1] < answer[1]);
         assert!(runtime.presented("turn/final2/meta").is_none());
+    }
+
+    const THOUGHT: &str = "The error indicates a settings read failure in `lifecycle.ts` when the \
+        server boots without its settings file, so the loader falls back to its defaults and the \
+        file watcher never starts on the host. I'll trace where the fallback swallows it.";
+
+    fn thinking_turn_view(app: &App, _: &mut Cx<App>) -> El {
+        timeline_of(
+            app,
+            &[
+                TimelineEntry::User {
+                    id: "ask".into(),
+                    text: "Why does the server ignore its settings?".into(),
+                    images: Vec::new(),
+                },
+                TimelineEntry::Reasoning {
+                    id: "think".into(),
+                    text: THOUGHT.into(),
+                    active: true,
+                },
+            ],
+        )
+    }
+
+    #[test]
+    fn the_running_turns_thought_wraps_its_first_sentence_without_a_chevron() {
+        let mut runtime = runtime_of(thinking_turn_view);
+        assert!(
+            runtime.presented("turn/think/chevron").is_some(),
+            "a settled thought keeps its one-line preview and chevron"
+        );
+        assert!(runtime.presented("turn/think/thought-line").is_none());
+        runtime.update(|app, tx| {
+            app.vm.conversation = Some(t3_client_runtime::view_model::ConversationModel {
+                thread_id: "t1".into(),
+                title: "Settings".into(),
+                project_title: "postplan".into(),
+                badge: t3_client_runtime::view_model::ProjectBadge::for_name("postplan"),
+                cwd: None,
+                status: t3_client_runtime::view_model::RowStatus::Working,
+                entries: std::sync::Arc::new(Vec::new()),
+                loaded: true,
+                load_error: None,
+                worktree: false,
+                working_since: Some(app.now_ms - 3_000),
+                working: true,
+                run_live: true,
+                background_work: None,
+            });
+            tx.animated();
+        });
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("turn/think/chevron").is_none(),
+            "no `… >` while the turn runs"
+        );
+        let line = rect_of(&runtime, "turn/think/thought-line");
+        assert!(
+            line[3] > 40.0,
+            "the sentence wraps over more than one line: {line:?}"
+        );
+        assert!(texts(&runtime).contains(
+            &"The error indicates a settings read failure in lifecycle.ts when the server boots \
+              without its settings file, so the loader falls back to its defaults and the file \
+              watcher never starts on the host."
+                .to_owned()
+        ));
+        runtime.click("turn/think/row");
+        settle(&mut runtime);
+        assert!(
+            runtime.presented("turn/think/thought").is_some(),
+            "a press still opens the whole thought"
+        );
     }
 
     fn failed_subagent() -> SubagentCard {

@@ -14,6 +14,7 @@ use t3_contracts::orchestration_v2::{
     OrchestrationV2ThreadShell as Thread,
 };
 
+use super::background_work::holds_completion;
 use super::{
     ProjectBadge, PullRequestState, RowPullRequest, RowStatus, SidebarModel, SidebarRow, UiState,
     age_label, is_subagent, project_title, row_status, status_meta,
@@ -131,18 +132,6 @@ fn thread_live(thread: &Thread) -> bool {
     }
 }
 
-/// `backgroundWorkHoldsCompletion`: commands and monitors are often a dev server, so only
-/// subagents, background tasks and work the agent marked awaited hold a run open.
-fn holds_completion(tasks: &[Value]) -> bool {
-    tasks.iter().any(|task| {
-        task.get("awaited").and_then(Value::as_bool) == Some(true)
-            || matches!(
-                task.get("kind").and_then(Value::as_str),
-                Some("subagent" | "background_task")
-            )
-    })
-}
-
 /// `shellRuntime(..).status`: `None` before the first run.
 fn runtime_status(thread: &Thread) -> Option<Status> {
     let parked =
@@ -151,6 +140,40 @@ fn runtime_status(thread: &Thread) -> Option<Status> {
         return Some(Status::Idle);
     }
     // The server reports `idle` only before a first run, so only parked work idles a runtime.
+    run_status(thread)
+}
+
+/// The open thread's run as the chat view reads it (`derivePhase` of
+/// `deriveThreadStructureRuntime`): `(working, live)`. It works while its run prepares, starts,
+/// runs or waits; background work that holds the thread parks it only once no run prepares,
+/// starts or runs, since `derivePendingBackgroundWork` lists none while one does. It is live
+/// unless it waits (`runIsLive`).
+pub(super) fn run_phase(thread: &Thread) -> (bool, bool) {
+    let status = run_status(thread);
+    let active = matches!(
+        status,
+        Some(Status::Preparing | Status::Starting | Status::Running)
+    );
+    let parked = !active
+        && holds_completion(&thread.pending_background_tasks)
+        && thread.status != Status::Failed;
+    let working = !parked
+        && matches!(
+            status,
+            Some(
+                Status::Preparing
+                    | Status::Queued
+                    | Status::Starting
+                    | Status::Running
+                    | Status::Waiting
+            )
+        );
+    (working, working && status != Some(Status::Waiting))
+}
+
+/// The run's own status, before background work parks it: the activity run's, else the
+/// thread's; `None` before the first run.
+fn run_status(thread: &Thread) -> Option<Status> {
     if thread.latest_run_id.is_none() || thread.status == Status::Idle {
         return None;
     }

@@ -383,6 +383,23 @@ pub struct StopRequest {
     pub at_ms: i64,
 }
 
+/// A Stop of the open thread's background work (`BackgroundWorkStopRequest`): it holds
+/// "Stopping..." while the tasks it stopped are still listed, for at most
+/// [`BACKGROUND_WORK_STOP_RETRY_AFTER_MS`], after which Stop is offered again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundStop {
+    /// The thread.
+    pub thread_id: String,
+    /// The tasks listed when it was pressed.
+    pub task_ids: Vec<String>,
+    /// When it was pressed, in Unix milliseconds.
+    pub at_ms: i64,
+}
+
+/// `BACKGROUND_WORK_STOP_RETRY_AFTER_MS`: the Claude adapter forces a stuck query closed after
+/// 10 seconds, so a Stop that has not ended the work by then can be pressed again.
+pub const BACKGROUND_WORK_STOP_RETRY_AFTER_MS: i64 = 10_000;
+
 /// Where the open thread's Stop stands (`StopPhase`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopPhase {
@@ -415,6 +432,8 @@ pub enum Overlay {
     AddProject,
     /// Usage limits, activity and spend, in the same route modal as Settings.
     Usage,
+    /// The open thread's background work, behind its line's Details (`BackgroundWorkDetails`).
+    BackgroundWork,
 }
 
 /// What `thread.settle` and `thread.pin` flip on the open thread.
@@ -499,6 +518,8 @@ pub struct App {
     pub draft: TextEdit,
     /// The Stop last pressed, until its run ends (`useStopPhase`).
     pub stop_request: Option<StopRequest>,
+    /// The background line's Stop last pressed.
+    pub background_stop: Option<BackgroundStop>,
     /// When the stopped run ended: the action taking Stop's place ignores presses for
     /// [`STOP_LANDED_CLICK_GUARD_MS`] after, so a repeated Stop click cannot send.
     pub stop_landed_at: Option<i64>,
@@ -667,6 +688,7 @@ impl App {
             overlay: Overlay::None,
             draft: TextEdit::default(),
             stop_request: None,
+            background_stop: None,
             stop_landed_at: None,
             failed_sends: HashMap::new(),
             composer_mentions: crate::view::composer_mentions::ComposerMentionState::default(),
@@ -1358,6 +1380,59 @@ impl App {
         }
     }
 
+    /// Stops the open thread's background work (`handleStopBackgroundWork`): it interrupts the
+    /// thread's run, the active one, else the latest that left the work running. Once pressed,
+    /// it waits on the work it stopped (see [`App::background_stopping`]).
+    pub fn stop_background_work(&mut self) {
+        if self.background_stopping() {
+            return;
+        }
+        let Some(conversation) = self.vm.conversation.as_ref() else {
+            return;
+        };
+        let (thread_id, task_ids) = match &conversation.background_work {
+            Some(work) if !conversation.run_live => {
+                (conversation.thread_id.clone(), work.task_ids())
+            }
+            _ => return,
+        };
+        let run_id = self.store.read(|state| {
+            state.thread(&thread_id).and_then(|thread| {
+                thread
+                    .active_run_id
+                    .as_ref()
+                    .or(thread.latest_run_id.as_ref())
+                    .map(ToString::to_string)
+            })
+        });
+        let Some(run_id) = run_id else {
+            return;
+        };
+        self.background_stop = Some(BackgroundStop {
+            thread_id: thread_id.clone(),
+            task_ids,
+            at_ms: now_ms().max(self.now_ms),
+        });
+        self.send(UiCommand::Interrupt { thread_id, run_id });
+    }
+
+    /// `isBackgroundWorkStopPending`: the open thread's background Stop still waits on the work
+    /// it stopped, for at most [`BACKGROUND_WORK_STOP_RETRY_AFTER_MS`].
+    #[must_use]
+    pub fn background_stopping(&self) -> bool {
+        let (Some(stop), Some(conversation)) = (&self.background_stop, &self.vm.conversation)
+        else {
+            return false;
+        };
+        stop.thread_id == conversation.thread_id
+            && self.now_ms < stop.at_ms + BACKGROUND_WORK_STOP_RETRY_AFTER_MS
+            && conversation.background_work.as_ref().is_some_and(|work| {
+                work.tasks
+                    .iter()
+                    .any(|task| stop.task_ids.contains(&task.task_id))
+            })
+    }
+
     /// Where the open thread's Stop stands: pending while the run it stopped still goes, for at
     /// most [`STOP_PENDING_MAX_MS`].
     #[must_use]
@@ -1625,7 +1700,7 @@ impl App {
             Overlay::ModelPicker => self.model_picker_opened(),
             Overlay::RuntimeMode => self.model_picker.preview_mode = None,
             Overlay::Usage => crate::view::usage_modal::load(self, false),
-            Overlay::None => {}
+            Overlay::BackgroundWork | Overlay::None => {}
         }
     }
 

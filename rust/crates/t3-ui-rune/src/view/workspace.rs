@@ -883,6 +883,9 @@ mod tests {
             load_error: None,
             worktree: false,
             working_since: None,
+            working: false,
+            run_live: false,
+            background_work: None,
         }
     }
 

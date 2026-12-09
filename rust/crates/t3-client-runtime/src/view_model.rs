@@ -17,16 +17,21 @@ use crate::commands::{ModelSelection, RuntimeMode};
 use crate::store::{ClientStore, ConnectionStatus, Notice, SettingsSave};
 use crate::wire::ProviderSummary;
 
+pub mod background_work;
 pub mod details;
 pub mod diff;
 pub mod keybindings;
 pub mod palette;
 pub mod requests;
 mod sidebar;
+mod t3_tools;
+pub mod work_log;
 
+use background_work::{BackgroundWork, WorkItemRef};
 use diff::{DiffModel, parse_unified_diff, replacement_diff};
 use requests::{ApprovalCard, UserInputCard};
 pub use sidebar::{SnoozePreset, snooze_presets};
+use work_log::{WorkIcon, WorkLabel};
 
 /// The composer's placeholder, the web client's `DEFAULT_COMPOSER_PLACEHOLDER`.
 pub const COMPOSER_PLACEHOLDER: &str = "Ask anything. @ files, $ skills, / commands";
@@ -425,6 +430,9 @@ pub enum ToolKind {
     Search,
     /// Any other tool.
     Tool,
+    /// Background work reporting back (`notification`): a delegated task finished, a command
+    /// ended.
+    Notification,
 }
 
 /// A tool call's state.
@@ -445,8 +453,17 @@ pub struct ToolCard {
     pub id: String,
     /// The kind.
     pub kind: ToolKind,
-    /// The headline: the command, the file or the tool name.
-    pub title: String,
+    /// The row's words (`liveWorkEntryLabel`): `Ran ssh`, `Read t3code/src/app.ts`,
+    /// `Watching PR #3625`, `Delegated task "Audit" finished`.
+    pub label: String,
+    /// The row's glyph (`workEntryIconName`).
+    pub icon: WorkIcon,
+    /// A command's text (`commandDisplayText`), shown whole when the row opens.
+    pub command: Option<String>,
+    /// A file change's path, which heads its diff.
+    pub path: Option<String>,
+    /// The local thread a finished subagent ran in, which "Open subagent" opens.
+    pub child_thread_id: Option<String>,
     /// The last output lines.
     pub output: Vec<String>,
     /// The state.
@@ -728,7 +745,9 @@ pub enum TimelineEntry {
 
 /// The open conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(clippy::struct_field_names)]
+// reason: each flag is a separate fact the views read (projection loaded, own worktree, the
+// run's phase), not states of one machine.
+#[allow(clippy::struct_field_names, clippy::struct_excessive_bools)]
 pub struct ConversationModel {
     /// The thread id.
     pub thread_id: String,
@@ -754,6 +773,14 @@ pub struct ConversationModel {
     /// When the active run started, in Unix milliseconds, while one is working
     /// (`activeTurnStartedAt`).
     pub working_since: Option<i64>,
+    /// Whether the run works, as the chat view's "Working for" row reads it: preparing,
+    /// starting, running or waiting, but not parked on background work (`isWorking`).
+    pub working: bool,
+    /// Whether the run is live: working and not waiting (`runIsLive`). The composer owns that
+    /// run's Stop, so the background line's Stop waits it out.
+    pub run_live: bool,
+    /// The background work at the end of the timeline (`backgroundWorkNowItem`).
+    pub background_work: Option<BackgroundWork>,
 }
 
 /// The composer dock.
@@ -1062,43 +1089,41 @@ fn last_lines(text: &str, count: usize) -> Vec<String> {
     lines.into_iter().skip(skip).collect()
 }
 
-fn tool(id: String, kind: ToolKind, title: String, item: &Value) -> TimelineEntry {
-    TimelineEntry::Tool(ToolCard {
+fn tool(id: String, kind: ToolKind, words: WorkLabel, item: &Value) -> ToolCard {
+    let state = match (kind, item.get("outcome").and_then(Value::as_str)) {
+        (ToolKind::Notification, Some("failed")) => ToolState::Failed,
+        (ToolKind::Notification, _) => ToolState::Done,
+        _ => tool_state(item),
+    };
+    ToolCard {
         id,
         kind,
-        title,
+        label: words.label,
+        icon: words.icon,
+        command: words.command,
+        path: None,
+        child_thread_id: None,
         output: Vec::new(),
-        state: tool_state(item),
+        state,
         additions: None,
         deletions: None,
         exit_code: None,
         diff: None,
-    })
+    }
 }
 
-fn command_card(id: String, item: &Value) -> TimelineEntry {
+fn command_card(id: String, item: &Value, words: WorkLabel) -> ToolCard {
     let output = item.get("output").and_then(Value::as_str).unwrap_or("");
     let exit_code = item.get("exitCode").and_then(Value::as_i64);
-    let mut state = tool_state(item);
+    let mut card = tool(id, ToolKind::Command, words, item);
     if exit_code.is_some_and(|code| code != 0)
         || item.get("outputIndicatesFailure").and_then(Value::as_bool) == Some(true)
     {
-        state = ToolState::Failed;
+        card.state = ToolState::Failed;
     }
-    TimelineEntry::Tool(ToolCard {
-        id,
-        kind: ToolKind::Command,
-        title: text_of(item, &["input", "title"]).map_or_else(
-            || "Command".to_owned(),
-            |input| input.lines().next().unwrap_or_default().to_owned(),
-        ),
-        output: last_lines(output, TOOL_OUTPUT_LINES),
-        state,
-        additions: None,
-        deletions: None,
-        exit_code,
-        diff: None,
-    })
+    card.output = last_lines(output, TOOL_OUTPUT_LINES);
+    card.exit_code = exit_code;
+    card
 }
 
 fn file_diff(item: &Value) -> Option<DiffModel> {
@@ -1145,13 +1170,16 @@ fn subagent_card(id: String, item: &Value) -> TimelineEntry {
     })
 }
 
-/// One turn item as a timeline entry, or `None` for items the timeline does not show.
+/// One turn item as a timeline entry, or `None` for items the timeline does not show. Paths
+/// read from `workspace_root`'s folder.
 fn timeline_entry(
     item: &Value,
     requests: &std::collections::HashMap<String, requests::RequestInfo>,
+    workspace_root: Option<&str>,
 ) -> Option<TimelineEntry> {
     let id = item.get("id").and_then(Value::as_str)?.to_owned();
     let kind = item.get("type").and_then(Value::as_str)?;
+    let words = || work_log::work_label(item, workspace_root);
     let entry = match kind {
         "user_message" => TimelineEntry::User {
             id,
@@ -1177,23 +1205,21 @@ fn timeline_entry(
                     Some("pending" | "running" | "waiting")
                 ),
         },
-        "command_execution" => command_card(id, item),
+        "command_execution" => TimelineEntry::Tool(command_card(id, item, words()?)),
         "file_change" => {
-            let title = text_of(item, &["fileName", "title"]).unwrap_or_else(|| "File".to_owned());
-            let mut entry = tool(id, ToolKind::FileChange, title, item);
-            if let TimelineEntry::Tool(card) = &mut entry {
-                card.diff = file_diff(item);
-                let counted = card.diff.as_ref();
-                card.additions = item
-                    .get("additions")
-                    .and_then(Value::as_u64)
-                    .or_else(|| counted.map(|diff| diff.additions));
-                card.deletions = item
-                    .get("deletions")
-                    .and_then(Value::as_u64)
-                    .or_else(|| counted.map(|diff| diff.deletions));
-            }
-            entry
+            let mut card = tool(id, ToolKind::FileChange, words()?, item);
+            card.path = text_of(item, &["fileName", "title"]);
+            card.diff = file_diff(item);
+            let counted = card.diff.as_ref();
+            card.additions = item
+                .get("additions")
+                .and_then(Value::as_u64)
+                .or_else(|| counted.map(|diff| diff.additions));
+            card.deletions = item
+                .get("deletions")
+                .and_then(Value::as_u64)
+                .or_else(|| counted.map(|diff| diff.deletions));
+            TimelineEntry::Tool(card)
         }
         "approval_request" => {
             let request_id = item.get("requestId").and_then(Value::as_str)?.to_owned();
@@ -1208,20 +1234,31 @@ fn timeline_entry(
             TimelineEntry::UserInput(requests::user_input_card(id, item, requests)?)
         }
         "file_search" | "web_search" => {
-            let title = text_of(item, &["query", "title"]).unwrap_or_else(|| "Search".to_owned());
-            tool(id, ToolKind::Search, title, item)
+            TimelineEntry::Tool(tool(id, ToolKind::Search, words()?, item))
         }
         "dynamic_tool" => {
-            let title = text_of(item, &["title", "toolName"]).unwrap_or_else(|| "Tool".to_owned());
-            let mut entry = tool(id, ToolKind::Tool, title, item);
-            if let TimelineEntry::Tool(card) = &mut entry {
-                card.output = match item.get("output") {
-                    Some(Value::String(text)) => last_lines(text, TOOL_OUTPUT_LINES),
-                    Some(Value::Null) | None => Vec::new(),
-                    Some(other) => last_lines(&other.to_string(), TOOL_OUTPUT_LINES),
-                };
-            }
-            entry
+            let mut card = tool(id, ToolKind::Tool, words()?, item);
+            card.output = match item.get("output") {
+                Some(Value::String(text)) => last_lines(text, TOOL_OUTPUT_LINES),
+                Some(Value::Null) | None => Vec::new(),
+                Some(other) => last_lines(&other.to_string(), TOOL_OUTPUT_LINES),
+            };
+            TimelineEntry::Tool(card)
+        }
+        "notification" => {
+            let mut card = tool(id, ToolKind::Notification, words()?, item);
+            card.child_thread_id = item
+                .get("source")
+                .filter(|source| {
+                    matches!(
+                        source.get("kind").and_then(Value::as_str),
+                        Some("subagent" | "delegated_task")
+                    )
+                })
+                .and_then(|source| source.get("childThreadId"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            TimelineEntry::Tool(card)
         }
         "error" => TimelineEntry::Notice {
             text: text_of(item, &["message", "text", "title"])?,
@@ -1243,13 +1280,27 @@ fn timeline_entry(
 /// before the first non-prompt item of every completed run, and approval and question cards for
 /// its runtime requests. A run without `startedAt` is timed from its request, as the web client
 /// times a turn from its first entry.
+/// Paths read from `workspace_root`'s folder.
 #[must_use]
-pub fn timeline(projection: &OrchestrationV2ThreadProjection) -> Vec<TimelineEntry> {
+pub fn timeline(
+    projection: &OrchestrationV2ThreadProjection,
+    workspace_root: Option<&str>,
+) -> Vec<TimelineEntry> {
+    timeline_and_work_items(projection, workspace_root).0
+}
+
+/// [`timeline`], with the turn items background work may name (see
+/// [`background_work::background_work`]), read in the same pass.
+fn timeline_and_work_items(
+    projection: &OrchestrationV2ThreadProjection,
+    workspace_root: Option<&str>,
+) -> (Vec<TimelineEntry>, Vec<WorkItemRef>) {
     let items: Vec<Value> = projection
         .turn_items
         .iter()
         .filter_map(|item| serde_json::to_value(item).ok())
         .collect();
+    let work_items = items.iter().filter_map(WorkItemRef::of).collect();
     let runs: Vec<(String, i64)> = projection
         .runs
         .iter()
@@ -1259,7 +1310,8 @@ pub fn timeline(projection: &OrchestrationV2ThreadProjection) -> Vec<TimelineEnt
             Some((run.id.to_string(), completed - started))
         })
         .collect();
-    timeline_from_items(&items, &runs, &projection.runtime_requests)
+    let entries = timeline_from_items(&items, &runs, &projection.runtime_requests, workspace_root);
+    (entries, work_items)
 }
 
 /// [`timeline`] over raw turn items, `(run id, worked millis)` pairs and runtime requests.
@@ -1268,13 +1320,14 @@ pub fn timeline_from_items(
     items: &[Value],
     runs: &[(String, i64)],
     runtime_requests: &[Value],
+    workspace_root: Option<&str>,
 ) -> Vec<TimelineEntry> {
     let requests = requests::request_index(runtime_requests);
     let mut announced: HashSet<&str> = HashSet::new();
     let mut described: HashSet<String> = HashSet::new();
     let mut entries = Vec::new();
     for item in items {
-        let Some(entry) = timeline_entry(item, &requests) else {
+        let Some(entry) = timeline_entry(item, &requests, workspace_root) else {
             continue;
         };
         if let TimelineEntry::Approval(ApprovalCard { request_id, .. })
@@ -1362,27 +1415,49 @@ fn providers_of(store: &ClientStore) -> Vec<ProviderSummary> {
 /// Caches what is expensive to derive, keyed by what it was derived from.
 #[derive(Debug, Clone, Default)]
 pub struct ViewModelCache {
-    timeline: Option<(String, u64, Arc<Vec<TimelineEntry>>)>,
+    timeline: Option<CachedTimeline>,
+}
+
+/// A thread's timeline and the turn items its background work may name, at one projection
+/// revision and workspace root.
+#[derive(Debug, Clone)]
+struct CachedTimeline {
+    thread_id: String,
+    revision: u64,
+    workspace_root: Option<String>,
+    entries: Arc<Vec<TimelineEntry>>,
+    work_items: Arc<Vec<WorkItemRef>>,
 }
 
 impl ViewModelCache {
-    /// The open thread's timeline, rebuilt only when its projection changed.
-    fn timeline(&mut self, store: &ClientStore, thread_id: &str) -> Arc<Vec<TimelineEntry>> {
+    /// The open thread's timeline and work items, rebuilt only when its projection changed.
+    fn timeline(
+        &mut self,
+        store: &ClientStore,
+        thread_id: &str,
+        workspace_root: Option<&str>,
+    ) -> (Arc<Vec<TimelineEntry>>, Arc<Vec<WorkItemRef>>) {
         let revision = store.projection_revision(thread_id);
-        if let Some((cached_id, cached_revision, entries)) = &self.timeline
-            && cached_id == thread_id
-            && *cached_revision == revision
+        if let Some(cached) = &self.timeline
+            && cached.thread_id == thread_id
+            && cached.revision == revision
+            && cached.workspace_root.as_deref() == workspace_root
         {
-            return Arc::clone(entries);
+            return (Arc::clone(&cached.entries), Arc::clone(&cached.work_items));
         }
-        let entries = Arc::new(
-            store
-                .projection(thread_id)
-                .map(timeline)
-                .unwrap_or_default(),
-        );
-        self.timeline = Some((thread_id.to_owned(), revision, Arc::clone(&entries)));
-        entries
+        let (entries, work_items) = store
+            .projection(thread_id)
+            .map(|projection| timeline_and_work_items(projection, workspace_root))
+            .unwrap_or_default();
+        let (entries, work_items) = (Arc::new(entries), Arc::new(work_items));
+        self.timeline = Some(CachedTimeline {
+            thread_id: thread_id.to_owned(),
+            revision,
+            workspace_root: workspace_root.map(str::to_owned),
+            entries: Arc::clone(&entries),
+            work_items: Arc::clone(&work_items),
+        });
+        (entries, work_items)
     }
 }
 
@@ -1396,8 +1471,9 @@ fn conversation(
     let project = project_title(store, &project_id);
     let cwd = thread_cwd(store, thread);
     let status = row_status(thread);
+    let (working, run_live) = sidebar::run_phase(thread);
     // A run the projection has not caught up on reads "Working..." until it does.
-    let working_since = (status == RowStatus::Working)
+    let working_since = working
         .then(|| {
             let run_id = thread.active_run_id.as_ref()?;
             store
@@ -1408,13 +1484,20 @@ fn conversation(
                 .map(|run| run.started_at.unwrap_or(run.requested_at).epoch_millis())
         })
         .flatten();
+    let (entries, work_items) = cache.timeline(store, &thread_id, cwd.as_deref());
     ConversationModel {
         title: thread.title.clone(),
         badge: ProjectBadge::for_name(&project),
         project_title: project,
+        background_work: background_work::background_work(
+            &thread.pending_background_tasks,
+            &work_items,
+        ),
         cwd,
         status,
-        entries: cache.timeline(store, &thread_id),
+        entries,
+        working,
+        run_live,
         loaded: store.projection(&thread_id).is_some(),
         load_error: store.projection_error(&thread_id).map(str::to_owned),
         worktree: thread.worktree_path.is_some(),

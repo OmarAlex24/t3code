@@ -1,9 +1,11 @@
-//! Window overlays: the command palette, the Add project form and the notice toast.
+//! Window overlays: the command palette, the Add project form, the background work dialog and
+//! the notice toast.
 
 use rune::tok::TextStyle;
 use rune::{Align, Cursor, El, Key, KeyEvent, ScrollSpec, Side, Spring, Tx, col, el, row, text};
 use rune_kit::TextInput;
 use t3_client_runtime::store::NoticeTone;
+use t3_client_runtime::view_model::background_work::BackgroundTask;
 use t3_client_runtime::view_model::palette::{
     PaletteAction, PaletteAppearance, PaletteItem, PaletteSubmenu, PaletteThread,
 };
@@ -550,6 +552,153 @@ pub fn add_project(app: &App, palette: &Palette) -> El {
             ),
     );
     motion::popover_surface(form, side, align)
+}
+
+/// `DialogTitle`: `text-xl font-semibold leading-snug`.
+const DIALOG_TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(27.5);
+
+/// One task of the background work dialog: its heading and status, its command, and "Open
+/// subagent" when its subagent runs in a local thread.
+fn background_task(app: &App, task: &BackgroundTask, palette: &Palette) -> El {
+    let key = format!("background-work/{}", task.task_id);
+    let mut section = col().key(key.clone()).w_full().gap(8.0).child(
+        row()
+            .w_full()
+            .gap(12.0)
+            .child(
+                text(task.title.clone())
+                    .key(format!("{key}/title"))
+                    .font(type_::BODY_MEDIUM)
+                    .color(palette.foreground)
+                    .wrap_anywhere()
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
+            .child(
+                text(if task.holds { "Waiting" } else { "Running" })
+                    .key(format!("{key}/status"))
+                    .font(type_::SMALL)
+                    .color(palette.muted),
+            ),
+    );
+    if let Some(command) = &task.command {
+        section = section.child(
+            el().key(format!("{key}/command"))
+                .w_full()
+                .padding(12.0)
+                .radius(metrics::RADIUS_MD)
+                .border(1.0, palette.border)
+                .fill(palette.surface_muted.alpha(palette.surface_muted.a * 0.2))
+                .child(
+                    text(command.clone())
+                        .font(type_::MONO)
+                        .color(palette.foreground)
+                        .wrap_anywhere()
+                        .selectable(true)
+                        .cursor(Cursor::Text)
+                        .w_full(),
+                ),
+        );
+    }
+    if let Some(child) = task.child_thread_id.clone().filter(|child| {
+        app.store
+            .read(|state| state.thread_or_archived(child).is_some())
+    }) {
+        section = section.child(
+            row().child(
+                button(
+                    &format!("{key}/open"),
+                    "Open subagent",
+                    ButtonLook::Outline,
+                    palette,
+                )
+                .on_press(move |app: &mut App| {
+                    app.close_overlay();
+                    app.select_thread(&child);
+                }),
+            ),
+        );
+    }
+    section
+}
+
+/// `BackgroundWorkDetails`' dialog: "Background work", then each task (its description, else
+/// `Command` or its kind) with whether it holds the run (`Waiting`) or only runs, the command it
+/// runs, and "Open subagent" for a subagent in a local thread. Escape, a press outside or the
+/// close button closes it.
+pub fn background_work(app: &App, palette: &Palette, window_height: f32) -> Vec<El> {
+    let Some(work) = app
+        .vm
+        .conversation
+        .as_ref()
+        .and_then(|conversation| conversation.background_work.as_ref())
+    else {
+        return Vec::new();
+    };
+    let sections = work
+        .tasks
+        .iter()
+        .map(|task| background_task(app, task, palette));
+    let dialog = palette
+        .dialog(
+            col()
+                .key("background-work")
+                .role("dialog")
+                .label("Background work")
+                .w_full()
+                .max_w(512.0)
+                .max_h((window_height - 32.0).max(0.0))
+                .clip_rounded(metrics::RADIUS_DIALOG),
+        )
+        .modal(true, App::close_overlay)
+        .child(
+            row()
+                .key("background-work/header")
+                .w_full()
+                .px(24.0)
+                .pt(24.0)
+                .pb(12.0)
+                .child(
+                    text("Background work")
+                        .key("background-work/title")
+                        .font(DIALOG_TITLE)
+                        .color(palette.foreground)
+                        .wrap_anywhere()
+                        .grow(1.0)
+                        .min_w(0.0),
+                ),
+        )
+        .child(
+            col()
+                .key("background-work/panel")
+                .w_full()
+                .px(24.0)
+                .pt(4.0)
+                .pb(24.0)
+                .gap(20.0)
+                .scroll(ScrollSpec::default())
+                .shrink()
+                .min_h(0.0)
+                .children(sections),
+        )
+        .child(
+            crate::view::icon_button("background-work/close", "Close", &icons::X, palette)
+                .pin(None, Some(8.0), Some(8.0), None)
+                .on_press(App::close_overlay),
+        );
+    vec![
+        motion::dialog_backdrop(palette.backdrop("background-work/scrim")),
+        motion::dialog_surface(
+            col()
+                .key("background-work/layer")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .center()
+                .padding(16.0)
+                .child(dialog),
+        ),
+    ]
 }
 
 /// The notice toast at the bottom right, while there is one.
