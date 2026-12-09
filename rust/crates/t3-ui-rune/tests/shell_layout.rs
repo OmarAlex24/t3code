@@ -1249,6 +1249,10 @@ fn settings_search_finds_a_setting_and_opens_its_page() {
     assert!(runtime.state.settings_ui.search.text.is_empty());
     for section in t3_ui_rune::view::settings::SettingsSection::ALL {
         let key = format!("settings/nav/{}", section.slug());
+        if !t3_ui_rune::view::settings::shown(&runtime.state, section) {
+            assert!(runtime.presented(&key).is_none(), "{key} stays hidden");
+            continue;
+        }
         let reveal = key.clone();
         runtime.update(move |_, tx| tx.scroll_into_view(reveal));
         settle(&mut runtime);

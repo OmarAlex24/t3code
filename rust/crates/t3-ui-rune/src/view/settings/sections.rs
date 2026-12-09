@@ -110,7 +110,7 @@ pub static CHAT: [Setting; 5] = [
             "Queue follow-ups while the agent runs or steer the current run. Press Ctrl + Enter \
              to do the opposite for one message."
         },
-        Control::Select("steer", &[("queue", "Queue"), ("steer", "Steer")], 120.0),
+        Control::Select("steer", &[("queue", "Queue"), ("steer", "Steer")], 160.0),
     ),
     device(
         "side-thread-open-target",
@@ -528,7 +528,7 @@ pub static RECORDINGS: [Setting; 3] = [
         "browserRecordingFrameRate",
         "Browser recording frame rate",
         "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.",
-        Control::Number(30, &[(30, "30 fps"), (60, "60 fps")], 120.0),
+        Control::Number(30, &[(30, "30 fps"), (60, "60 fps")], 160.0),
     ),
 ];
 

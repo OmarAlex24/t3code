@@ -26,27 +26,39 @@ use search::SearchItem;
 use state::NAV_GROUPS;
 
 /// The navigation's width.
-const NAV_WIDTH: f32 = 232.0;
-/// The header's height.
-const HEADER_HEIGHT: f32 = 52.0;
-/// A navigation row's and the search field's height. Denser than the web's `h-8` so all 22
-/// sections, the search and the footer fit the dialog of a 1440×900 window unscrolled.
-const NAV_ROW: f32 = 28.0;
-/// The space between navigation groups (the web's `gap-4`, tightened with the rows).
-const NAV_GROUP_GAP: f32 = 12.0;
-/// A navigation row's icon.
-const NAV_ICON: f32 = 15.0;
-/// A navigation row's label.
-const NAV_LABEL: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0);
-/// A navigation group's heading (Agents, Code, Connections).
-const NAV_HEADING: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0);
-/// The footer's environment monogram.
+const NAV_WIDTH: f32 = 240.0;
+/// The header's height (`h-12`).
+const HEADER_HEIGHT: f32 = 48.0;
+/// A navigation row's and the search field's height (`h-8`). The rows outgrow the dialog of a
+/// 1440×900 window, so they scroll above the pinned footer as the web's do.
+const NAV_ROW: f32 = 32.0;
+/// The space between a group's rows and under its heading (`SidebarMenu`'s `gap-1`).
+const NAV_ROW_GAP: f32 = 4.0;
+/// The space between navigation groups (`gap-4`).
+const NAV_GROUP_GAP: f32 = 16.0;
+/// A navigation row's icon (`size-4`).
+const NAV_ICON: f32 = 16.0;
+/// A navigation row's label (`text-sm font-medium`).
+const NAV_LABEL: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0);
+/// A navigation group's heading (`text-xs font-medium`: Agents, Code, Connections).
+const NAV_HEADING: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
+/// The footer's avatar (`size-7`).
 const AVATAR: f32 = 28.0;
+
+/// Whether the navigation and search offer `section`: Tools only while the Labs MCP gateway is
+/// on (`settingsNavGroups`).
+#[must_use]
+pub fn shown(app: &App, section: SettingsSection) -> bool {
+    section != SettingsSection::Tools
+        || app.setting_on("mcpGatewayEnabled", state::Scope::Server, false)
+}
 
 /// The settings the navigation's search finds now.
 #[must_use]
 pub fn results(app: &App) -> Vec<&'static SearchItem> {
-    search::search(&app.settings_ui.search.text, |_| true)
+    search::search(&app.settings_ui.search.text, |item| {
+        shown(app, item.section)
+    })
 }
 
 /// The search field (`SidebarInput` with the `/` key cap, or a clear button while searching).
@@ -254,8 +266,8 @@ fn nav_tint(palette: &Palette, light: f32, dark: f32) -> rune::Color {
         .alpha(if palette.dark { dark } else { light })
 }
 
-/// The navigation's foot, where the web's T3 Connect avatar sits: the window's environment as a
-/// monogram over its name and host, a press away from Environments.
+/// `SidebarFooter` with the T3 Connect avatar (`size-7` in a `p-1 rounded-lg` trigger) at its
+/// left: here the window's environment as a round monogram, a press away from Environments.
 fn nav_footer(app: &App, palette: &Palette) -> Option<El> {
     let environment = app
         .environments
@@ -278,44 +290,26 @@ fn nav_footer(app: &App, palette: &Palette) -> Option<El> {
                 .font(palette.ui(TextStyle::new(12.0, 600.0).lh(16.0)))
                 .color(palette.primary),
         );
-    let trigger = row()
+    let trigger = el()
         .key("settings/nav/footer")
         .role("button")
         .label(format!(
             "{}, {}: Environments",
             environment.name, environment.host
         ))
-        .w_full()
-        .min_h(AVATAR + 8.0)
+        .help(format!("{} · {}", environment.name, environment.host))
         .padding(4.0)
-        .gap(8.0)
-        .center_y()
         .radius(metrics::CONTROL_RADIUS)
         .cursor(Cursor::Pointer)
         .on_press(|app: &mut App| app.open_settings_section(SettingsSection::Environments))
-        .child(avatar)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(
-                    text(environment.name.clone())
-                        .font(palette.ui(type_::SMALL_MEDIUM))
-                        .color(palette.sidebar_foreground)
-                        .truncate(),
-                )
-                .child(
-                    text(environment.host.clone())
-                        .font(palette.ui(type_::MICRO))
-                        .color(palette.sidebar_muted)
-                        .truncate(),
-                ),
-        );
+        .child(avatar);
+    // `px-2 pt-1 pb-2`, and the trigger's `mb-1`.
     Some(
-        el().w_full()
+        row()
+            .w_full()
             .px(8.0)
             .pt(4.0)
-            .pb(8.0)
+            .pb(12.0)
             .child(motion::hover_surface(trigger, palette.row_hover)),
     )
 }
@@ -339,16 +333,16 @@ fn nav(app: &App, palette: &Palette) -> El {
             NAV_GROUPS.iter().map(|(heading, pages)| {
                 col()
                     .w_full()
+                    .gap(NAV_ROW_GAP)
                     .children(heading.map(|heading| {
                         text(heading)
                             .font(palette.ui(NAV_HEADING))
                             .color(palette.sidebar_muted.alpha(0.8))
                             .px(8.0)
-                            .pb(2.0)
                     }))
-                    .children(pages.iter().map(|&section| {
-                        nav_row(section, app.settings_ui.section == section, palette)
-                    }))
+                    .children(pages.iter().filter(|&&section| shown(app, section)).map(
+                        |&section| nav_row(section, app.settings_ui.section == section, palette),
+                    ))
             });
         column = column.child(col().w_full().gap(NAV_GROUP_GAP).children(groups));
     }
@@ -365,6 +359,7 @@ fn nav(app: &App, palette: &Palette) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(ScrollSpec::default())
+                .scroll_edge_fade(12.0)
                 .child(column),
         )
         .children(nav_footer(app, palette))
@@ -567,7 +562,7 @@ mod tests {
     use crate::view::dialog_size;
 
     #[test]
-    fn every_section_shows_unscrolled_in_the_dialog_of_a_1440_by_900_window() {
+    fn the_navigation_keeps_the_web_sizes_in_the_dialog_of_a_1440_by_900_window() {
         assert_eq!(dialog_size((1728.0, 1117.0)), (1280.0, 960.0), "the caps");
         assert_eq!(dialog_size((800.0, 600.0)), (752.0, 552.0), "sm:p-6");
         assert_eq!(dialog_size((500.0, 700.0)), (500.0, 700.0), "the window");
@@ -578,32 +573,81 @@ mod tests {
             app.refresh();
             app.open_overlay(Overlay::Settings);
         });
-        for _ in 0..60 {
-            runtime.frame(1.0 / 60.0);
-        }
-        let rect = |key: &str| runtime.presented(key).expect(key).0;
-        assert_eq!(
-            rect("settings"),
-            [80.0, 40.0, 1280.0, 820.0],
-            "lg:p-10, centred"
-        );
-        let viewport = rect("settings/nav/scroll");
+        let settle = |runtime: &mut rune::Runtime<App>| {
+            for _ in 0..60 {
+                runtime.frame(1.0 / 60.0);
+            }
+        };
+        settle(&mut runtime);
+        let rect = |runtime: &rune::Runtime<App>, key: &str| runtime.presented(key).expect(key).0;
+        let dialog = rect(&runtime, "settings");
+        assert_eq!(dialog, [80.0, 40.0, 1280.0, 820.0], "lg:p-10, centred");
+        assert_eq!(rect(&runtime, "settings/header")[3], 48.0, "h-12");
+        let viewport = rect(&runtime, "settings/nav/scroll");
         let bottom = viewport[1] + viewport[3];
-        let keys = SettingsSection::ALL
-            .iter()
-            .map(|section| format!("settings/nav/{}", section.slug()))
-            .chain(["settings/search".to_owned()]);
-        for key in keys {
-            let row = rect(&key);
-            assert!(
-                row[1] >= viewport[1] && row[1] + row[3] <= bottom,
-                "{key} shows unscrolled: {row:?} in {viewport:?}"
-            );
-        }
-        let footer = rect("settings/nav/footer");
+        assert_eq!(viewport[2], 240.0, "w-60");
         assert!(
-            footer[1] >= bottom && footer[1] + footer[3] <= 860.0,
-            "{footer:?}"
+            runtime.presented("settings/nav/tools").is_none(),
+            "Tools waits for the MCP gateway"
+        );
+        let search = rect(&runtime, "settings/search");
+        assert_eq!(
+            (search[0] - viewport[0], search[3]),
+            (8.0, 32.0),
+            "p-2, h-8"
+        );
+        let general = rect(&runtime, "settings/nav/general");
+        let appearance = rect(&runtime, "settings/nav/appearance");
+        assert_eq!(general[3], 32.0, "h-8");
+        assert_eq!(general[1] - (search[1] + search[3]), 8.0, "gap-2");
+        assert_eq!(appearance[1] - general[1], 36.0, "gap-1");
+        let snap_shot = rect(&runtime, "settings/nav/snap-shot");
+        let providers = rect(&runtime, "settings/nav/providers");
+        assert_eq!(
+            providers[1] - (snap_shot[1] + snap_shot[3]),
+            16.0 + 16.0 + 4.0,
+            "gap-4, the text-xs heading and gap-1"
+        );
+        assert_eq!(
+            rect(&runtime, "settings/nav/threads")[1] - providers[1],
+            36.0,
+            "Threads follows Providers"
+        );
+        let footer = rect(&runtime, "settings/nav/footer");
+        assert_eq!(
+            [footer[0] - viewport[0], footer[2], footer[3]],
+            [8.0, 36.0, 36.0],
+            "size-7 in p-1"
+        );
+        assert_eq!(footer[1], bottom + 4.0, "pinned under the rows");
+        assert_eq!(
+            dialog[1] + dialog[3] - (footer[1] + footer[3]),
+            12.0 + 1.0,
+            "pb-2, mb-1 and the dialog's border"
+        );
+        runtime.update(|_, tx| tx.scroll_into_view("settings/nav/archived"));
+        settle(&mut runtime);
+        let archived = rect(&runtime, "settings/nav/archived");
+        assert!(
+            archived[1] >= viewport[1] && archived[1] + archived[3] <= bottom,
+            "the rows scroll above the footer: {archived:?} in {viewport:?}"
+        );
+        assert_eq!(rect(&runtime, "settings/nav/footer"), footer, "it stays");
+        runtime.update(|app, _| {
+            app.set_setting(
+                "mcpGatewayEnabled",
+                super::state::Scope::Server,
+                serde_json::Value::Bool(true),
+                &serde_json::Value::Bool(false),
+            );
+        });
+        settle(&mut runtime);
+        runtime.update(|_, tx| tx.scroll_into_view("settings/nav/tools"));
+        settle(&mut runtime);
+        assert_eq!(
+            rect(&runtime, "settings/nav/threads")[1] - rect(&runtime, "settings/nav/tools")[1],
+            36.0,
+            "Tools shows after Providers with the gateway on"
         );
     }
 

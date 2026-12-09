@@ -376,14 +376,10 @@ pub fn general(app: &App, palette: &Palette) -> El {
     ])
 }
 
-/// `RestoreDeviceDefaultsButton`: `size="xs"` ghost, disabled while nothing differs.
+/// `RestoreDeviceDefaultsButton`: `size="xs"` ghost (the foreground label after the muted
+/// `RotateCcw`), at 64% while nothing differs.
 pub fn restore_button(app: &App, palette: &Palette) -> El {
     let changed = app.device_settings_changed();
-    let ink = if changed {
-        palette.foreground
-    } else {
-        palette.muted
-    };
     let button = row()
         .key("settings/restore-defaults")
         .role("button")
@@ -392,12 +388,12 @@ pub fn restore_button(app: &App, palette: &Palette) -> El {
         .px(7.0)
         .gap(6.0)
         .center_y()
-        .radius(crate::theme::metrics::CONTROL_RADIUS - 2.0)
-        .child(glyph(&icons::ROTATE_CCW, 14.0, ink))
+        .radius(crate::theme::metrics::CONTROL_RADIUS)
+        .child(glyph(&icons::ROTATE_CCW, 14.0, palette.muted))
         .child(
             text("Restore device defaults")
                 .font(palette.ui(type_::SMALL_MEDIUM))
-                .color(ink),
+                .color(palette.foreground),
         );
     if changed {
         button
