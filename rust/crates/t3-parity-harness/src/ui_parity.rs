@@ -27,11 +27,20 @@ pub enum UiParityScenarioId {
     IssuesSplit,
     /// The pull requests list with one pull request open beside it.
     PullRequestsSplit,
+    /// A prompt's four images in a collage above its bubble, its footer, a task delegated to a
+    /// linked environment in the lineage, and a failed task's notice heading the run it woke.
+    ChatAttachmentsCollage,
+    /// The sidebar's shelves: the inbox, Working open, and the slim Snoozed and Settled rows.
+    SidebarPopulated,
+    /// The command palette over a thread.
+    CommandPalette,
+    /// The Usage modal on its Cost tab.
+    UsageModal,
 }
 
 impl UiParityScenarioId {
     /// Every scenario, in export order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 12] = [
         Self::ChatRichMarkdown,
         Self::ChatActiveTurn,
         Self::ChatComposerImageChips,
@@ -40,6 +49,10 @@ impl UiParityScenarioId {
         Self::SettingsEnvironmentsMap,
         Self::IssuesSplit,
         Self::PullRequestsSplit,
+        Self::ChatAttachmentsCollage,
+        Self::SidebarPopulated,
+        Self::CommandPalette,
+        Self::UsageModal,
     ];
 
     /// The kebab-case id, as serialized and used in file names.
@@ -53,6 +66,10 @@ impl UiParityScenarioId {
             Self::SettingsEnvironmentsMap => "settings-environments-map",
             Self::IssuesSplit => "issues-split",
             Self::PullRequestsSplit => "pull-requests-split",
+            Self::ChatAttachmentsCollage => "chat-attachments-collage",
+            Self::SidebarPopulated => "sidebar-populated",
+            Self::CommandPalette => "command-palette",
+            Self::UsageModal => "usage-modal",
         }
     }
 
@@ -114,6 +131,16 @@ pub struct UiParityMetrics {
     pub max_table_right_overflow_pt: f32,
     /// Raw attachment or context markers shown outside code (see [`forbidden_leaks`]).
     pub forbidden_leaks: Vec<String>,
+    /// The space from a prompt's images down to its bubble; positive when they sit above it.
+    pub media_bubble_gap: Option<f32>,
+    /// The blank room between a prompt's media frame and its leftmost image.
+    pub media_left_gap: Option<f32>,
+    /// How far a failed task's notice reaches below the top of the `Worked for` row of the run
+    /// it woke; at most 0 when the notice heads that run.
+    pub notice_past_worked_for: Option<f32>,
+    /// Every row the command palette lists, top to bottom by key, scrolled into view or not;
+    /// empty while it is closed.
+    pub palette_rows: Vec<String>,
 }
 
 /// One scenario rendered in one appearance: what `--ui-parity-export` writes as
@@ -220,7 +247,7 @@ mod tests {
     #[test]
     fn scenario_slugs_round_trip() {
         let unique: std::collections::HashSet<_> = UiParityScenarioId::ALL.iter().collect();
-        assert_eq!(unique.len(), 8);
+        assert_eq!(unique.len(), UiParityScenarioId::ALL.len());
         for id in UiParityScenarioId::ALL {
             assert_eq!(
                 serde_json::to_value(id).unwrap(),
@@ -295,7 +322,11 @@ mod tests {
                 "header_height",
                 "details_card_width",
                 "max_table_right_overflow_pt",
-                "forbidden_leaks"
+                "forbidden_leaks",
+                "media_bubble_gap",
+                "media_left_gap",
+                "notice_past_worked_for",
+                "palette_rows"
             ]
         );
         assert_eq!(value["scenario"], "chat-rich-markdown");

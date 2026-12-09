@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 t3-client-runtime.workspace = true
+t3-contracts.workspace = true
 t3-parity-harness.workspace = true
 t3-shared.workspace = true
 serde_json.workspace = true
@@ -27,9 +28,6 @@ tempfile.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
 tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "macros", "time"] }
-
-[dev-dependencies]
-t3-contracts.workspace = true
 
 [lints]
 workspace = true

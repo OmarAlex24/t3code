@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "T3 Code Nightly web client (apps/web): w-60 settings nav, h-8 rows, gap-4 groups, h-12 settings header, lg:p-10 route modal capped at 80rem x 60rem, 16rem chat sidebar, 52pt chat topbar, 280pt inline Details card, hover-revealed AssistantMessageMeta. CSS points at a 1440x900 viewport.",
+  "source": "T3 Code Nightly web client (apps/web): w-60 settings nav, h-8 rows, gap-4 groups, h-12 settings header, lg:p-10 route modal capped at 80rem x 60rem, 16rem chat sidebar, 52pt chat topbar, 280pt inline Details card, hover-revealed AssistantMessageMeta, w-80 prompt collage of 6rem rows split by gap-px over a gap-1 bubble, h-8 shelf headers and h-9 slim rows, max-w-xl max-h-105 command palette. CSS points at a 1440x900 viewport.",
   "viewport": [1440, 900],
   "appearances": ["light", "dark"],
   "scenarios": {
@@ -220,6 +220,128 @@
         "wait_for": "[data-slot=\"sidebar\"]",
         "selectors": {
           "sidebar": "[data-slot=\"sidebar\"]"
+        }
+      }
+    },
+    "chat-attachments-collage": {
+      "description": "A prompt carrying four screenshots in a 2x2 collage above and outside its bubble with no blank room left of it, the hovered Copy and Copy prompt link footer, Wave 8B running on Pi in a linked environment (lineage: on Boat · 2m), and Wave 8A's failure notice heading the run it woke, above its Worked for.",
+      "required_rects": ["sidebar", "header", "timeline", "composer", "thread-details", "turn/u1/media", "turn/u1/images", "turn/u1/image/att_1", "turn/u1/image/att_2", "turn/u1/image/att_3", "turn/u1/image/att_4", "turn/u1/bubble", "turn/u1/meta", "turn/u1/copy", "turn/u1/link", "tool/n8a", "worked/run-t1b/toggle", "turn/s8b", "turn/s8b/environment", "thread-details/agent/t-8b", "thread-details/agent/t-8b/mark", "thread-details/agent/t-8b/meta"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "header", "field": "h", "expect": 52, "tol": 4 },
+        { "key": "turn/u1/images", "field": "w", "expect": 320, "tol": 0.5 },
+        { "key": "turn/u1/images", "field": "h", "expect": 193, "tol": 0.5 },
+        { "key": "turn/u1/image/att_1", "field": "w", "expect": 159.5, "tol": 0.5 },
+        { "key": "turn/u1/image/att_1", "field": "h", "expect": 96, "tol": 0.5 },
+        { "key": "turn/u1/image/att_2", "field": "w", "expect": 159.5, "tol": 0.5 },
+        { "key": "turn/u1/image/att_2", "field": "h", "expect": 96, "tol": 0.5 },
+        { "key": "turn/u1/image/att_3", "field": "w", "expect": 159.5, "tol": 0.5 },
+        { "key": "turn/u1/image/att_3", "field": "h", "expect": 96, "tol": 0.5 },
+        { "key": "turn/u1/image/att_4", "field": "w", "expect": 159.5, "tol": 0.5 },
+        { "key": "turn/u1/image/att_4", "field": "h", "expect": 96, "tol": 0.5 },
+        { "key": "thread-details/agent/t-8b/mark", "field": "w", "expect": 16, "tol": 0.5 }
+      ],
+      "metric_checks": [
+        { "metric": "details_card_width", "expect": 280, "tol": 4 },
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "media_bubble_gap", "expect": 4, "tol": 0.5 },
+        { "metric": "media_left_gap", "expect": 0, "tol": 0.5 },
+        { "metric": "notice_past_worked_for", "max": 0 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Delegated task \"Wave 8A\" failed", "Worked for 1m 58s", "Wave 8B", "on Boat", "Lineage · 1 running", "on Boat · 2m", "Previous agents", "1 failed"],
+      "required_substrings": ["Match these four screens", "with Nightly."],
+      "forbidden_substrings": ["ref=image_", "t3-context://", "[Image: "],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "timeline": "[data-testid=\"timeline\"]",
+          "composer/editor": "[data-testid=\"composer-editor\"]"
+        }
+      }
+    },
+    "sidebar-populated": {
+      "description": "The sidebar with the open thread's active card in the inbox, the Working shelf open on a working row (2 subagents, an open pull request) and a waiting one (1 subagent, a merged pull request), one-line slim Snoozed and Settled rows, and the Search bar without a shortcut hint.",
+      "required_rects": ["sidebar", "sidebar/search-bar", "sidebar/search", "sidebar/threads", "thread/t1", "thread/t2", "thread/t3", "sidebar/working", "thread/w1", "thread/w1/status", "thread/w1/duration", "thread/w1/subagents", "thread/w1/pull-request", "thread/w2", "thread/w2/status", "thread/w2/duration", "thread/w2/subagents", "thread/w2/pull-request", "sidebar/snoozed", "thread/z1", "thread/z1/slot", "sidebar/settled", "thread/s1", "thread/s1/slot"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "sidebar", "field": "w", "expect": 256, "tol": 4 },
+        { "key": "sidebar/search", "field": "h", "expect": 32, "tol": 0.5 },
+        { "key": "sidebar/working", "field": "h", "expect": 32, "tol": 0.5 },
+        { "key": "sidebar/snoozed", "field": "h", "expect": 32, "tol": 0.5 },
+        { "key": "sidebar/settled", "field": "h", "expect": 32, "tol": 0.5 },
+        { "key": "thread/z1", "field": "h", "expect": 36, "tol": 0.5 },
+        { "key": "thread/s1", "field": "h", "expect": 36, "tol": 0.5 }
+      ],
+      "metric_checks": [
+        { "metric": "header_height", "expect": 52, "tol": 4 },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Search", "Compare the Rust shell with Nightly", "Working", "Waiting", "Require login for uploads", "Audit the session store", "49701", "49644", "Snoozed", "Wait for the upstream fix", "Settled", "Old upload flow"],
+      "required_substrings": [],
+      "forbidden_substrings": ["Ctrl K", "Ctrl+K", "⌘K"],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-slot=\"sidebar\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]"
+        }
+      }
+    },
+    "command-palette": {
+      "description": "Cmd+K over a thread, then Up: the highlight wraps to the last row and scrolls the Recent Threads into view, each with its project's favicon; the actions above them list Change theme and Change appearance.",
+      "required_rects": ["palette", "palette/results", "palette/footer", "palette/thread/t1", "palette/thread/t1/age", "palette/thread/t2", "palette/thread/t3"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "palette", "field": "x", "expect": 432, "tol": 1 },
+        { "key": "palette", "field": "w", "expect": 576, "tol": 0.5 },
+        { "key": "palette", "field": "h", "expect": 420, "tol": 0.5 }
+      ],
+      "metric_checks": [
+        { "metric": "palette_rows", "includes": ["action/change-theme", "action/change-appearance", "thread/t1", "thread/t2", "thread/t3"] },
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Recent Threads", "Compare the Rust shell with Nightly", "Tighten the settings rail", "Review the issues split view", "Navigate", "Close"],
+      "required_substrings": ["t3code"],
+      "forbidden_substrings": [],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/{environmentId}/{threadId}",
+        "wait_for": "[data-testid=\"timeline\"]",
+        "selectors": {
+          "sidebar": "[data-slot=\"sidebar\"]",
+          "palette": "[data-slot=\"command-dialog-popup\"]"
+        }
+      }
+    },
+    "usage-modal": {
+      "description": "The Usage route modal on its Cost tab: the Cost, Tokens and Limits switch, the daily cost chart, the totals and the model breakdown table.",
+      "required_rects": ["usage/modal", "usage/modal/header", "usage/modal/close", "usage/metric", "usage/metric/cost", "usage/metric/tokens", "usage/metric/limits", "usage/chart", "usage/chart/plot", "usage/totals", "usage/breakdown", "usage/breakdown/header", "usage/breakdown/model/0", "usage/breakdown/model/1"],
+      "absent_rects": [],
+      "rect_checks": [
+        { "key": "usage/modal", "field": "x", "expect": 80, "tol": 6 },
+        { "key": "usage/modal", "field": "y", "expect": 40, "tol": 6 },
+        { "key": "usage/modal", "field": "w", "expect": 1280, "tol": 6 },
+        { "key": "usage/modal", "field": "h", "expect": 820, "tol": 6 },
+        { "key": "usage/modal/header", "field": "h", "expect": 48, "tol": 4 }
+      ],
+      "metric_checks": [
+        { "metric": "forbidden_leaks", "empty": true }
+      ],
+      "required_texts": ["Usage", "Cost", "Tokens", "Limits", "Daily cost", "Totals", "Breakdown", "claude-opus-5-5", "gpt-6"],
+      "required_substrings": [],
+      "forbidden_substrings": [],
+      "max_audit_problems": 0,
+      "nightly": {
+        "route": "/usage",
+        "wait_for": "[data-app-modal][aria-label=\"Usage\"]",
+        "selectors": {
+          "usage/modal": "[data-app-modal][aria-label=\"Usage\"]"
         }
       }
     }

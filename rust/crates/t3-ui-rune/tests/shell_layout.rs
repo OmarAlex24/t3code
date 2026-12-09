@@ -674,6 +674,16 @@ fn ctrl() -> Mods {
     }
 }
 
+/// The primary modifier as each platform reports it: ⌘ alone on macOS, where Ctrl is its own `⌃`
+/// key; elsewhere Ctrl sets `cmd` and `ctrl` together, as [`ctrl`] does.
+fn primary(mac: bool) -> Mods {
+    Mods {
+        cmd: true,
+        ctrl: !mac,
+        ..Mods::default()
+    }
+}
+
 fn type_text(runtime: &mut Runtime<App>, text: &str) {
     for glyph in text.chars() {
         press(runtime, Key::Text(glyph.to_string()), Mods::default());
@@ -2096,15 +2106,21 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
     runtime.click("keys/row/0/terminal.toggle/edit");
     settle(&mut runtime);
     assert!(runtime.state.keys.recording.is_some(), "recording starts");
+    let mac = runtime.state.mac;
     press(
         &mut runtime,
         Key::Command('y'),
         Mods {
             shift: true,
-            ..ctrl()
+            ..primary(mac)
         },
     );
     settle(&mut runtime);
+    let chord: &[&str] = if mac {
+        &["⌘", "⇧", "Y"]
+    } else {
+        &["Ctrl", "Shift", "Y"]
+    };
     assert_eq!(
         runtime
             .state
@@ -2112,7 +2128,7 @@ fn mcp_keybindings_and_environments_open_from_the_sidebar_settings_and_palette()
             .recording
             .as_ref()
             .map(|r| r.captured.clone()),
-        Some(vec!["Ctrl".to_owned(), "Shift".to_owned(), "Y".to_owned()]),
+        Some(chord.iter().map(|&cap| cap.to_owned()).collect()),
         "the chord is captured, not run"
     );
     assert_eq!(runtime.state.panel, Some(Panel::Keybindings));

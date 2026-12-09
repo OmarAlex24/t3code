@@ -11,7 +11,10 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-
+# Only the wire-parity tests read these; both already dev-depend on this crate, so a normal
+# dependency would close a cycle.
+t3-contracts.workspace = true
+t3-client-runtime.workspace = true
 
 [lints]
 workspace = true

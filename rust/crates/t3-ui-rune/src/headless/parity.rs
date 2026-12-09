@@ -2,15 +2,20 @@
 //! both appearances, each as `<scenario>.<appearance>.png` and a [`UiParitySnapshot`] beside it
 //! that `rust/scripts/ui-parity/compare_parity.py` checks against the Nightly baselines.
 //!
-//! No server runs: the store is filled from the contract's golden samples and every utility read
-//! a view asks for is answered in-process, so two runs lay out the same scene. Labels counted
-//! from the wall clock (a live turn's "Working for") still move between runs.
+//! No server runs: the store is filled from the contract's golden samples, every utility read
+//! a view asks for is answered in-process, and the project icon and message images decode before
+//! the first frame, so two runs lay out the same scene. Labels counted from the wall clock (a
+//! live turn's "Working for") still move between runs; what a scenario shows live is timed
+//! against the host clock, which the window's polls move to.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use rune::{ClipboardContent, ClipboardImage, ElementInfo, Env, Runtime, TextEdit};
+use rune::{
+    ClipboardContent, ClipboardImage, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit,
+};
 use serde_json::{Value, json};
 use t3_client_runtime::StoreHandle;
 use t3_client_runtime::paired_session::SavedPairing;
@@ -18,8 +23,8 @@ use t3_client_runtime::peer_links::{PeerLinkList, decode_peer_links};
 use t3_client_runtime::store::{ConnectionStatus, ServerLink, ServerLinkKind};
 use t3_client_runtime::utility_rpc::{
     Fetched, IssueDetail, IssueEntry, IssueList, PullRequestDetail, PullRequestEntry,
-    PullRequestList, UtilityRequest, decode_issue_detail, decode_issues,
-    decode_pull_request_detail, decode_pull_requests,
+    PullRequestList, UsageReport, UsageWindow, UtilityRequest, decode_issue_detail, decode_issues,
+    decode_pull_request_detail, decode_pull_requests, decode_usage_summary, provider_limits,
 };
 use t3_client_runtime::wire::ShellStreamItem;
 use t3_parity_harness::{
@@ -31,9 +36,11 @@ use tokio::sync::mpsc;
 use super::ITEM_BASE_FIELDS;
 use crate::app::{App, Link, Overlay, Panel, UiCommand};
 use crate::error::UiError;
+use crate::favicons::{FaviconCache, Source};
 use crate::view::issues_panel::{self, IssueAction};
 use crate::view::pull_requests_panel::{self, PullRequestAction};
 use crate::view::settings::SettingsSection;
+use crate::view::usage_modal::{self, UsageAction, UsageMetric};
 
 /// The clock every scenario reads: 2026-12-08T10:00:00Z.
 const NOW: i64 = 1_796_724_000_000;
@@ -41,16 +48,40 @@ const NOW: i64 = 1_796_724_000_000;
 const SIZE: (u32, u32) = (1440, 900);
 /// The chat scenarios' thread.
 const THREAD: &str = "t1";
-/// The image the composer's draft and the sent message carry.
+/// The image the composer's draft and the sent message carry, and the project's icon.
 const PNG: &[u8] = include_bytes!("../../../../../apps/web/public/favicon-32x32.png");
+/// The project every scenario's threads belong to.
+const WORKSPACE_ROOT: &str = "/w/t3code";
+/// The screenshots the collage prompt carries, by attachment id, under the repository root.
+const SCREENSHOTS: [(&str, &str); 4] = [
+    ("att_1", "docs/internals/images/mobile-layers.png"),
+    ("att_2", "docs/internals/images/mobile-workspace-split.png"),
+    ("att_3", "assets/nightly/nightly-universal-1024.png"),
+    ("att_4", "assets/dev/blueprint-universal-1024.png"),
+];
 /// The scene that hovers the rich reply, which reveals its Copy, Fork and Reply footer
 /// (`group-hover:opacity-100` on the web).
 const HOVER_REPLY: &str = "parity-hover-reply";
 /// The reply [`HOVER_REPLY`] hovers.
 const REPLY: &str = "turn/a1";
+/// The scene that hovers the collage prompt, which reveals its Copy and Copy prompt link footer.
+const HOVER_PROMPT: &str = "parity-hover-prompt";
+/// The prompt [`HOVER_PROMPT`] hovers.
+const PROMPT: &str = "turn/u1";
+/// The palette scenario's ↑ after ⌘K: the highlight wraps to the last row and scrolls the recent
+/// threads into view, which sit under the actions as on the web.
+const PALETTE_UP: &str = r#"[{"t": 0.1, "type": "key", "name": "ArrowUp"}]"#;
 /// A named scene: what it sets up before the first frame.
 type Scene = (&'static str, fn(&mut App));
-const SCENES: &[Scene] = &[(HOVER_REPLY, |_: &mut App| rune::scene_hover(REPLY))];
+const SCENES: &[Scene] = &[
+    (HOVER_REPLY, |_: &mut App| rune::scene_hover(REPLY)),
+    (HOVER_PROMPT, |_: &mut App| rune::scene_hover(PROMPT)),
+];
+/// The failed task's notice in the collage scenario, and the `Worked for` row of the run it woke.
+const NOTICE: &str = "tool/n8a";
+const WOKEN_RUN: &str = "worked/run-t1b/toggle";
+/// How long the collage scenario's Wave 8B has run on Boat when it opens: `on Boat · 2m`.
+const RUNNING_FOR_MS: i64 = 2 * 60_000 + 5_000;
 /// The keys a duplicate counts for in the workspace's audit.
 const WORKSPACE_KEYS: [&str; 8] = [
     "root",
@@ -74,13 +105,15 @@ the card in [inspector.rs](/w/t3code/rust/crates/t3-ui-rune/src/view/inspector.r
 view sits under [view/](/w/t3code/rust/crates/t3-ui-rune/src/view/).";
 
 /// The golden samples the fixtures start from, so every record decodes through the contract,
-/// and the utility reads' answers.
+/// the utility reads' answers, and the project icon and message images, already decoded.
 struct Fixtures {
     thread: Value,
     project: Value,
     projection: Value,
     config: Value,
     answers: Arc<Answers>,
+    favicons: Arc<FaviconCache>,
+    attachment_images: Arc<FaviconCache>,
 }
 
 /// What the views' utility reads are answered with.
@@ -112,6 +145,62 @@ fn golden(file: &str) -> Result<Value, UiError> {
     serde_json::from_str(&text).map_err(|error| UiError::Seed(format!("{file}: {error}")))
 }
 
+/// A cache over `source` once each of `keys` has decoded, woken by the cache itself.
+fn warmed(
+    source: Arc<Source>,
+    (side, max_bytes): (f32, usize),
+    keys: &[&str],
+) -> Result<Arc<FaviconCache>, UiError> {
+    let (landed, arrivals) = std::sync::mpsc::channel();
+    let waker: rune::Waker = Arc::new(move || {
+        let _ = landed.send(());
+    });
+    let cache = FaviconCache::sized(source, waker, side, max_bytes);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while let Some(key) = keys.iter().find(|key| cache.image(key).is_none()) {
+        if arrivals
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .is_err()
+        {
+            return Err(UiError::Seed(format!("the image {key} did not decode")));
+        }
+    }
+    Ok(Arc::new(cache))
+}
+
+/// The project icon and the images messages carry (the repository's screenshots).
+fn image_caches() -> Result<(Arc<FaviconCache>, Arc<FaviconCache>), UiError> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut screenshots = HashMap::new();
+    for (id, path) in SCREENSHOTS {
+        let bytes = std::fs::read(repo.join(path))
+            .map_err(|error| UiError::Seed(format!("read {path}: {error}")))?;
+        screenshots.insert(id, bytes);
+    }
+    let icon: Arc<Source> = Arc::new(|root: &str| (root == WORKSPACE_ROOT).then(|| PNG.to_vec()));
+    let images: Arc<Source> = Arc::new(move |id: &str| screenshots.get(id).cloned());
+    let favicons = warmed(
+        icon,
+        (crate::favicons::TILE, crate::favicons::MAX_FAVICON_BYTES),
+        &[WORKSPACE_ROOT],
+    )?;
+    let attachment_images = warmed(
+        images,
+        (
+            crate::favicons::ATTACHMENT_SIDE,
+            t3_client_runtime::commands::MAX_IMAGE_BYTES,
+        ),
+        &SCREENSHOTS.map(|(id, _)| id),
+    )?;
+    Ok((favicons, attachment_images))
+}
+
+/// The instant `ago_ms` before the host clock (after it when negative), as the wire writes it.
+fn host_iso(ago_ms: i64) -> Value {
+    t3_contracts::DateTimeUtc::from_epoch_millis(crate::app::now_ms() - ago_ms)
+        .map_or(Value::Null, |at| json!(at.to_iso_string()))
+}
+
 /// `value` with each key of `fields` set.
 fn with(mut value: Value, fields: &Value) -> Value {
     if let (Value::Object(target), Value::Object(fields)) = (&mut value, fields) {
@@ -128,6 +217,7 @@ impl Fixtures {
         const AUTH: &str = "contracts/auth_server.json";
         let orchestration = golden(ORCHESTRATION)?;
         let auth = golden(AUTH)?;
+        let (favicons, attachment_images) = image_caches()?;
         Ok(Self {
             thread: sample(
                 &orchestration,
@@ -149,6 +239,8 @@ impl Fixtures {
             )?,
             config: sample(&auth, AUTH, "ServerConfig", "minimal")?,
             answers: Arc::new(Answers::new()?),
+            favicons,
+            attachment_images,
         })
     }
 
@@ -196,6 +288,10 @@ impl Fixtures {
                 "Fix the screenshot crop",
                 json!({ "latestRunId": "run-t1" }),
             ),
+            UiParityScenarioId::ChatAttachmentsCollage => (
+                "Match the Nightly screens 1:1",
+                json!({ "latestRunId": "run-t1b" }),
+            ),
             _ => (
                 "Compare the Rust shell with Nightly",
                 json!({ "latestRunId": "run-t1" }),
@@ -204,20 +300,27 @@ impl Fixtures {
         let project = with(
             self.project.clone(),
             &json!({
-                "id": "p1", "title": "t3code", "workspaceRoot": "/w/t3code",
+                "id": "p1", "title": "t3code", "workspaceRoot": WORKSPACE_ROOT,
                 "createdAt": "2026-12-07T09:00:00.000Z", "updatedAt": "2026-12-07T09:00:00.000Z",
             }),
         );
+        let mut threads = vec![
+            self.thread(THREAD, title, &t1),
+            self.thread("t2", "Tighten the settings rail", &json!({})),
+            self.thread(
+                "t3",
+                "Review the issues split view",
+                &json!({ "status": "completed" }),
+            ),
+        ];
+        if scenario == UiParityScenarioId::SidebarPopulated {
+            threads.extend(self.shelved_threads());
+        }
         let snapshot = ShellStreamItem::decode(&json!({
             "kind": "snapshot",
             "snapshot": {
                 "schemaVersion": 1, "snapshotSequence": 3,
-                "threads": [
-                    self.thread(THREAD, title, &t1),
-                    self.thread("t2", "Tighten the settings rail", &json!({})),
-                    self.thread("t3", "Review the issues split view",
-                                &json!({ "status": "completed" })),
-                ],
+                "threads": threads,
                 "archivedThreads": [],
                 "projects": [project],
             }
@@ -234,7 +337,7 @@ impl Fixtures {
             "models": [{ "slug": "claude-opus-5-5", "name": "Claude Opus 5.5" }]
         }]);
         let config = serde_json::from_value(config).map_err(seed_error("the server config"))?;
-        let projection = if scenario_is_chat(scenario) {
+        let projection = if shows_thread(scenario) {
             Some(
                 serde_json::from_value(self.projection(scenario, title))
                     .map_err(seed_error("the projection"))?,
@@ -265,10 +368,59 @@ impl Fixtures {
         Ok(store)
     }
 
-    /// Thread `t1`'s projection: the sample's records cleared, one run, and the turn items and
+    /// The sidebar scenario's other threads, timed against the host clock its polls read: one
+    /// working with two subagents and an open pull request, one waiting on a subagent with a
+    /// merged one, one snoozed and one settled.
+    fn shelved_threads(&self) -> Vec<Value> {
+        let pull_request = |number: u64, head: &str, state: &str| {
+            json!({
+                "host": "github.com", "repository": "pingdotgg/t3code", "number": number,
+                "url": format!("https://github.com/pingdotgg/t3code/pull/{number}"),
+                "source": "created", "linkedAt": "2026-12-08T09:00:00.000Z", "stack": null,
+                "snapshot": { "state": state, "isDraft": false, "headBranch": head,
+                              "baseBranch": "main" },
+            })
+        };
+        vec![
+            self.thread(
+                "w1",
+                "Require login for uploads",
+                &json!({
+                    "status": "running", "latestRunId": "run-w1", "activeRunId": "run-w1",
+                    "activityRunStartedAt": host_iso(4 * 60_000 + 30_000),
+                    "runningSubagentCount": 2,
+                    "pullRequests": [pull_request(49701, "feat/rust-prs", "open")],
+                }),
+            ),
+            self.thread(
+                "w2",
+                "Audit the session store",
+                &json!({
+                    "status": "completed", "latestRunId": "run-w2",
+                    "latestRunCompletedAt": host_iso(25 * 60_000 + 30_000),
+                    "pendingBackgroundTasks": [{ "taskId": "task-w2", "kind": "subagent",
+                                                 "description": "Trace the session store" }],
+                    "pullRequests": [pull_request(49644, "fix/session-store", "merged")],
+                }),
+            ),
+            self.thread(
+                "z1",
+                "Wait for the upstream fix",
+                &json!({ "snoozedUntil": host_iso(-(3 * 86_400_000 + 2 * 3_600_000)),
+                         "snoozedAt": "2026-12-08T08:00:00.000Z" }),
+            ),
+            self.thread(
+                "s1",
+                "Old upload flow",
+                &json!({ "status": "completed", "settledOverride": "settled",
+                         "settledAt": "2026-12-06T10:00:00.000Z" }),
+            ),
+        ]
+    }
+
+    /// Thread `t1`'s projection: the sample's records cleared, its runs, and the turn items and
     /// subagents `scenario` shows.
     fn projection(&self, scenario: UiParityScenarioId, title: &str) -> Value {
-        let running = scenario == UiParityScenarioId::ChatActiveTurn;
         let mut projection = self.projection.clone();
         projection["thread"] = with(
             projection["thread"].clone(),
@@ -284,20 +436,7 @@ impl Fixtures {
                 "lastVisitedAt": null, "deletedAt": null,
             }),
         );
-        let run = with(
-            projection["runs"][0].clone(),
-            &json!({
-                "id": "run-t1", "threadId": THREAD, "ordinal": 1,
-                "providerInstanceId": "claudeAgent",
-                "modelSelection": { "instanceId": "claudeAgent", "model": "claude-opus-5-5" },
-                "providerThreadId": null, "userMessageId": "u1", "rootNodeId": null,
-                "activeAttemptId": null, "status": if running { "running" } else { "completed" },
-                "requestedAt": "2026-12-08T09:58:00.000Z", "startedAt": "2026-12-08T09:58:00.000Z",
-                "completedAt": if running { Value::Null } else { json!("2026-12-08T09:59:30.000Z") },
-                "checkpointId": null, "contextHandoffId": null,
-            }),
-        );
-        projection["runs"] = json!([run]);
+        projection["runs"] = runs(scenario, &projection["runs"][0]);
         for key in [
             "attempts",
             "nodes",
@@ -321,11 +460,76 @@ impl Fixtures {
             .and_then(|items| items.last().cloned())
             .unwrap_or_default();
         projection["turnItems"] = Value::Array(turn_items(scenario, &template));
-        if scenario == UiParityScenarioId::ChatRichMarkdown {
-            projection["subagents"] = previous_agents();
-        }
+        projection["subagents"] = subagents(scenario);
         projection["updatedAt"] = json!("2026-12-08T09:59:30.000Z");
         projection
+    }
+}
+
+/// Thread `t1`'s runs from the sample's `template`: the collage's prompt run and the run its
+/// failed task's notice woke (`Worked for 1m 58s`), else one run, still going in the active turn.
+fn runs(scenario: UiParityScenarioId, template: &Value) -> Value {
+    let run = |id: &str, ordinal: u64, started: &str, completed: Value| {
+        with(
+            template.clone(),
+            &json!({
+                "id": id, "threadId": THREAD, "ordinal": ordinal,
+                "providerInstanceId": "claudeAgent",
+                "modelSelection": { "instanceId": "claudeAgent", "model": "claude-opus-5-5" },
+                "providerThreadId": null, "userMessageId": "u1", "rootNodeId": null,
+                "activeAttemptId": null,
+                "status": if completed.is_null() { "running" } else { "completed" },
+                "requestedAt": started, "startedAt": started, "completedAt": completed,
+                "checkpointId": null, "contextHandoffId": null,
+            }),
+        )
+    };
+    match scenario {
+        UiParityScenarioId::ChatAttachmentsCollage => json!([
+            run(
+                "run-t1",
+                1,
+                "2026-12-08T09:49:00.000Z",
+                json!("2026-12-08T09:49:30.000Z")
+            ),
+            run(
+                "run-t1b",
+                2,
+                "2026-12-08T09:52:00.000Z",
+                json!("2026-12-08T09:53:58.000Z")
+            ),
+        ]),
+        UiParityScenarioId::ChatActiveTurn => {
+            json!([run("run-t1", 1, "2026-12-08T09:58:00.000Z", Value::Null)])
+        }
+        _ => json!([run(
+            "run-t1",
+            1,
+            "2026-12-08T09:58:00.000Z",
+            json!("2026-12-08T09:59:30.000Z")
+        )]),
+    }
+}
+
+/// Thread `t1`'s subagents: the rich reply's previous agents, the collage's two Boat tasks.
+fn subagents(scenario: UiParityScenarioId) -> Value {
+    match scenario {
+        UiParityScenarioId::ChatRichMarkdown => previous_agents(),
+        UiParityScenarioId::ChatAttachmentsCollage => json!([
+            delegated_task(
+                "8a",
+                "failed",
+                &json!({ "startedAt": "2026-12-08T09:49:10.000Z",
+                         "completedAt": "2026-12-08T09:51:40.000Z" }),
+            ),
+            delegated_task(
+                "8b",
+                "running",
+                &json!({ "runId": "run-t1b", "startedAt": host_iso(RUNNING_FOR_MS),
+                         "completedAt": null }),
+            ),
+        ]),
+        _ => json!([]),
     }
 }
 
@@ -335,7 +539,18 @@ fn scenario_is_chat(scenario: UiParityScenarioId) -> bool {
         UiParityScenarioId::ChatRichMarkdown
             | UiParityScenarioId::ChatActiveTurn
             | UiParityScenarioId::ChatComposerImageChips
+            | UiParityScenarioId::ChatAttachmentsCollage
     )
+}
+
+/// Whether `scenario` opens the chat thread `t1`: the chat scenarios, and the sidebar and
+/// palette over it.
+fn shows_thread(scenario: UiParityScenarioId) -> bool {
+    scenario_is_chat(scenario)
+        || matches!(
+            scenario,
+            UiParityScenarioId::SidebarPopulated | UiParityScenarioId::CommandPalette
+        )
 }
 
 fn scenario_is_settings(scenario: UiParityScenarioId) -> bool {
@@ -433,6 +648,7 @@ fn turn_items(scenario: UiParityScenarioId, template: &Value) -> Vec<Value> {
                  the image's own frame. Anchoring it to the frame fixes both edges.",
             ),
         ],
+        UiParityScenarioId::ChatAttachmentsCollage => collage_turn_items(template),
         _ => vec![
             user_message(
                 template,
@@ -444,6 +660,119 @@ fn turn_items(scenario: UiParityScenarioId, template: &Value) -> Vec<Value> {
             reply(template, "a1", 2, RICH_MARKDOWN),
         ],
     }
+}
+
+/// The collage scenario's turns: a prompt carrying four screenshots that the agent hands to Boat
+/// as Wave 8A; the run its failure woke, which reads the log and starts Wave 8B there.
+fn collage_turn_items(template: &Value) -> Vec<Value> {
+    let attachments: Vec<Value> = SCREENSHOTS
+        .iter()
+        .zip(1..)
+        .map(|((id, _), index)| {
+            json!({ "type": "image", "id": id, "name": format!("screen-{index}.png"),
+                    "mimeType": "image/png", "sizeBytes": 238_680 })
+        })
+        .collect();
+    let woken = |fields: Value| with(fields, &json!({ "runId": "run-t1b" }));
+    vec![
+        user_message(
+            template,
+            "u1",
+            1,
+            "Match these four screens 1:1 with Nightly.",
+            &json!({ "attachments": attachments,
+                     "startedAt": "2026-12-08T09:49:00.000Z" }),
+        ),
+        turn_item(
+            template,
+            "s8a",
+            2,
+            &delegated_item(
+                "8a",
+                "failed",
+                &json!("2026-12-08T09:49:10.000Z"),
+                &json!("2026-12-08T09:51:40.000Z"),
+            ),
+        ),
+        reply(
+            template,
+            "a1",
+            3,
+            "Handed the four screens to Boat as Wave 8A.",
+        ),
+        turn_item(
+            template,
+            "n8a",
+            4,
+            &woken(json!({
+                "type": "notification", "status": "completed",
+                "startedAt": "2026-12-08T09:52:00.000Z",
+                "source": { "kind": "delegated_task", "taskIds": ["node-8a"] },
+                "outcome": "failed", "summary": "Delegated task \"Wave 8A\" failed",
+                "detail": "The harness timed out after 600s.",
+            })),
+        ),
+        turn_item(
+            template,
+            "c2",
+            5,
+            &woken(json!({
+                "type": "command_execution", "input": "cat /tmp/wave-8a.log", "exitCode": 0,
+            })),
+        ),
+        turn_item(
+            template,
+            "a2",
+            6,
+            &woken(json!({
+                "type": "assistant_message", "messageId": "a2", "streaming": false,
+                "text": "Wave 8A timed out on Boat; Wave 8B runs it there again.",
+            })),
+        ),
+        turn_item(
+            template,
+            "s8b",
+            7,
+            &woken(delegated_item(
+                "8b",
+                "running",
+                &host_iso(RUNNING_FOR_MS),
+                &Value::Null,
+            )),
+        ),
+    ]
+}
+
+/// The `subagent` turn item of the task `wave` delegated to Boat, running on Pi there.
+fn delegated_item(wave: &str, status: &str, started: &Value, completed: &Value) -> Value {
+    let title = format!("Wave {}", wave.to_uppercase());
+    json!({
+        "type": "subagent", "status": status, "title": title,
+        "startedAt": started, "completedAt": completed,
+        "subagentId": format!("node-{wave}"), "origin": "app_owned",
+        "driver": "remote", "providerInstanceId": "pi", "childThreadId": null,
+        "remoteChild": { "environmentId": "env-boat", "threadId": format!("t-{wave}"),
+                         "label": "Boat", "title": title },
+        "prompt": "Run the UI parity harness and match the four screens.",
+        "result": if status == "failed" { json!("The harness timed out after 600s.") }
+                  else { Value::Null },
+    })
+}
+
+/// The `OrchestrationV2Subagent` record of the same task, which the lineage lists.
+fn delegated_task(wave: &str, status: &str, fields: &Value) -> Value {
+    let title = format!("Wave {}", wave.to_uppercase());
+    with(
+        json!({
+            "id": format!("node-{wave}"), "threadId": THREAD, "runId": "run-t1",
+            "parentNodeId": "node-t1", "origin": "app_owned", "driver": "remote",
+            "providerInstanceId": "pi", "childThreadId": null,
+            "remoteChild": { "environmentId": "env-boat", "threadId": format!("t-{wave}"),
+                             "label": "Boat", "title": title },
+            "title": title, "status": status, "updatedAt": "2026-12-08T09:53:58.000Z",
+        }),
+        fields,
+    )
 }
 
 /// Twenty finished subagents of `t1`, two of them failed: `Previous agents  2 failed  20`.
@@ -592,6 +921,63 @@ fn issues() -> Result<(IssueList, IssueDetail), UiError> {
     Ok((issues, issue_detail))
 }
 
+/// The Usage view's report for the `days` window ending at `now_ms` (the host clock it asked at):
+/// Claude and Codex spend over its last week, and both providers' limits.
+fn usage(days: u16, now_ms: i64) -> UsageReport {
+    let window = UsageWindow::new(days, now_ms);
+    let bucket = |day: &String, provider: &str, model: &str, scale: u32| {
+        let tokens = |base: u64| base * u64::from(scale);
+        let cost = f64::from(scale) * if provider == "claude" { 4.83 } else { 1.6 };
+        json!({
+            "day": day, "provider": provider, "model": model,
+            "totals": { "uncachedInputTokens": tokens(120_000),
+                        "cachedInputTokens": tokens(1_840_000),
+                        "cacheCreationTokens": tokens(30_000), "outputTokens": tokens(64_000),
+                        "reasoningTokens": 0 },
+            "costUsd": cost,
+            "categoryCostUsd": { "input": cost * 0.3, "cacheRead": cost * 0.2,
+                                 "cacheWrite": cost * 0.1, "output": cost * 0.4 },
+            "cacheSavingsUsd": f64::from(scale) * 1.2, "costSource": "modelPriced",
+            "records": 10, "unpricedRecords": 0, "sessions": 2,
+        })
+    };
+    let week = window.days.iter().rev().take(7).rev();
+    let buckets: Vec<Value> = week
+        .zip([3, 5, 2, 6, 4, 7, 5])
+        .flat_map(|(day, scale)| {
+            [
+                bucket(day, "claude", "claude-opus-5-5", scale),
+                bucket(day, "codex", "gpt-6", scale.div_ceil(2)),
+            ]
+        })
+        .collect();
+    let totals = decode_usage_summary(&json!({
+        "buckets": buckets,
+        "sources": [
+            { "fingerprint": { "provider": "claude" }, "status": "ok", "distinctSessions": 41 },
+            { "fingerprint": { "provider": "codex" }, "status": "ok", "distinctSessions": 12 },
+        ],
+    }));
+    let providers = json!([
+        { "instanceId": "claudeAgent", "driver": "claudeAgent", "displayName": "Claude",
+          "enabled": true, "installed": true, "status": "ready",
+          "usageLimits": { "checkedAt": "2026-12-08T09:58:00.000Z", "windows": [
+              { "id": "session", "kind": "session", "label": "5h limit", "usedPercent": 63.4,
+                "resetsAt": "2026-12-08T12:05:00.000Z" },
+              { "id": "weekly", "kind": "weekly", "label": "Weekly", "usedPercent": 41,
+                "resetsAt": "2026-12-11T10:00:00.000Z" } ] } },
+        { "instanceId": "codex", "driver": "codex", "displayName": "Codex", "enabled": true,
+          "usageLimits": { "checkedAt": "2026-12-08T09:00:00.000Z", "windows": [
+              { "id": "primary", "kind": "session", "label": "5h limit", "usedPercent": 22,
+                "resetsAt": "2026-12-08T11:00:00.000Z" } ] } },
+    ]);
+    UsageReport {
+        limits: provider_limits(providers.as_array().map(Vec::as_slice).unwrap_or_default()),
+        totals: Fetched::from_result(totals),
+        window,
+    }
+}
+
 impl Answers {
     fn new() -> Result<Self, UiError> {
         let (pull_requests, pull_request_detail) = pull_requests()?;
@@ -643,6 +1029,12 @@ impl Answers {
                 UtilityRequest::PeerLinks { ticket } => {
                     ticket.answer(Fetched::Ready(self.peer_links.clone()));
                 }
+                UtilityRequest::Usage {
+                    days,
+                    now_ms,
+                    ticket,
+                    ..
+                } => ticket.answer(Fetched::Ready(usage(days, now_ms))),
                 _ => {}
             }
         }
@@ -653,8 +1045,11 @@ impl Answers {
 fn window(
     scenario: UiParityScenarioId,
     store: StoreHandle,
-    answers: Arc<Answers>,
+    fixtures: &Fixtures,
 ) -> Result<impl FnOnce() -> App + 'static, UiError> {
+    let answers = Arc::clone(&fixtures.answers);
+    let favicons = Arc::clone(&fixtures.favicons);
+    let attachment_images = Arc::clone(&fixtures.attachment_images);
     let clipboard = (scenario == UiParityScenarioId::ChatComposerImageChips)
         .then(|| {
             ClipboardImage::from_png(PNG)
@@ -667,8 +1062,8 @@ fn window(
         let link = Link {
             commands,
             waker: Arc::default(),
-            favicons: None,
-            attachment_images: None,
+            favicons: Some(favicons),
+            attachment_images: Some(attachment_images),
         };
         let mut app = App::new(store, Some(link), NOW);
         app.refresh();
@@ -697,6 +1092,19 @@ fn open(app: &mut App, scenario: UiParityScenarioId, clipboard: Option<&Clipboar
     match scenario {
         UiParityScenarioId::IssuesSplit => app.open_panel(Panel::Issues),
         UiParityScenarioId::PullRequestsSplit => app.open_panel(Panel::PullRequests),
+        UiParityScenarioId::UsageModal => {
+            app.open_overlay(Overlay::Usage);
+            usage_modal::dispatch(app, UsageAction::Metric(UsageMetric::Cost));
+        }
+        UiParityScenarioId::SidebarPopulated => {
+            app.select_thread(THREAD);
+            app.toggle_snoozed();
+            app.toggle_settled();
+        }
+        UiParityScenarioId::CommandPalette => {
+            app.select_thread(THREAD);
+            app.open_overlay(Overlay::Palette);
+        }
         _ => {
             app.select_thread(THREAD);
             if let Some(clipboard) = clipboard {
@@ -763,6 +1171,15 @@ fn within(
     }
 }
 
+/// The scene and the key `scenario` hovers to reveal a footer: the rich reply's, the prompt's.
+fn hovered(scenario: UiParityScenarioId) -> Option<(&'static str, &'static str)> {
+    match scenario {
+        UiParityScenarioId::ChatRichMarkdown => Some((HOVER_REPLY, REPLY)),
+        UiParityScenarioId::ChatAttachmentsCollage => Some((HOVER_PROMPT, PROMPT)),
+        _ => None,
+    }
+}
+
 /// The app with [`SCENES`].
 fn parity_app() -> rune::App<App> {
     rune::App::new(rune::AppSpec {
@@ -775,19 +1192,33 @@ fn parity_app() -> rune::App<App> {
 /// The geometry audit of `scenario`'s surface: the whole of it for the utility views, as their
 /// own tests audit them; spills and boxes off the window only for the settings modal (whose
 /// theme previews and sliders layer their parts on purpose) and for the chat, whose details
-/// card floats over the canvas by design.
+/// card floats over the canvas by design. A modal is audited within its own layer.
 fn audit(runtime: &Runtime<App>, scenario: UiParityScenarioId) -> Vec<String> {
     let size = points(SIZE);
-    let (_, mut problems) = if scenario_is_settings(scenario) {
-        crate::audit::audit_within(runtime, size, &["settings"], Some("settings/layer"))
-    } else {
-        crate::audit::audit_within(runtime, size, &WORKSPACE_KEYS, None)
+    let (_, mut problems) = match scenario {
+        _ if scenario_is_settings(scenario) => {
+            crate::audit::audit_within(runtime, size, &["settings"], Some("settings/layer"))
+        }
+        UiParityScenarioId::CommandPalette => {
+            crate::audit::audit_within(runtime, size, &["palette"], Some("palette/layer"))
+        }
+        UiParityScenarioId::UsageModal => {
+            crate::audit::audit_within(runtime, size, &["usage/modal"], Some("usage/modal/layer"))
+        }
+        _ => crate::audit::audit_within(runtime, size, &WORKSPACE_KEYS, None),
     };
-    if scenario_is_settings(scenario) || scenario_is_chat(scenario) {
+    if scenario_is_settings(scenario) || shows_thread(scenario) {
         problems.retain(|problem| {
             problem.contains(" spills out of ") || problem.contains(" leaves the window")
         });
     }
+    // A status dot straddles its avatar's corner by design (`-right-1 -bottom-1`, `-right-px
+    // -bottom-px` on the web).
+    problems.retain(|problem| {
+        !problem
+            .split_once(" spills out of ")
+            .is_some_and(|(key, _)| key.ends_with("/dot"))
+    });
     problems
 }
 
@@ -834,6 +1265,12 @@ fn is_under(elements: &[ElementInfo], mut index: usize, ancestor: usize) -> bool
     false
 }
 
+/// The space from the bottom of `above` down to the top of `below`; negative where they overlap
+/// or `below` sits higher.
+fn gap_between(above: [f32; 4], below: [f32; 4]) -> f32 {
+    ((below[1] - (above[1] + above[3])) * 100.0).round() / 100.0
+}
+
 fn metrics(
     runtime: &Runtime<App>,
     scenario: UiParityScenarioId,
@@ -841,6 +1278,20 @@ fn metrics(
     leaks: Vec<String>,
 ) -> UiParityMetrics {
     let rect = |key: &str| runtime.presented(key).map(|(rect, _)| round(rect));
+    let media = rect(&format!("{PROMPT}/images"));
+    let images = format!("{PROMPT}/image/");
+    let leftmost_image = elements
+        .iter()
+        .filter(|element| shown(element))
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with(&images))
+        })
+        .map(|element| element.rect[0])
+        .reduce(f32::min);
+
     let settings = scenario_is_settings(scenario);
     let mut sections = Vec::new();
     let mut seen = HashSet::new();
@@ -878,6 +1329,25 @@ fn metrics(
             .flatten(),
         max_table_right_overflow_pt: (table_overflow(elements) * 100.0).round() / 100.0,
         forbidden_leaks: leaks,
+        media_bubble_gap: media
+            .zip(rect(&format!("{PROMPT}/bubble")))
+            .map(|(media, bubble)| gap_between(media, bubble)),
+        media_left_gap: media
+            .zip(leftmost_image)
+            .map(|(media, left)| ((left - media[0]) * 100.0).round() / 100.0),
+        notice_past_worked_for: rect(NOTICE)
+            .zip(rect(WOKEN_RUN))
+            .map(|(notice, worked)| -gap_between(notice, worked)),
+        palette_rows: if runtime.state.overlay == Overlay::Palette {
+            runtime
+                .state
+                .palette_items
+                .iter()
+                .map(|item| item.key.clone())
+                .collect()
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -905,13 +1375,22 @@ fn snapshot(
 ) -> Result<UiParitySnapshot, UiError> {
     let store = fixtures.store(scenario)?;
     let mut runtime = parity_app()
-        .init(window(scenario, store, Arc::clone(&fixtures.answers))?)
+        .init(window(scenario, store, fixtures)?)
         .headless_runtime(points(SIZE), Env::new(appearance.is_dark(), 2.0));
     for _ in 0..90 {
         runtime.frame(1.0 / 60.0);
     }
-    if scenario == UiParityScenarioId::ChatRichMarkdown
-        && let Some(([x, y, width, height], _)) = runtime.presented(REPLY)
+    if scenario == UiParityScenarioId::CommandPalette {
+        runtime.key(KeyEvent {
+            key: Key::Up,
+            mods: Mods::default(),
+        });
+        for _ in 0..30 {
+            runtime.frame(1.0 / 60.0);
+        }
+    }
+    if let Some((_, key)) = hovered(scenario)
+        && let Some(([x, y, width, height], _)) = runtime.presented(key)
     {
         runtime.pointer_move(x + width / 2.0, y + height / 2.0);
         for _ in 0..30 {
@@ -969,11 +1448,7 @@ fn render(
     fixtures: &Fixtures,
     png: &Path,
 ) -> Result<(), UiError> {
-    let state = window(
-        scenario,
-        fixtures.store(scenario)?,
-        Arc::clone(&fixtures.answers),
-    )?;
+    let state = window(scenario, fixtures.store(scenario)?, fixtures)?;
     let mut argv = vec![
         "--snap".to_owned(),
         png.display().to_string(),
@@ -985,14 +1460,33 @@ fn render(
         appearance.slug().to_owned(),
         "--settle".to_owned(),
     ];
-    if scenario == UiParityScenarioId::ChatRichMarkdown {
-        argv.extend(["--scene".to_owned(), HOVER_REPLY.to_owned()]);
+    if let Some((scene, _)) = hovered(scenario) {
+        argv.extend(["--scene".to_owned(), scene.to_owned()]);
     }
-    parity_app()
+    let script = if scenario == UiParityScenarioId::CommandPalette {
+        let script = tempfile::NamedTempFile::new()
+            .and_then(|mut file| {
+                std::io::Write::write_all(&mut file, PALETTE_UP.as_bytes())?;
+                Ok(file)
+            })
+            .map_err(|error| UiError::Render(format!("the palette script: {error}")))?;
+        argv.extend([
+            "--script".to_owned(),
+            script.path().display().to_string(),
+            "--at".to_owned(),
+            "0.6".to_owned(),
+        ]);
+        Some(script)
+    } else {
+        None
+    };
+    let rendered = parity_app()
         .init(state)
         .args(argv)
         .try_run()
-        .map_err(UiError::Render)
+        .map_err(UiError::Render);
+    drop(script);
+    rendered
 }
 
 /// Renders every scenario in both appearances into `out_dir`; the files written, in order.

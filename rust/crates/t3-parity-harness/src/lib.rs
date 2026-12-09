@@ -4,6 +4,8 @@
 
 pub mod ui_parity;
 pub mod vectors;
+#[cfg(test)]
+mod wire_parity;
 
 use std::path::PathBuf;
 

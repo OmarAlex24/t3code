@@ -6,13 +6,17 @@ fixed or tracked, and a tracked gap that closes must be removed.
 
 ## Scenarios
 
-Eight scenarios, each rendered in light and dark at 1440x900 from offline fixtures (no server):
+Twelve scenarios, each rendered in light and dark at 1440x900 from offline fixtures (no server):
 `chat-rich-markdown`, `chat-active-turn`, `chat-composer-image-chips`, `settings-general`,
-`settings-providers`, `settings-environments-map`, `issues-split`, `pull-requests-split`.
+`settings-providers`, `settings-environments-map`, `issues-split`, `pull-requests-split`,
+`chat-attachments-collage`, `sidebar-populated`, `command-palette`, `usage-modal`.
 
 ## Run
 
-From the repository root:
+`rust/scripts/ui-parity/run_all.sh` runs the whole gate: `cargo test -p t3-parity-harness`, the
+export into a temporary directory it removes on exit, then the comparison below.
+
+Step by step, from the repository root:
 
 ```sh
 (cd rust && cargo run -p t3-ui-rune -- --ui-parity-export /tmp/ui-parity)
