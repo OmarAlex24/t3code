@@ -1,5 +1,6 @@
 //! The conversation timeline: user turns, assistant replies, reasoning, tool calls and notices.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::f32::consts::FRAC_PI_2;
 use std::ops::RangeInclusive;
@@ -18,8 +19,8 @@ use t3_client_runtime::view_model::requests::{
 };
 use t3_client_runtime::view_model::work_log::{WorkIcon, live_thought_line};
 use t3_client_runtime::view_model::{
-    MessageImage, SubagentCard, SubagentState, TimelineEntry, Tone, ToolCard, ToolKind, ToolState,
-    card_diff, duration_label,
+    MessageImage, ReplySource, SubagentCard, SubagentState, TimelineEntry, Tone, ToolCard,
+    ToolKind, ToolState, card_diff, duration_label,
 };
 
 use crate::app::{App, UiCommand};
@@ -558,6 +559,29 @@ fn chat_markdown(
     if voice == Voice::User {
         style = style.inline_code_bg(ink.alpha(0.1)).inline_code_text(ink);
     }
+    // Tables fit the lane, wrapping at words, and scroll only when their words alone are wider
+    // (`.chat-markdown table`); a thought sits 30 points in from it.
+    let lane = app.lane_width.get();
+    let text_width = match voice {
+        Voice::Reply => lane,
+        Voice::Thought => lane - 30.0,
+        Voice::User => 0.0,
+    };
+    if text_width > 0.0 {
+        style = style.text_width(text_width);
+    }
+    // `MarkdownFileLink`: file links and path-shaped code spans as labelled chips.
+    let body = if voice == Voice::User {
+        Cow::Borrowed(body)
+    } else {
+        let cwd = app
+            .vm
+            .conversation
+            .as_ref()
+            .and_then(|conversation| conversation.cwd.as_deref());
+        links::file_chip_markdown(body, cwd)
+    };
+    let body = body.as_ref();
     let linked = body.contains("://") || body.contains("](/") || body.contains("www.");
     let body = if linked {
         style = style.link_icons(14.0, 2.8);
@@ -655,6 +679,7 @@ fn wire_links(
         )
     };
     let glyph = rasterize(&icons::MESSAGES_SQUARE, thread_ink);
+    let file_glyphs = file_glyphs(app, palette);
     let image_glyph = rasterize(&icons::IMAGE, image_ink);
     let unresolved_glyph = rasterize(&icons::CIRCLE_DASHED, text_ink);
     let (store, favicons) = (app.store.clone(), app.favicons.clone());
@@ -706,6 +731,9 @@ fn wire_links(
             if url.starts_with(links::UNRESOLVED_CHIP_LINKS) {
                 return Some(unresolved_glyph.pixels().clone());
             }
+            if let Some(glyph) = file_chip_glyph(url, &file_glyphs) {
+                return Some(glyph);
+            }
             let link = links::parse_thread_link(url)?;
             let root = store.read(|state| {
                 let thread = state.thread_or_archived(&link.thread_id)?;
@@ -730,6 +758,33 @@ fn wire_links(
             links::file_link_path(url)
         })
         .on_link_tx(|app: &mut App, url: &str, tx: &mut Tx| open_link(app, url, tx))
+}
+
+/// The icons file chips draw ahead of their label (`PierreEntryIcon`): folder, Rust, document.
+fn file_glyphs(app: &App, palette: &Palette) -> [rune::Image; 3] {
+    [
+        links::FileIcon::Folder,
+        links::FileIcon::Rust,
+        links::FileIcon::Document,
+    ]
+    .map(|icon| {
+        app.link_images.svg(
+            icon.svg(palette.dark, palette.icon_muted).into_bytes(),
+            14.0,
+            crate::favicons::DECODE_SCALE,
+        )
+    })
+}
+
+/// A file chip link's icon from [`file_glyphs`], by what its path names.
+fn file_chip_glyph(url: &str, glyphs: &[rune::Image; 3]) -> Option<rune::Pixels> {
+    let path = links::split_file_position(&links::file_chip_target(url)?).path;
+    let glyph = match links::FileIcon::of(&path, links::is_local_dir(&path)) {
+        links::FileIcon::Folder => &glyphs[0],
+        links::FileIcon::Rust => &glyphs[1],
+        links::FileIcon::Document => &glyphs[2],
+    };
+    Some(glyph.pixels().clone())
 }
 
 /// A Lucide `icon` stroked in `ink`, for Rune to rasterize ahead of a chat link.
@@ -921,7 +976,7 @@ fn assistant_turn(
     app: &App,
     id: &str,
     body: &str,
-    (streaming, at, meta): (bool, Option<i64>, bool),
+    (streaming, at, meta, source): (bool, Option<i64>, bool, Option<&ReplySource>),
     kit: &Kit,
     palette: &Palette,
 ) -> El {
@@ -950,35 +1005,97 @@ fn assistant_turn(
         return turn;
     }
     turn.child(
-        reply_meta(app, id, body, at, palette)
+        reply_meta(app, id, body, (at, source), palette)
             .mt(6.0)
             .group_opacity(0.0, 1.0),
     )
 }
 
-/// `AssistantMessageMeta` under a turn's final reply: Copy, then when it last changed. Fork
-/// waits on a `thread.fork` command this client does not send yet.
-fn reply_meta(app: &App, id: &str, body: &str, at: Option<i64>, palette: &Palette) -> El {
+/// A reply footer's button (`Button size="xs"` around a `size-3` glyph): 24 points tall, its
+/// 7-point inline padding less the glyph's 2-point bleed each side, so 22 wide; the glyph in
+/// `ink` brightens to the foreground on the accent under the pointer.
+fn footer_action(
+    key: String,
+    label: &str,
+    glyph_icon: &'static rune::Icon,
+    ink: Color,
+    palette: &Palette,
+) -> El {
+    pointer(
+        el().key(key)
+            .role("button")
+            .label(label.to_owned())
+            .help(label.to_owned())
+            .size(22.0, 24.0)
+            .radius(metrics::CONTROL_RADIUS)
+            .center()
+            .hover_group()
+            .press_scale(0.97)
+            .hover_fill(palette.accent)
+            .press_fill(palette.accent)
+            .child(glyph(glyph_icon, 12.0, ink).group_color(palette.foreground)),
+    )
+}
+
+/// `AssistantMessageMeta` under a turn's final reply: Copy, Fork when the reply completed in a
+/// run (`canForkProjectedAssistantItem`), Reply, then when it last changed.
+fn reply_meta(
+    app: &App,
+    id: &str,
+    body: &str,
+    (at, source): (Option<i64>, Option<&ReplySource>),
+    palette: &Palette,
+) -> El {
     let owner = format!("{id}/message");
     let copied = app.timeline_ui.copied_in(&owner).is_some();
-    let source = body.to_owned();
-    let copy = code_action(
+    let copy_text = body.to_owned();
+    let copy = footer_action(
         format!("turn/{id}/copy"),
         if copied { "Copied" } else { "Copy message" },
         if copied { &icons::CHECK } else { &COPY },
-        false,
+        if copied {
+            palette.primary
+        } else {
+            palette.muted
+        },
         palette,
     )
     .on_press_tx(move |app: &mut App, tx: &mut Tx| {
-        tx.copy(source.clone());
+        tx.copy(copy_text.clone());
         app.timeline_ui.mark_copied(&owner, 0, tx.clock());
         tx.wake_after(Duration::from_secs_f64(COPIED_FOR));
+    });
+    let fork = source
+        .filter(|source| source.completed && source.run_id.is_some())
+        .map(|source| {
+            let source = source.clone();
+            footer_action(
+                format!("turn/{id}/fork"),
+                "Fork from this response",
+                &icons::GIT_FORK,
+                palette.muted,
+                palette,
+            )
+            .on_press(move |app: &mut App| app.fork_reply(&source))
+        });
+    let reply = source.filter(|_| !body.trim().is_empty()).map(|source| {
+        let (source, item_id, body) = (source.clone(), id.to_owned(), body.to_owned());
+        footer_action(
+            format!("turn/{id}/reply"),
+            "Reply to this response",
+            &icons::REPLY,
+            palette.muted,
+            palette,
+        )
+        .on_press(move |app: &mut App| app.reply_to_response(&source, &item_id, &body))
     });
     row()
         .key(format!("turn/{id}/meta"))
         .gap(8.0)
         .center_y()
         .child(copy)
+        .children(fork)
+        .children(reply)
         .children(at.map(|at| {
             text(clock_label(at, app.now_ms, None))
                 .key(format!("turn/{id}/time"))
@@ -2082,7 +2199,15 @@ fn entry(
             text: body,
             streaming,
             at,
-        } => assistant_turn(app, id, body, (*streaming, *at, meta), kit, palette),
+            source,
+        } => assistant_turn(
+            app,
+            id,
+            body,
+            (*streaming, *at, meta, source.as_ref()),
+            kit,
+            palette,
+        ),
         TimelineEntry::Reasoning {
             id,
             text: body,
@@ -2205,12 +2330,16 @@ fn turn_footers(
 /// always shown.
 fn footer_row(app: &App, reply: &TimelineEntry, palette: &Palette) -> Option<El> {
     let TimelineEntry::Assistant {
-        id, text: body, at, ..
+        id,
+        text: body,
+        at,
+        source,
+        ..
     } = reply
     else {
         return None;
     };
-    Some(reply_meta(app, id, body, *at, palette).px(4.0))
+    Some(reply_meta(app, id, body, (*at, source.as_ref()), palette).px(4.0))
 }
 
 /// `AppSpec::poll`'s part while "Load earlier turns" runs: each commit that brings the open
@@ -2473,6 +2602,7 @@ mod tests {
                 text: REPLY.into(),
                 streaming: false,
                 at: None,
+                source: None,
             },
         ]
     }
@@ -2716,6 +2846,7 @@ mod tests {
                 text: "Done.".into(),
                 streaming: false,
                 at: None,
+                source: None,
             },
         ];
         assert_eq!(
@@ -2957,6 +3088,7 @@ mod tests {
             text: body.into(),
             streaming: false,
             at: None,
+            source: None,
         }
     }
 

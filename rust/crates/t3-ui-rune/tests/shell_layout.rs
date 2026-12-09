@@ -356,6 +356,7 @@ fn a_running_turn_stops_from_an_empty_composer_and_steers_or_queues_a_typed_one(
             text: "Also check uploads".into(),
             model: None,
             images: Vec::new(),
+            responses: Vec::new(),
             mode: DispatchMode::Steer,
         }
     );
@@ -371,6 +372,7 @@ fn a_running_turn_stops_from_an_empty_composer_and_steers_or_queues_a_typed_one(
             text: "Then the docs".into(),
             model: None,
             images: Vec::new(),
+            responses: Vec::new(),
             mode: DispatchMode::Queue,
         }
     );
@@ -649,6 +651,7 @@ fn send_dispatches_the_draft_and_clears_it() {
             text: "Ship the share links".into(),
             model: None,
             images: Vec::new(),
+            responses: Vec::new(),
             mode: DispatchMode::Auto,
         }
     );
@@ -1599,6 +1602,7 @@ fn the_details_card_opens_the_checkout_in_the_chosen_editor() {
         [UiCommand::OpenInEditor {
             cwd: "/w/postplan".into(),
             editor: "vscode".into(),
+            position: None,
         }],
         "the first available editor in EDITORS order"
     );
@@ -1617,6 +1621,7 @@ fn the_details_card_opens_the_checkout_in_the_chosen_editor() {
         [UiCommand::OpenInEditor {
             cwd: "/w/postplan".into(),
             editor: "zed".into(),
+            position: None,
         }]
     );
 
@@ -1849,6 +1854,7 @@ fn the_composer_switches_runtime_mode_and_sends_with_the_picked_model() {
             text: "Use the fast model".into(),
             model: Some(picked),
             images: Vec::new(),
+            responses: Vec::new(),
             mode: DispatchMode::Auto,
         }]
     );

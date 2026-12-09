@@ -71,6 +71,8 @@ pub enum UiCommand {
         model: Option<ModelSelection>,
         /// The images it carries, uploaded before it is sent.
         images: Vec<PendingImageAttachment>,
+        /// The `response` records of the replies its chips name.
+        responses: Vec<serde_json::Value>,
         /// Whether it starts a run, or steers or queues behind the one going.
         mode: DispatchMode,
     },
@@ -99,6 +101,17 @@ pub enum UiCommand {
     UnsnoozeThread {
         /// The thread.
         thread_id: String,
+    },
+    /// Fork a thread at the end of one of its runs (`thread.fork`), into `target_thread_id`.
+    ForkFromRun {
+        /// The thread forked.
+        source_thread_id: String,
+        /// The new thread.
+        target_thread_id: String,
+        /// The run whose end the fork starts from.
+        run_id: String,
+        /// The new thread's title.
+        title: String,
     },
     /// Pin a thread (`thread.pin`), or unpin it (`thread.unpin`).
     SetPinned {
@@ -293,6 +306,8 @@ pub enum UiCommand {
         cwd: String,
         /// The editor's id (`zed`, `vscode`, `file-manager`).
         editor: String,
+        /// The line and column a file chip points at.
+        position: Option<(u32, Option<u32>)>,
     },
 }
 
@@ -516,6 +531,8 @@ pub struct App {
     pub custom_themes: Vec<EnvironmentTheme>,
     /// Where the look is remembered (`appearance.json`); `None` keeps it in memory only.
     pub appearance_home: Option<std::path::PathBuf>,
+    /// Nightly's state folder, whose `themes/*.json` the picker also lists, read-only.
+    pub nightly_home: Option<std::path::PathBuf>,
     /// The open overlay.
     pub overlay: Overlay,
     /// The composer's draft.
@@ -570,6 +587,11 @@ pub struct App {
     pub creating: HashMap<String, Option<String>>,
     /// The project an Add project submit is waiting on; the path field clears once it arrives.
     pub pending_project: Option<String>,
+    /// A fork sent `(fork, source)`: the fork opens once its thread reaches the shell, if the
+    /// source thread is still the one open.
+    pub forking: Option<(String, String)>,
+    /// The responses the draft replies to (`ResponseContextRecord`), by chip.
+    pub responses: Vec<t3_client_runtime::context_references::ResponseContext>,
     /// Whether the connection was live at the last refresh, to reload what waited on it.
     pub was_live: bool,
     /// The panel shown in the workspace's place.
@@ -618,6 +640,9 @@ pub struct App {
     /// The chat canvas's size at the last render, which decides whether the details card fits
     /// inline.
     pub canvas: Cell<(f32, f32)>,
+    /// The chat lane's width at the last render (`--chat-content-max-width` in the canvas):
+    /// replies lay their tables out in it.
+    pub lane_width: Cell<f32>,
     /// Where the open thread's user turns sat at the last render, for the turn minimap.
     pub minimap: std::cell::RefCell<crate::view::minimap::MinimapLayout>,
     /// The glyphs drawn ahead of chat links, rasterized once per ink.
@@ -691,6 +716,7 @@ impl App {
             environment_themes: Vec::new(),
             custom_themes: Vec::new(),
             appearance_home: None,
+            nightly_home: None,
             overlay: Overlay::None,
             draft: TextEdit::default(),
             stop_request: None,
@@ -717,6 +743,8 @@ impl App {
             terminal_focused: false,
             creating: HashMap::new(),
             pending_project: None,
+            forking: None,
+            responses: Vec::new(),
             was_live,
             panel: None,
             git: GitPanel {
@@ -748,6 +776,7 @@ impl App {
             forward_stack: Vec::new(),
             window_width: Cell::new(1440.0),
             canvas: Cell::new((0.0, 0.0)),
+            lane_width: Cell::new(0.0),
             minimap: std::cell::RefCell::default(),
             details_menu: None,
         }
@@ -765,13 +794,29 @@ impl App {
         self
     }
 
-    /// Re-reads the theme files in `<appearance_home>/themes`.
+    /// Also lists Nightly's theme files (`<nightly_home>/themes/*.json`), read-only.
+    #[must_use]
+    pub fn with_nightly_themes(mut self, home: std::path::PathBuf) -> Self {
+        self.nightly_home = Some(home);
+        self.reload_custom_themes();
+        self
+    }
+
+    /// Re-reads the theme files in `<appearance_home>/themes`, then Nightly's; the first of any
+    /// id wins.
     fn reload_custom_themes(&mut self) {
-        self.custom_themes = self
-            .appearance_home
-            .as_deref()
-            .map(crate::theme::load_custom_themes)
-            .unwrap_or_default();
+        let mut themes: Vec<EnvironmentTheme> = Vec::new();
+        for home in [&self.appearance_home, &self.nightly_home]
+            .into_iter()
+            .flatten()
+        {
+            for theme in crate::theme::load_custom_themes(home) {
+                if themes.iter().all(|kept| kept.id != theme.id) {
+                    themes.push(theme);
+                }
+            }
+        }
+        self.custom_themes = themes;
     }
 
     /// The themes beyond the built-ins in the order they resolve: the theme files, then the
@@ -829,6 +874,7 @@ impl App {
     /// Re-derives the view model from the store and the UI state.
     pub fn refresh(&mut self) {
         self.settle_creates();
+        self.settle_fork();
         self.settle_stop();
         self.restore_failed_sends();
         let working = &crate::view::settings::general::WORKING_SECTION;
@@ -904,6 +950,85 @@ impl App {
         let store = &self.store;
         self.creating
             .retain(|thread_id, _| store.read(|state| state.thread(thread_id).is_none()));
+    }
+
+    /// The reply footer's Reply (`onReplyToResponse`): a chip citing the response's opening at
+    /// the caret, whose `response` record goes out with the next message.
+    pub fn reply_to_response(
+        &mut self,
+        source: &t3_client_runtime::view_model::ReplySource,
+        item_id: &str,
+        body: &str,
+    ) {
+        let Some(environment_id) = self.store.read(|state| {
+            state
+                .config()
+                .map(|config| config.environment.environment_id.to_string())
+        }) else {
+            return;
+        };
+        let Some(reply) = t3_client_runtime::context_references::response_context(
+            &environment_id,
+            &source.thread_id,
+            &source.message_id,
+            item_id,
+            body,
+        ) else {
+            return;
+        };
+        let (context_id, label) = (reply.context_id.clone(), reply.label.clone());
+        if !self
+            .responses
+            .iter()
+            .any(|held| held.context_id == context_id)
+        {
+            self.responses.push(reply);
+        }
+        self.draft.insert_pill(context_id, &label);
+        self.draft.insert(" ");
+        self.composer_edited();
+    }
+
+    /// Opens a sent fork once its thread reaches the shell (`waitForThreadShell`), unless the
+    /// user moved off the thread it forked.
+    fn settle_fork(&mut self) {
+        let Some((target, source)) = self.forking.clone() else {
+            return;
+        };
+        if self.ui.selected_thread.as_deref() != Some(source.as_str()) {
+            self.forking = None;
+        } else if self.store.read(|state| state.thread(&target).is_some()) {
+            self.forking = None;
+            self.select_thread(&target);
+        }
+    }
+
+    /// The reply footer's Fork (`onForkFromRun`): forks `source`'s thread at the end of its run
+    /// into `"<title> fork"`, and opens the fork once it lands.
+    pub fn fork_reply(&mut self, source: &t3_client_runtime::view_model::ReplySource) {
+        let Some(run_id) = source.run_id.clone() else {
+            return;
+        };
+        let Ok(target_thread_id) = commands::new_id("thread") else {
+            return;
+        };
+        let title = self
+            .store
+            .read(|state| {
+                state
+                    .thread_or_archived(&source.thread_id)
+                    .map(|thread| thread.title.trim().to_owned())
+            })
+            .filter(|title| !title.is_empty())
+            .unwrap_or_else(|| "Thread".to_owned());
+        let source_thread = self.ui.selected_thread.clone().unwrap_or_default();
+        self.forking = Some((target_thread_id.clone(), source_thread));
+        self.send(UiCommand::ForkFromRun {
+            source_thread_id: source.thread_id.clone(),
+            target_thread_id,
+            run_id,
+            title: format!("{title} fork"),
+        });
     }
 
     fn settle_project(&mut self) {
@@ -1223,17 +1348,20 @@ impl App {
         });
     }
 
-    /// `MarkdownFileLink`'s press: opens `path` in the editor Open in uses, or copies it when
-    /// the server can open none.
-    pub fn open_file_link(&mut self, path: &str, tx: &mut Tx) {
+    /// `MarkdownFileLink`'s press: opens `target` (a path with its `:line` position) in the
+    /// editor Open in uses at that line, or copies it when the server can open none.
+    pub fn open_file_link(&mut self, target: &str, tx: &mut Tx) {
+        let position = crate::view::links::split_file_position(target);
         if let Some(editor) = self.preferred_editor() {
             self.send(UiCommand::OpenInEditor {
-                cwd: path.to_owned(),
+                cwd: position.path.trim_end_matches('/').to_owned(),
                 editor: t3_client_runtime::editors::wire_id(editor).to_owned(),
+                position: position.line.map(|line| (line, position.column)),
             });
             return;
         }
-        tx.copy(path.to_owned());
+        let path = position.path;
+        tx.copy(path.clone());
         self.store.update(|state| {
             state.push_notice(t3_client_runtime::store::NoticeTone::Info, "Path copied");
         });
@@ -1261,6 +1389,7 @@ impl App {
         self.send(UiCommand::OpenInEditor {
             cwd,
             editor: t3_client_runtime::editors::wire_id(editor).to_owned(),
+            position: None,
         });
         self.remember_editor(editor);
     }
@@ -1509,13 +1638,22 @@ impl App {
         let text = self.composer_prompt().trim().to_owned();
         let model = self.model_choices.remove(&thread_id);
         let images = self.attachments.take();
+        let named: HashSet<&str> = self.draft.pills().map(|(_, id)| id).collect();
+        let responses = self
+            .responses
+            .iter()
+            .filter(|reply| named.contains(reply.context_id.as_str()))
+            .map(|reply| reply.record.clone())
+            .collect();
         self.send(UiCommand::Send {
             thread_id,
             text,
             model,
             images,
+            responses,
             mode,
         });
+        self.responses.clear();
         self.draft.clear();
         self.refresh();
     }
@@ -1677,7 +1815,14 @@ impl App {
                     id,
                     &image.attachment.name,
                 )),
-                None => prompt.push_str(&text[range.clone()]),
+                None => match self.responses.iter().find(|reply| reply.context_id == id) {
+                    Some(reply) => prompt.push_str(&format_composer_context_reference(
+                        "response",
+                        id,
+                        &reply.label,
+                    )),
+                    None => prompt.push_str(&text[range.clone()]),
+                },
             }
             at = range.end;
         }
@@ -3505,6 +3650,7 @@ mod tests {
                 text: String::new(),
                 model: None,
                 images: vec![image],
+                responses: Vec::new(),
                 mode: t3_client_runtime::commands::DispatchMode::Auto,
             }]
         );
@@ -3578,6 +3724,7 @@ mod tests {
                 text: format!("Compa re {reference} with the design"),
                 model: None,
                 images: vec![image.clone()],
+                responses: Vec::new(),
                 mode: t3_client_runtime::commands::DispatchMode::Auto,
             }]
         );
@@ -3617,5 +3764,49 @@ mod tests {
         assert_eq!(app.attachments.images[0].attachment.mime_type, "image/png");
         assert!(!app.paste_images(&rune::ClipboardContent::new("plain words")));
         assert_eq!(app.attachments.images.len(), 1);
+    }
+
+    #[test]
+    fn nightlys_theme_files_join_the_pickers_after_the_apps_own() {
+        let write = |home: &std::path::Path, id: &str, name: &str| {
+            let folder = home.join(crate::theme::THEMES_DIR);
+            std::fs::create_dir_all(&folder).expect("the themes folder");
+            let file = json!({
+                "version": 1, "id": id, "name": name, "appearance": "light",
+                "colors": {
+                    "canvas": "oklch(0.973528 0.026053 90.095)",
+                    "chrome": "oklch(0.949516 0.026206 90.1)",
+                    "accent": "oklch(0.55 0.12 60)",
+                },
+            });
+            std::fs::write(folder.join(format!("{id}.json")), file.to_string()).expect("written");
+        };
+        let (own, nightly) = (
+            tempfile::tempdir().expect("a home"),
+            tempfile::tempdir().expect("Nightly's"),
+        );
+        write(own.path(), "solarized-warm", "Mine");
+        write(nightly.path(), "solarized-warm", "Solarized");
+        write(nightly.path(), "nightly-only", "Nightly only");
+        let app = App::new(StoreHandle::new(), None, 0)
+            .with_appearance_home(own.path().to_path_buf())
+            .with_nightly_themes(nightly.path().to_path_buf());
+        let listed: Vec<(&str, &str)> = app
+            .themes()
+            .map(|theme| (theme.id.as_str(), theme.label.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [("solarized-warm", "Mine"), ("nightly-only", "Nightly only")],
+            "the app's own file wins an id; Nightly's others follow"
+        );
+        let canvas = crate::theme::resolve("nightly-only", false, app.themes()).background;
+        let wanted =
+            crate::theme::parse_css_color("oklch(0.973528 0.026053 90.095)").expect("oklch");
+        assert_eq!(
+            [canvas.r, canvas.g, canvas.b].map(|channel| (channel * 255.0).round()),
+            [wanted.r, wanted.g, wanted.b].map(|channel| (channel * 255.0).round()),
+            "the warm canvas reads from its oklch()"
+        );
     }
 }

@@ -123,6 +123,136 @@ pub fn to_kind_scoped_context_id(kind: &str, producer_id: &str) -> String {
     to_composer_context_id(&format!("{kind}_{producer_id}"))
 }
 
+/// `RESPONSE_OPENING_LENGTH`: how much of a response a reply cites, in UTF-16 units.
+const RESPONSE_OPENING_LENGTH: usize = 300;
+/// `ASSISTANT_CITATION_CONTEXT_LENGTH`: the quote's neighbours kept on each side.
+const CITATION_CONTEXT_LENGTH: usize = 32;
+/// `RESPONSE_LABEL_MAX_CHARS`.
+const RESPONSE_LABEL_MAX_UNITS: usize = 64;
+
+/// A reply's reference to an earlier response (`ResponseContextRecord`): the chip's id and
+/// label, and the record the message carries in its `context`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResponseContext {
+    /// `response_<messageId>`, scoped: one record per response.
+    pub context_id: String,
+    /// The chip's words: the response's opening.
+    pub label: String,
+    /// The `ResponseContextRecord`.
+    pub record: serde_json::Value,
+}
+
+/// Whether a cut at `offset` lands between a surrogate pair (`splitsSurrogatePair`).
+fn splits_pair(units: &[u16], offset: usize) -> bool {
+    offset > 0
+        && offset < units.len()
+        && (0xd800..=0xdbff).contains(&units[offset - 1])
+        && (0xdc00..=0xdfff).contains(&units[offset])
+}
+
+/// `normalizeWhitespace`: each whitespace run as one space, in UTF-16 units.
+fn normalized_units(units: &[u16]) -> Vec<u16> {
+    let text = String::from_utf16_lossy(units);
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    for character in text.chars() {
+        if character.is_whitespace() {
+            if !space {
+                out.push(' ');
+            }
+            space = true;
+        } else {
+            out.push(character);
+            space = false;
+        }
+    }
+    out.encode_utf16().collect()
+}
+
+/// `captureAssistantMessageOpening` on `text`, then `responseContextRecord`: a reply to the
+/// response `message_id` (turn item `item_id`) of `thread_id` in `environment_id`. `None` when
+/// the response says nothing.
+#[must_use]
+pub fn response_context(
+    environment_id: &str,
+    thread_id: &str,
+    message_id: &str,
+    item_id: &str,
+    text: &str,
+) -> Option<ResponseContext> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let leading: usize = text
+        .chars()
+        .take_while(|character| character.is_whitespace())
+        .map(char::len_utf16)
+        .sum();
+    let trailing: usize = text
+        .chars()
+        .rev()
+        .take_while(|character| character.is_whitespace())
+        .map(char::len_utf16)
+        .sum();
+    let raw_start = leading.min(units.len());
+    let mut raw_end = (units.len() - trailing).min(raw_start + RESPONSE_OPENING_LENGTH);
+    if splits_pair(&units, raw_end) {
+        raw_end -= 1;
+    }
+    if raw_end <= raw_start {
+        return None;
+    }
+    let quote = String::from_utf16_lossy(&units[raw_start..raw_end]);
+    if quote.trim().is_empty() {
+        return None;
+    }
+    let normalized = normalized_units(&units);
+    // The opening starts on a word, so no whitespace run straddles `raw_start`.
+    let start = normalized_units(&units[..raw_start]).len();
+    let end = normalized_units(&units[..raw_end]).len();
+    let mut prefix_start = start.saturating_sub(CITATION_CONTEXT_LENGTH);
+    let mut suffix_end = (end + CITATION_CONTEXT_LENGTH).min(normalized.len());
+    if splits_pair(&normalized, prefix_start) {
+        prefix_start += 1;
+    }
+    if splits_pair(&normalized, suffix_end) {
+        suffix_end -= 1;
+    }
+    let quote_units: Vec<u16> = quote.encode_utf16().collect();
+    let mut label_end = quote_units.len().min(RESPONSE_LABEL_MAX_UNITS);
+    if label_end == RESPONSE_LABEL_MAX_UNITS
+        && (0xd800..=0xdbff).contains(&quote_units[label_end - 1])
+    {
+        label_end -= 1;
+    }
+    let label = sanitize_context_label(
+        &String::from_utf16_lossy(&quote_units[..label_end]),
+        "response",
+    );
+    let context_id = to_kind_scoped_context_id("response", message_id);
+    let record = serde_json::json!({
+        "version": 1,
+        "kind": "response",
+        "contextId": context_id,
+        "label": label,
+        "citation": {
+            "version": 1,
+            "environmentId": environment_id,
+            "threadId": thread_id,
+            "messageId": message_id,
+            "text": quote,
+            "start": start,
+            "end": end,
+            "prefix": String::from_utf16_lossy(&normalized[prefix_start..start]),
+            "suffix": String::from_utf16_lossy(&normalized[end..suffix_end]),
+        },
+        "itemId": item_id,
+    });
+    Some(ResponseContext {
+        context_id,
+        label,
+        record,
+    })
+}
+
 /// `parseComposerContextHref`: the kind and id a `t3-context://v1/<kind>/<id>` link names.
 fn parse_context_href(href: &str) -> Option<(String, String)> {
     let (kind, context_id) = href.strip_prefix(CONTEXT_HREF_PREFIX)?.split_once('/')?;

@@ -2,7 +2,7 @@
 //! and the UI's own selection. Views read it and nothing else, so every surface (desktop, a future
 //! mobile shell, headless snapshots) shows the same thing for the same state.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -704,6 +704,20 @@ fn message_images(item: &Value) -> Vec<MessageImage> {
         .collect()
 }
 
+/// What an assistant reply's footer acts on (`projectedItem`): Fork forks the thread at its run
+/// (`thread.fork`), Reply cites its message (`ResponseContextRecord`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplySource {
+    /// The thread the item lives on (`sourceThreadId`).
+    pub thread_id: String,
+    /// `item.runId`; Fork hides without one.
+    pub run_id: Option<String>,
+    /// `item.messageId`, which Reply cites.
+    pub message_id: String,
+    /// Whether the item completed (`canForkProjectedAssistantItem`).
+    pub completed: bool,
+}
+
 /// One conversation timeline entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineEntry {
@@ -726,6 +740,8 @@ pub enum TimelineEntry {
         streaming: bool,
         /// When it last changed, in Unix milliseconds (`updatedAt`).
         at: Option<i64>,
+        /// The item's run and message, which the footer's Fork and Reply act on.
+        source: Option<ReplySource>,
     },
     /// Model reasoning.
     Reasoning {
@@ -885,15 +901,18 @@ pub struct InspectorModel {
     pub scripts: Vec<ProjectScriptRow>,
     /// The editors the server can open the checkout in (`availableEditors`).
     pub editors: Vec<t3_contracts::server::EditorId>,
-    /// The subagents this thread started, oldest first (`ThreadRelationshipsPanel`'s lineage).
+    /// The subagents this thread started, newest first, then the tasks it delegated to linked
+    /// environments (`ThreadRelationshipsControl`'s lineage).
     pub agents: Vec<InspectorAgent>,
 }
 
-/// A subagent thread the open thread started.
+/// A subagent the open thread started.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InspectorAgent {
     /// Its thread.
     pub thread_id: String,
+    /// The linked environment a delegated task runs in (`remoteChild`), else `None`.
+    pub environment_id: Option<String>,
     /// Its title.
     pub title: String,
     /// Where it stands.
@@ -1189,6 +1208,17 @@ fn subagent_card(id: String, item: &Value) -> TimelineEntry {
     })
 }
 
+/// An assistant item's [`ReplySource`], when it names its thread and message.
+fn reply_source(item: &Value) -> Option<ReplySource> {
+    let field = |key: &str| item.get(key).and_then(Value::as_str);
+    Some(ReplySource {
+        thread_id: field("threadId")?.to_owned(),
+        run_id: field("runId").map(str::to_owned),
+        message_id: field("messageId")?.to_owned(),
+        completed: field("status") == Some("completed"),
+    })
+}
+
 /// One turn item as a timeline entry, or `None` for items the timeline does not show. Paths
 /// read from `workspace_root`'s folder.
 fn timeline_entry(
@@ -1214,6 +1244,7 @@ fn timeline_entry(
                 .and_then(Value::as_str)
                 .and_then(|raw| t3_contracts::DateTimeUtc::parse(raw).ok())
                 .map(t3_contracts::DateTimeUtc::epoch_millis),
+            source: reply_source(item),
         },
         "reasoning" => TimelineEntry::Reasoning {
             id,
@@ -1575,6 +1606,163 @@ fn project_scripts(store: &ClientStore, thread_id: &str) -> Vec<ProjectScriptRow
         .collect()
 }
 
+/// `subagent.status` as a row reads it; `rolled_back` reads as interrupted, which has finished.
+fn subagent_status(status: &str) -> RowStatus {
+    match status {
+        "pending" | "running" => RowStatus::Working,
+        "waiting" => RowStatus::Waiting,
+        "failed" | "error" => RowStatus::Failed,
+        _ => RowStatus::Idle,
+    }
+}
+
+/// A JSON record's string field.
+fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str)
+}
+
+/// A subagent record's instant `key` in epoch milliseconds.
+fn subagent_millis(subagent: &Value, key: &str) -> Option<i64> {
+    let raw = subagent.get(key)?.as_str()?;
+    t3_contracts::DateTimeUtc::parse(raw)
+        .ok()
+        .map(t3_contracts::DateTimeUtc::epoch_millis)
+}
+
+/// When a subagent record started, else last changed.
+fn subagent_started(subagent: &Value) -> Option<i64> {
+    subagent_millis(subagent, "startedAt").or_else(|| subagent_millis(subagent, "updatedAt"))
+}
+
+/// A row's title, "Subagent" when it has none.
+fn agent_title(title: Option<&str>) -> String {
+    title
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .unwrap_or("Subagent")
+        .to_owned()
+}
+
+/// `selectLatestSubagentsByChildThread`: per child thread, its running record over a finished
+/// one, else its latest.
+fn latest_subagents(subagents: &[Value]) -> Vec<&Value> {
+    let running =
+        |subagent: &Value| matches!(str_field(subagent, "status"), Some("running" | "waiting"));
+    let mut latest: Vec<&Value> = Vec::new();
+    for subagent in subagents {
+        let Some(child) = str_field(subagent, "childThreadId") else {
+            continue;
+        };
+        match latest
+            .iter_mut()
+            .find(|held| str_field(held, "childThreadId") == Some(child))
+        {
+            None => latest.push(subagent),
+            Some(held) => {
+                let (was, is) = (running(held), running(subagent));
+                if (!was && is)
+                    || (was == is && subagent_started(subagent) >= subagent_started(held))
+                {
+                    *held = subagent;
+                }
+            }
+        }
+    }
+    latest
+}
+
+/// The tasks a thread delegated to linked environments (`remoteChild`): no thread here.
+fn remote_agents(subagents: &[Value]) -> impl Iterator<Item = InspectorAgent> + '_ {
+    subagents.iter().filter_map(|subagent| {
+        let remote = subagent.get("remoteChild")?;
+        if str_field(subagent, "childThreadId").is_some() {
+            return None;
+        }
+        Some(InspectorAgent {
+            thread_id: str_field(remote, "threadId")?.to_owned(),
+            environment_id: str_field(remote, "environmentId").map(str::to_owned),
+            title: agent_title(
+                str_field(remote, "title")
+                    .or_else(|| str_field(subagent, "title"))
+                    .or_else(|| str_field(remote, "label")),
+            ),
+            status: subagent_status(str_field(subagent, "status").unwrap_or_default()),
+        })
+    })
+}
+
+/// `ThreadRelationshipsControl`'s subagent rows for `thread_id`. The shell leaves idle children
+/// out (`omitIdleSubagents`), so the projection's `subagents` name the rest: the latest record
+/// per child thread, a child's own shell standing in for its status when loaded. Rows run
+/// newest first; tasks delegated to a linked environment follow.
+fn inspector_agents(store: &ClientStore, thread_id: &str) -> Vec<InspectorAgent> {
+    let shells: HashMap<&str, &OrchestrationV2ThreadShell> = store
+        .threads()
+        .iter()
+        .map(|thread| (thread.id.as_str(), thread))
+        .collect();
+    // Each row with the instant it orders by.
+    let mut rows: Vec<(InspectorAgent, Option<i64>)> = store
+        .threads()
+        .iter()
+        .filter(|thread| {
+            let lineage = |key: &str| thread.lineage.get(key).and_then(Value::as_str);
+            lineage("parentThreadId") == Some(thread_id)
+                && lineage("relationshipToParent") == Some("subagent")
+        })
+        .map(|thread| {
+            let agent = InspectorAgent {
+                thread_id: thread.id.as_str().to_owned(),
+                environment_id: None,
+                title: agent_title(Some(&thread.title)),
+                status: row_status(thread),
+            };
+            (agent, Some(thread.created_at.epoch_millis()))
+        })
+        .collect();
+    let subagents = store
+        .projection(thread_id)
+        .map(|projection| projection.subagents.as_slice())
+        .unwrap_or_default();
+    for subagent in latest_subagents(subagents) {
+        let Some(child) = str_field(subagent, "childThreadId") else {
+            continue;
+        };
+        let status = subagent_status(str_field(subagent, "status").unwrap_or_default());
+        if let Some((agent, _)) = rows.iter_mut().find(|(agent, _)| agent.thread_id == child) {
+            // A loaded child reports for itself unless the record says it runs again.
+            if matches!(status, RowStatus::Working | RowStatus::Waiting) {
+                agent.status = status;
+            }
+            continue;
+        }
+        let shell = shells.get(child);
+        let agent = InspectorAgent {
+            thread_id: child.to_owned(),
+            environment_id: None,
+            title: agent_title(
+                shell
+                    .map(|thread| thread.title.as_str())
+                    .or_else(|| str_field(subagent, "title")),
+            ),
+            status: shell.map_or(status, |thread| row_status(thread)),
+        };
+        rows.push((agent, subagent_started(subagent)));
+    }
+    // `orderWebThreadLineageRows`: newest created first, unknown instants last, then by id.
+    rows.sort_by(|(left, left_at), (right, right_at)| {
+        right_at
+            .is_some()
+            .cmp(&left_at.is_some())
+            .then(right_at.cmp(left_at))
+            .then_with(|| left.thread_id.cmp(&right.thread_id))
+    });
+    rows.into_iter()
+        .map(|(agent, _)| agent)
+        .chain(remote_agents(subagents))
+        .collect()
+}
+
 fn inspector(store: &ClientStore, conversation: &ConversationModel) -> InspectorModel {
     let cwd = conversation.cwd.as_deref();
     let status = cwd.and_then(|cwd| store.vcs_status(cwd));
@@ -1591,24 +1779,7 @@ fn inspector(store: &ClientStore, conversation: &ConversationModel) -> Inspector
                 .collect()
         })
         .unwrap_or_default();
-    let agents = store
-        .threads()
-        .iter()
-        .filter(|thread| {
-            let lineage = |key: &str| thread.lineage.get(key).and_then(Value::as_str);
-            lineage("parentThreadId") == Some(conversation.thread_id.as_str())
-                && lineage("relationshipToParent") == Some("subagent")
-        })
-        .map(|thread| InspectorAgent {
-            thread_id: thread.id.as_str().to_owned(),
-            title: if thread.title.trim().is_empty() {
-                "Subagent".to_owned()
-            } else {
-                thread.title.clone()
-            },
-            status: row_status(thread),
-        })
-        .collect();
+    let agents = inspector_agents(store, &conversation.thread_id);
     InspectorModel {
         cwd: conversation.cwd.clone(),
         worktree: conversation.worktree,

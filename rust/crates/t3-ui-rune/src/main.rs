@@ -55,8 +55,12 @@ fn main() {
             let ran = t3_ui_rune::app()
                 .init(move || {
                     let app = App::new(store, link, now_ms());
-                    match t3_ui_rune::theme::AppearancePrefs::default_home() {
+                    let app = match t3_ui_rune::theme::AppearancePrefs::default_home() {
                         Some(home) => app.with_appearance_home(home),
+                        None => app,
+                    };
+                    match t3_ui_rune::theme::AppearancePrefs::nightly_home() {
+                        Some(home) => app.with_nightly_themes(home),
                         None => app,
                     }
                 })

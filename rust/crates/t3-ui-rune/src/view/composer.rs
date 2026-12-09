@@ -90,6 +90,23 @@ fn send_button(app: &App, palette: &Palette) -> El {
         .child(glyph(glyph_icon, 16.0, palette.primary_foreground))
 }
 
+/// `ComposerSpeechButton` before Send: a ghost `icon-sm` Lucide `mic`. This client records no
+/// voice yet, so a press says so instead of starting dictation.
+fn mic_button(palette: &Palette) -> El {
+    crate::view::icon_button("composer/mic", "Start voice input", &icons::MIC, palette)
+        .help("Start voice input")
+        .hit()
+        .cursor(Cursor::Pointer)
+        .on_press(|app: &mut App| {
+            app.store.update(|state| {
+                state.push_notice(
+                    t3_client_runtime::store::NoticeTone::Info,
+                    "Voice input is not available in this client yet.",
+                );
+            });
+        })
+}
+
 /// `ComposerPrimaryActions`: Stop alone while a run can be stopped and nothing is typed; else
 /// send, with Stop kept at the right edge while a stop is still settling.
 fn primary_actions(app: &App, palette: &Palette) -> Vec<El> {
@@ -263,10 +280,16 @@ fn chip_style(ink: Color) -> PillStyle {
         .margin_x(0.0)
 }
 
+/// Whether a draft chip cites a response (`response_<messageId>`), not an image.
+fn is_reply_chip(id: &str) -> bool {
+    id.starts_with("response")
+}
+
 /// The composer card.
 /// `lane` is the chat column's end inset ([`chat_column`]).
 pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
     let chip_ink = crate::view::links::image_ink(palette);
+    let reply_ink = palette.muted;
     let thumbnails = chip_thumbnails(app);
     let editor = TextArea::new(&app.draft)
         .placeholder(app.vm.composer.placeholder.clone())
@@ -282,9 +305,21 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
         })
         .on_submit(|app: &mut App, _: &mut Tx| app.submit())
         .on_input_paste(|app: &mut App, content, _: &mut Tx| app.paste_images(content))
-        .pill_style(move |_| chip_style(chip_ink))
+        .pill_style(move |id| {
+            chip_style(if is_reply_chip(id) {
+                reply_ink
+            } else {
+                chip_ink
+            })
+        })
         .pill_image(move |id| thumbnails.get(id).cloned())
-        .pill_icon(|_| Some(&icons::IMAGE))
+        .pill_icon(|id| {
+            Some(if is_reply_chip(id) {
+                &icons::REPLY
+            } else {
+                &icons::IMAGE
+            })
+        })
         .build(kit);
     let has_thread = app.vm.conversation.is_some();
     let controls = row()
@@ -313,6 +348,7 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
             .on_press(|app: &mut App| app.attachments.pick()),
         )
         .child(controls)
+        .child(mic_button(palette))
         .children(primary_actions(app, palette));
     let mut card = col()
         .key("composer")

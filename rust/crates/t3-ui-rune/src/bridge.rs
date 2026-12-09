@@ -899,6 +899,7 @@ async fn command_step(
         | UiCommand::SnoozeThread { .. }
         | UiCommand::UnsnoozeThread { .. }
         | UiCommand::SetPinned { .. }
+        | UiCommand::ForkFromRun { .. }
         | UiCommand::RenameThread { .. }
         | UiCommand::ArchiveThread { .. }
         | UiCommand::DeleteThread { .. }
@@ -909,16 +910,26 @@ async fn command_step(
         UiCommand::Utility(read) => {
             tokio::spawn(async move { read.run(&client).await });
         }
-        UiCommand::OpenInEditor { cwd, editor } => open_in_editor(client, store, cwd, editor),
+        UiCommand::OpenInEditor {
+            cwd,
+            editor,
+            position,
+        } => open_in_editor(client, store, cwd, editor, position),
         command => request(&client, store, command_id, command),
     }
 }
 
 /// `shell.openInEditor` in the background; a launcher that fails says so in a notice.
-fn open_in_editor(client: T3Client, store: &StoreHandle, cwd: String, editor: String) {
+fn open_in_editor(
+    client: T3Client,
+    store: &StoreHandle,
+    cwd: String,
+    editor: String,
+    position: Option<(u32, Option<u32>)>,
+) {
     let store = store.clone();
     tokio::spawn(async move {
-        if let Err(error) = client.open_in_editor(&cwd, &editor).await {
+        if let Err(error) = client.open_in_editor_at(&cwd, &editor, position).await {
             notice(&store, "Could not open the editor", &error);
         }
     });
@@ -984,6 +995,21 @@ fn thread_action(
             "Failed to delete thread",
             commands::thread_delete(command_id, &thread_id),
         ),
+        UiCommand::ForkFromRun {
+            source_thread_id,
+            target_thread_id,
+            run_id,
+            title,
+        } => (
+            "Failed to fork this response.",
+            commands::thread_fork(
+                command_id,
+                &source_thread_id,
+                &target_thread_id,
+                &run_id,
+                &title,
+            ),
+        ),
         _ => return None,
     })
 }
@@ -995,6 +1021,7 @@ struct OutgoingMessage {
     message_id: String,
     text: String,
     model: Option<commands::ModelSelection>,
+    responses: Vec<serde_json::Value>,
     mode: commands::DispatchMode,
 }
 
@@ -1032,7 +1059,7 @@ fn send_message(
             }
         }
         if failure.is_none() {
-            let wire = commands::message_dispatch(
+            let mut wire = commands::message_dispatch(
                 &message.command_id,
                 &message.thread_id,
                 &message.message_id,
@@ -1041,6 +1068,7 @@ fn send_message(
                 message.model.as_ref(),
                 message.mode,
             );
+            commands::append_context_records(&mut wire, &message.responses);
             if let Err(error) = client.dispatch_command(wire).await {
                 failure = Some(("Could not send the message".to_owned(), error));
             }
@@ -1067,6 +1095,7 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
             text,
             model,
             images,
+            responses,
             mode,
         } => {
             let Ok(message_id) = commands::new_id("message") else {
@@ -1078,6 +1107,7 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
                 message_id,
                 text,
                 model,
+                responses,
                 mode,
             };
             send_message(client, store, message, images);
@@ -1091,6 +1121,7 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
         | UiCommand::SnoozeThread { .. }
         | UiCommand::UnsnoozeThread { .. }
         | UiCommand::SetPinned { .. }
+        | UiCommand::ForkFromRun { .. }
         | UiCommand::RenameThread { .. }
         | UiCommand::ArchiveThread { .. }
         | UiCommand::DeleteThread { .. } => {

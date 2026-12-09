@@ -1278,3 +1278,73 @@ fn a_user_message_lists_the_images_it_carried_with_the_chips_naming_them() {
         ]
     );
 }
+
+/// A subagent record of `busy` as the projection carries it.
+fn subagent_record(id: &str, child: Option<&str>, status: &str, started: &str) -> Value {
+    json!({
+        "id": id, "threadId": "busy", "runId": null, "parentNodeId": "node",
+        "origin": "app_owned", "childThreadId": child, "title": format!("Agent {id}"),
+        "status": status, "startedAt": started, "completedAt": null, "updatedAt": started,
+    })
+}
+
+#[test]
+fn previous_agents_come_from_the_projection_when_the_shell_omits_idle_children() {
+    let mut store = store();
+    let mut projection = projection("busy");
+    projection.subagents = (0..20)
+        .map(|index| {
+            let status = if index < 2 { "failed" } else { "completed" };
+            subagent_record(
+                &format!("s{index:02}"),
+                Some(&format!("c{index:02}")),
+                status,
+                &format!("2026-12-07T12:{index:02}:00.000Z"),
+            )
+        })
+        .collect();
+    // An earlier record of the same child: only the latest one names it.
+    projection.subagents.push(subagent_record(
+        "s00-old",
+        Some("c00"),
+        "completed",
+        "2026-12-07T11:00:00.000Z",
+    ));
+    let mut remote = subagent_record("r1", None, "completed", "2026-12-07T12:30:00.000Z");
+    remote["remoteChild"] = json!({
+        "environmentId": "env-vps", "threadId": "remote-thread", "label": "vps", "title": "Audit"
+    });
+    projection.subagents.push(remote);
+    store.set_projection(projection);
+    let ui = UiState {
+        selected_thread: Some("busy".into()),
+        inspector_open: true,
+        ..UiState::default()
+    };
+    let model = AppViewModel::derive(&store, &ui, NOW);
+    let agents = &model.inspector.as_ref().expect("the details card").agents;
+    assert_eq!(agents.len(), 21, "20 children and the remote task");
+    assert!(
+        agents.iter().all(|agent| !agent.is_active()),
+        "all previous"
+    );
+    assert_eq!(
+        agents
+            .iter()
+            .filter(|agent| agent.status == RowStatus::Failed)
+            .count(),
+        2,
+        "the failed ones read as failed"
+    );
+    assert_eq!(agents[0].thread_id, "c19", "newest first");
+    assert_eq!(agents[19].thread_id, "c00");
+    assert_eq!(
+        agents[19].status,
+        RowStatus::Failed,
+        "the latest record wins"
+    );
+    let last = agents.last().expect("the remote row");
+    assert_eq!(last.thread_id, "remote-thread");
+    assert_eq!(last.environment_id.as_deref(), Some("env-vps"));
+    assert_eq!(last.title, "Audit");
+}

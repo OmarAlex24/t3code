@@ -446,11 +446,22 @@ impl T3Client {
     /// `shell.openInEditor`: opens `cwd` in `editor` (an `EditorId`, such as `zed`) on the
     /// server's machine.
     pub async fn open_in_editor(&self, cwd: &str, editor: &str) -> Result<(), ClientError> {
+        self.open_in_editor_at(cwd, editor, None).await
+    }
+
+    /// `shell.openInEditor` at a file's `(line, column)` (`EditorPosition`), as a file chip opens.
+    pub async fn open_in_editor_at(
+        &self,
+        cwd: &str,
+        editor: &str,
+        position: Option<(u32, Option<u32>)>,
+    ) -> Result<(), ClientError> {
+        let mut input = json!({ "cwd": cwd, "editor": editor });
+        if let Some((line, column)) = position {
+            input["position"] = json!({ "line": line, "column": column });
+        }
         self.connection
-            .call(
-                "shell.openInEditor",
-                json!({ "cwd": cwd, "editor": editor }),
-            )
+            .call("shell.openInEditor", input)
             .await
             .map(drop)
     }

@@ -468,19 +468,24 @@ pub fn chat_column(child: El, palette: &Palette, end_inset: f32) -> El {
     )
 }
 
-/// How far [`chat_column`]'s column sits from the left of a canvas `width` points wide: the
-/// gutter the turn minimap draws in (`measureTimelineGutter`).
-fn lane_gutter(width: f32, max_chat: f32, end_inset: f32) -> f32 {
+/// How wide [`chat_column`]'s column is in a canvas `width` points wide.
+fn lane_width(width: f32, max_chat: f32, end_inset: f32) -> f32 {
     let right = if end_inset > 0.0 {
         end_inset
     } else {
         LANE_GUTTER
     };
-    let room = (width - LANE_GUTTER - right).max(0.0);
-    let column = max_chat.min(room);
+    max_chat.min((width - LANE_GUTTER - right).max(0.0))
+}
+
+/// How far [`chat_column`]'s column sits from the left of a canvas `width` points wide: the
+/// gutter the turn minimap draws in (`measureTimelineGutter`).
+fn lane_gutter(width: f32, max_chat: f32, end_inset: f32) -> f32 {
+    let column = lane_width(width, max_chat, end_inset);
     if end_inset > 0.0 {
         width - end_inset - column
     } else {
+        let room = (width - 2.0 * LANE_GUTTER).max(0.0);
         LANE_GUTTER + (room - column) / 2.0
     }
 }
@@ -801,6 +806,8 @@ pub fn workspace(
     let lane = card.map_or(0.0, |_| {
         inspector::lane_end_inset(width, palette.tuning.chat_max_width_pt, LANE_GUTTER)
     });
+    app.lane_width
+        .set(lane_width(width, palette.tuning.chat_max_width_pt, lane));
     let body = app.vm.conversation.as_ref().map_or_else(
         || no_thread(app, palette),
         |conversation| timeline_view(app, conversation, &kit, palette, lane),
@@ -864,6 +871,7 @@ mod tests {
                             .into(),
                         streaming: false,
                         at: None,
+                        source: None,
                     },
                 ]
             })
@@ -902,6 +910,7 @@ mod tests {
             .expect("a status");
         let agent = |id: &str, status: RowStatus| InspectorAgent {
             thread_id: id.into(),
+            environment_id: None,
             title: format!("Agent {id}"),
             status,
         };
@@ -966,6 +975,75 @@ mod tests {
             .elements()
             .into_iter()
             .any(|element| element.opacity > 0.01 && element.text.as_deref() == Some(wanted))
+    }
+
+    /// A reply's table whose first column holds long code spans, as the agent wrote it.
+    const FERRUM_TABLE: &str = "Estado actual:\n\n\
+        | Superficie / RPC que usa t3-ui-rune | Estado en Ferrum | Evidencia |\n\
+        |---|---|---|\n\
+        | `orchestration.subscribeShell` (`omitIdleSubagents`, `requestCompletionMarker`) \
+        | Implementado | `crates/t3-server/src/ws/shell.rs` replica deltas y `snapshot-required` |\n\
+        | `attachments.createUploadUrl`, `assets.createUrl`, `message.dispatch` \
+        (`attachments` + `context` + steer/queue) | Parcial: falta `context.records` de tipo \
+        `response` | `crates/t3-rpc/src/attachments.rs:88`, prueba `upload_then_dispatch` |\n\
+        | `shell.openInEditor` | Implementado | `crates/t3-server/src/shell.rs` |\n";
+
+    #[test]
+    fn a_reply_table_fits_the_lane_wrapping_its_cells_instead_of_clipping_columns() {
+        let mut conversation = conversation(1);
+        Arc::make_mut(&mut conversation.entries).push(TimelineEntry::Assistant {
+            id: "table".into(),
+            text: FERRUM_TABLE.into(),
+            streaming: false,
+            at: None,
+            source: None,
+        });
+        let mut app = App::default();
+        app.vm.conversation = Some(conversation);
+        let mut runtime = shell(app, (1300.0, 900.0));
+        let check = |runtime: &Runtime<App>| {
+            let lane = rect(runtime, "composer");
+            let elements = runtime.elements();
+            let table = elements
+                .iter()
+                .find(|element| element.role == "table")
+                .expect("the table")
+                .rect;
+            assert!(
+                close(table[0], lane[0]) && close(table[2], lane[2]),
+                "the table spans the lane: {table:?} {lane:?}"
+            );
+            let headers: Vec<[f32; 4]> = elements
+                .iter()
+                .filter(|element| element.role == "columnheader")
+                .map(|element| element.rect)
+                .collect();
+            assert_eq!(headers.len(), 3);
+            for header in &headers {
+                assert!(
+                    header[2] > 100.0 && header[0] + header[2] <= lane[0] + lane[2] + 0.5,
+                    "every column is readable inside the lane: {header:?} {lane:?}"
+                );
+            }
+            let wrapped = elements
+                .iter()
+                .filter(|element| element.role == "cell")
+                .map(|element| element.rect[3])
+                .fold(0.0, f32::max);
+            assert!(
+                wrapped > 60.0,
+                "the code-span cell wraps onto more lines: {wrapped}"
+            );
+        };
+        check(&runtime);
+        // The details card narrows the lane, and the table follows it.
+        runtime.update(|app, _| {
+            app.vm.inspector = Some(inspector_model());
+            app.ui.inspector_open = true;
+        });
+        settle(&mut runtime);
+        assert!(rect(&runtime, "composer")[2] < 736.0, "a narrower lane");
+        check(&runtime);
     }
 
     #[test]
@@ -1163,6 +1241,19 @@ mod tests {
         assert!(shows(&runtime, "vs origin/main") && shows(&runtime, "+4"));
 
         assert!(runtime.presented("thread-details/lineage-list").is_none());
+        let lineage = rect(&runtime, "thread-details/lineage");
+        let failed = rect(&runtime, "thread-details/lineage-failed");
+        assert!(
+            shows(&runtime, "1 failed"),
+            "the failed count beside the label"
+        );
+        assert!(
+            failed[0] > lineage[0] + 100.0
+                && failed[0] + failed[2] < lineage[0] + lineage[2] - 16.0
+                && failed[1] >= lineage[1]
+                && failed[1] + failed[3] <= lineage[1] + lineage[3],
+            "`1 failed` sits inside the row, before its count and chevron: {failed:?} {lineage:?}"
+        );
         runtime.click("thread-details/lineage");
         settle(&mut runtime);
         assert!(runtime.presented("thread-details/agent/a1").is_some());
@@ -1194,6 +1285,7 @@ mod tests {
             Some(UiCommand::OpenInEditor {
                 cwd: "/w/postplan".into(),
                 editor: "zed".into(),
+                position: None,
             })
         );
     }

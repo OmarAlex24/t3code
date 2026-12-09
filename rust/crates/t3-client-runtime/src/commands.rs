@@ -463,6 +463,25 @@ pub fn message_dispatch(
     command
 }
 
+/// Adds composer context `records` (a reply's `response` records) to a `message.dispatch`
+/// wire, after any image records.
+pub fn append_context_records(command: &mut Value, records: &[Value]) {
+    if records.is_empty() {
+        return;
+    }
+    let context = command.as_object_mut().map(|command| {
+        command
+            .entry("context")
+            .or_insert_with(|| json!({ "version": 1, "records": [] }))
+    });
+    if let Some(list) = context
+        .and_then(|context| context.get_mut("records"))
+        .and_then(Value::as_array_mut)
+    {
+        list.extend(records.iter().cloned());
+    }
+}
+
 /// `thread.runtime-mode.set`.
 #[must_use]
 pub fn thread_runtime_mode_set(command_id: &str, thread_id: &str, mode: RuntimeMode) -> Value {
@@ -560,6 +579,28 @@ pub fn thread_unarchive(command_id: &str, thread_id: &str) -> Value {
     json!({ "type": "thread.unarchive", "commandId": command_id, "threadId": thread_id })
 }
 
+/// `thread.fork` from a run (`forkThreadFromRun`): `target_thread_id` continues
+/// `source_thread_id`'s conversation up to the end of `run_id`.
+#[must_use]
+pub fn thread_fork(
+    command_id: &str,
+    source_thread_id: &str,
+    target_thread_id: &str,
+    run_id: &str,
+    title: &str,
+) -> Value {
+    json!({
+        "type": "thread.fork",
+        "commandId": command_id,
+        "createdBy": "user",
+        "creationSource": "web",
+        "sourceThreadId": source_thread_id,
+        "targetThreadId": target_thread_id,
+        "sourcePoint": { "type": "run", "runId": run_id },
+        "title": title,
+    })
+}
+
 /// `thread.delete`: removes a thread and its history for good.
 #[must_use]
 pub fn thread_delete(command_id: &str, thread_id: &str) -> Value {
@@ -637,6 +678,18 @@ mod tests {
             options: Some(options),
             ..ModelSelection::new("claudeAgent", "claude-opus-5-5")
         }
+    }
+
+    #[test]
+    fn a_fork_from_a_reply_is_nightlys_thread_fork_at_its_run() {
+        assert_eq!(
+            thread_fork("c", "src", "dst", "run-7", "Share links fork"),
+            json!({
+                "type": "thread.fork", "commandId": "c", "createdBy": "user",
+                "creationSource": "web", "sourceThreadId": "src", "targetThreadId": "dst",
+                "sourcePoint": { "type": "run", "runId": "run-7" }, "title": "Share links fork",
+            })
+        );
     }
 
     #[test]

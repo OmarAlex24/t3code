@@ -886,9 +886,23 @@ impl AppearancePrefs {
     /// The native app's own state home, `~/.t3-rune`; never the live `~/.t3`.
     #[must_use]
     pub fn default_home() -> Option<PathBuf> {
+        Self::home_dir().map(|home| home.join(".t3-rune"))
+    }
+
+    /// Nightly's state folder (`stateDir`): `$T3CODE_HOME/userdata`, else `~/.t3/userdata`.
+    #[must_use]
+    pub fn nightly_home() -> Option<PathBuf> {
+        let base = std::env::var_os("T3CODE_HOME")
+            .filter(|home| !home.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| Self::home_dir().map(|home| home.join(".t3")))?;
+        Some(base.join("userdata"))
+    }
+
+    fn home_dir() -> Option<PathBuf> {
         std::env::var_os("HOME")
             .filter(|home| !home.is_empty())
-            .map(|home| PathBuf::from(home).join(".t3-rune"))
+            .map(PathBuf::from)
     }
 
     /// `<state_home>/appearance.json`.

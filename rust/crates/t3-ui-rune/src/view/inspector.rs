@@ -44,6 +44,8 @@ const ROW: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0);
 const COUNTS: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0).mono();
 /// `text-2xs font-medium`: a section heading.
 const HEADING: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
+/// `SectionHeaderStatus`: `text-3xs leading-none` in the row's medium weight.
+const SECTION_STATUS: TextStyle = TextStyle::new(10.0, 500.0).lh(10.0);
 
 /// Where the inline card sits on the canvas.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -480,7 +482,10 @@ fn git_section(app: &App, model: &InspectorModel, palette: &Palette) -> El {
 /// One agent of the lineage (`renderRelationshipRow`): its glyph tinted by where it stands, and
 /// its title; a press opens its thread.
 fn agent_row(agent: &InspectorAgent, palette: &Palette) -> El {
-    let thread_id = agent.thread_id.clone();
+    let target = crate::view::links::ThreadLink {
+        environment_id: agent.environment_id.clone(),
+        thread_id: agent.thread_id.clone(),
+    };
     let (glyph_icon, ink) = match status_style(agent.status, palette) {
         Some((glyph_icon, ink)) if agent.status != RowStatus::Done => (glyph_icon, ink),
         _ => (&icons::BOT as &'static Icon, palette.muted),
@@ -491,7 +496,7 @@ fn agent_row(agent: &InspectorAgent, palette: &Palette) -> El {
         palette,
     )
     .help(format!("Open {}", agent.title))
-    .on_press(move |app: &mut App| app.select_thread(&thread_id))
+    .on_press(move |app: &mut App| app.open_thread_link(&target))
     .child(glyph(glyph_icon, 16.0, ink))
     .child(
         text(agent.title.clone())
@@ -504,7 +509,8 @@ fn agent_row(agent: &InspectorAgent, palette: &Palette) -> El {
 }
 
 /// `ThreadRelationshipsPanel`'s Lineage: its heading while an agent still runs, the agents that
-/// have not finished, then `Previous agents  N  ›`, which unfolds onto the rest. A lone
+/// have not finished, then `Previous agents  N failed  M  ›` (the failed count in destructive
+/// ink, only when one failed), which unfolds onto the rest. A lone
 /// `Previous agents` names itself, so the heading stays hidden then.
 fn lineage(app: &App, agents: &[InspectorAgent], palette: &Palette) -> Option<El> {
     if agents.is_empty() {
@@ -542,6 +548,18 @@ fn lineage(app: &App, agents: &[InspectorAgent], palette: &Palette) -> Option<El
             .on_press(|app: &mut App| app.timeline_ui.toggle(LINEAGE))
             .child(row_icon(&icons::BOT, palette))
             .child(row_label("Previous agents", palette));
+        let failed = previous
+            .iter()
+            .filter(|agent| agent.status == RowStatus::Failed)
+            .count();
+        if failed > 0 {
+            toggle = toggle.child(
+                text(format!("{failed} failed"))
+                    .key("thread-details/lineage-failed")
+                    .font(SECTION_STATUS)
+                    .color(palette.error),
+            );
+        }
         if !open {
             toggle = toggle.child(
                 text(previous.len().to_string())
