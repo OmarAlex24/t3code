@@ -17,6 +17,7 @@ use crate::commands::{ModelSelection, RuntimeMode};
 use crate::store::{ClientStore, ConnectionStatus, Notice, SettingsSave};
 use crate::wire::ProviderSummary;
 
+pub mod details;
 pub mod diff;
 pub mod keybindings;
 pub mod palette;
@@ -39,7 +40,7 @@ const TERMINAL_LINES: usize = 400;
 /// How many diff lines a file-change card shows inline.
 const CARD_DIFF_LINES: usize = 14;
 
-/// How many diff lines the details panel shows for one file.
+/// How many diff lines a file change keeps.
 const PANEL_DIFF_LINES: usize = 600;
 
 /// The UI's own state the view model reads.
@@ -64,10 +65,10 @@ pub struct UiState {
     pub working_shelf_off: bool,
     /// Whether the archived threads were asked for (Settings → Archive); a reconnect asks again.
     pub archived_open: bool,
-    /// Whether the thread details panel is open.
+    /// Whether the thread details card is open where it fits on the canvas (`inlineOpen`).
     pub inspector_open: bool,
-    /// The changed file the details panel shows a diff of.
-    pub inspector_file: Option<String>,
+    /// Whether the card is open as a popover under the topbar (`popoverOpen`).
+    pub inspector_popover: bool,
     /// The model the user picked for the open thread's next message, if any.
     pub model_choice: Option<ModelSelection>,
 }
@@ -565,20 +566,29 @@ pub struct TerminalModel {
     pub lines: Vec<StyledLine>,
 }
 
-/// One changed file of the details panel.
+/// A project script the details card runs (`ProjectScript`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InspectorFile {
-    /// Repository-relative path.
-    pub path: String,
-    /// Added lines.
-    pub insertions: u64,
-    /// Deleted lines.
-    pub deletions: u64,
-    /// Whether it is the file the panel shows.
-    pub selected: bool,
+pub struct ProjectScriptRow {
+    /// The script's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// The command it types into the terminal.
+    pub command: String,
+    /// `play`, `test`, `lint`, `configure`, `build` or `debug`.
+    pub icon: String,
 }
 
-/// The thread details panel.
+/// A local branch the details card's branch menu checks out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectorBranch {
+    /// The branch.
+    pub name: String,
+    /// Whether it is checked out.
+    pub current: bool,
+}
+
+/// The thread details card (`ThreadDetailsPanel`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InspectorModel {
     /// The checkout.
@@ -591,18 +601,20 @@ pub struct InspectorModel {
     pub is_repo: bool,
     /// The branch.
     pub branch: Option<String>,
-    /// Commits ahead of the upstream.
-    pub ahead: u64,
-    /// Commits behind the upstream.
-    pub behind: u64,
-    /// Total added lines.
-    pub insertions: u64,
-    /// Total deleted lines.
-    pub deletions: u64,
-    /// The changed files.
-    pub files: Vec<InspectorFile>,
-    /// The selected file and the diff this thread's edits recorded for it, when any.
-    pub diff: Option<(String, Option<DiffModel>)>,
+    /// What the `Changes` row counts.
+    pub changes: details::ChangesTotals,
+    /// The `Commit, push & PR` split's primary half.
+    pub quick_action: details::GitQuickAction,
+    /// The split's menu.
+    pub git_menu: Vec<details::GitMenuItem>,
+    /// The forge the primary remote lives on (`github`, ...), when known.
+    pub source_control: Option<String>,
+    /// The local branches `vcs.listRefs` answered, once it did.
+    pub branches: Vec<InspectorBranch>,
+    /// The project's scripts.
+    pub scripts: Vec<ProjectScriptRow>,
+    /// The editors the server can open the checkout in (`availableEditors`).
+    pub editors: Vec<t3_contracts::server::EditorId>,
     /// The subagents this thread started, oldest first (`ThreadRelationshipsPanel`'s lineage).
     pub agents: Vec<InspectorAgent>,
 }
@@ -614,8 +626,19 @@ pub struct InspectorAgent {
     pub thread_id: String,
     /// Its title.
     pub title: String,
-    /// Whether it is still working; the rest are its previous agents.
-    pub running: bool,
+    /// Where it stands.
+    pub status: RowStatus,
+}
+
+impl InspectorAgent {
+    /// Whether it has not finished (`isFinishedAgentStatus`); the rest are previous agents.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        matches!(
+            self.status,
+            RowStatus::Working | RowStatus::Waiting | RowStatus::Approval
+        )
+    }
 }
 
 /// What the settings view reads besides its own draft.
@@ -1113,50 +1136,44 @@ fn terminal(store: &ClientStore, ui: &UiState) -> Option<TerminalModel> {
     })
 }
 
-/// Whether a file-change card's file is `path` (cards may name it absolutely or relatively).
-fn names_file(title: &str, path: &str) -> bool {
-    title == path || title.ends_with(&format!("/{path}"))
+fn project_scripts(store: &ClientStore, thread_id: &str) -> Vec<ProjectScriptRow> {
+    let Some(project) = store
+        .thread_or_archived(thread_id)
+        .and_then(|thread| store.project(thread.project_id.as_str()))
+    else {
+        return Vec::new();
+    };
+    project
+        .scripts
+        .iter()
+        .filter_map(|script| {
+            let field = |key: &str| script.get(key).and_then(Value::as_str).map(str::to_owned);
+            Some(ProjectScriptRow {
+                id: field("id")?,
+                name: field("name")?,
+                command: field("command")?,
+                icon: field("icon").unwrap_or_else(|| "play".to_owned()),
+            })
+        })
+        .collect()
 }
 
-fn inspector(
-    store: &ClientStore,
-    ui: &UiState,
-    conversation: &ConversationModel,
-) -> InspectorModel {
-    let status = conversation
-        .cwd
-        .as_deref()
-        .and_then(|cwd| store.vcs_status(cwd));
-    let files: Vec<InspectorFile> = status
-        .map(|status| {
-            status
-                .working_tree
-                .files
+fn inspector(store: &ClientStore, conversation: &ConversationModel) -> InspectorModel {
+    let cwd = conversation.cwd.as_deref();
+    let status = cwd.and_then(|cwd| store.vcs_status(cwd));
+    let branches = cwd
+        .and_then(|cwd| store.vcs_refs(cwd))
+        .map(|refs| {
+            refs.refs
                 .iter()
-                .map(|file| InspectorFile {
-                    selected: ui.inspector_file.as_deref() == Some(file.path.as_str()),
-                    path: file.path.clone(),
-                    insertions: file.insertions,
-                    deletions: file.deletions,
+                .filter(|branch| branch.is_remote != Some(true))
+                .map(|branch| InspectorBranch {
+                    name: branch.name.clone(),
+                    current: branch.current,
                 })
                 .collect()
         })
         .unwrap_or_default();
-    let diff = ui.inspector_file.as_ref().map(|path| {
-        let recorded = conversation
-            .entries
-            .iter()
-            .rev()
-            .find_map(|entry| match entry {
-                TimelineEntry::Tool(card)
-                    if card.kind == ToolKind::FileChange && names_file(&card.title, path) =>
-                {
-                    card.diff.clone()
-                }
-                _ => None,
-            });
-        (path.clone(), recorded)
-    });
     let agents = store
         .threads()
         .iter()
@@ -1172,7 +1189,7 @@ fn inspector(
             } else {
                 thread.title.clone()
             },
-            running: row_status(thread) == RowStatus::Working,
+            status: row_status(thread),
         })
         .collect();
     InspectorModel {
@@ -1181,12 +1198,18 @@ fn inspector(
         loaded: status.is_some(),
         is_repo: status.is_some_and(|status| status.is_repo),
         branch: status.and_then(|status| status.ref_name.clone()),
-        ahead: status.map_or(0, |status| status.ahead_count),
-        behind: status.map_or(0, |status| status.behind_count),
-        insertions: status.map_or(0, |status| status.working_tree.insertions),
-        deletions: status.map_or(0, |status| status.working_tree.deletions),
-        files,
-        diff,
+        changes: status.map(details::changes_totals).unwrap_or_default(),
+        quick_action: details::quick_action(status, false),
+        git_menu: details::menu_items(status, false),
+        source_control: status
+            .and_then(|status| status.source_control_provider.as_ref())
+            .map(|provider| provider.kind.clone()),
+        branches,
+        scripts: project_scripts(store, &conversation.thread_id),
+        editors: store
+            .config()
+            .map(|config| config.available_editors.clone())
+            .unwrap_or_default(),
         agents,
     }
 }
@@ -1227,8 +1250,8 @@ impl AppViewModel {
         let conversation = selected.map(|thread| conversation(store, thread, cache));
         let inspector = conversation
             .as_ref()
-            .filter(|_| ui.inspector_open)
-            .map(|conversation| inspector(store, ui, conversation));
+            .filter(|_| ui.inspector_open || ui.inspector_popover)
+            .map(|conversation| inspector(store, conversation));
         Self {
             environment_label: store.config().map_or_else(
                 || "T3 Code".to_owned(),

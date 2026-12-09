@@ -18,8 +18,9 @@ use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{Bind, action_button, empty_state};
 use crate::view::{
-    ButtonLook, MAC, composer, git_panel, glyph, issues_panel, keybindings_panel, mcp_panel,
-    mod_key, monogram, onboarding, pull_requests_panel, shortcut_label, terminal, timeline,
+    ButtonLook, MAC, composer, git_panel, glyph, inspector, issues_panel, keybindings_panel,
+    mcp_panel, mod_key, monogram, onboarding, pull_requests_panel, shortcut_label, terminal,
+    timeline,
 };
 
 /// What wakes the window once a utility view's read lands.
@@ -56,6 +57,13 @@ const CONTROLS_LEFT: f32 = 12.0;
 
 /// The `sm` workspace gutter (1.25rem).
 const GUTTER: f32 = 20.0;
+
+/// The chat canvas's key (`ChatCanvas`): the timeline and the composer under the topbar, which
+/// the details card floats over.
+pub const CANVAS: &str = "canvas";
+
+/// The chat column's gutter on each side.
+const LANE_GUTTER: f32 = 24.0;
 
 /// How far above its end the timeline sits before "Scroll to end" shows.
 const SCROLL_TO_END_GAP: f32 = 48.0;
@@ -329,11 +337,11 @@ fn header(app: &App, palette: &Palette, sidebar_visible: bool, titlebar_inset: f
             unavailable("Thread details")
         },
         &icons::SQUARE_MENU,
-        app.ui.inspector_open,
+        app.details_open(),
         has_thread,
         palette,
     );
-    if has_thread || app.ui.inspector_open {
+    if has_thread || app.details_open() {
         details_toggle = details_toggle.on_press(App::toggle_inspector);
     }
     topbar(sidebar_visible, titlebar_inset, !has_thread, palette)
@@ -438,8 +446,16 @@ fn panel_view(app: &App, panel: Panel, palette: &Palette, width: f32) -> El {
 }
 
 /// Centres `child` in a column no wider than the device's chat width (Appearance → Chat width).
-pub fn chat_column(child: El, palette: &Palette) -> El {
-    row().w_full().justify_center().px(24.0).child(
+/// With `end_inset` the column ends that far from the right instead, clear of the details card
+/// (`resolveChatCanvasLayout`).
+pub fn chat_column(child: El, palette: &Palette, end_inset: f32) -> El {
+    let lane = row().w_full().pl(LANE_GUTTER);
+    let lane = if end_inset > 0.0 {
+        lane.pr(end_inset).justify_end()
+    } else {
+        lane.pr(LANE_GUTTER).justify_center()
+    };
+    lane.child(
         col()
             .w_full()
             .max_w(palette.tuning.chat_max_width_pt)
@@ -447,7 +463,13 @@ pub fn chat_column(child: El, palette: &Palette) -> El {
     )
 }
 
-fn timeline_view(app: &App, conversation: &ConversationModel, kit: &Kit, palette: &Palette) -> El {
+fn timeline_view(
+    app: &App,
+    conversation: &ConversationModel,
+    kit: &Kit,
+    palette: &Palette,
+    lane: f32,
+) -> El {
     if !conversation.loaded {
         return match &conversation.load_error {
             Some(error) => load_failed(&conversation.thread_id, error, palette),
@@ -476,7 +498,7 @@ fn timeline_view(app: &App, conversation: &ConversationModel, kit: &Kit, palette
         .on_scroll_tail_gap_if(SCROLL_TO_END_GAP, |app: &mut App, far| {
             app.timeline_ui.set_scrolled_up(far)
         })
-        .child(chat_column(entries, palette));
+        .child(chat_column(entries, palette, lane));
     let mut frame = col()
         .key("timeline/frame")
         .w_full()
@@ -711,7 +733,7 @@ fn connection_banner(
     } else {
         strip = strip.pr(12.0);
     }
-    Some(chat_column(strip, palette).pt(8.0).pb(4.0))
+    Some(chat_column(strip, palette, 0.0).pt(8.0).pb(4.0))
 }
 
 /// The workspace column, `width` points wide: what the sidebar and details panel leave.
@@ -743,9 +765,18 @@ pub fn workspace(
         return column.child(panel_view(app, panel, palette, width));
     }
     let kit = palette.kit();
+    let card = app
+        .vm
+        .inspector
+        .as_ref()
+        .filter(|_| app.ui.inspector_open)
+        .zip(inspector::card_placement(app.canvas.get()));
+    let lane = card.map_or(0.0, |_| {
+        inspector::lane_end_inset(width, palette.tuning.chat_max_width_pt, LANE_GUTTER)
+    });
     let body = app.vm.conversation.as_ref().map_or_else(
         || no_thread(app, palette),
-        |conversation| timeline_view(app, conversation, &kit, palette),
+        |conversation| timeline_view(app, conversation, &kit, palette, lane),
     );
     let mut column = col()
         .key("workspace")
@@ -757,9 +788,17 @@ pub fn workspace(
     if let Some(banner) = connection_banner(&app.vm.connection, true, palette) {
         column = column.child(banner);
     }
-    column = column
+    let mut canvas = col()
+        .key(CANVAS)
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
         .child(body)
-        .child(composer::composer(app, &kit, palette));
+        .child(composer::composer(app, &kit, palette, lane));
+    if let Some((model, placement)) = card {
+        canvas = canvas.child(inspector::inline(app, model, palette, placement));
+    }
+    column = column.child(canvas);
     if app.ui.terminal_open {
         column = column.child(crate::motion::panel_slide(
             terminal::drawer(app, palette),
@@ -774,8 +813,10 @@ mod tests {
     use std::sync::Arc;
 
     use rune::{Env, Runtime};
+    use t3_client_runtime::editors::EditorId;
     use t3_client_runtime::view_model::{
-        ConversationModel, InspectorModel, ProjectBadge, ProjectColor, RowStatus, TimelineEntry,
+        ConversationModel, InspectorAgent, InspectorModel, ProjectBadge, ProjectColor, RowStatus,
+        TimelineEntry, details,
     };
 
     use crate::app::{App, Link, UiCommand};
@@ -818,19 +859,35 @@ mod tests {
     }
 
     fn inspector_model() -> InspectorModel {
+        let status: t3_client_runtime::wire::VcsStatusSummary =
+            serde_json::from_value(serde_json::json!({
+                "isRepo": true, "refName": "t3/share-links", "hasWorkingTreeChanges": true,
+                "hasPrimaryRemote": true, "hasUpstream": true, "aheadCount": 0,
+                "behindCount": 0, "pr": null,
+                "workingTree": { "files": [], "insertions": 1, "deletions": 0 },
+                "branchChanges": { "baseRef": "origin/main", "insertions": 4, "deletions": 0 },
+                "sourceControlProvider": { "kind": "github", "name": "GitHub" }
+            }))
+            .expect("a status");
+        let agent = |id: &str, status: RowStatus| InspectorAgent {
+            thread_id: id.into(),
+            title: format!("Agent {id}"),
+            status,
+        };
         InspectorModel {
             cwd: Some("/w/postplan".into()),
             worktree: false,
             loaded: true,
             is_repo: true,
-            branch: Some("main".into()),
-            ahead: 0,
-            behind: 0,
-            insertions: 0,
-            deletions: 0,
-            files: Vec::new(),
-            diff: None,
-            agents: Vec::new(),
+            branch: Some("t3/share-links".into()),
+            changes: details::changes_totals(&status),
+            quick_action: details::quick_action(Some(&status), false),
+            git_menu: details::menu_items(Some(&status), false),
+            source_control: Some("github".into()),
+            branches: Vec::new(),
+            scripts: Vec::new(),
+            editors: vec![EditorId::Zed, EditorId::FileManager],
+            agents: vec![agent("a1", RowStatus::Done), agent("a2", RowStatus::Failed)],
         }
     }
 
@@ -989,74 +1046,154 @@ mod tests {
         assert!(runtime.presented("timeline/scroll-to-end").is_none());
     }
 
-    #[test]
-    fn the_details_panel_slides_in_and_its_edge_drags_between_bounds() {
-        let mut app = App::default();
-        app.vm.conversation = Some(conversation(2));
-        let mut runtime = shell(app, (1440.0, 900.0));
-        // `App::toggle_inspector` derives the panel from the store; this one has no thread, so
-        // the model arrives the way the toggle's commit brings it.
-        runtime.update(|app, tx| {
-            tx.animated();
-            app.ui.inspector_open = true;
-            app.vm.inspector = Some(inspector_model());
+    /// A window over `app` whose commands land in the returned receiver.
+    fn linked(
+        mut app: App,
+        size: (f32, f32),
+    ) -> (
+        Runtime<App>,
+        tokio::sync::mpsc::UnboundedReceiver<UiCommand>,
+    ) {
+        let (commands, sent) = tokio::sync::mpsc::unbounded_channel();
+        app.link = Some(Link {
+            commands,
+            waker: Arc::default(),
+            favicons: None,
+            attachment_images: None,
         });
-        runtime.frame(1.0 / 60.0);
-        runtime.frame(1.0 / 60.0);
-        let entering = rect(&runtime, "inspector");
+        (shell(app, size), sent)
+    }
+
+    /// `App::toggle_inspector` derives the card from the store; these windows have no thread
+    /// there, so the model arrives the way the toggle's refresh brings it.
+    fn with_card(popover: bool) -> App {
+        let mut app = App::default();
+        app.vm.conversation = Some(conversation(40));
+        app.vm.inspector = Some(inspector_model());
+        app.ui.inspector_open = !popover;
+        app.ui.inspector_popover = popover;
+        app
+    }
+
+    #[test]
+    fn the_details_card_floats_in_the_canvas_corner_and_the_chat_lane_clears_it() {
+        let (mut runtime, mut sent) = linked(with_card(false), (1440.0, 900.0));
         settle(&mut runtime);
-        let panel = rect(&runtime, "inspector");
+        let card = rect(&runtime, "thread-details");
+        let canvas = rect(&runtime, super::CANVAS);
         assert!(
-            close(panel[0] + panel[2], 1440.0) && close(panel[2], 380.0),
-            "a 380pt panel at the window's edge: {panel:?}"
+            close(card[0] + card[2], canvas[0] + canvas[2] - 12.0) && close(card[2], 280.0),
+            "280 points wide, 12 from the canvas's right edge: {card:?}"
         );
         assert!(
-            entering[0] > panel[0] + 1.0,
-            "it slid in from the edge: {entering:?}"
+            close(card[1], canvas[1] + 12.0),
+            "12 points into the canvas under the topbar: {card:?} {canvas:?}"
         );
-        let workspace = rect(&runtime, "workspace");
         assert!(
-            close(workspace[0] + workspace[2], panel[0]),
-            "the workspace ends where it starts"
+            card[3] < canvas[3] - 24.0,
+            "as tall as its rows, not the canvas: {card:?}"
         );
+        assert!(
+            runtime.presented("inspector/close").is_none() && !shows(&runtime, "Thread details"),
+            "no titlebar and no close control"
+        );
+        let toggle = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("header/details"))
+            .expect("the topbar toggle");
+        assert!(
+            toggle.fill.a > 0.0,
+            "the toggle sits on its pill while open"
+        );
+        let composer = rect(&runtime, "composer");
+        assert!(
+            composer[0] + composer[2] <= card[0] - 32.0 + 0.5,
+            "the chat lane ends 32 points left of the card: {composer:?} {card:?}"
+        );
+        for row in [
+            "thread-details/environment",
+            "thread-details/open-in",
+            "thread-details/scripts",
+            "thread-details/branch",
+            "thread-details/git",
+            "thread-details/changes",
+            "thread-details/lineage",
+        ] {
+            let at = rect(&runtime, row);
+            assert!(close(at[3], 32.0), "{row} is a 32-point row: {at:?}");
+            assert!(
+                close(at[0], card[0] + 1.0 + 8.0) && close(at[2], 280.0 - 2.0 - 16.0),
+                "{row} sits inside the section's 8-point padding: {at:?}"
+            );
+        }
+        assert!(shows(&runtime, "Open in Zed"));
+        assert!(shows(&runtime, "Commit, push & PR"));
+        assert!(shows(&runtime, "vs origin/main") && shows(&runtime, "+4"));
 
-        let handle = rect(&runtime, "inspector/resize");
-        let grip = (handle[0] + handle[2] / 2.0, handle[1] + handle[3] / 2.0);
-        runtime.pointer_move(grip.0, grip.1);
-        runtime.frame(1.0 / 60.0);
-        assert_eq!(runtime.cursor(), rune::Cursor::ResizeColumn);
-        drag(&mut runtime, grip, (-100.0, 0.0));
-        assert!(close(runtime.state.timeline_ui.inspector_width(), 480.0));
-        let panel = rect(&runtime, "inspector");
-        assert!(
-            close(panel[2], 480.0) && close(panel[0] + panel[2], 1440.0),
-            "{panel:?}"
-        );
-        let workspace = rect(&runtime, "workspace");
-        assert!(close(workspace[0] + workspace[2], panel[0]));
-
-        let grip = (panel[0] + 4.0, grip.1);
-        drag(&mut runtime, grip, (-400.0, 0.0));
-        assert!(
-            close(rect(&runtime, "inspector")[2], 600.0),
-            "no wider than 600pt"
-        );
-        let grip = (rect(&runtime, "inspector")[0] + 4.0, grip.1);
-        drag(&mut runtime, grip, (500.0, 0.0));
-        assert!(
-            close(rect(&runtime, "inspector")[2], 260.0),
-            "no narrower than 260pt"
-        );
-
-        runtime.click("inspector/close");
-        runtime.frame(1.0 / 60.0);
-        runtime.frame(1.0 / 60.0);
-        assert!(
-            runtime.presented("inspector").is_some(),
-            "it slides out, not off"
-        );
+        assert!(runtime.presented("thread-details/lineage-list").is_none());
+        runtime.click("thread-details/lineage");
         settle(&mut runtime);
-        assert!(runtime.presented("inspector").is_none());
+        assert!(runtime.presented("thread-details/agent/a1").is_some());
+        runtime.click("thread-details/lineage");
+        settle(&mut runtime);
+        assert!(runtime.presented("thread-details/lineage-list").is_none());
+
+        runtime.click("thread-details/open-in/menu");
+        settle(&mut runtime);
+        let menu = rect(&runtime, "thread-details/menu");
+        let open_in = rect(&runtime, "thread-details/open-in");
+        assert!(
+            close(menu[2], open_in[2]) && menu[1] >= open_in[1] + open_in[3],
+            "the menu hangs under the row, as wide as it: {menu:?} {open_in:?}"
+        );
+        assert!(
+            runtime
+                .presented("thread-details/menu/editor/zed")
+                .is_some()
+        );
+        runtime.click("thread-details/open-in/menu");
+        settle(&mut runtime);
+
+        while sent.try_recv().is_ok() {}
+        runtime.click("thread-details/open-in/open");
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(
+            sent.try_recv().ok(),
+            Some(UiCommand::OpenInEditor {
+                cwd: "/w/postplan".into(),
+                editor: "zed".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_narrow_canvas_opens_the_card_as_a_popover_under_the_topbar() {
+        let mut runtime = shell(with_card(true), (1000.0, 800.0));
+        settle(&mut runtime);
+        assert!(runtime.presented("thread-details/inline").is_none());
+        let card = rect(&runtime, "thread-details");
+        let header = rect(&runtime, "header");
+        assert!(
+            close(card[1], header[1] + header[3]) && close(card[0] + card[2], 1000.0 - 12.0),
+            "under the topbar's end: {card:?} {header:?}"
+        );
+        assert!(close(card[2], 296.0), "the popover's width: {card:?}");
+        runtime.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        settle(&mut runtime);
+        assert!(!runtime.state.ui.inspector_popover, "Escape closes it");
+        assert!(runtime.presented("thread-details").is_none());
+
+        let mut inline_only = with_card(false);
+        inline_only.ui.inspector_popover = false;
+        let runtime = shell(inline_only, (1000.0, 800.0));
+        assert!(
+            runtime.presented("thread-details").is_none(),
+            "an inline card left open does not pop over a narrow window unasked"
+        );
     }
 
     #[test]

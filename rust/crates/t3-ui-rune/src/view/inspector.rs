@@ -1,20 +1,93 @@
-//! The thread details panel (`ThreadDetailsPanel`), as sections parted by hairlines: where the
-//! thread runs, its git (branch, Commit, push & PR, and the changed files with the diff this
-//! thread's edits recorded), and the subagents it started.
+//! The thread details card (`ThreadDetailsCard`, `ThreadDetailsPanel`): a floating glass card
+//! pinned 12 points inside the chat canvas's top right corner where the chat lane still fits
+//! beside it (`resolveThreadDetailsCardLayout`), else the same card as a popover under the
+//! topbar. Its sections are parted by hairlines: where the thread runs (the machine, Open in
+//! and the project's scripts), its git (branch, `Commit, push & PR`, `Changes`), and the
+//! subagents it started.
 
-use rune::{Color, Cursor, Drag, El, Icon, Phase, ScrollSpec, Tx, col, el, row, text};
-use t3_client_runtime::view_model::{InspectorAgent, InspectorFile, InspectorModel};
+use rune::tok::TextStyle;
+use rune::{Align, Color, El, HasPopup, Icon, ScrollSpec, Side, col, el, row, text};
+use t3_client_runtime::editors::EditorId;
+use t3_client_runtime::view_model::details::{GitActionIcon, GitActionKind};
+use t3_client_runtime::view_model::{InspectorAgent, InspectorModel, RowStatus};
 
-use crate::app::{App, Panel};
+use crate::app::{App, DetailsMenu};
+use crate::editor_icons;
 use crate::icons;
+use crate::motion;
 use crate::theme::{Palette, metrics, type_};
-use crate::view::diff::diff_block;
 use crate::view::sidebar::{machine_icon, visible_rows};
-use crate::view::workspace::pointer;
-use crate::view::{glyph, mod_key};
+use crate::view::{glyph, status_style};
 
-/// The disclosure that lists the thread's agents, in the timeline's open set.
-const LINEAGE: &str = "inspector/lineage";
+/// `--thread-details-panel-width` (17.5rem).
+pub const CARD_WIDTH: f32 = 280.0;
+/// `THREAD_DETAILS_CARD_GAP`: the card's inset from the canvas's top and right edges.
+pub const CARD_GAP: f32 = 12.0;
+/// `DETAILS_CARD_CLEARANCE`: the room the chat lane keeps left of the card.
+pub const CLEARANCE: f32 = 32.0;
+/// The chat lane's padding the fit is measured with (`sm:ps-12`).
+const LANE_PADDING: f32 = 48.0;
+/// The narrowest chat lane beside the card (`min-w-[40rem]`).
+const MIN_CHAT_WIDTH: f32 = 640.0;
+/// A card shorter than this goes to the popover.
+const MIN_CARD_HEIGHT: f32 = 160.0;
+/// The popover's width (`calc(var(--thread-details-panel-width) + --spacing(4))`).
+const POPOVER_WIDTH: f32 = CARD_WIDTH + 16.0;
+/// The window height the popover leaves free (`calc(100dvh - 6.5rem)`).
+const POPOVER_CLEARANCE: f32 = 104.0;
+/// The disclosure that lists the thread's previous agents, in the timeline's open set.
+pub const LINEAGE: &str = "thread-details/lineage";
+
+/// `text-[13px] font-medium`: every row's label.
+const ROW: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0);
+/// The `Changes` counts: the row's 13 points in the mono face, tabular.
+const COUNTS: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0).mono();
+/// `text-2xs font-medium`: a section heading.
+const HEADING: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
+
+/// Where the inline card sits on the canvas.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CardPlacement {
+    /// Its inset from the canvas's right edge.
+    pub right: f32,
+    /// Its inset from the canvas's top.
+    pub top: f32,
+    /// Its width.
+    pub width: f32,
+    /// The tallest it grows before its content scrolls.
+    pub max_height: f32,
+}
+
+/// `resolveThreadDetailsCardLayout` for a chat canvas `canvas` points large: the card inline in
+/// its top right corner, or `None` when the chat lane would no longer fit beside it (or the
+/// card would be shorter than 160 points), so the card opens as a popover instead.
+#[must_use]
+pub fn card_placement((width, height): (f32, f32)) -> Option<CardPlacement> {
+    if width - CARD_WIDTH - CARD_GAP - CLEARANCE - LANE_PADDING < MIN_CHAT_WIDTH {
+        return None;
+    }
+    let max_height = height - 2.0 * CARD_GAP;
+    (max_height >= MIN_CARD_HEIGHT).then_some(CardPlacement {
+        right: CARD_GAP,
+        top: CARD_GAP,
+        width: CARD_WIDTH,
+        max_height,
+    })
+}
+
+/// `resolveChatCanvasLayout`'s lane beside an inline card on a canvas `width` points wide, for
+/// a lane of `max_chat` points with `gutter` on each side: how far from the right edge the lane
+/// must end, or 0 while the centred lane already clears the card.
+#[must_use]
+pub fn lane_end_inset(width: f32, max_chat: f32, gutter: f32) -> f32 {
+    let lane_right = width - CARD_GAP - CARD_WIDTH - CLEARANCE;
+    let centred = max_chat.min(width - 2.0 * gutter).max(0.0);
+    if f32::midpoint(width, centred) <= lane_right {
+        0.0
+    } else {
+        width - lane_right
+    }
+}
 
 /// `THREAD_DETAILS_PANEL_HOVER_SURFACE_CLASS`: black at 3.5%, white at 8% in the dark.
 fn hover_surface(palette: &Palette) -> Color {
@@ -25,15 +98,27 @@ fn hover_surface(palette: &Palette) -> Color {
     }
 }
 
-/// `THREAD_DETAILS_PANEL_ROW_CLASS`: a 32-point row, its 16-point glyph muted, its label in the
-/// foreground at 80%, `trailing` at its end.
-fn panel_row(
-    key: &str,
-    glyph_icon: &'static Icon,
-    label: El,
-    trailing: Vec<El>,
-    palette: &Palette,
-) -> El {
+/// `THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS`'s ink: `--border` at 65%.
+fn split_rule(palette: &Palette) -> Color {
+    palette.hairline(0.65)
+}
+
+fn row_label(words: &str, palette: &Palette) -> El {
+    text(words.to_owned())
+        .font(ROW)
+        .color(palette.foreground.alpha(0.8))
+        .truncate()
+        .grow(1.0)
+        .min_w(0.0)
+}
+
+/// `THREAD_DETAILS_PANEL_ICON_CLASS`: a 16-point muted glyph.
+fn row_icon(glyph_icon: &'static Icon, palette: &Palette) -> El {
+    glyph(glyph_icon, 16.0, palette.muted)
+}
+
+/// `THREAD_DETAILS_PANEL_ROW_CLASS`'s frame: 32 points, `rounded-lg`, `gap-2.5 px-2.5`.
+fn row_frame(key: &str) -> El {
     row()
         .key(key.to_owned())
         .w_full()
@@ -41,402 +126,781 @@ fn panel_row(
         .px(10.0)
         .gap(10.0)
         .center_y()
-        .radius(metrics::RADIUS_LG)
-        .child(glyph(glyph_icon, 16.0, palette.muted))
-        .child(label.grow(1.0).min_w(0.0))
-        .children(trailing)
+        .radius(metrics::CONTROL_RADIUS)
 }
 
-/// A [`panel_row`] that does something when pressed.
-fn panel_button(
-    key: &str,
-    glyph_icon: &'static Icon,
-    words: &str,
-    trailing: Vec<El>,
-    palette: &Palette,
-) -> El {
-    pointer(
-        panel_row(
-            key,
-            glyph_icon,
-            row_label(words, palette),
-            trailing,
-            palette,
-        )
-        .role("button")
-        .label(words.to_owned())
-        .hover_fill(hover_surface(palette))
-        .press_fill(hover_surface(palette)),
+/// A pressable row (`ThreadDetailsControl part="row"`): its fill shows under the pointer and it
+/// presses to 97%.
+fn button_row(key: &str, words: &str, palette: &Palette) -> El {
+    crate::view::workspace::pointer(
+        row_frame(key)
+            .role("button")
+            .label(words.to_owned())
+            .hover_fill(hover_surface(palette))
+            .press_fill(hover_surface(palette))
+            .press_scale(0.97),
     )
 }
 
-fn row_label(words: &str, palette: &Palette) -> El {
-    text(words.to_owned())
-        .font(type_::BODY_MEDIUM)
-        .color(palette.foreground.alpha(0.8))
-        .truncate()
+/// A pressable half of a split control, its own fill stacking on the pair's.
+fn half(key: &str, label: &str, palette: &Palette) -> El {
+    crate::view::workspace::pointer(
+        row()
+            .key(key.to_owned())
+            .role("button")
+            .label(label.to_owned())
+            .h_full()
+            .center_y()
+            .hover_fill(hover_surface(palette))
+            .press_fill(hover_surface(palette)),
+    )
 }
 
-/// A section of the panel (`data-thread-details-unit`), parted from the one above by a hairline.
-fn unit(key: &str, first: bool, palette: &Palette) -> El {
+/// A split control (`THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS`, or the select row of a branch):
+/// `primary` beside a 32-point chevron that opens `menu`. The pair fills under the pointer, each
+/// half stacks its own fill, and the 16-point hairline between them shows only while the pair is
+/// hovered or its menu is open.
+fn split(
+    key: &str,
+    primary: El,
+    menu: DetailsMenu,
+    menu_label: &str,
+    open: bool,
+    palette: &Palette,
+) -> El {
+    let rule = el().w(1.0).h(16.0).a11y_hidden();
+    let rule = if open {
+        rule.fill(split_rule(palette))
+    } else {
+        rule.group_fill(split_rule(palette))
+    };
+    let mut chevron = half(&format!("{key}/menu"), menu_label, palette)
+        .w(32.0)
+        .justify_center()
+        .radius(metrics::CONTROL_RADIUS)
+        .has_popup(HasPopup::Menu)
+        .expanded(open)
+        .on_press(move |app: &mut App| app.toggle_details_menu(menu))
+        .child(row_icon(&icons::CHEVRON_DOWN, palette));
+    if open {
+        chevron = chevron.fill(hover_surface(palette));
+    }
+    let mut group = row()
+        .key(key.to_owned())
+        .role("group")
+        .w_full()
+        .h(32.0)
+        .center_y()
+        .radius(metrics::CONTROL_RADIUS)
+        .hover_group()
+        .hover_fill(hover_surface(palette))
+        .child(primary.grow(1.0).min_w(0.0))
+        .child(rule)
+        .child(chevron);
+    if open {
+        group = group.fill(hover_surface(palette));
+    }
+    group
+}
+
+/// A split's primary half: its glyph and words, `gap-2.5 px-2.5`.
+fn primary(key: &str, label: &str, glyph_el: El, words: &str, palette: &Palette) -> El {
+    half(key, label, palette)
+        .px(10.0)
+        .gap(10.0)
+        .radius(metrics::CONTROL_RADIUS)
+        .press_scale(0.97)
+        .child(glyph_el)
+        .child(row_label(words, palette))
+}
+
+/// A section of the card (`ThreadDetailsSection`: `px-2 pt-2 pb-2.5`), parted from the one above
+/// by a full-width `border-border/65` hairline.
+fn section(key: &str, first: bool, palette: &Palette) -> El {
     col()
         .key(key.to_owned())
         .w_full()
-        .padding(8.0)
-        .gap(2.0)
+        .px(8.0)
+        .pt(8.0)
+        .pb(10.0)
         .border_sides(
             [if first { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0],
-            palette.border.alpha(palette.border.a * 0.65),
+            palette.hairline(0.65),
         )
 }
 
-fn counts(insertions: u64, deletions: u64, palette: &Palette) -> Vec<El> {
-    let count = |words: String, count: u64, ink: Color| {
-        text(words)
-            .font(type_::MONO_SMALL)
-            .color(if count > 0 { ink } else { palette.secondary })
-    };
-    vec![
-        count(format!("+{insertions}"), insertions, palette.addition),
-        count(format!("-{deletions}"), deletions, palette.deletion),
-    ]
-}
-
-fn file_row(file: &InspectorFile, palette: &Palette) -> El {
-    let path = file.path.clone();
-    let (name, folder) = match file.path.rsplit_once('/') {
-        Some((folder, name)) => (name.to_owned(), format!("{folder}/")),
-        None => (file.path.clone(), String::new()),
-    };
-    let mut item = row()
-        .key(format!("inspector/file/{}", file.path))
-        .role("button")
-        .label(file.path.clone())
-        .help(file.path.clone())
-        .expanded(file.selected)
-        .w_full()
-        .h(28.0)
-        .pl(36.0)
-        .pr(10.0)
-        .gap(8.0)
-        .center_y()
-        .radius(metrics::RADIUS_MD)
-        .hover_group()
-        .hover_fill(if file.selected {
-            palette.accent
-        } else {
-            hover_surface(palette)
-        })
-        .press_fill(hover_surface(palette))
-        .on_press(move |app: &mut App| app.select_inspector_file(&path))
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(
-                    text(name)
-                        .font(type_::SMALL_MEDIUM)
-                        .color(palette.foreground)
-                        .shrink(),
-                )
-                .child(
-                    text(folder)
-                        .font(type_::SMALL)
-                        .color(palette.secondary)
-                        .group_color(palette.muted)
-                        .ml(6.0)
-                        .truncate_head()
-                        .shrink(),
-                ),
-        )
-        .children(counts(file.insertions, file.deletions, palette));
-    if file.selected {
-        item = item.fill(palette.accent);
-    }
-    pointer(item)
-}
-
-/// Where the thread runs: the machine and its name, then the checkout and whether it is the
-/// thread's own worktree.
-fn host(app: &App, model: &InspectorModel, palette: &Palette) -> El {
+/// The machine the thread runs on, then its checkout's folder (`RunContextSelector` locked in the
+/// panel): the machine glyph a little wider than the square row icons, the environment's name,
+/// and the folder glyph trailing so every label starts on one edge; its tooltip is the path.
+fn environment(app: &App, model: &InspectorModel, palette: &Palette) -> El {
     let row_of_thread = visible_rows(&app.vm.sidebar).find(|(item, _)| item.selected);
     let (label, machine) = row_of_thread.map_or_else(
         || (app.vm.environment_label.clone(), None),
         |(item, _)| (item.environment_label.clone(), item.environment_machine),
     );
-    let checkout = model
+    let folder = if model.worktree {
+        &icons::FOLDER_GIT_2
+    } else {
+        &icons::FOLDER
+    };
+    let path = model
         .cwd
         .clone()
-        .unwrap_or_else(|| "No working directory".into());
-    unit("inspector/host", true, palette)
-        .child(panel_row(
-            "inspector/host/machine",
-            machine_icon(machine),
-            row_label(&label, palette),
-            Vec::new(),
-            palette,
-        ))
-        .child(panel_row(
-            "inspector/host/checkout",
-            &icons::FOLDER,
-            text(checkout)
-                .font(type_::MONO_SMALL)
-                .color(palette.foreground.alpha(0.8))
-                .truncate_head()
-                .selectable(true)
-                .cursor(Cursor::Text),
-            vec![
-                text(if model.worktree { "Worktree" } else { "Local" })
-                    .font(type_::SMALL)
-                    .color(palette.muted),
-            ],
-            palette,
-        ))
+        .unwrap_or_else(|| "No working directory".to_owned());
+    row_frame("thread-details/environment")
+        .role("group")
+        .label(format!("Run context: {label}"))
+        .child(glyph(machine_icon(machine), 18.0, palette.muted).mx(-1.0))
+        .child(row_label(&label, palette))
+        .child(
+            el().key("thread-details/workspace")
+                .help(path)
+                .child(row_icon(folder, palette)),
+        )
 }
 
-/// The branch with its ahead and behind counts, Commit, push & PR, and the changed files.
-fn git(model: &InspectorModel, palette: &Palette) -> El {
-    let mut section = unit("inspector/git", false, palette);
-    if !model.loaded {
-        return section.child(status_line("Reading git status…", true, palette));
-    }
-    if !model.is_repo {
-        return section.child(status_line("Not a git repository.", false, palette));
-    }
-    let mut upstream = Vec::new();
-    if model.ahead > 0 {
-        upstream.push(
-            text(format!("↑{}", model.ahead))
-                .key("inspector/branch/ahead")
-                .font(type_::SMALL)
-                .color(palette.muted),
-        );
-    }
-    if model.behind > 0 {
-        upstream.push(
-            text(format!("↓{}", model.behind))
-                .key("inspector/branch/behind")
-                .font(type_::SMALL)
-                .color(palette.warning),
-        );
-    }
-    let branch = model.branch.clone().unwrap_or_else(|| "detached".into());
-    section = section
-        .child(
-            panel_button(
-                "inspector/branch",
-                &icons::GIT_BRANCH,
-                &branch,
-                upstream,
-                palette,
-            )
-            .help(format!("Branch {branch}"))
-            .on_press(|app: &mut App| app.open_panel(Panel::Git)),
-        )
-        .child(
-            panel_button(
-                "inspector/commit",
-                &icons::GIT_COMMIT,
-                "Commit, push & PR",
-                Vec::new(),
-                palette,
-            )
-            .on_press(|app: &mut App| app.open_panel(Panel::Git)),
-        )
-        .child(panel_row(
-            "inspector/changes",
-            &icons::FILE_DIFF,
-            row_label(&format!("Changes · {}", model.files.len()), palette),
-            counts(model.insertions, model.deletions, palette),
-            palette,
-        ));
-    if model.files.is_empty() {
-        section = section.child(
-            text("The working tree is clean.")
-                .font(type_::SMALL)
-                .color(palette.muted)
-                .pl(36.0)
-                .py(4.0),
-        );
-    }
-    section.children(model.files.iter().map(|file| file_row(file, palette)))
+/// `OpenInPicker` in the panel: `Open in <editor>` with its mark beside the chevron that lists
+/// every editor the server can open; picking one makes it the default.
+fn open_in(app: &App, model: &InspectorModel, palette: &Palette) -> El {
+    let preferred = app.preferred_editor();
+    let (mark, words) = match preferred {
+        Some(editor) => (
+            editor_icons::editor_icon(editor, 16.0, palette),
+            format!("Open in {}", editor_icons::label(editor)),
+        ),
+        None => (
+            row_icon(&icons::SQUARE_ARROW_OUT_UP_RIGHT, palette),
+            "Open in editor".to_owned(),
+        ),
+    };
+    let mut first = primary("thread-details/open-in/open", &words, mark, &words, palette);
+    first = if preferred.is_some() && model.cwd.is_some() {
+        first.on_press(|app: &mut App| app.open_in_editor(None))
+    } else {
+        first.disabled(true).opacity(0.64)
+    };
+    split(
+        "thread-details/open-in",
+        first,
+        DetailsMenu::OpenIn,
+        "Choose editor",
+        app.details_menu == Some(DetailsMenu::OpenIn),
+        palette,
+    )
 }
 
-/// The subagents the thread started (`ThreadRelationshipsPanel`): the ones still running, then
-/// `Previous agents  N  ›`, which opens onto the list; a press on one opens its thread.
+/// `ScriptIcon`.
+fn script_icon(icon: &str) -> &'static Icon {
+    match icon {
+        "test" => &icons::FLASK,
+        "lint" => &icons::LIST_CHECKS,
+        "configure" => &icons::WRENCH,
+        "build" => &icons::HAMMER,
+        "debug" => &icons::BUG,
+        _ => &icons::PLAY,
+    }
+}
+
+/// `ProjectScriptsControl` in the panel: the first script beside the chevron that lists them
+/// all, or `Actions` while the project has none.
+fn scripts(app: &App, model: &InspectorModel, palette: &Palette) -> El {
+    let open = app.details_menu == Some(DetailsMenu::Scripts);
+    let first = match model.scripts.first() {
+        Some(script) => {
+            let command = script.command.clone();
+            primary(
+                "thread-details/scripts/run",
+                &format!("Run {}", script.name),
+                row_icon(script_icon(&script.icon), palette),
+                &script.name,
+                palette,
+            )
+            .on_press(move |app: &mut App| app.run_project_script(&command))
+        }
+        None => primary(
+            "thread-details/scripts/run",
+            "Project actions",
+            row_icon(&icons::WRENCH, palette),
+            "Actions",
+            palette,
+        )
+        .on_press(|app: &mut App| app.toggle_details_menu(DetailsMenu::Scripts)),
+    };
+    split(
+        "thread-details/scripts",
+        first,
+        DetailsMenu::Scripts,
+        "Script actions",
+        open,
+        palette,
+    )
+}
+
+/// The Workspace section: the machine, Open in and the scripts.
+fn workspace_section(app: &App, model: &InspectorModel, palette: &Palette) -> El {
+    section("thread-details/workspace-section", true, palette)
+        .child(environment(app, model, palette))
+        .child(open_in(app, model, palette))
+        .child(scripts(app, model, palette))
+}
+
+/// The forge mark the split draws for a change request (`SourceControlIcon`).
+fn source_control_icon(model: &InspectorModel) -> &'static Icon {
+    match model.source_control.as_deref() {
+        Some("github") => &editor_icons::GITHUB,
+        _ => &icons::GIT_PULL_REQUEST,
+    }
+}
+
+fn git_icon(icon: GitActionIcon, model: &InspectorModel) -> &'static Icon {
+    match icon {
+        GitActionIcon::Commit => &icons::GIT_COMMIT,
+        GitActionIcon::Push => &icons::CLOUD_UPLOAD,
+        GitActionIcon::Pull => &icons::CLOUD_DOWNLOAD,
+        GitActionIcon::SourceControl => source_control_icon(model),
+        GitActionIcon::Info => &icons::INFO,
+    }
+}
+
+/// `Changes  vs origin/main  +4 -0`: the label, the muted base it counts against, and the
+/// counts at the end, green and red while they are not zero.
+fn changes(model: &InspectorModel, palette: &Palette) -> El {
+    let totals = &model.changes;
+    let count = |words: String, n: u64, ink: Color| {
+        text(words)
+            .font(COUNTS)
+            .color(if n > 0 { ink } else { palette.muted })
+    };
+    button_row("thread-details/changes", "Changes", palette)
+        .on_press(App::open_changes)
+        .child(row_icon(&icons::FILE_DIFF, palette))
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .center_y()
+                .child(
+                    text("Changes")
+                        .font(ROW)
+                        .color(palette.foreground.alpha(0.8)),
+                )
+                .child(
+                    text(totals.base_label())
+                        .font(TextStyle::new(13.0, 400.0).lh(18.0))
+                        .color(palette.muted)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
+                )
+                .child(el().grow(1.0))
+                .child(
+                    row()
+                        .pl(2.0)
+                        .gap(8.0)
+                        .child(count(
+                            format!("+{}", totals.insertions),
+                            totals.insertions,
+                            palette.addition,
+                        ))
+                        .child(count(
+                            format!("-{}", totals.deletions),
+                            totals.deletions,
+                            palette.deletion,
+                        )),
+                ),
+        )
+}
+
+/// The Version Control section: the branch select, `Commit, push & PR`, then `Changes`; a folder
+/// that is no repository offers `Initialize Git` instead.
+fn git_section(app: &App, model: &InspectorModel, palette: &Palette) -> El {
+    let section = section("thread-details/git-section", false, palette);
+    if model.loaded && !model.is_repo {
+        return section.child(
+            button_row("thread-details/init", "Initialize Git", palette)
+                .on_press(App::init_details_repo)
+                .child(row_icon(&icons::GIT_BRANCH, palette))
+                .child(row_label("Initialize Git", palette)),
+        );
+    }
+    let branch = match (&model.branch, model.loaded) {
+        (Some(branch), _) => branch.clone(),
+        (None, true) => "No branch".to_owned(),
+        (None, false) => "Loading…".to_owned(),
+    };
+    let branch_open = app.details_menu == Some(DetailsMenu::Branch);
+    let select = primary(
+        "thread-details/branch/select",
+        &format!("Branch: {branch}"),
+        row_icon(&icons::GIT_BRANCH, palette),
+        &branch,
+        palette,
+    )
+    .press_scale(1.0)
+    .has_popup(HasPopup::Menu)
+    .on_press(|app: &mut App| app.toggle_details_menu(DetailsMenu::Branch));
+    let action = &model.quick_action;
+    let git_open = app.details_menu == Some(DetailsMenu::Git);
+    let mut quick = primary(
+        "thread-details/git/run",
+        &action.label,
+        row_icon(git_icon(action.icon, model), palette),
+        &action.label,
+        palette,
+    );
+    quick = if action.disabled {
+        quick
+            .disabled(true)
+            .opacity(0.64)
+            .help(action.hint.clone().unwrap_or_default())
+    } else {
+        quick.on_press(App::run_git_quick_action)
+    };
+    section
+        .child(split(
+            "thread-details/branch",
+            select,
+            DetailsMenu::Branch,
+            "Choose branch",
+            branch_open,
+            palette,
+        ))
+        .child(split(
+            "thread-details/git",
+            quick,
+            DetailsMenu::Git,
+            "Git action options",
+            git_open,
+            palette,
+        ))
+        .child(changes(model, palette))
+}
+
+/// One agent of the lineage (`renderRelationshipRow`): its glyph tinted by where it stands, and
+/// its title; a press opens its thread.
+fn agent_row(agent: &InspectorAgent, palette: &Palette) -> El {
+    let thread_id = agent.thread_id.clone();
+    let (glyph_icon, ink) = match status_style(agent.status, palette) {
+        Some((glyph_icon, ink)) if agent.status != RowStatus::Done => (glyph_icon, ink),
+        _ => (&icons::BOT as &'static Icon, palette.muted),
+    };
+    button_row(
+        &format!("thread-details/agent/{}", agent.thread_id),
+        &agent.title,
+        palette,
+    )
+    .help(format!("Open {}", agent.title))
+    .on_press(move |app: &mut App| app.select_thread(&thread_id))
+    .child(glyph(glyph_icon, 16.0, ink))
+    .child(
+        text(agent.title.clone())
+            .font(TextStyle::new(14.0, 500.0).lh(16.0))
+            .color(palette.foreground.alpha(0.85))
+            .truncate()
+            .grow(1.0)
+            .min_w(0.0),
+    )
+}
+
+/// `ThreadRelationshipsPanel`'s Lineage: its heading while an agent still runs, the agents that
+/// have not finished, then `Previous agents  N  ›`, which unfolds onto the rest. A lone
+/// `Previous agents` names itself, so the heading stays hidden then.
 fn lineage(app: &App, agents: &[InspectorAgent], palette: &Palette) -> Option<El> {
     if agents.is_empty() {
         return None;
     }
     let open = app.timeline_ui.is_expanded(LINEAGE);
-    let agent_row = |agent: &InspectorAgent| {
-        let thread_id = agent.thread_id.clone();
-        panel_button(
-            &format!("inspector/agent/{}", agent.thread_id),
-            if agent.running {
-                &icons::LOADER
-            } else {
-                &icons::BOT
-            },
-            &agent.title,
-            Vec::new(),
-            palette,
-        )
-        .on_press(move |app: &mut App| app.select_thread(&thread_id))
-    };
-    let previous: Vec<&InspectorAgent> = agents.iter().filter(|agent| !agent.running).collect();
-    let mut section = unit("inspector/lineage", false, palette)
-        .children(agents.iter().filter(|agent| agent.running).map(agent_row));
+    let (active, previous): (Vec<&InspectorAgent>, Vec<&InspectorAgent>) =
+        agents.iter().partition(|agent| agent.is_active());
+    let running = active
+        .iter()
+        .filter(|agent| agent.status == RowStatus::Working)
+        .count();
+    let mut unit = section("thread-details/lineage-section", false, palette);
+    if !active.is_empty() {
+        let title = if running > 0 {
+            format!("Lineage · {running} running")
+        } else {
+            "Lineage".to_owned()
+        };
+        unit = unit.child(
+            row()
+                .key("thread-details/lineage-heading")
+                .min_h(32.0)
+                .mb(4.0)
+                .px(10.0)
+                .center_y()
+                .child(text(title).font(HEADING).color(palette.muted).truncate()),
+        );
+    }
+    unit = unit.children(active.into_iter().map(|agent| agent_row(agent, palette)));
     if !previous.is_empty() {
-        section = section.child(
-            panel_button(
-                "inspector/lineage/previous",
-                &icons::WORKFLOW,
-                "Previous agents",
-                vec![
-                    text(previous.len().to_string())
-                        .font(type_::SMALL)
-                        .color(palette.muted),
-                    glyph(&icons::CHEVRON_RIGHT, 14.0, palette.muted)
-                        .rotate(if open {
-                            std::f32::consts::FRAC_PI_2
-                        } else {
-                            0.0
-                        })
-                        .rotate_motion(crate::view::timeline::FOLD),
-                ],
-                palette,
-            )
+        let mut toggle = button_row(LINEAGE, "Previous agents", palette)
+            .press_scale(1.0)
             .expanded(open)
-            .on_press(|app: &mut App| app.timeline_ui.toggle(LINEAGE)),
+            .on_press(|app: &mut App| app.timeline_ui.toggle(LINEAGE))
+            .child(row_icon(&icons::BOT, palette))
+            .child(row_label("Previous agents", palette));
+        if !open {
+            toggle = toggle.child(
+                text(previous.len().to_string())
+                    .font(type_::SMALL)
+                    .color(palette.muted),
+            );
+        }
+        unit = unit.child(
+            toggle.child(
+                row_icon(&icons::CHEVRON_DOWN, palette)
+                    .rotate(if open {
+                        0.0
+                    } else {
+                        -std::f32::consts::FRAC_PI_2
+                    })
+                    .rotate_motion(crate::view::timeline::FOLD),
+            ),
         );
         if open {
-            section = section.children(previous.into_iter().map(agent_row));
+            unit = unit.child(
+                col()
+                    .key("thread-details/lineage-list")
+                    .role("list")
+                    .label("Related threads")
+                    .w_full()
+                    .children(previous.into_iter().map(|agent| agent_row(agent, palette))),
+            );
         }
     }
-    Some(section)
+    Some(unit)
 }
 
-fn status_line(words: &str, loading: bool, palette: &Palette) -> El {
-    let mut line = row().gap(6.0).center_y().px(10.0).py(6.0);
-    if loading {
-        line = line.child(glyph(&icons::LOADER, 13.0, palette.muted));
-    }
-    line.child(
-        text(words.to_owned())
-            .font(type_::SMALL)
-            .color(palette.muted),
-    )
-}
-
-/// The panel's titlebar: its name and a ghost close control, on the topbar's 52-point line.
-fn header(palette: &Palette) -> El {
-    row()
-        .h(metrics::TOPBAR_HEIGHT)
-        .w_full()
-        .pl(16.0)
-        .pr(12.0)
-        .gap(8.0)
-        .center_y()
-        .window_drag()
-        .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
-        .child(
-            text("Thread details")
-                .font(type_::BODY_MEDIUM)
-                .color(palette.foreground)
-                .grow(1.0),
-        )
-        .child(pointer(
-            el().key("inspector/close")
-                .role("button")
-                .label("Close details")
-                .help(format!("Close details ({})", mod_key("I")))
-                .size(28.0, 28.0)
-                .radius(metrics::RADIUS_MD)
-                .center()
-                .hover_group()
-                .hover_fill(palette.accent)
-                .press_fill(palette.accent)
-                .press_scale(0.97)
-                .on_press(App::toggle_inspector)
-                .child(
-                    glyph(&icons::X, 16.0, palette.foreground.alpha(0.8))
-                        .group_color(palette.foreground),
-                ),
-        ))
-}
-
-/// The panel's left edge (`SidebarRail`): a strip under the column-resize cursor whose 2-point
-/// rule shows on hover, dragging the panel between [`crate::view::timeline::INSPECTOR_WIDTHS`].
-fn resize_handle(palette: &Palette) -> El {
-    el().key("inspector/resize")
-        .role("separator")
-        .label("Resize thread details")
-        .pin(Some(0.0), Some(0.0), None, Some(0.0))
-        .w(8.0)
-        .cursor(Cursor::ResizeColumn)
-        .hover_group()
-        .on_drag(|app: &mut App, drag: &mut Drag, _: &mut Tx| {
-            if drag.phase == Phase::Down {
-                drag.data = app.timeline_ui.inspector_width();
-            } else {
-                app.timeline_ui.set_inspector_width(drag.data - drag.dx);
-            }
-        })
-        .child(el().w(2.0).h_full().group_fill(palette.border))
-}
-
-/// The panel, `width` points wide (where its edge was dragged) at the right of the workspace.
-pub fn inspector(app: &App, model: &InspectorModel, palette: &Palette, width: f32) -> El {
-    let mut body = col()
-        .w_full()
-        .pb(16.0)
-        .child(host(app, model, palette))
-        .child(git(model, palette))
-        .children(lineage(app, &model.agents, palette));
-    if let Some((path, diff)) = &model.diff {
-        body = body.child(
-            col()
-                .w_full()
-                .px(16.0)
-                .gap(6.0)
-                .child(
-                    text(path.clone())
-                        .font(type_::LABEL)
-                        .color(palette.muted)
-                        .truncate_head()
-                        .pt(8.0),
-                )
-                .child(match diff {
-                    Some(diff) => diff_block("inspector/diff", diff, Some(path), palette),
-                    None => text(
-                        "This thread recorded no edit of this file; its change came from elsewhere.",
-                    )
-                    .key("inspector/diff")
-                    .font(type_::SMALL)
-                    .color(palette.muted)
-                    .wrap(),
-                }),
-        );
-    }
+/// The card's sections.
+fn content(app: &App, model: &InspectorModel, palette: &Palette) -> El {
     col()
-        .key("inspector")
+        .key("thread-details/content")
+        .w_full()
+        .child(workspace_section(app, model, palette))
+        .child(git_section(app, model, palette))
+        .children(lineage(app, &model.agents, palette))
+}
+
+/// `dropdown-glass rounded-2xl`: the popover colour over a blurred canvas, a hairline in the
+/// foreground's 10%, 16-point corners, no shadow; the content scrolls past `max_height`.
+fn card(app: &App, model: &InspectorModel, palette: &Palette, width: f32, max_height: f32) -> El {
+    col()
+        .key("thread-details")
         .role("complementary")
         .label("Thread details")
         .w(width)
-        .h_full()
-        .fill(palette.sidebar)
-        .border_sides([0.0, 0.0, 0.0, 1.0], palette.border)
-        .child(header(palette))
+        .max_h(max_height.max(0.0))
+        .fill(palette.popover.alpha(0.836))
+        .backdrop_blur(12.0)
+        // The hairline sits inside the card's width, as CSS's border box draws it.
+        .padding(1.0)
+        .border(1.0, palette.wash(0.1))
+        .radius(metrics::RADIUS_DIALOG)
+        .clip_rounded(metrics::RADIUS_DIALOG)
         .child(
             col()
-                .key("inspector/scroll")
+                .key("thread-details/scroll")
                 .w_full()
-                .grow(1.0)
+                .shrink()
                 .min_h(0.0)
                 .scroll(ScrollSpec::default())
                 .scroll_edge_fade(16.0)
-                .child(body),
+                .child(content(app, model, palette)),
         )
-        .child(resize_handle(palette))
+}
+
+/// The card inline in the canvas's top right corner, `placement` inside it.
+pub fn inline(
+    app: &App,
+    model: &InspectorModel,
+    palette: &Palette,
+    placement: CardPlacement,
+) -> El {
+    motion::cut(
+        col()
+            .key("thread-details/inline")
+            .pin(None, Some(placement.top), Some(placement.right), None)
+            .child(card(
+                app,
+                model,
+                palette,
+                placement.width,
+                placement.max_height,
+            )),
+    )
+}
+
+/// The card as a popover under the topbar's end (`PopoverPopup variant="panel"`), as tall as
+/// the window leaves room for; Escape or a press outside closes it.
+pub fn popover(app: &App, model: &InspectorModel, palette: &Palette, window_height: f32) -> El {
+    motion::popover_surface(
+        col()
+            .key("thread-details/popover")
+            .role("dialog")
+            .label("Thread details")
+            .pr(CARD_GAP - 8.0)
+            .modal(true, App::close_details_popover)
+            .raise()
+            .anchored_fit("header", Side::Bottom, Align::End, 0.0)
+            .child(card(
+                app,
+                model,
+                palette,
+                POPOVER_WIDTH,
+                window_height - POPOVER_CLEARANCE,
+            )),
+        Side::Bottom,
+        Align::End,
+    )
+}
+
+/// A menu row (`MenuItem`): 28 points, `px-2`, `rounded-sm`, its glyph at 80%, the accent under
+/// the pointer.
+fn menu_item(key: &str, glyph_el: Option<El>, words: &str, palette: &Palette) -> El {
+    let mut item = row()
+        .key(key.to_owned())
+        .role("menuitem")
+        .label(words.to_owned())
+        .w_full()
+        .min_h(28.0)
+        .px(8.0)
+        .py(4.0)
+        .gap(8.0)
+        .center_y()
+        .radius(metrics::RADIUS_SM)
+        .cursor(rune::Cursor::Pointer)
+        .hover_fill(palette.accent);
+    if let Some(glyph_el) = glyph_el {
+        item = item.child(glyph_el.opacity(0.8));
+    }
+    item.child(
+        text(words.to_owned())
+            .font(type_::BODY)
+            .color(palette.foreground)
+            .truncate()
+            .grow(1.0)
+            .min_w(0.0),
+    )
+}
+
+fn disabled_item(key: &str, words: &str, palette: &Palette) -> El {
+    menu_item(key, None, words, palette)
+        .disabled(true)
+        .opacity(0.64)
+        .cursor(rune::Cursor::NotAllowed)
+}
+
+/// `MenuSeparator`.
+fn menu_rule(palette: &Palette) -> El {
+    el().h(1.0)
+        .mx(8.0)
+        .my(4.0)
+        .fill(palette.border)
+        .a11y_hidden()
+}
+
+fn editor_items(model: &InspectorModel, preferred: Option<EditorId>, palette: &Palette) -> Vec<El> {
+    let options = t3_client_runtime::editors::picker_options(&model.editors);
+    if options.is_empty() {
+        return vec![disabled_item(
+            "thread-details/menu/no-editors",
+            "No installed editors found",
+            palette,
+        )];
+    }
+    options
+        .into_iter()
+        .map(|editor| {
+            let mut item = menu_item(
+                &format!(
+                    "thread-details/menu/editor/{}",
+                    t3_client_runtime::editors::wire_id(editor)
+                ),
+                Some(editor_icons::editor_icon(editor, 16.0, palette)),
+                editor_icons::label(editor),
+                palette,
+            )
+            .on_press(move |app: &mut App| app.choose_editor(editor));
+            if preferred == Some(editor) {
+                item = item.child(glyph(&icons::CHECK, 14.0, palette.muted));
+            }
+            item
+        })
+        .collect()
+}
+
+fn script_items(model: &InspectorModel, palette: &Palette) -> Vec<El> {
+    if model.scripts.is_empty() {
+        return vec![disabled_item(
+            "thread-details/menu/no-scripts",
+            "No project scripts configured",
+            palette,
+        )];
+    }
+    model
+        .scripts
+        .iter()
+        .map(|script| {
+            let command = script.command.clone();
+            menu_item(
+                &format!("thread-details/menu/script/{}", script.id),
+                Some(glyph(script_icon(&script.icon), 16.0, palette.muted)),
+                &script.name,
+                palette,
+            )
+            .on_press(move |app: &mut App| app.run_project_script(&command))
+        })
+        .collect()
+}
+
+fn branch_items(model: &InspectorModel, palette: &Palette) -> Vec<El> {
+    if model.branches.is_empty() {
+        return vec![disabled_item(
+            "thread-details/menu/no-branches",
+            "Loading branches…",
+            palette,
+        )];
+    }
+    model
+        .branches
+        .iter()
+        .map(|branch| {
+            let name = branch.name.clone();
+            let mut item = menu_item(
+                &format!("thread-details/menu/branch/{}", branch.name),
+                Some(glyph(&icons::GIT_BRANCH, 16.0, palette.muted)),
+                &branch.name,
+                palette,
+            );
+            if branch.current {
+                item = item
+                    .checked(true)
+                    .child(glyph(&icons::CHECK, 14.0, palette.muted));
+            } else {
+                item = item.on_press(move |app: &mut App| app.checkout_branch(&name));
+            }
+            item
+        })
+        .collect()
+}
+
+fn git_items(model: &InspectorModel, palette: &Palette) -> Vec<El> {
+    let mut items: Vec<El> = model
+        .git_menu
+        .iter()
+        .map(|entry| {
+            let key = format!("thread-details/menu/git/{}", entry.id);
+            let icon = glyph(git_icon(entry.icon, model), 16.0, palette.muted);
+            let item = menu_item(&key, Some(icon), &entry.label, palette);
+            if entry.disabled {
+                item.disabled(true)
+                    .opacity(0.64)
+                    .cursor(rune::Cursor::NotAllowed)
+            } else {
+                item.on_press(|app: &mut App| app.open_panel(crate::app::Panel::Git))
+            }
+        })
+        .collect();
+    if model.quick_action.kind == GitActionKind::Pull {
+        items.push(
+            menu_item(
+                "thread-details/menu/git/pull",
+                Some(glyph(&icons::CLOUD_DOWNLOAD, 16.0, palette.muted)),
+                "Pull",
+                palette,
+            )
+            .on_press(App::run_git_quick_action),
+        );
+    }
+    if !items.is_empty() {
+        items.push(menu_rule(palette));
+    }
+    items.push(
+        menu_item(
+            "thread-details/menu/git/panel",
+            Some(glyph(&icons::PANEL_RIGHT, 16.0, palette.muted)),
+            "Open Git panel",
+            palette,
+        )
+        .on_press(|app: &mut App| app.open_panel(crate::app::Panel::Git)),
+    );
+    items
+}
+
+/// The open menu of a split (`MenuPopup` anchored to the whole row, `w-(--anchor-width)`,
+/// aligned to its end): the glass popover, `rounded-lg`, `p-1`, its soft drop.
+pub fn menu(app: &App, model: &InspectorModel, palette: &Palette, row_width: f32) -> Option<El> {
+    let open = app.details_menu?;
+    let (anchor, items) = match open {
+        DetailsMenu::OpenIn => (
+            "thread-details/open-in",
+            editor_items(model, app.preferred_editor(), palette),
+        ),
+        DetailsMenu::Scripts => ("thread-details/scripts", script_items(model, palette)),
+        DetailsMenu::Branch => ("thread-details/branch", branch_items(model, palette)),
+        DetailsMenu::Git => ("thread-details/git", git_items(model, palette)),
+    };
+    Some(motion::cut(
+        palette
+            .popover(
+                col()
+                    .key("thread-details/menu")
+                    .role("menu")
+                    .w(row_width)
+                    .max_h(360.0)
+                    .padding(4.0)
+                    .scroll(ScrollSpec::default()),
+            )
+            .radius(metrics::CONTROL_RADIUS)
+            .modal(true, App::close_details_menu)
+            .raise()
+            .anchored_fit(anchor, Side::Bottom, Align::End, 4.0)
+            .children(items),
+    ))
+}
+
+/// How wide a row of the card is: the card less its hairline and its section's `px-2`.
+#[must_use]
+pub fn row_width(inline: bool) -> f32 {
+    (if inline { CARD_WIDTH } else { POPOVER_WIDTH }) - 2.0 - 16.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CARD_GAP, CARD_WIDTH, card_placement, lane_end_inset};
+
+    #[test]
+    fn the_card_sits_inline_only_where_the_chat_lane_still_fits() {
+        let wide = card_placement((1184.0, 800.0)).expect("inline at 1440 with the sidebar");
+        assert_eq!(
+            (wide.right, wide.top, wide.width, wide.max_height),
+            (CARD_GAP, CARD_GAP, CARD_WIDTH, 776.0)
+        );
+        assert!(
+            card_placement((1012.0, 800.0)).is_some(),
+            "the narrowest canvas that fits"
+        );
+        assert!(card_placement((1011.0, 800.0)).is_none(), "a popover below");
+        assert!(
+            card_placement((1400.0, 180.0)).is_none(),
+            "a card shorter than 160 points goes to the popover"
+        );
+    }
+
+    #[test]
+    fn the_chat_lane_moves_clear_of_the_card_only_when_it_has_to() {
+        assert_eq!(
+            lane_end_inset(1184.0, 736.0, 24.0),
+            CARD_GAP + CARD_WIDTH + 32.0,
+            "a centred 736-point lane would run under the card"
+        );
+        assert_eq!(
+            lane_end_inset(2000.0, 736.0, 24.0),
+            0.0,
+            "a wide canvas keeps the lane centred"
+        );
+    }
 }

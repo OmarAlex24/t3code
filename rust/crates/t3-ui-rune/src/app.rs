@@ -270,7 +270,30 @@ pub enum UiCommand {
     },
     /// A read the Pull requests, Issues or Usage view asked for; the answer lands in its feed.
     Utility(t3_client_runtime::utility_rpc::UtilityRequest),
+    /// Open a checkout in an editor on the server's machine (`shell.openInEditor`).
+    OpenInEditor {
+        /// The checkout.
+        cwd: String,
+        /// The editor's id (`zed`, `vscode`, `file-manager`).
+        editor: String,
+    },
 }
+
+/// The thread details card's open menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetailsMenu {
+    /// Open in's editors.
+    OpenIn,
+    /// The project's scripts.
+    Scripts,
+    /// The local branches.
+    Branch,
+    /// `Commit, push & PR`'s actions.
+    Git,
+}
+
+/// The device setting the Open in picker remembers its editor under (`t3code:last-editor`).
+pub const LAST_EDITOR: &str = "lastEditor";
 
 /// A git command the panel runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -500,6 +523,11 @@ pub struct App {
     pub forward_stack: Vec<String>,
     /// The window's width at the last render, for the sidebar toggle's default.
     pub window_width: Cell<f32>,
+    /// The chat canvas's size at the last render, which decides whether the details card fits
+    /// inline.
+    pub canvas: Cell<(f32, f32)>,
+    /// The details card's open menu.
+    pub details_menu: Option<DetailsMenu>,
 }
 
 impl Default for App {
@@ -609,6 +637,8 @@ impl App {
             back_stack: Vec::new(),
             forward_stack: Vec::new(),
             window_width: Cell::new(1440.0),
+            canvas: Cell::new((0.0, 0.0)),
+            details_menu: None,
         }
     }
 
@@ -895,7 +925,7 @@ impl App {
 
     fn open_thread(&mut self, thread_id: &str) {
         self.ui.selected_thread = Some(thread_id.to_owned());
-        self.ui.inspector_file = None;
+        self.details_menu = None;
         self.terminal_size = None;
         self.refresh();
         let cwd = self
@@ -941,32 +971,180 @@ impl App {
         }
     }
 
-    /// Opens or closes the thread details panel; it only opens on a thread.
+    /// Whether the details card fits inline on the canvas as it was last laid out.
+    #[must_use]
+    pub fn details_inline(&self) -> bool {
+        crate::view::inspector::card_placement(self.canvas.get()).is_some()
+    }
+
+    /// Whether the details card shows: inline where it fits, else as the popover.
+    #[must_use]
+    pub fn details_open(&self) -> bool {
+        if self.details_inline() {
+            self.ui.inspector_open
+        } else {
+            self.ui.inspector_popover
+        }
+    }
+
+    /// Opens or closes the thread details card (`threadPanel.toggle`) in the presentation the
+    /// canvas has room for; it only opens on a thread.
     pub fn toggle_inspector(&mut self) {
-        if !self.ui.inspector_open && self.vm.conversation.is_none() {
+        if !self.details_open() && self.vm.conversation.is_none() {
             return;
         }
-        self.ui.inspector_open = !self.ui.inspector_open;
+        if self.details_inline() {
+            self.ui.inspector_open = !self.ui.inspector_open;
+        } else {
+            self.ui.inspector_popover = !self.ui.inspector_popover;
+        }
+        self.details_menu = None;
         self.refresh();
-        if self.ui.inspector_open
-            && let Some(cwd) = self
-                .vm
-                .conversation
-                .as_ref()
-                .and_then(|conversation| conversation.cwd.clone())
+        if self.details_open()
+            && let Some(cwd) = self.details_cwd()
         {
             self.send(UiCommand::RefreshVcs { cwd });
         }
     }
 
-    /// Shows a changed file's diff in the details panel (again: hides it).
-    pub fn select_inspector_file(&mut self, path: &str) {
-        self.ui.inspector_file = if self.ui.inspector_file.as_deref() == Some(path) {
-            None
-        } else {
-            Some(path.to_owned())
-        };
+    /// Closes the details popover (Escape, or a press outside it).
+    pub fn close_details_popover(&mut self) {
+        self.ui.inspector_popover = false;
+        self.details_menu = None;
         self.refresh();
+    }
+
+    fn details_cwd(&self) -> Option<String> {
+        self.vm
+            .conversation
+            .as_ref()
+            .and_then(|conversation| conversation.cwd.clone())
+    }
+
+    /// Opens `menu` in the details card (again: closes it); the branch menu reads the branches.
+    pub fn toggle_details_menu(&mut self, menu: DetailsMenu) {
+        if self.details_menu == Some(menu) {
+            self.details_menu = None;
+            return;
+        }
+        self.details_menu = Some(menu);
+        if menu == DetailsMenu::Branch
+            && let Some(cwd) = self.details_cwd()
+        {
+            self.send(UiCommand::LoadGit { cwd });
+        }
+    }
+
+    /// Closes the details card's menu.
+    pub fn close_details_menu(&mut self) {
+        self.details_menu = None;
+    }
+
+    /// `usePreferredEditor`: the editor this device last chose while the server can still open
+    /// it, else the first it can.
+    #[must_use]
+    pub fn preferred_editor(&self) -> Option<t3_client_runtime::editors::EditorId> {
+        let editors = self.vm.inspector.as_ref()?.editors.as_slice();
+        let saved = self
+            .settings_ui
+            .device
+            .get(LAST_EDITOR, &serde_json::Value::Null);
+        t3_client_runtime::editors::preferred(editors, saved.as_str())
+    }
+
+    fn remember_editor(&mut self, editor: t3_client_runtime::editors::EditorId) {
+        let id = t3_client_runtime::editors::wire_id(editor);
+        self.set_setting(
+            LAST_EDITOR,
+            crate::view::settings::state::Scope::Device,
+            serde_json::Value::String(id.to_owned()),
+            &serde_json::Value::Null,
+        );
+    }
+
+    /// Opens the thread's checkout in `editor`, or the preferred one, and remembers it.
+    pub fn open_in_editor(&mut self, editor: Option<t3_client_runtime::editors::EditorId>) {
+        let Some(editor) = editor.or_else(|| self.preferred_editor()) else {
+            return;
+        };
+        let Some(cwd) = self.details_cwd() else {
+            return;
+        };
+        self.details_menu = None;
+        self.send(UiCommand::OpenInEditor {
+            cwd,
+            editor: t3_client_runtime::editors::wire_id(editor).to_owned(),
+        });
+        self.remember_editor(editor);
+    }
+
+    /// Makes `editor` the one Open in opens (the panel picker only chooses it).
+    pub fn choose_editor(&mut self, editor: t3_client_runtime::editors::EditorId) {
+        self.details_menu = None;
+        self.remember_editor(editor);
+    }
+
+    /// Runs a project script in the thread's terminal drawer, opening it first.
+    pub fn run_project_script(&mut self, command: &str) {
+        self.details_menu = None;
+        let Some(thread_id) = self
+            .vm
+            .conversation
+            .as_ref()
+            .map(|conversation| conversation.thread_id.clone())
+        else {
+            return;
+        };
+        if !self.ui.terminal_open {
+            self.toggle_terminal();
+        }
+        self.send(UiCommand::WriteTerminal {
+            thread_id,
+            data: format!("{command}\r"),
+        });
+    }
+
+    /// Checks out `branch` in the thread's checkout.
+    pub fn checkout_branch(&mut self, branch: &str) {
+        self.details_menu = None;
+        if let Some(cwd) = self.details_cwd() {
+            self.send(UiCommand::Git {
+                cwd,
+                op: GitOp::Checkout(branch.to_owned()),
+            });
+        }
+    }
+
+    /// `Commit, push & PR`'s primary half: a pull runs here; committing, pushing and opening a
+    /// change request happen in the Git panel.
+    pub fn run_git_quick_action(&mut self) {
+        self.details_menu = None;
+        let pull = self.vm.inspector.as_ref().is_some_and(|model| {
+            model.quick_action.kind == t3_client_runtime::view_model::details::GitActionKind::Pull
+        });
+        match self.details_cwd() {
+            Some(cwd) if pull => self.send(UiCommand::Git {
+                cwd,
+                op: GitOp::Pull,
+            }),
+            _ => self.open_panel(Panel::Git),
+        }
+    }
+
+    /// The `Changes` row: the Git panel with the checkout's changed files.
+    pub fn open_changes(&mut self) {
+        self.details_menu = None;
+        self.open_panel(Panel::Git);
+    }
+
+    /// `Initialize Git` in a folder that is no repository.
+    pub fn init_details_repo(&mut self) {
+        if let Some(cwd) = self.details_cwd() {
+            self.send(UiCommand::Git {
+                cwd,
+                op: GitOp::Init,
+            });
+        }
     }
 
     /// Whether the sidebar shows in a window `width` points wide.
@@ -1135,7 +1313,7 @@ impl App {
         self.remember_selection(&thread_id);
         let previous = self.ui.selected_thread.replace(thread_id.clone());
         self.creating.insert(thread_id, previous);
-        self.ui.inspector_file = None;
+        self.details_menu = None;
         self.refresh();
     }
 
@@ -1497,7 +1675,7 @@ impl App {
             (',', _) => self.toggle_overlay(Overlay::Settings),
             ('j', _) if !shell_keys && bare => self.toggle_terminal(),
             ('i', _) if !shell_keys && bare => self.toggle_inspector(),
-            ('d', false) if free && bare => self.toggle_inspector(),
+            ('d', false) | ('b', true) if free && bare => self.toggle_inspector(),
             ('b', false) if !shell_keys => self.toggle_sidebar(),
             ('n', false) | ('o', true) if free && bare => self.new_thread(),
             ('n', true) if bare => self.new_thread(),
@@ -2617,11 +2795,12 @@ mod tests {
         assert!(app.shortcut(&cmd('u', false)));
         assert_eq!(app.overlay, Overlay::None);
 
-        assert!(!app.ui.inspector_open);
+        // Never laid out, the canvas has no room for the card, so it opens as the popover.
+        assert!(!app.details_open());
         assert!(app.shortcut(&cmd('d', false)));
-        assert!(app.ui.inspector_open);
-        assert!(app.shortcut(&cmd('d', false)));
-        assert!(!app.ui.inspector_open);
+        assert!(app.details_open() && app.ui.inspector_popover);
+        assert!(app.shortcut(&cmd('b', true)), "⌘⇧B is threadPanel.toggle");
+        assert!(!app.details_open());
 
         sent(&mut receiver);
         for chord in [cmd('n', false), cmd('o', true), cmd('n', true)] {
@@ -2642,6 +2821,7 @@ mod tests {
             cmd('m', true),
             cmd('u', false),
             cmd('d', false),
+            cmd('b', true),
         ] {
             assert!(!app.shortcut(&chord), "{chord:?} stays off in the shell");
         }

@@ -253,7 +253,11 @@ async fn check_view_model(session: &Session, thread_id: &str) {
     let details = view.inspector.expect("the details panel");
     assert!(details.loaded && details.is_repo, "the checkout's status");
     assert_eq!(details.branch.as_deref(), Some("main"));
-    assert_eq!(details.files.len(), 1, "dirty.txt");
+    assert_eq!(
+        details.quick_action.label, "Commit",
+        "dirty.txt waits to be committed in a repository without a remote"
+    );
+    assert_eq!(details.changes.base_label(), "Uncommitted");
     let row = view
         .sidebar
         .rows

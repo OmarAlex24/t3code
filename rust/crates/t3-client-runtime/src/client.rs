@@ -416,6 +416,18 @@ impl T3Client {
         decode("vcs pull", value)
     }
 
+    /// `shell.openInEditor`: opens `cwd` in `editor` (an `EditorId`, such as `zed`) on the
+    /// server's machine.
+    pub async fn open_in_editor(&self, cwd: &str, editor: &str) -> Result<(), ClientError> {
+        self.connection
+            .call(
+                "shell.openInEditor",
+                json!({ "cwd": cwd, "editor": editor }),
+            )
+            .await
+            .map(drop)
+    }
+
     /// `vcs.init`: makes `cwd` a Git repository.
     pub async fn vcs_init(&self, cwd: &str) -> Result<(), ClientError> {
         self.connection
@@ -701,6 +713,75 @@ mod tests {
             ]
         );
         drop(server.await.expect("the fake server answered"));
+    }
+
+    #[tokio::test]
+    async fn open_in_editor_sends_the_launch_editor_input() {
+        let (client_io, server_io) = tokio::io::duplex(1 << 16);
+        let server = tokio::spawn(async move {
+            let mut socket = WebSocketStream::from_raw_socket(server_io, Role::Server, None).await;
+            let mut asked = Vec::new();
+            while asked.len() < 2 {
+                let frame = socket.next().await.expect("a frame").expect("readable");
+                let Ok(text) = frame.into_text() else {
+                    continue;
+                };
+                let messages = decode_from_client(&text).expect("client frame");
+                let Some(Message::Request {
+                    id, tag, payload, ..
+                }) = messages.into_iter().next()
+                else {
+                    continue;
+                };
+                asked.push((tag, payload.clone()));
+                let exit = Message::Exit {
+                    request_id: id,
+                    exit: if payload["editor"] == "zed" {
+                        ExitEncoded::Success { value: Value::Null }
+                    } else {
+                        ExitEncoded::Failure {
+                            cause: vec![t3_rpc::codec::CauseEncoded::Fail {
+                                error: json!({ "_tag": "ExternalLauncherError",
+                                    "message": "Editor 'cursor' is not available" }),
+                            }],
+                        }
+                    },
+                };
+                let frame = encode_message(&exit).expect("encodes");
+                socket.send(frame.into()).await.expect("sent");
+            }
+            asked
+        });
+        let socket = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        let client = T3Client::from_connection(
+            ServerEndpoint::parse("http://127.0.0.1:1").expect("endpoint"),
+            RpcConnection::from_socket(socket),
+        );
+        client
+            .open_in_editor("/w/postplan", "zed")
+            .await
+            .expect("opened");
+        assert!(
+            client
+                .open_in_editor("/w/postplan", "cursor")
+                .await
+                .is_err(),
+            "a launcher failure reaches the caller"
+        );
+        let asked = server.await.expect("the fake server answered");
+        assert_eq!(
+            asked,
+            [
+                (
+                    "shell.openInEditor".to_owned(),
+                    json!({ "cwd": "/w/postplan", "editor": "zed" })
+                ),
+                (
+                    "shell.openInEditor".to_owned(),
+                    json!({ "cwd": "/w/postplan", "editor": "cursor" })
+                ),
+            ]
+        );
     }
 
     /// An HTTP server answering each request with the next of `answers`; it hands back each

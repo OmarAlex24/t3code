@@ -175,7 +175,8 @@ fn outline(palette: &Palette) -> Color {
 }
 
 /// The composer card.
-pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
+/// `lane` is the chat column's end inset ([`chat_column`]).
+pub fn composer(app: &App, kit: &Kit, palette: &Palette, lane: f32) -> El {
     let editor = TextArea::new(&app.draft)
         .placeholder(app.vm.composer.placeholder.clone())
         .label("Message")
@@ -247,5 +248,5 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
         .w_full()
         .h(0.0)
         .children(composer_mentions::drawer(app, palette));
-    chat_column(col().w_full().child(strip).child(card), palette).pb(20.0)
+    chat_column(col().w_full().child(strip).child(card), palette, lane).pb(20.0)
 }

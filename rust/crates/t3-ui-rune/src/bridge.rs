@@ -909,8 +909,19 @@ async fn command_step(
         UiCommand::Utility(read) => {
             tokio::spawn(async move { read.run(&client).await });
         }
+        UiCommand::OpenInEditor { cwd, editor } => open_in_editor(client, store, cwd, editor),
         command => request(&client, store, command_id, command),
     }
+}
+
+/// `shell.openInEditor` in the background; a launcher that fails says so in a notice.
+fn open_in_editor(client: T3Client, store: &StoreHandle, cwd: String, editor: String) {
+    let store = store.clone();
+    tokio::spawn(async move {
+        if let Err(error) = client.open_in_editor(&cwd, &editor).await {
+            notice(&store, "Could not open the editor", &error);
+        }
+    });
 }
 
 /// The sidebar's thread actions: what the notice says if the server refuses one, and its wire.

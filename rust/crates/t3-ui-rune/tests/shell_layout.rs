@@ -1137,57 +1137,140 @@ fn the_sidebar_buttons_sit_beside_search_not_inside_it() {
     }
 }
 
-#[test]
-fn the_details_panel_lists_changed_files_and_shows_a_recorded_diff() {
+/// The golden `ServerConfig` whose server can open `editors`.
+fn config_with_editors(editors: &[&str]) -> t3_contracts::server::ServerConfig {
+    let golden = t3_parity_harness::load_golden_json("contracts/auth_server.json");
+    let mut config = golden["schemas"]["ServerConfig"]["samples"]
+        .as_array()
+        .and_then(|samples| samples.iter().find(|sample| sample["name"] == "minimal"))
+        .map(|sample| sample["output"].clone())
+        .expect("a server config sample");
+    config["availableEditors"] = json!(editors);
+    serde_json::from_value(config).expect("a server config")
+}
+
+/// A window on thread `t1` with its details card opened from the topbar, over a store whose
+/// server can open Zed and VS Code; the commands the open sent are drained.
+fn details_card_shell() -> (
+    Runtime<App>,
+    mpsc::UnboundedReceiver<UiCommand>,
+    StoreHandle,
+) {
     let store = store();
-    store.update(|state| state.set_projection(approval_projection()));
+    store.update(|state| state.set_config(config_with_editors(&["zed", "vscode"])));
     let (mut runtime, mut commands) = shell_over(store.clone(), (1440.0, 900.0));
     runtime.click("thread/t1");
     settle(&mut runtime);
     drain(&mut commands);
     runtime.click("header/details");
     settle(&mut runtime);
-    let inspector = rect(&runtime, "inspector");
-    assert_eq!(
-        (inspector[0] + inspector[2], inspector[2]),
-        (1440.0, 380.0),
-        "a 380pt right panel"
-    );
     assert_eq!(
         drain(&mut commands),
         [UiCommand::RefreshVcs {
             cwd: "/w/postplan".into()
         }]
     );
+    (runtime, commands, store)
+}
+
+#[test]
+fn the_details_card_toggles_from_the_topbar_and_the_keyboard() {
+    let (mut runtime, _commands, store) = details_card_shell();
+    let card = rect(&runtime, "thread-details");
+    assert_eq!(
+        (card[0] + card[2], card[2]),
+        (1440.0 - 12.0, 280.0),
+        "a floating 280pt card 12 points inside the canvas"
+    );
+    assert!(runtime.presented("thread-details/inline").is_some());
     let status: VcsStatusSummary = serde_json::from_value(json!({
         "isRepo": true, "refName": "t3/share-links", "hasWorkingTreeChanges": true,
+        "hasPrimaryRemote": true, "hasUpstream": true, "isDefaultRef": false,
         "workingTree": {"files": [{"path": "src/links.ts", "insertions": 1, "deletions": 1}],
                         "insertions": 1, "deletions": 1},
-        "aheadCount": 2, "behindCount": 0
+        "branchChanges": { "baseRef": "origin/main", "insertions": 4, "deletions": 0 },
+        "aheadCount": 0, "behindCount": 0, "pr": null,
+        "sourceControlProvider": { "kind": "github", "name": "GitHub", "baseUrl": "" }
     }))
     .expect("status");
     store.update(|state| state.set_vcs_status("/w/postplan", status));
     settle(&mut runtime);
-    runtime.click("inspector/file/src/links.ts");
-    settle(&mut runtime);
-    assert!(runtime.presented("inspector/diff").is_some());
-    let (_, diff) = runtime
+    let details = runtime
         .state
         .vm
         .inspector
         .as_ref()
-        .unwrap()
-        .diff
-        .clone()
-        .unwrap();
+        .expect("the card's model");
+    assert_eq!(details.quick_action.label, "Commit, push & PR");
     assert_eq!(
-        diff.map(|diff| diff.additions),
-        Some(1),
-        "the thread's own edit of the file"
+        (details.changes.insertions, details.changes.base_label()),
+        (4, "vs origin/main".to_owned())
     );
-    runtime.click("inspector/close");
+
+    let mod_shift = Mods {
+        shift: true,
+        ..ctrl()
+    };
+    press(&mut runtime, Key::Command('b'), mod_shift);
     settle(&mut runtime);
-    assert!(runtime.presented("inspector").is_none());
+    assert!(
+        runtime.presented("thread-details").is_none(),
+        "Mod+Shift+B closes the card"
+    );
+    press(&mut runtime, Key::Command('i'), ctrl());
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("thread-details").is_some(),
+        "Mod+I opens it"
+    );
+    runtime.click("header/details");
+    settle(&mut runtime);
+    assert!(runtime.presented("thread-details").is_none());
+}
+
+#[test]
+fn the_details_card_opens_the_checkout_in_the_chosen_editor() {
+    let (mut runtime, mut commands, _store) = details_card_shell();
+    runtime.click("thread-details/open-in/open");
+    runtime.frame(0.016);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::OpenInEditor {
+            cwd: "/w/postplan".into(),
+            editor: "vscode".into(),
+        }],
+        "the first available editor in EDITORS order"
+    );
+    runtime.click("thread-details/open-in/menu");
+    settle(&mut runtime);
+    runtime.click("thread-details/menu/editor/zed");
+    settle(&mut runtime);
+    assert!(
+        runtime.presented("thread-details/menu").is_none() && drain(&mut commands).is_empty(),
+        "picking an editor only makes it the default"
+    );
+    runtime.click("thread-details/open-in/open");
+    runtime.frame(0.016);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::OpenInEditor {
+            cwd: "/w/postplan".into(),
+            editor: "zed".into(),
+        }]
+    );
+
+    runtime.click("thread-details/branch/select");
+    runtime.frame(0.016);
+    assert_eq!(
+        drain(&mut commands),
+        [UiCommand::LoadGit {
+            cwd: "/w/postplan".into()
+        }],
+        "the branch menu reads the branches"
+    );
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert!(runtime.presented("thread-details/menu").is_none());
 }
 
 #[test]

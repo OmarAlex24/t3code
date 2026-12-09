@@ -30,9 +30,6 @@ use crate::view::{ButtonLook, button, glyph};
 /// How long a code block's Copy button reads "Copied" (`useCopyToClipboard`'s `timeout`).
 pub const COPIED_FOR: f64 = 1.2;
 
-/// The widths the details panel's left edge drags between.
-pub const INSPECTOR_WIDTHS: RangeInclusive<f32> = 260.0..=600.0;
-
 /// The heights the terminal drawer's top edge drags between.
 pub const TERMINAL_HEIGHTS: RangeInclusive<f32> = 140.0..=520.0;
 
@@ -42,7 +39,7 @@ pub const FOLD: Curve = Curve::tween(0.15, Easing::EASE_OUT);
 
 /// What the timeline remembers between frames. Work rows (tool calls, thoughts) and finished
 /// turns' "Worked for …" folds start closed, and code blocks start wrapped, as on the web. It
-/// also holds the sizes the user dragged the details panel and terminal drawer to, and whether
+/// also holds the height the user dragged the terminal drawer to, and whether
 /// the timeline is scrolled up from its end.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TimelineUiState {
@@ -52,8 +49,6 @@ pub struct TimelineUiState {
     unwrapped: HashSet<(String, usize)>,
     /// The code block that copied last, and the clock it reads "Copied" until.
     copied: Option<(String, usize, f64)>,
-    /// The details panel's width, once its edge was dragged.
-    inspector_width: Option<f32>,
     /// The terminal drawer's height, once its edge was dragged.
     terminal_height: Option<f32>,
     /// Whether the timeline sits far enough above its end to offer "Scroll to end".
@@ -74,20 +69,6 @@ struct HistoryAnchor {
 }
 
 impl TimelineUiState {
-    /// The details panel's width: `metrics::INSPECTOR_WIDTH` until its edge is dragged.
-    #[must_use]
-    pub fn inspector_width(&self) -> f32 {
-        self.inspector_width.unwrap_or(metrics::INSPECTOR_WIDTH)
-    }
-
-    /// Drags the details panel to `width`, held inside [`INSPECTOR_WIDTHS`].
-    pub fn set_inspector_width(&mut self, width: f32) {
-        if width.is_finite() {
-            self.inspector_width =
-                Some(width.clamp(*INSPECTOR_WIDTHS.start(), *INSPECTOR_WIDTHS.end()));
-        }
-    }
-
     /// The terminal drawer's height: `metrics::TERMINAL_HEIGHT` until its edge is dragged.
     #[must_use]
     pub fn terminal_height(&self) -> f32 {
@@ -2150,13 +2131,7 @@ mod tests {
     #[test]
     fn panel_sizes_start_at_the_web_defaults_and_drag_within_bounds() {
         let mut ui = TimelineUiState::default();
-        assert!(close(ui.inspector_width(), 380.0) && close(ui.terminal_height(), 280.0));
-        ui.set_inspector_width(120.0);
-        assert!(close(ui.inspector_width(), 260.0), "the narrowest panel");
-        ui.set_inspector_width(2000.0);
-        assert!(close(ui.inspector_width(), 600.0), "the widest panel");
-        ui.set_inspector_width(f32::NAN);
-        assert!(close(ui.inspector_width(), 600.0), "nonsense is ignored");
+        assert!(close(ui.terminal_height(), 280.0));
         ui.set_terminal_height(10.0);
         assert!(close(ui.terminal_height(), 140.0), "the shortest drawer");
         ui.set_terminal_height(900.0);

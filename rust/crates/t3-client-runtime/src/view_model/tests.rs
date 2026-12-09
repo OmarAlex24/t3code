@@ -635,7 +635,6 @@ fn derivation_reuses_an_unchanged_timeline_and_refreshes_the_terminal_alone() {
         terminal_open: true,
         terminal_id: "term".into(),
         inspector_open: true,
-        inspector_file: Some("src/missing.ts".into()),
         settled_open: true,
         archived_open: true,
         ..UiState::default()
@@ -649,12 +648,12 @@ fn derivation_reuses_an_unchanged_timeline_and_refreshes_the_terminal_alone() {
         Arc::ptr_eq(&entries(&first), &entries(&second)),
         "an unchanged projection is not rebuilt"
     );
-    let inspector = second.inspector.as_ref().expect("the details panel");
+    let inspector = second.inspector.as_ref().expect("the details card");
     assert!(!inspector.loaded, "no vcs status yet");
     assert_eq!(
-        inspector.diff,
-        Some(("src/missing.ts".to_owned(), None)),
-        "a file this thread never edited has no recorded diff"
+        inspector.quick_action.hint.as_deref(),
+        Some("Git status is unavailable."),
+        "the split waits on the status"
     );
 
     let mut model = second;

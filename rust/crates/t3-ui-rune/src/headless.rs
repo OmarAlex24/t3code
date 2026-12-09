@@ -17,7 +17,7 @@ use t3_client_runtime::commands::{self, ModelSelection, RuntimeMode};
 use t3_client_runtime::local_server::{LocalServer, LocalServerOptions};
 use t3_client_runtime::store::{ClientStore, ConnectionStatus, ServerLink, ServerLinkKind};
 use t3_client_runtime::utility_rpc::{Feed, Fetched, IssueList, PullRequestList, UsageReport};
-use t3_client_runtime::wire::TerminalOpenInput;
+use t3_client_runtime::wire::{ShellLocation, ShellStreamItem, TerminalOpenInput};
 use t3_client_runtime::{ClientError, StoreHandle, T3Client, sync};
 
 use crate::app::{self, App, DRAWER_TERMINAL_ID, Overlay, Panel};
@@ -46,9 +46,12 @@ pub struct Variant {
     pub sidebar: Option<bool>,
     /// The open overlay.
     pub overlay: Overlay,
-    /// The details panel open on the seeded diff, with Settled expanded; the conversation then
-    /// holds a pending approval and a recorded edit (see [`overlay_agent_requests`]).
+    /// The thread details card open, with Settled expanded; the conversation then holds a
+    /// pending approval and a recorded edit, and the card its editors, scripts and subagents
+    /// (see [`overlay_agent_requests`] and [`overlay_details`]).
     pub details: bool,
+    /// A built-in theme's id; empty draws the default.
+    pub theme: &'static str,
     /// The panel shown in the workspace's place.
     pub panel: Option<Panel>,
     /// Keys the layout tree must hold besides the shell's own.
@@ -66,6 +69,7 @@ const SHELL: Variant = Variant {
     sidebar: None,
     overlay: Overlay::None,
     details: false,
+    theme: "",
     panel: None,
     expect: &[],
 };
@@ -98,9 +102,20 @@ const ENV: &[&str] = &["panel", "env", "env/local"];
 const PRS: &[&str] = &["panel", "prs", "prs/toolbar"];
 const ISSUES: &[&str] = &["panel", "issues", "issues/toolbar"];
 const DESKTOP: (u32, u32) = (1440, 900);
+const DETAILS: &[&str] = &[
+    "thread-details",
+    "thread-details/open-in",
+    "thread-details/scripts",
+    "thread-details/branch",
+    "thread-details/git",
+    "thread-details/changes",
+    "thread-details/lineage",
+    "approval/req-seeded-approval",
+    "sidebar/settled",
+];
 
 /// The variants a snapshot run renders.
-pub const VARIANTS: [Variant; 30] = [
+pub const VARIANTS: [Variant; 32] = [
     Variant {
         name: "dark-1440x900",
         width: 1440,
@@ -170,14 +185,23 @@ pub const VARIANTS: [Variant; 30] = [
         ..SHELL
     },
     Variant {
-        name: "dark-inspector-diff-1440x900",
+        name: "dark-thread-details-1440x900",
         details: true,
-        expect: &[
-            "inspector",
-            "inspector/diff",
-            "approval/req-seeded-approval",
-            "sidebar/settled",
-        ],
+        expect: DETAILS,
+        ..SHELL
+    },
+    Variant {
+        name: "light-thread-details-1440x900",
+        dark: false,
+        details: true,
+        expect: DETAILS,
+        ..SHELL
+    },
+    Variant {
+        name: "ember-thread-details-1440x900",
+        details: true,
+        theme: "ember",
+        expect: DETAILS,
         ..SHELL
     },
     Variant {
@@ -938,6 +962,70 @@ fn overlay_agent_requests(store: &StoreHandle, thread_id: &str, repo: &str) -> R
     Ok(())
 }
 
+/// What the details card shows that a fresh `t3-server` has nothing of: editors to open the
+/// checkout in (the Rust server probes none), two project scripts, and two finished subagents
+/// of the thread, which the sidebar keeps out of its list.
+fn overlay_details(store: &StoreHandle, thread_id: &str) -> Result<(), UiError> {
+    fn seed(what: &'static str) -> impl Fn(serde_json::Error) -> UiError {
+        move |error| UiError::Seed(format!("{what}: {error}"))
+    }
+    let (config, thread, project) = store.read(|state| {
+        let thread = state.thread_or_archived(thread_id).cloned();
+        let project = thread
+            .as_ref()
+            .and_then(|thread| state.project(thread.project_id.as_ref()).cloned());
+        (state.config().cloned(), thread, project)
+    });
+    let (Some(config), Some(thread), Some(project)) = (config, thread, project) else {
+        return Err(UiError::Seed(
+            "no config, thread or project to extend".into(),
+        ));
+    };
+    let mut config = serde_json::to_value(config).map_err(seed("the config"))?;
+    config["availableEditors"] = json!(["zed", "cursor", "vscode", "file-manager"]);
+    let config = serde_json::from_value(config).map_err(seed("the config"))?;
+    let mut project = serde_json::to_value(project).map_err(seed("the project"))?;
+    project["scripts"] = json!([
+        { "id": "dev", "name": "Dev server", "command": "pnpm dev", "icon": "play",
+          "runOnWorktreeCreate": false },
+        { "id": "test", "name": "Test", "command": "pnpm test", "icon": "test",
+          "runOnWorktreeCreate": false },
+    ]);
+    let project = serde_json::from_value(project).map_err(seed("the project"))?;
+    let agent = |id: &str, title: &str, status: &str| -> Result<_, UiError> {
+        let mut agent = serde_json::to_value(&thread).map_err(seed("the thread"))?;
+        agent["id"] = json!(id);
+        agent["title"] = json!(title);
+        agent["status"] = json!(status);
+        agent["activeRunId"] = Value::Null;
+        agent["lineage"] = json!({ "parentThreadId": thread_id, "rootThreadId": thread_id,
+                                   "relationshipToParent": "subagent" });
+        serde_json::from_value(agent).map_err(seed("a subagent"))
+    };
+    let agents = [
+        agent("seeded-agent-audit", "Audit share-link expiry", "completed")?,
+        agent("seeded-agent-tests", "Write the link tests", "failed")?,
+    ];
+    store.update(|state| {
+        state.set_config(config);
+        let mut sequence = state.sequence();
+        sequence += 1;
+        state.apply_shell_item(ShellStreamItem::ProjectUpdated {
+            sequence,
+            project: Box::new(project),
+        });
+        for agent in agents {
+            sequence += 1;
+            state.apply_shell_item(ShellStreamItem::ThreadUpdated {
+                sequence,
+                location: ShellLocation::Active,
+                thread: Box::new(agent),
+            });
+        }
+    });
+    Ok(())
+}
+
 /// The window a variant shows, over the live store.
 fn window(variant: Variant, live: &Live) -> impl FnOnce() -> App + 'static {
     let store = live.store.clone();
@@ -953,8 +1041,10 @@ fn window(variant: Variant, live: &Live) -> impl FnOnce() -> App + 'static {
         app.sidebar_choice = variant.sidebar;
         if variant.details {
             app.ui.inspector_open = true;
-            app.ui.inspector_file = Some("src/links.ts".to_owned());
             app.ui.settled_open = true;
+        }
+        if !variant.theme.is_empty() {
+            variant.theme.clone_into(&mut app.theme_id);
         }
         app.refresh();
         if variant.overlay != Overlay::None {
@@ -1049,6 +1139,7 @@ pub fn run(out_dir: &Path, server_bin: PathBuf) -> Result<Vec<PathBuf>, UiError>
         .map(|variant| {
             if variant.details && !overlaid {
                 overlay_agent_requests(&live.store, &live.thread_id, &live.repo)?;
+                overlay_details(&live.store, &live.thread_id)?;
                 overlaid = true;
             }
             let live_status = live.store.read(ClientStore::connection);

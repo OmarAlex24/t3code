@@ -29,7 +29,8 @@ use crate::app::{App, Overlay};
 use crate::theme::{Palette, metrics, type_};
 use crate::{icons, motion};
 
-/// The window: sidebar, workspace and details panel, with the open overlay above them.
+/// The window: sidebar and workspace (the details card floats on its canvas), with the open
+/// overlay above them.
 pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     web_cursors(cx);
     let palette = app.palette(cx.system_dark());
@@ -51,22 +52,35 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     } else {
         0.0
     };
-    let inspector = app.vm.inspector.as_ref().filter(|_| app.panel.is_none());
-    let inspector_width = inspector.map_or(0.0, |_| app.timeline_ui.inspector_width());
+    let workspace_width = width - sidebar_width;
+    // The canvas below the topbar, as last laid out; the first frame settles on it.
+    let canvas = cx.layout_size(workspace::CANVAS).map_or(
+        (workspace_width, height - metrics::TOPBAR_HEIGHT),
+        |[w, h]| (w, h),
+    );
+    app.canvas.set(canvas);
     shell = shell.child(motion::layout_glide(workspace::workspace(
         app,
         &palette,
         sidebar_visible,
         titlebar_inset,
-        width - sidebar_width - inspector_width,
+        workspace_width,
     )));
-    if let Some(model) = inspector {
-        shell = shell.child(motion::panel_slide(
-            inspector::inspector(app, model, &palette, inspector_width),
-            Edge::Trailing,
-        ));
-    }
     let mut layers = vec![shell];
+    if let Some(model) = app.vm.inspector.as_ref().filter(|_| app.panel.is_none()) {
+        let inline = app.details_inline();
+        if !inline && app.ui.inspector_popover {
+            layers.push(inspector::popover(app, model, &palette, height));
+        }
+        if app.details_open() {
+            layers.extend(inspector::menu(
+                app,
+                model,
+                &palette,
+                inspector::row_width(inline),
+            ));
+        }
+    }
     match app.overlay {
         Overlay::None => {}
         Overlay::Palette => layers.extend(overlays::palette(app, &palette, height)),

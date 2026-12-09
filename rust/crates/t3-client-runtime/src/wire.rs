@@ -400,6 +400,8 @@ pub struct VcsWorkingTree {
 }
 
 /// The `vcs.refreshStatus` answer, the fields a client shows.
+// reason: the flags mirror `VcsStatusResult`'s independent booleans field for field.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsStatusSummary {
@@ -417,6 +419,58 @@ pub struct VcsStatusSummary {
     /// Commits behind the upstream.
     #[serde(default)]
     pub behind_count: u64,
+    /// Whether the repository has a primary remote to push to.
+    #[serde(default)]
+    pub has_primary_remote: bool,
+    /// Whether the checked-out branch is the repository's default one.
+    #[serde(default)]
+    pub is_default_ref: bool,
+    /// Whether the branch tracks an upstream.
+    #[serde(default)]
+    pub has_upstream: bool,
+    /// Commits ahead of the default branch, when the server knows them.
+    #[serde(default)]
+    pub ahead_of_default_count: Option<u64>,
+    /// The branch's totals against its base (`branchChanges`), when the server compared them.
+    #[serde(default)]
+    pub branch_changes: Option<VcsBranchChanges>,
+    /// The branch's change request.
+    #[serde(default)]
+    pub pr: Option<VcsStatusPullRequest>,
+    /// The forge the primary remote lives on.
+    #[serde(default)]
+    pub source_control_provider: Option<VcsSourceControlProvider>,
+}
+
+/// `VcsStatus.branchChanges`: the branch's totals against `baseRef`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsBranchChanges {
+    /// The ref compared against; `null` when there is none.
+    pub base_ref: Option<String>,
+    /// Added lines.
+    pub insertions: u64,
+    /// Deleted lines.
+    pub deletions: u64,
+}
+
+/// `VcsStatus.pr`, the fields a client reads.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsStatusPullRequest {
+    /// `open`, `closed` or `merged`.
+    pub state: String,
+}
+
+/// `VcsStatus.sourceControlProvider` (`SourceControlProviderInfo`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcsSourceControlProvider {
+    /// `github`, `gitlab`, ...
+    pub kind: String,
+    /// The forge's display name.
+    #[serde(default)]
+    pub name: String,
 }
 
 /// One branch of `vcs.listRefs`.

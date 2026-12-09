@@ -1497,8 +1497,6 @@ pub mod metrics {
     pub const CHAT_MAX_WIDTH: f32 = 736.0;
     /// The terminal drawer's default height.
     pub const TERMINAL_HEIGHT: f32 = 280.0;
-    /// The thread details panel's width.
-    pub const INSPECTOR_WIDTH: f32 = 380.0;
     /// The command palette's width (`max-w-xl`) and most height (`max-h-105`).
     pub const PALETTE_SIZE: (f32, f32) = (576.0, 420.0);
     /// The settings dialog's width.
