@@ -4,10 +4,13 @@
 //! `⌘⇧1`–`⌘⇧4` the period (`usageShortcuts.ts`).
 
 use rune::tok::TextStyle;
-use rune::{Color, Cursor, El, Key, KeyEvent, Shape, col, el, row, text};
+use rune::{
+    Align, Color, Cursor, El, Key, KeyEvent, LineCap, Path, PointerEvent, Shape, Tx, col, el, row,
+    text,
+};
 use t3_client_runtime::utility_rpc::{
-    Feed, Fetched, LimitWindow, ProviderLimits, ProviderUsage, UsageReport, UsageTotals,
-    UtilityRequest, Wake,
+    Feed, Fetched, LimitWindow, ModelUsage, ProviderLimits, ProviderUsage, UsagePeriod,
+    UsageReport, UsageTotals, UsageWindow, UtilityRequest, Wake,
 };
 use t3_client_runtime::view_model::age_label;
 
@@ -94,6 +97,30 @@ pub enum UsageAction {
     Period(u16),
     /// Probe the limits again and rescan the period.
     Refresh,
+    /// List the breakdown by model or by period.
+    Breakdown(Breakdown),
+}
+
+/// What the Breakdown table lists (`breakdown`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Breakdown {
+    /// Each model's cost, share and tokens.
+    #[default]
+    Model,
+    /// Each day's (or hour's) cost by provider.
+    Time,
+}
+
+/// Where the pointer is over the chart: the period it is nearest and the point, in the plot's
+/// own points, with the plot's size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChartHover {
+    /// The period under the pointer.
+    pub index: usize,
+    /// The pointer, from the plot's top left.
+    pub at: (f32, f32),
+    /// The plot's size.
+    pub size: (f32, f32),
 }
 
 /// The view's model: the metric and period (`usagePagePreferences`' defaults), and the last
@@ -111,6 +138,10 @@ pub struct UsageView {
     pub unsupported: bool,
     /// Where reads land.
     pub feed: Feed<UsageReport>,
+    /// What the Breakdown table lists.
+    pub breakdown: Breakdown,
+    /// The chart's hovered period, while the pointer is over it.
+    pub hover: Option<ChartHover>,
 }
 
 impl Default for UsageView {
@@ -122,6 +153,8 @@ impl Default for UsageView {
             error: None,
             unsupported: false,
             feed: Feed::default(),
+            breakdown: Breakdown::Model,
+            hover: None,
         }
     }
 }
@@ -178,6 +211,10 @@ impl UsageView {
                 true
             }
             UsageAction::Refresh => true,
+            UsageAction::Breakdown(breakdown) => {
+                self.breakdown = breakdown;
+                false
+            }
         }
     }
 }
@@ -231,35 +268,69 @@ pub fn shortcut(app: &mut App, event: &KeyEvent, text_focused: bool) -> bool {
     true
 }
 
-/// `12`, `3.4K`, `1.2M`, `5B`: a count to one decimal of its unit.
-#[must_use]
-pub fn compact(count: u64) -> String {
-    const UNITS: [(u64, &str); 3] = [(1_000, "K"), (1_000_000, "M"), (1_000_000_000, "B")];
-    let tenths = |unit: u64| count.saturating_mul(10).saturating_add(unit / 2) / unit;
-    let Some(mut index) = UNITS.iter().rposition(|(unit, _)| count >= *unit) else {
-        return count.to_string();
-    };
-    // 999,960 rounds to a thousand thousands, which reads as the next unit.
-    while index + 1 < UNITS.len() && tenths(UNITS[index].0) >= 10_000 {
-        index += 1;
-    }
-    let (unit, suffix) = UNITS[index];
-    let tenths = tenths(unit);
-    if tenths % 10 == 0 || tenths >= 1_000 {
-        format!("{}{suffix}", tenths / 10)
+/// `trim`: two decimals under 10, one under 100, none above; `.00` dropped.
+fn trim(value: f64) -> String {
+    let abs = value.abs();
+    let digits = if abs >= 100.0 {
+        0
+    } else if abs >= 10.0 {
+        1
     } else {
-        format!("{}.{}{suffix}", tenths / 10, tenths % 10)
+        2
+    };
+    let fixed = format!("{value:.digits$}");
+    match fixed.split_once('.') {
+        Some((whole, decimals)) if decimals.bytes().all(|digit| digit == b'0') => whole.to_owned(),
+        _ => fixed,
     }
 }
 
-/// `$1.25`, `<$0.01` for a cost too small to show.
+/// `formatTokens`: `999`, `3.45K`, `12.3M`, `5B`, the unit chosen after rounding.
+#[must_use]
+pub fn compact(count: u64) -> String {
+    const UNITS: [&str; 4] = ["K", "M", "B", "T"];
+    if count < 1_000 {
+        return count.to_string();
+    }
+    #[allow(clippy::cast_precision_loss)] // reason: a display figure, rounded to three digits
+    let mut scaled = count as f64 / 1_000.0;
+    let mut unit = 0;
+    while trim(scaled)
+        .parse::<f64>()
+        .is_ok_and(|shown| shown >= 1_000.0)
+        && unit < UNITS.len() - 1
+    {
+        scaled /= 1_000.0;
+        unit += 1;
+    }
+    format!("{}{}", trim(scaled), UNITS[unit])
+}
+
+/// [`compact`] for a figure that may be fractional (a chart tick).
+fn compact_f(value: f64) -> String {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    // reason: a rounded, non-negative tick
+    compact(value.round().max(0.0) as u64)
+}
+
+/// `formatUsd`: `$1,234.56`.
 #[must_use]
 pub fn dollars(cost: f64) -> String {
-    if cost > 0.0 && cost < 0.005 {
-        "<$0.01".to_owned()
-    } else {
-        format!("${cost:.2}")
+    let fixed = format!("{:.2}", cost.abs());
+    let (whole, cents) = fixed.split_once('.').unwrap_or((&fixed, "00"));
+    let mut grouped = String::new();
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
     }
+    let sign = if cost < 0.0 && fixed != "0.00" {
+        "-"
+    } else {
+        ""
+    };
+    format!("{sign}${grouped}.{cents}")
 }
 
 /// `part` of `whole` as a fraction from 0 to 1, in thousandths.
@@ -276,8 +347,7 @@ fn percent(fraction: f64) -> String {
     } else if percent < 100.0 && percent > 99.9 {
         ">99.9%".to_owned()
     } else {
-        let rounded = format!("{percent:.1}");
-        format!("{}%", rounded.trim_end_matches(".0"))
+        format!("{percent:.1}%")
     }
 }
 
@@ -673,23 +743,42 @@ fn provider_share(
         .child(text(detail).font(type_::SMALL).color(palette.muted))
 }
 
-/// `UsageShareBar`: a titled bar of `segments` (the empty ones left out) and its legend.
-fn share_bar(key: &str, label: &str, segments: &[(&str, u64, Color)], palette: &Palette) -> El {
-    let shown: Vec<&(&str, u64, Color)> =
-        segments.iter().filter(|(_, value, _)| *value > 0).collect();
-    let whole: u64 = shown.iter().map(|(_, value, _)| value).sum();
+/// `UsageShareBar`: a titled bar of `segments` (the empty ones left out) and its legend, each
+/// figure written by `format`.
+fn share_bar(
+    key: &str,
+    label: &str,
+    segments: &[(&str, f64, Color)],
+    format: fn(f64) -> String,
+    palette: &Palette,
+) -> Option<El> {
+    let shown: Vec<&(&str, f64, Color)> = segments
+        .iter()
+        .filter(|(_, value, _)| *value > 0.0)
+        .collect();
+    let whole: f64 = shown.iter().map(|(_, value, _)| value).sum();
+    if whole <= 0.0 {
+        return None;
+    }
     let mut bar = row().key(format!("{key}/bar")).w_full().h(8.0).gap(2.0);
     for (index, (name, value, color)) in shown.iter().enumerate() {
         let outer = |at_edge: bool| if at_edge { 4.0 } else { 2.0 };
         let (first, last) = (outer(index == 0), outer(index + 1 == shown.len()));
+        #[allow(clippy::cast_possible_truncation)] // reason: a fraction of one
+        let fraction = (value / whole) as f32;
         bar = bar.child(
             el().key(format!("{key}/segment/{name}"))
-                .w_frac(share(*value, whole))
+                .w_frac(fraction)
                 .min_w(4.0)
                 .shrink()
                 .h_full()
                 .corners([first, last, last, first])
-                .fill(*color),
+                .fill(*color)
+                .help(format!(
+                    "{name} · {} · {}",
+                    format(*value),
+                    percent(value / whole)
+                )),
         );
     }
     let legend = row()
@@ -708,22 +797,25 @@ fn share_bar(key: &str, label: &str, segments: &[(&str, u64, Color)], palette: &
                         .color(palette.muted),
                 )
                 .child(
-                    text(compact(*value))
+                    text(format(*value))
                         .font(type_::SMALL)
                         .color(palette.foreground),
                 )
         }));
-    col()
-        .key(key.to_owned())
-        .w_full()
-        .gap(10.0)
-        .child(
-            text(label.to_owned())
-                .font(type_::BODY_MEDIUM)
-                .color(palette.foreground),
-        )
-        .child(bar)
-        .child(legend)
+    Some(
+        col()
+            .key(key.to_owned())
+            .w_full()
+            .min_w(0.0)
+            .gap(10.0)
+            .child(
+                text(label.to_owned())
+                    .font(type_::BODY_MEDIUM)
+                    .color(palette.foreground),
+            )
+            .child(bar)
+            .child(legend),
+    )
 }
 
 /// The period's headline figure and how many sessions it came from.
@@ -801,10 +893,912 @@ fn totals_row(totals: &UsageTotals, palette: &Palette) -> El {
         )
 }
 
-/// The Cost and Tokens metrics (`UsageOverview`): the period's figure and each provider's share,
-/// the totals, and for tokens how they split by type.
-fn overview(view: &UsageView, totals: &UsageTotals, palette: &Palette) -> Vec<El> {
-    let metric = view.metric;
+/// `PROVIDER_ORDER` (`usageProviders.ts`): the order the chart draws its series and the
+/// breakdown lists its columns.
+const PROVIDER_ORDER: [&str; 8] = [
+    "codex",
+    "claude",
+    "grok",
+    "cursor",
+    "opencode",
+    "antigravity",
+    "pi",
+    "muse",
+];
+
+/// The chart's plot height (`h-56`).
+const PLOT_HEIGHT: f32 = 224.0;
+/// The y axis' width (`w-14`) and its gap to the plot (`gap-2`).
+const AXIS_WIDTH: f32 = 56.0;
+/// `TICK_COUNT`.
+const TICKS: f64 = 4.0;
+/// `PLOT_TOP` over `VIEW_HEIGHT`: the headroom above the highest tick.
+const PLOT_TOP: f32 = 8.0 / 260.0;
+/// `text-3xs`: the axes' labels.
+const AXIS: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
+/// `text-sm`: a breakdown cell.
+const CELL: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
+
+/// `niceScale`: the axis' top and its ticks, steps of 1, 2 or 5 of a power of ten, no finer
+/// than `min_step`.
+fn nice_scale(peak: f64, min_step: f64) -> (f64, Vec<f64>) {
+    if peak <= 0.0 {
+        return (0.0, vec![0.0]);
+    }
+    let raw = peak / TICKS;
+    let magnitude = 10f64.powf(raw.log10().floor());
+    let normalized = raw / magnitude;
+    let nice = if normalized > 5.0 {
+        10.0
+    } else if normalized > 2.0 {
+        5.0
+    } else if normalized > 1.0 {
+        2.0
+    } else {
+        1.0
+    };
+    let step = (nice * magnitude).max(min_step);
+    let max = (peak / step).ceil() * step;
+    let mut ticks = Vec::new();
+    let mut value = 0.0;
+    while value <= max + step * 1e-6 {
+        ticks.push(value);
+        value += step;
+    }
+    (max, ticks)
+}
+
+/// `monotoneTangents` and `smoothCurve`: the Bézier controls of a monotone cubic through
+/// `points`, which never overshoots a peak or dips below zero between two periods.
+fn smooth_curve(points: &[[f32; 2]]) -> Path {
+    let Some(first) = points.first() else {
+        return Path::new();
+    };
+    let mut path = Path::new().move_to(*first);
+    let count = points.len();
+    if count < 2 {
+        return path;
+    }
+    let slopes: Vec<f32> = points
+        .windows(2)
+        .map(|pair| {
+            let dx = pair[1][0] - pair[0][0];
+            if dx == 0.0 {
+                0.0
+            } else {
+                (pair[1][1] - pair[0][1]) / dx
+            }
+        })
+        .collect();
+    let mut tangents = vec![0.0; count];
+    tangents[0] = slopes[0];
+    tangents[count - 1] = slopes[count - 2];
+    for index in 1..count - 1 {
+        let (previous, next) = (slopes[index - 1], slopes[index]);
+        tangents[index] = if previous * next <= 0.0 {
+            0.0
+        } else {
+            f32::midpoint(previous, next)
+        };
+    }
+    for index in 0..count - 1 {
+        let slope = slopes[index];
+        if slope == 0.0 {
+            tangents[index] = 0.0;
+            tangents[index + 1] = 0.0;
+            continue;
+        }
+        let a = tangents[index] / slope;
+        let b = tangents[index + 1] / slope;
+        let magnitude = a * a + b * b;
+        if magnitude > 9.0 {
+            let scale = 3.0 / magnitude.sqrt();
+            tangents[index] = scale * a * slope;
+            tangents[index + 1] = scale * b * slope;
+        }
+    }
+    for index in 0..count - 1 {
+        let (from, to) = (points[index], points[index + 1]);
+        let dx = to[0] - from[0];
+        path = path.cubic_to(
+            [from[0] + dx / 3.0, from[1] + tangents[index] * dx / 3.0],
+            [to[0] - dx / 3.0, to[1] - tangents[index + 1] * dx / 3.0],
+            to,
+        );
+    }
+    path
+}
+
+/// The chart's figures: a column per period, a series per provider with usage.
+#[derive(Debug, Clone, PartialEq)]
+struct ChartData {
+    /// Each period's axis label and tooltip label.
+    periods: Vec<(String, String)>,
+    /// The providers drawn, in `PROVIDER_ORDER`.
+    providers: Vec<&'static str>,
+    /// Each period's value per provider, in `providers` order.
+    columns: Vec<Vec<f64>>,
+    /// The axis' top and its ticks.
+    scale: (f64, Vec<f64>),
+    /// Whether the periods are hours.
+    hourly: bool,
+}
+
+/// `formatHourShort`: `3 PM`, or `15:00` on a 24-hour clock.
+fn hour_label(start_ms: i64, hour12: bool) -> String {
+    let hour = start_ms.div_euclid(3_600_000).rem_euclid(24);
+    if !hour12 {
+        return format!("{hour:02}:00");
+    }
+    let (shown, half) = match hour {
+        0 => (12, "AM"),
+        1..=11 => (hour, "AM"),
+        12 => (12, "PM"),
+        _ => (hour - 12, "PM"),
+    };
+    format!("{shown} {half}")
+}
+
+/// `formatDayShort`: `Dec 7`.
+fn day_label(day: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mut parts = day.split('-').skip(1).map(str::parse::<usize>);
+    match (parts.next(), parts.next()) {
+        (Some(Ok(month)), Some(Ok(date))) if (1..=12).contains(&month) => {
+            format!("{} {date}", MONTHS[month - 1])
+        }
+        _ => day.to_owned(),
+    }
+}
+
+/// The figure `metric` charts.
+fn figure(cost: f64, tokens: u64, metric: UsageMetric) -> f64 {
+    if metric == UsageMetric::Tokens {
+        #[allow(clippy::cast_precision_loss)] // reason: a chart height
+        let tokens = tokens as f64;
+        tokens
+    } else {
+        cost
+    }
+}
+
+/// How `metric`'s figures read.
+fn metric_format(metric: UsageMetric) -> fn(f64) -> String {
+    if metric == UsageMetric::Tokens {
+        compact_f
+    } else {
+        dollars
+    }
+}
+
+fn chart_data(
+    totals: &UsageTotals,
+    window: &UsageWindow,
+    metric: UsageMetric,
+    hour12: bool,
+) -> ChartData {
+    let providers: Vec<&'static str> = PROVIDER_ORDER
+        .into_iter()
+        .filter(|kind| {
+            totals
+                .providers
+                .iter()
+                .any(|usage| usage.provider == *kind && (usage.tokens > 0 || usage.cost_usd > 0.0))
+        })
+        .collect();
+    let value = |period: Option<&UsagePeriod>, kind: &str| {
+        period
+            .and_then(|period| period.of(kind))
+            .map_or(0.0, |share| figure(share.cost_usd, share.tokens, metric))
+    };
+    let hourly = !window.hours.is_empty() && !totals.hourly.is_empty();
+    let (periods, columns): (Vec<(String, String)>, Vec<Vec<f64>>) = if hourly {
+        let since = window.hours.first().copied().unwrap_or_default();
+        // `formatRelativeHourShort` reads days against the window's end.
+        let until_day = window
+            .hours
+            .last()
+            .map_or(0, |last| (last + 3_600_000).div_euclid(86_400_000));
+        // Rolling buckets start where the window does; one whole hour off still lands in its slot.
+        let slot = |period: &&UsagePeriod| {
+            let start = period.key.parse::<i64>().ok()?;
+            usize::try_from((start - since).div_euclid(3_600_000)).ok()
+        };
+        window
+            .hours
+            .iter()
+            .enumerate()
+            .map(|(index, start)| {
+                let period = totals
+                    .hourly
+                    .iter()
+                    .find(|period| slot(period) == Some(index));
+                let label = hour_label(*start, hour12);
+                let tooltip = if start.div_euclid(86_400_000) == until_day {
+                    format!("{label} today")
+                } else {
+                    format!("{label} yesterday")
+                };
+                (
+                    (label, tooltip),
+                    providers.iter().map(|kind| value(period, kind)).collect(),
+                )
+            })
+            .unzip()
+    } else {
+        window
+            .days
+            .iter()
+            .map(|day| {
+                let period = totals.daily.iter().find(|period| &period.key == day);
+                let label = day_label(day);
+                (
+                    (label.clone(), label),
+                    providers.iter().map(|kind| value(period, kind)).collect(),
+                )
+            })
+            .unzip()
+    };
+    // Layered series each start at zero, so the scale reads the tallest one, not their sum.
+    let peak = columns
+        .iter()
+        .flatten()
+        .fold(0.0_f64, |peak, value| peak.max(*value));
+    let scale = nice_scale(
+        peak,
+        if metric == UsageMetric::Tokens {
+            1.0
+        } else {
+            0.01
+        },
+    );
+    ChartData {
+        periods,
+        providers,
+        columns,
+        scale,
+        hourly,
+    }
+}
+
+/// `UsageChartTooltip`: the period, each provider's figure beside its mark, and the total.
+fn chart_tooltip(
+    data: &ChartData,
+    hover: ChartHover,
+    metric: UsageMetric,
+    palette: &Palette,
+) -> El {
+    let format = metric_format(metric);
+    let column = data.columns.get(hover.index).cloned().unwrap_or_default();
+    let label = data
+        .periods
+        .get(hover.index)
+        .map(|(_, tooltip)| tooltip.clone())
+        .unwrap_or_default();
+    let line = |name: El, value: f64, key: String| {
+        row()
+            .key(key)
+            .w_full()
+            .gap(12.0)
+            .center_y()
+            .child(name)
+            .child(el().grow(1.0))
+            .child(
+                text(format(value))
+                    .font(type_::SMALL)
+                    .color(palette.foreground),
+            )
+    };
+    let mut tip = col()
+        .key("usage/chart/tooltip")
+        .role("tooltip")
+        .min_w(144.0)
+        .px(10.0)
+        .py(8.0)
+        .child(text(label).font(type_::SMALL).color(palette.muted).mb(4.0));
+    for (kind, value) in data.providers.iter().zip(&column) {
+        tip = tip.child(line(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(provider_glyph(kind, 12.0, palette.muted))
+                .child(
+                    text(provider_name(kind))
+                        .font(type_::SMALL)
+                        .color(palette.muted),
+                ),
+            *value,
+            format!("usage/chart/tooltip/{kind}"),
+        ));
+    }
+    tip = tip.child(
+        line(
+            text("Total").font(type_::SMALL).color(palette.muted),
+            column.iter().sum(),
+            "usage/chart/tooltip/total".to_owned(),
+        )
+        .mt(4.0)
+        .pt(4.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], palette.border),
+    );
+    let tip = palette.popover(tip).radius(metrics::RADIUS_LG);
+    // Beside the pointer, flipped to its other side where the plot runs out (`positionTooltip`).
+    let gap = 12.0;
+    let (x, y) = hover.at;
+    let (width, height) = hover.size;
+    #[allow(clippy::cast_precision_loss)] // reason: a handful of rows
+    let tall = 44.0 + 16.0 * (data.providers.len() as f32);
+    let (left, right) = if x + gap + 160.0 <= width {
+        (Some(x + gap), None)
+    } else {
+        (None, Some((width - x + gap).min(width - 144.0).max(0.0)))
+    };
+    let (top, bottom) = if y + gap + tall <= height {
+        (Some(y + gap), None)
+    } else {
+        (None, Some((height - y + gap).min(height - tall).max(0.0)))
+    };
+    tip.pin(left, top, right, bottom)
+}
+
+/// The height of `value` down the plot, from 0 at the top to 1 at the baseline, under an axis
+/// topping out at `max`, with `PLOT_TOP` of headroom (`valueToY`).
+#[allow(clippy::cast_possible_truncation)] // reason: a fraction of one
+fn plot_fraction(value: f64, max: f64) -> f32 {
+    if max <= 0.0 {
+        1.0
+    } else {
+        1.0 - (value / max) as f32 * (1.0 - PLOT_TOP)
+    }
+}
+
+/// The y axis' tick labels. As tall as the plot and its period labels, so the bottom tick's
+/// label, centred on the baseline, stays inside it.
+fn chart_axis(data: &ChartData, metric: UsageMetric, palette: &Palette) -> El {
+    let format = metric_format(metric);
+    let (max, ticks) = &data.scale;
+    el().key("usage/chart/axis")
+        .a11y_hidden()
+        .w(AXIS_WIDTH)
+        .h(PLOT_HEIGHT + 4.0 + 14.0)
+        .children(ticks.iter().filter(|_| *max > 0.0).map(|tick| {
+            let top = plot_fraction(*tick, *max) * PLOT_HEIGHT - 7.0;
+            text(if *tick == 0.0 {
+                "0".to_owned()
+            } else {
+                format(*tick)
+            })
+            .font(AXIS)
+            .color(palette.muted)
+            .pin(None, Some(top), Some(0.0), None)
+        }))
+}
+
+/// The gridlines, each provider's wash and line (the largest drawn first) and the hover rule.
+fn chart_shape(
+    data: &ChartData,
+    hovered: Option<usize>,
+    palette: &Palette,
+) -> impl Fn([f32; 2], f32) -> Shape + 'static {
+    let colors: Vec<Color> = data
+        .providers
+        .iter()
+        .map(|kind| provider_color(kind, palette))
+        .collect();
+    let mut order: Vec<usize> = (0..data.providers.len()).collect();
+    let total = |series: usize| -> f64 { data.columns.iter().map(|column| column[series]).sum() };
+    order.sort_by(|left, right| total(*right).total_cmp(&total(*left)));
+    let columns = data.columns.clone();
+    let (max, ticks) = data.scale.clone();
+    let (grid, rule) = (palette.border, palette.muted);
+    let count = data.periods.len();
+    move |[width, height], _| {
+        let mut shape = Shape::new();
+        for tick in &ticks {
+            let y = plot_fraction(*tick, max) * height;
+            shape = shape.line([0.0, y], [width, y], 1.0, LineCap::Butt, grid);
+        }
+        #[allow(clippy::cast_precision_loss)] // reason: at most 90 periods
+        let step = if count < 2 {
+            0.0
+        } else {
+            width / (count - 1) as f32
+        };
+        #[allow(clippy::cast_precision_loss)] // reason: at most 90 periods
+        let x_of = |index: usize| index as f32 * step;
+        let lines: Vec<(Path, Color)> = order
+            .iter()
+            .map(|&series| {
+                let points: Vec<[f32; 2]> = columns
+                    .iter()
+                    .enumerate()
+                    .map(|(index, column)| {
+                        [x_of(index), plot_fraction(column[series], max) * height]
+                    })
+                    .collect();
+                (smooth_curve(&points), colors[series])
+            })
+            .collect();
+        for (line, color) in &lines {
+            let area = line
+                .clone()
+                .line_to([width, height])
+                .line_to([0.0, height])
+                .close();
+            shape = shape.fill_path(&area, color.alpha(color.a * 0.12));
+        }
+        for (line, color) in &lines {
+            shape = shape.stroke_path(line, 2.0, LineCap::Round, *color);
+        }
+        if let Some(index) = hovered.filter(|index| *index < count) {
+            let x = x_of(index);
+            shape = shape.line(
+                [x, PLOT_TOP * height],
+                [x, height],
+                1.0,
+                LineCap::Butt,
+                rule,
+            );
+        }
+        shape
+    }
+}
+
+/// The first, middle and last periods under the plot (`text-3xs uppercase`).
+fn period_labels(data: &ChartData, palette: &Palette) -> El {
+    let count = data.periods.len();
+    let label = |index: usize| {
+        text(
+            data.periods
+                .get(index)
+                .map(|(label, _)| label.to_uppercase())
+                .unwrap_or_default(),
+        )
+        .font(AXIS)
+        .color(palette.muted)
+    };
+    row()
+        .key("usage/chart/x-axis")
+        .a11y_hidden()
+        .w_full()
+        .child(label(0))
+        .child(el().grow(1.0))
+        .child(label(count / 2))
+        .child(el().grow(1.0))
+        .child(label(count.saturating_sub(1)))
+}
+
+/// `UsageProviderChart`: each provider's figure per period as a smooth line over a 12% wash,
+/// the largest drawn first, on gridlines at the axis' ticks; hovering shows the period's figures.
+fn provider_chart(
+    view: &UsageView,
+    data: &ChartData,
+    metric: UsageMetric,
+    palette: &Palette,
+) -> El {
+    let count = data.periods.len();
+    let mut plot = el()
+        .key("usage/chart/plot")
+        .role("img")
+        .label(if data.hourly {
+            "Hourly usage by provider"
+        } else {
+            "Daily usage by provider"
+        })
+        .w_full()
+        .h(PLOT_HEIGHT)
+        .shape_with(chart_shape(
+            data,
+            view.hover.map(|hover| hover.index),
+            palette,
+        ))
+        .on_pointer_move_local(move |app: &mut App, pointer: PointerEvent, _: &mut Tx| {
+            if count == 0 || pointer.w <= 0.0 {
+                return;
+            }
+            let fraction = (pointer.x / pointer.w).clamp(0.0, 1.0);
+            #[allow(
+                clippy::cast_precision_loss,
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss
+            )] // reason: an index among at most 90 periods
+            let index = ((fraction * (count - 1) as f32).round() as usize).min(count - 1);
+            app.usage.hover = Some(ChartHover {
+                index,
+                at: (pointer.x, pointer.y),
+                size: (pointer.w, pointer.h),
+            });
+        })
+        .on_hover_change(|app: &mut App, inside: bool, _: &mut Tx| {
+            if !inside {
+                app.usage.hover = None;
+            }
+        });
+    if let Some(hover) = view.hover.filter(|hover| hover.index < count) {
+        plot = plot.child(chart_tooltip(data, hover, metric, palette));
+    }
+    row()
+        .key("usage/chart")
+        .w_full()
+        .gap(8.0)
+        .child(chart_axis(data, metric, palette))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(4.0)
+                .child(plot)
+                .child(period_labels(data, palette)),
+        )
+}
+
+/// A table cell `width` points wide (`None` grows), its words at `align`.
+fn cell(content: El, width: Option<f32>, align: Align) -> El {
+    let cell = row().center_y().min_w(0.0);
+    let cell = match width {
+        Some(width) => cell.w(width),
+        None => cell.grow(1.0),
+    };
+    if align == Align::End {
+        cell.justify_end().child(content)
+    } else {
+        cell.child(content)
+    }
+}
+
+fn heading_cell(words: &str, width: Option<f32>, align: Align, palette: &Palette) -> El {
+    cell(
+        text(words.to_owned())
+            .font(type_::SMALL)
+            .color(palette.muted)
+            .truncate(),
+        width,
+        align,
+    )
+}
+
+/// `modelShare`: tokens' share for Tokens; cost's for Cost, none when the cost is unknown.
+fn model_share(model: &ModelUsage, totals: &UsageTotals, metric: UsageMetric) -> Option<f64> {
+    if metric == UsageMetric::Tokens {
+        #[allow(clippy::cast_precision_loss)] // reason: a share
+        let share = if totals.tokens == 0 {
+            0.0
+        } else {
+            model.tokens as f64 / totals.tokens as f64
+        };
+        return Some(share);
+    }
+    if model.cost_unknown() {
+        return None;
+    }
+    Some(if totals.cost_usd == 0.0 {
+        0.0
+    } else {
+        model.cost_usd / totals.cost_usd
+    })
+}
+
+/// `No activity in this window.` across a table.
+fn empty_table(palette: &Palette) -> El {
+    text("No activity in this window.")
+        .key("usage/breakdown/empty")
+        .font(CELL)
+        .color(palette.muted)
+        .align(Align::Center)
+        .w_full()
+        .py(24.0)
+}
+
+/// A breakdown row: its cells `gap` apart, a 50% hairline under it, washed while hovered.
+fn table_row(key: String, gap: f32, palette: &Palette) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .px(8.0)
+        .gap(gap)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], palette.hairline(0.5))
+        .hover_fill(palette.surface_muted.alpha(palette.surface_muted.a * 0.5))
+}
+
+/// One model's row: its rank, its provider's mark and name over a bar of its figure against
+/// `peak`, its cost (or `Unpriced`), share and tokens.
+fn model_row(
+    index: usize,
+    model: &ModelUsage,
+    totals: &UsageTotals,
+    metric: UsageMetric,
+    peak: f64,
+    palette: &Palette,
+) -> El {
+    let value = figure(model.cost_usd, model.tokens, metric);
+    let key = format!("usage/breakdown/model/{index}");
+    let mut name = col().w_full().min_w(0.0).gap(6.0).child(
+        row()
+            .gap(8.0)
+            .center_y()
+            .min_w(0.0)
+            .child(provider_glyph(&model.provider, 14.0, palette.foreground))
+            .child(
+                text(model.model.clone())
+                    .key(format!("{key}/name"))
+                    .font(CELL)
+                    .color(palette.foreground)
+                    .truncate()
+                    .min_w(0.0)
+                    .shrink(),
+            ),
+    );
+    if value > 0.0 && peak > 0.0 {
+        #[allow(clippy::cast_possible_truncation)] // reason: a fraction of one
+        let fraction = (value / peak) as f32;
+        name = name.child(
+            row().w_full().max_w(192.0).h(2.0).child(
+                el().key(format!("{key}/bar"))
+                    .w_frac(fraction)
+                    .min_w(8.0)
+                    .h_full()
+                    .radius(1.0)
+                    .fill(provider_color(&model.provider, palette)),
+            ),
+        );
+    }
+    let cost = if model.cost_unknown() {
+        text("Unpriced").font(CELL).color(palette.muted)
+    } else {
+        text(dollars(model.cost_usd))
+            .font(CELL)
+            .color(palette.foreground)
+    };
+    let share = model_share(model, totals, metric).map_or_else(String::new, percent);
+    table_row(key.clone(), 24.0, palette)
+        .min_h(44.0)
+        .py(10.0)
+        .child(cell(
+            text((index + 1).to_string())
+                .font(type_::SMALL)
+                .color(palette.muted),
+            Some(16.0),
+            Align::Start,
+        ))
+        .child(cell(name, None, Align::Start))
+        .child(cell(
+            cost.key(format!("{key}/cost")),
+            Some(80.0),
+            Align::End,
+        ))
+        .child(cell(
+            text(share).font(CELL).color(palette.muted),
+            Some(56.0),
+            Align::End,
+        ))
+        .child(cell(
+            text(compact(model.tokens))
+                .key(format!("{key}/tokens"))
+                .font(CELL)
+                .color(palette.muted),
+            Some(64.0),
+            Align::End,
+        ))
+}
+
+/// The Breakdown by model (`#`, Model, Cost, Share, Tokens): the costliest first, or for Tokens
+/// the most tokens first.
+fn model_table(totals: &UsageTotals, metric: UsageMetric, palette: &Palette) -> El {
+    let mut models: Vec<&ModelUsage> = totals.models.iter().collect();
+    if metric == UsageMetric::Tokens {
+        models.sort_by(|left, right| {
+            right
+                .tokens
+                .cmp(&left.tokens)
+                .then(right.cost_usd.total_cmp(&left.cost_usd))
+        });
+    }
+    let peak = models
+        .iter()
+        .map(|model| figure(model.cost_usd, model.tokens, metric))
+        .fold(0.0_f64, f64::max);
+    let header = row()
+        .key("usage/breakdown/header")
+        .w_full()
+        .py(8.0)
+        .px(8.0)
+        .gap(24.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
+        .child(heading_cell("#", Some(16.0), Align::Start, palette))
+        .child(heading_cell("Model", None, Align::Start, palette))
+        .child(heading_cell("Cost", Some(80.0), Align::End, palette))
+        .child(heading_cell("Share", Some(56.0), Align::End, palette))
+        .child(heading_cell("Tokens", Some(64.0), Align::End, palette));
+    let table = col()
+        .key("usage/breakdown/models")
+        .role("table")
+        .label("Usage by model")
+        .w_full()
+        .child(header);
+    if models.is_empty() {
+        return table.child(empty_table(palette));
+    }
+    table.children(
+        models
+            .into_iter()
+            .enumerate()
+            .map(|(index, model)| model_row(index, model, totals, metric, peak, palette)),
+    )
+}
+
+/// One period's row: its day (or hour), each provider's cost, the total and the tokens.
+fn period_row(
+    index: usize,
+    label: String,
+    period: &UsagePeriod,
+    providers: &[&str],
+    palette: &Palette,
+) -> El {
+    let line = table_row(format!("usage/breakdown/period/{index}"), 16.0, palette)
+        .min_h(36.0)
+        .py(8.0)
+        .child(cell(
+            text(label).font(CELL).color(palette.foreground),
+            None,
+            Align::Start,
+        ));
+    providers
+        .iter()
+        .fold(line, |line, kind| {
+            let cost = period.of(kind).map_or(0.0, |share| share.cost_usd);
+            line.child(cell(
+                text(dollars(cost)).font(CELL).color(palette.muted),
+                Some(96.0),
+                Align::End,
+            ))
+        })
+        .child(cell(
+            text(dollars(period.cost_usd))
+                .font(CELL)
+                .color(palette.foreground),
+            Some(88.0),
+            Align::End,
+        ))
+        .child(cell(
+            text(compact(period.tokens)).font(CELL).color(palette.muted),
+            Some(72.0),
+            Align::End,
+        ))
+}
+
+/// The Breakdown by period: each day (or hour), latest first, with each provider's cost, the
+/// total and the tokens.
+fn time_table(
+    totals: &UsageTotals,
+    data: &ChartData,
+    window: &UsageWindow,
+    palette: &Palette,
+) -> El {
+    let periods: &[UsagePeriod] = if data.hourly {
+        &totals.hourly
+    } else {
+        &totals.daily
+    };
+    let unit = if data.hourly { "Hour" } else { "Day" };
+    let header = data
+        .providers
+        .iter()
+        .fold(
+            row()
+                .key("usage/breakdown/header")
+                .w_full()
+                .py(8.0)
+                .px(8.0)
+                .gap(16.0)
+                .center_y()
+                .border_sides([0.0, 0.0, 1.0, 0.0], palette.border)
+                .child(heading_cell(unit, None, Align::Start, palette)),
+            |header, kind| {
+                header.child(heading_cell(
+                    &provider_name(kind),
+                    Some(96.0),
+                    Align::End,
+                    palette,
+                ))
+            },
+        )
+        .child(heading_cell("Total", Some(88.0), Align::End, palette))
+        .child(heading_cell("Tokens", Some(72.0), Align::End, palette));
+    let table = col()
+        .key("usage/breakdown/periods")
+        .role("table")
+        .label(format!("Usage by {}", unit.to_lowercase()))
+        .w_full()
+        .child(header);
+    if periods.is_empty() {
+        return table.child(empty_table(palette));
+    }
+    let since = window.hours.first().copied().unwrap_or_default();
+    let label = |period: &UsagePeriod| {
+        if !data.hourly {
+            return day_label(&period.key);
+        }
+        period
+            .key
+            .parse::<i64>()
+            .ok()
+            .and_then(|start| {
+                let slot = usize::try_from((start - since).div_euclid(3_600_000)).ok()?;
+                data.periods.get(slot).map(|(_, tooltip)| tooltip.clone())
+            })
+            .unwrap_or_default()
+    };
+    table.children(
+        periods.iter().rev().enumerate().map(|(index, period)| {
+            period_row(index, label(period), period, &data.providers, palette)
+        }),
+    )
+}
+
+/// The Breakdown section: its title and the Model / Day toggle over the table it picks.
+fn breakdown(
+    view: &UsageView,
+    totals: &UsageTotals,
+    data: &ChartData,
+    window: &UsageWindow,
+    palette: &Palette,
+) -> El {
+    let bind = Bind {
+        model: |app: &mut App| &mut app.usage,
+        dispatch,
+    };
+    let toggle = [
+        (Breakdown::Model, "Model", "model"),
+        (
+            Breakdown::Time,
+            if data.hourly { "Hour" } else { "Day" },
+            "time",
+        ),
+    ]
+    .into_iter()
+    .fold(
+        segment_track("usage/breakdown/toggle", "Usage breakdown", palette),
+        |track, (choice, label, slug)| {
+            track.child(
+                segment(
+                    format!("usage/breakdown/toggle/{slug}"),
+                    label,
+                    view.breakdown == choice,
+                    palette,
+                )
+                .on_press(bind.send(UsageAction::Breakdown(choice))),
+            )
+        },
+    );
+    col()
+        .key("usage/breakdown")
+        .w_full()
+        .gap(12.0)
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    text("Breakdown")
+                        .font(type_::BODY_MEDIUM)
+                        .color(palette.foreground)
+                        .grow(1.0),
+                )
+                .child(toggle),
+        )
+        .child(match view.breakdown {
+            Breakdown::Model => model_table(totals, view.metric, palette),
+            Breakdown::Time => time_table(totals, data, window, palette),
+        })
+}
+
+/// The period's figure over each provider's share, ranked by the metric.
+fn summary(totals: &UsageTotals, metric: UsageMetric, palette: &Palette) -> El {
     let mut ranked: Vec<&ProviderUsage> = totals
         .providers
         .iter()
@@ -813,10 +1807,10 @@ fn overview(view: &UsageView, totals: &UsageTotals, palette: &Palette) -> Vec<El
     if metric == UsageMetric::Tokens {
         ranked.sort_by_key(|provider| std::cmp::Reverse(provider.tokens));
     }
-    let summary = col()
+    col()
         .key("usage/summary")
         .w_full()
-        .max_w(288.0)
+        .min_w(0.0)
         .gap(20.0)
         .child(headline(totals, metric, palette))
         .children(
@@ -824,66 +1818,145 @@ fn overview(view: &UsageView, totals: &UsageTotals, palette: &Palette) -> Vec<El
                 .into_iter()
                 .enumerate()
                 .map(|(index, provider)| provider_share(index, provider, totals, metric, palette)),
-        );
-    let mut section = Vec::new();
-    if totals.access_requests > 0 {
-        let detail = if totals.access_requests == 1 {
-            "1 provider needs usage access before T3 Code reads its transcripts.".to_owned()
-        } else {
-            format!(
-                "{} providers need usage access before T3 Code reads their transcripts.",
-                totals.access_requests
-            )
-        };
-        section.push(banner(
-            "usage/totals/access",
-            Tone::Info,
-            "Some providers are not counted",
-            &detail,
-            palette,
-        ));
+        )
+}
+
+/// `Some providers are not counted`, while any wait on usage access.
+fn access_banner(totals: &UsageTotals, palette: &Palette) -> Option<El> {
+    let detail = match totals.access_requests {
+        0 => return None,
+        1 => "1 provider needs usage access before T3 Code reads its transcripts.".to_owned(),
+        count => {
+            format!("{count} providers need usage access before T3 Code reads their transcripts.")
+        }
+    };
+    Some(banner(
+        "usage/totals/access",
+        Tone::Info,
+        "Some providers are not counted",
+        &detail,
+        palette,
+    ))
+}
+
+/// `Tokens by type` (`tokenTypeSegments`), or for Cost `Cost by type` (`costTypeSegments`), in
+/// the first of two columns when `wide`.
+fn type_split(
+    totals: &UsageTotals,
+    metric: UsageMetric,
+    wide: bool,
+    palette: &Palette,
+) -> Option<El> {
+    if totals.tokens == 0 {
+        return None;
     }
-    section.push(summary);
-    section.push(totals_row(totals, palette));
-    if metric == UsageMetric::Tokens && totals.tokens > 0 {
-        let ink = |share: f32| mix_srgb(palette.background, palette.foreground, share);
-        section.push(share_bar(
+    let ink = |share: f32| mix_srgb(palette.background, palette.foreground, share);
+    #[allow(clippy::cast_precision_loss)] // reason: display shares
+    let as_f = |count: u64| count as f64;
+    let split = totals.category_cost;
+    let unsplit = totals.unsplit_cost();
+    let bar = if metric == UsageMetric::Tokens {
+        share_bar(
             "usage/token-types",
             "Tokens by type",
             &[
                 (
                     "Input",
-                    totals.uncached_input.saturating_sub(totals.cache_write),
+                    as_f(totals.uncached_input.saturating_sub(totals.cache_write)),
                     ink(0.6),
                 ),
-                ("Cache read", totals.cached_input, ink(0.3)),
-                ("Cache write", totals.cache_write, ink(0.72)),
-                ("Output", totals.output, ink(1.0)),
+                ("Cache read", as_f(totals.cached_input), ink(0.3)),
+                ("Cache write", as_f(totals.cache_write), ink(0.72)),
+                ("Output", as_f(totals.output), ink(1.0)),
             ],
+            compact_f,
             palette,
-        ));
-    }
-    if totals.providers.is_empty() {
-        section.push(
-            text("No activity in this window.")
-                .key("usage/totals/empty")
-                .font(type_::BODY)
-                .color(palette.muted),
-        );
-    }
-    if totals.refreshing {
-        section.push(
+        )
+    } else {
+        share_bar(
+            "usage/cost-types",
+            "Cost by type",
+            &[
+                ("Input", split.input, ink(0.6)),
+                ("Cache read", split.cache_read, ink(0.3)),
+                ("Cache write", split.cache_write, ink(0.72)),
+                ("Output", split.output, ink(1.0)),
+                (
+                    "Other",
+                    if unsplit >= 0.005 { unsplit } else { 0.0 },
+                    ink(0.44),
+                ),
+            ],
+            dollars,
+            palette,
+        )
+    }?;
+    let grid = row().key("usage/types").w_full().gap(48.0);
+    Some(if wide {
+        grid.child(bar.grow(1.0)).child(el().grow(1.0))
+    } else {
+        grid.child(bar)
+    })
+}
+
+/// The Cost and Tokens metrics (`UsageOverview`): the period's figure and each provider's share
+/// beside the daily (or hourly) chart, the totals, how the figure splits by type, and the
+/// breakdown by model or period. `wide` lays the first two side by side, as `lg:` does.
+fn overview(
+    view: &UsageView,
+    totals: &UsageTotals,
+    window: &UsageWindow,
+    hour12: bool,
+    wide: bool,
+    palette: &Palette,
+) -> El {
+    let metric = view.metric;
+    let data = chart_data(totals, window, metric, hour12);
+    let title = match (data.hourly, metric) {
+        (true, UsageMetric::Tokens) => "Hourly processed tokens",
+        (true, _) => "Hourly cost",
+        (false, UsageMetric::Tokens) => "Daily processed tokens",
+        (false, _) => "Daily cost",
+    };
+    let chart = col()
+        .key("usage/trend")
+        .min_w(0.0)
+        .gap(12.0)
+        .child(
+            text(title)
+                .key("usage/trend/title")
+                .font(type_::BODY_MEDIUM)
+                .color(palette.foreground),
+        )
+        .child(provider_chart(view, &data, metric, palette));
+    let summary = summary(totals, metric, palette);
+    let top = if wide {
+        row()
+            .child(summary.w(288.0).shrink())
+            .child(chart.grow(1.0))
+    } else {
+        col().child(summary.max_w(288.0)).child(chart.w_full())
+    };
+    col()
+        .key("usage/overview")
+        .w_full()
+        .gap(24.0)
+        .children(access_banner(totals, palette))
+        .child(top.key("usage/overview/top").w_full().gap(24.0))
+        .child(totals_row(totals, palette))
+        .children(type_split(totals, metric, wide, palette))
+        .child(breakdown(view, totals, &data, window, palette))
+        .children(totals.refreshing.then(|| {
             text("Reading the latest transcripts; refresh for fresh totals.")
                 .key("usage/totals/refreshing")
                 .font(type_::SMALL)
-                .color(palette.muted),
-        );
-    }
-    section
+                .color(palette.muted)
+        }))
 }
 
-/// The view, filling its parent.
-pub fn render(view: &UsageView, now_ms: i64, palette: &Palette) -> El {
+/// The view, filling its parent; `wide` lays the overview out in columns, and hours read on a
+/// 12-hour clock unless `hour12` is off.
+pub fn render(view: &UsageView, now_ms: i64, wide: bool, hour12: bool, palette: &Palette) -> El {
     let mut content = Vec::new();
     if let Some(error) = view.error.as_deref() {
         content.push(banner(
@@ -901,15 +1974,25 @@ pub fn render(view: &UsageView, now_ms: i64, palette: &Palette) -> El {
     if view.metric == UsageMetric::Limits {
         content.push(limits_view(view, now_ms, palette));
     } else {
-        match view.report.as_ref().map(|report| &report.totals) {
-            Some(Fetched::Ready(totals)) => content.extend(overview(view, totals, palette)),
-            Some(Fetched::Unsupported) => content.push(
+        match view.report.as_ref() {
+            Some(UsageReport {
+                totals: Fetched::Ready(totals),
+                window,
+                ..
+            }) => content.push(overview(view, totals, window, hour12, wide, palette)),
+            Some(UsageReport {
+                totals: Fetched::Unsupported,
+                ..
+            }) => content.push(
                 text("This server does not report token usage yet.")
                     .key("usage/totals/unsupported")
                     .font(type_::BODY)
                     .color(palette.muted),
             ),
-            Some(Fetched::Failed(error)) => content.push(banner(
+            Some(UsageReport {
+                totals: Fetched::Failed(error),
+                ..
+            }) => content.push(banner(
                 "usage/totals/failed",
                 Tone::Warning,
                 "Could not read token usage",
@@ -1022,14 +2105,22 @@ pub fn modal(app: &App, palette: &Palette, window: (f32, f32)) -> [El; 2] {
         .key("usage/modal")
         .label("Usage")
         .child(header(&app.usage, bind, palette))
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(render(&app.usage, app.now_ms, palette)),
-        );
+        .child(col().w_full().grow(1.0).min_h(0.0).child(render(
+            &app.usage,
+            app.now_ms,
+            window.0 >= 1024.0,
+            hour12(app),
+            palette,
+        )));
     route_modal("usage/modal", dialog, palette, window.0)
+}
+
+/// `resolveHour12`: the device's Time format, the locale's 12-hour clock by default.
+fn hour12(app: &App) -> bool {
+    let format = &crate::view::settings::general::TIME_FORMAT;
+    app.setting(format.key, format.scope, &format.control.default_value())
+        .as_str()
+        != Some("24-hour")
 }
 
 /// Reads the report; `refresh` probes the limits again first.
@@ -1052,21 +2143,25 @@ mod tests {
     use rune::{Key, KeyEvent, Mods};
 
     use super::{
-        UsageAction, UsageMetric, UsageView, compact, dollars, percent, share, shortcut_action,
+        Breakdown, UsageAction, UsageMetric, UsageView, compact, day_label, dollars, hour_label,
+        nice_scale, percent, share, shortcut_action, smooth_curve,
     };
 
     #[test]
     fn counts_and_costs_read_the_way_the_web_writes_them() {
         assert_eq!(compact(999), "999");
         assert_eq!(compact(1_000), "1K");
-        assert_eq!(compact(3_450), "3.5K");
-        assert_eq!(compact(999_960), "1M");
-        assert_eq!(compact(1_240_000), "1.2M");
+        assert_eq!(compact(3_450), "3.45K");
+        assert_eq!(compact(12_340), "12.3K");
+        assert_eq!(compact(999_960), "1M", "the unit is chosen after rounding");
+        assert_eq!(compact(1_240_000), "1.24M");
+        assert_eq!(compact(1_200_000), "1.20M", "only all-zero decimals drop");
         assert_eq!(compact(5_000_000_000), "5B");
         assert_eq!(dollars(1.25), "$1.25");
-        assert_eq!(dollars(0.001), "<$0.01");
+        assert_eq!(dollars(1_234.5), "$1,234.50");
+        assert_eq!(dollars(0.001), "$0.00");
         assert_eq!(dollars(0.0), "$0.00");
-        assert_eq!(percent(0.25), "25%");
+        assert_eq!(percent(0.25), "25.0%");
         assert_eq!(percent(0.1234), "12.3%");
         assert_eq!(percent(0.0001), "<0.1%");
         assert_eq!(percent(0.9999), ">99.9%");
@@ -1143,5 +2238,27 @@ mod tests {
             );
         }
         assert_eq!(shortcut_action(&chord('5'), false), None);
+    }
+
+    #[test]
+    fn the_chart_scales_to_nice_ticks_and_labels_its_periods() {
+        assert_eq!(
+            nice_scale(37.0, 0.01),
+            (40.0, vec![0.0, 10.0, 20.0, 30.0, 40.0])
+        );
+        let (max, ticks) = nice_scale(0.03, 0.01);
+        assert!((max - 0.03).abs() < 1e-9 && ticks.len() == 4, "{ticks:?}");
+        assert_eq!(nice_scale(0.0, 1.0), (0.0, vec![0.0]));
+        let curve = smooth_curve(&[[0.0, 100.0], [10.0, 0.0], [20.0, 100.0], [30.0, 100.0]]);
+        let flattened =
+            rune::Shape::new().stroke_path(&curve, 1.0, rune::LineCap::Butt, rune::Color::WHITE);
+        assert!(!flattened.is_empty());
+        assert_eq!(hour_label(15 * 3_600_000, true), "3 PM");
+        assert_eq!(hour_label(0, true), "12 AM");
+        assert_eq!(hour_label(15 * 3_600_000, false), "15:00");
+        assert_eq!(day_label("2026-12-07"), "Dec 7");
+        let mut view = UsageView::default();
+        assert!(!view.reduce(UsageAction::Breakdown(Breakdown::Time)));
+        assert_eq!(view.breakdown, Breakdown::Time);
     }
 }

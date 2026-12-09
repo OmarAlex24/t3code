@@ -65,9 +65,13 @@ fn store() -> StoreHandle {
 }
 
 fn store_with(connection: ConnectionStatus) -> StoreHandle {
+    store_titled("postplan", connection)
+}
+
+fn store_titled(title: &str, connection: ConnectionStatus) -> StoreHandle {
     let mut project = sample("OrchestrationProjectShell", "sample0");
     project["id"] = json!("p1");
-    project["title"] = json!("postplan");
+    project["title"] = json!(title);
     project["workspaceRoot"] = json!("/w/postplan");
     project["createdAt"] = json!("2026-12-07T09:00:00.000Z");
     project["updatedAt"] = json!("2026-12-07T09:00:00.000Z");
@@ -3080,4 +3084,254 @@ fn snoozed_and_settled_rows_are_one_line_with_their_wake_or_age() {
         "a settled row reads its age: {}",
         settled.meta
     );
+}
+
+/// The palette row's index for `title`.
+fn palette_row(runtime: &Runtime<App>, title: &str) -> usize {
+    runtime
+        .state
+        .palette_items
+        .iter()
+        .position(|item| item.title == title)
+        .unwrap_or_else(|| panic!("{title} in {:?}", runtime.state.palette_items))
+}
+
+/// Presses ↓ until row `index` is highlighted, each step bringing it into the list's view.
+fn arrow_to(runtime: &mut Runtime<App>, index: usize) {
+    for _ in 0..index {
+        press(runtime, Key::Down, Mods::default());
+    }
+    settle(runtime);
+    assert_eq!(runtime.state.palette_index, index);
+}
+
+#[test]
+fn the_palette_jumps_to_a_settings_page_and_switches_theme_from_the_keyboard() {
+    let (mut runtime, _) = shell((1440.0, 900.0));
+    settle(&mut runtime);
+    press(&mut runtime, Key::Command('k'), ctrl());
+    type_text(&mut runtime, "appear");
+    settle(&mut runtime);
+    let page = palette_row(&runtime, "Settings: Appearance");
+    arrow_to(&mut runtime, page + 1);
+    press(&mut runtime, Key::Up, Mods::default());
+    assert_eq!(runtime.state.palette_index, page, "↑ steps back");
+    let list = rect(&runtime, "palette/results");
+    let row = rect(&runtime, "palette/settings/appearance");
+    assert!(
+        row[1] >= list[1] - 0.5 && row[1] + row[3] <= list[1] + list[3] + 0.5,
+        "the highlight is scrolled into view: {row:?} in {list:?}"
+    );
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::Settings);
+    assert_eq!(
+        runtime.state.settings_ui.section,
+        t3_ui_rune::view::settings::SettingsSection::Appearance
+    );
+    runtime.update(|app, _| app.close_overlay());
+    settle(&mut runtime);
+
+    press(&mut runtime, Key::Command('k'), ctrl());
+    type_text(&mut runtime, "change theme");
+    settle(&mut runtime);
+    assert_eq!(runtime.state.palette_items[0].title, "Change theme");
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.state.overlay,
+        Overlay::Palette,
+        "a submenu keeps it open"
+    );
+    assert!(runtime.state.palette_query.text.is_empty());
+    assert!(
+        runtime.presented("palette/theme/t3-code/current").is_some(),
+        "the theme in use reads Current"
+    );
+    assert!(runtime.presented("palette/back").is_some());
+    press(&mut runtime, Key::Backspace, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.palette_submenu, None, "Backspace steps out");
+    assert_eq!(
+        runtime.state.palette_items[0].title,
+        "New thread in postplan"
+    );
+    let theme = palette_row(&runtime, "Change theme");
+    arrow_to(&mut runtime, theme);
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    let ember = palette_row(&runtime, "Ember");
+    arrow_to(&mut runtime, ember);
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::None);
+    assert_eq!(runtime.state.theme_id, "ember");
+
+    press(&mut runtime, Key::Command('k'), ctrl());
+    type_text(&mut runtime, "dark");
+    settle(&mut runtime);
+    let dark = palette_row(&runtime, "Change appearance: Dark");
+    arrow_to(&mut runtime, dark);
+    press(&mut runtime, Key::Enter, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.theme, t3_ui_rune::app::ThemeChoice::Dark);
+}
+
+#[test]
+fn palette_rows_show_threads_with_their_project_and_age_and_real_shortcuts() {
+    let (mut runtime, mut commands) = shell((1440.0, 900.0));
+    runtime.click("thread/t1");
+    settle(&mut runtime);
+    drain(&mut commands);
+    press(&mut runtime, Key::Command('k'), ctrl());
+    settle(&mut runtime);
+    let palette = rect(&runtime, "palette");
+    assert_eq!(palette[2], 576.0, "max-w-xl");
+    assert!(
+        text_of(&runtime, "palette/thread/t1/age").is_some_and(|age| age.ends_with(" ago")),
+        "a thread row ends in its age"
+    );
+    let shortcut = |key: &str| text_of(&runtime, &format!("palette/action/{key}/shortcut"));
+    let modifier = if cfg!(target_os = "macos") {
+        "⌘"
+    } else {
+        "Ctrl+"
+    };
+    assert_eq!(shortcut("sidebar"), Some(format!("{modifier}B")));
+    assert_eq!(shortcut("usage"), Some(format!("{modifier}U")));
+    assert_eq!(shortcut("terminal"), Some(format!("{modifier}J")));
+    assert!(shortcut("settle").is_some_and(|keys| keys.ends_with('S')));
+    assert!(shortcut("back").is_some_and(|keys| keys.ends_with('[')));
+    for key in ["palette/footer", "palette/action/change-theme"] {
+        assert!(runtime.presented(key).is_some(), "{key}");
+    }
+    let bottom = runtime.state.palette_items.len() - 1;
+    arrow_to(&mut runtime, bottom);
+    let list = rect(&runtime, "palette/results");
+    let row = rect(
+        &runtime,
+        &format!("palette/{}", runtime.state.palette_items[bottom].key),
+    );
+    assert!(
+        row[1] + row[3] <= list[1] + list[3] + 0.5,
+        "↓ scrolls the last row into view: {row:?} in {list:?}"
+    );
+    press(&mut runtime, Key::Down, Mods::default());
+    assert_eq!(runtime.state.palette_index, 0, "↓ wraps to the top");
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::None);
+}
+
+#[test]
+fn settings_slash_searches_escape_clears_then_closes_and_the_preferred_editor_saves() {
+    let home = tempfile::tempdir().expect("a home");
+    let store = store();
+    store.update(|state| state.set_config(config_with_editors(&["zed", "vscode"])));
+    let (commands, _received) = mpsc::unbounded_channel();
+    let link = Link {
+        commands,
+        waker: std::sync::Arc::default(),
+        favicons: None,
+        attachment_images: None,
+    };
+    let state_home = home.path().to_owned();
+    let mut runtime = t3_ui_rune::app()
+        .init(move || App::new(store, Some(link), NOW).with_appearance_home(state_home))
+        .headless_runtime((1440.0, 900.0), Env::new(false, 2.0));
+    settle(&mut runtime);
+    press(&mut runtime, Key::Command(','), ctrl());
+    settle(&mut runtime);
+    press(&mut runtime, Key::Text("/".into()), Mods::default());
+    type_text(&mut runtime, "editor");
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.state.settings_ui.search.text, "editor",
+        "/ moves to the search"
+    );
+    assert!(
+        runtime
+            .presented("settings/result/preferred-editor")
+            .is_some()
+    );
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert!(runtime.state.settings_ui.search.text.is_empty());
+    assert_eq!(
+        runtime.state.overlay,
+        Overlay::Settings,
+        "the first Escape only clears the search"
+    );
+    press(&mut runtime, Key::Escape, Mods::default());
+    settle(&mut runtime);
+    assert_eq!(runtime.state.overlay, Overlay::None, "the second closes");
+
+    press(&mut runtime, Key::Command(','), ctrl());
+    settle(&mut runtime);
+    assert_eq!(
+        runtime.state.preferred_editor(),
+        Some(t3_client_runtime::editors::EditorId::Vscode),
+        "the first the server can open in EDITORS order"
+    );
+    assert!(texts(&runtime).iter().any(|text| text == "VS Code"));
+    reveal_and_click(&mut runtime, "settings/preferred-editor");
+    reveal_and_click(&mut runtime, "settings/preferred-editor/zed");
+    assert_eq!(
+        runtime.state.preferred_editor(),
+        Some(t3_client_runtime::editors::EditorId::Zed)
+    );
+    assert_eq!(
+        runtime
+            .state
+            .settings_ui
+            .device
+            .get(t3_ui_rune::app::LAST_EDITOR, &Value::Null),
+        json!("zed"),
+        "the same device setting the Open in picker saves"
+    );
+    assert!(
+        runtime
+            .presented("settings/preferred-editor/menu")
+            .is_none()
+    );
+    let saved: Value = serde_json::from_slice(
+        &std::fs::read(home.path().join("device-settings.json")).expect("saved"),
+    )
+    .expect("json");
+    assert_eq!(saved["lastEditor"], json!("zed"));
+}
+
+#[test]
+fn a_hovered_card_ends_its_project_name_before_snooze_and_settle() {
+    let store = store_titled(
+        "postplan-enterprise-monorepo-workspace-tools",
+        ConnectionStatus::Live,
+    );
+    let (mut runtime, _) = shell_over(store, (1440.0, 900.0));
+    settle(&mut runtime);
+    let resting = rect(&runtime, "thread/t1/project");
+    assert!(runtime.presented("thread/t1/hover-actions").is_none());
+    let card = rect(&runtime, "thread/t1");
+    runtime.pointer_move(card[0] + card[2] / 2.0, card[1] + card[3] / 2.0);
+    settle(&mut runtime);
+    assert_eq!(runtime.state.sidebar_ui.hovered.as_deref(), Some("t1"));
+    let project = rect(&runtime, "thread/t1/project");
+    let actions = rect(&runtime, "thread/t1/hover-actions");
+    let top = rect(&runtime, "thread/t1/top");
+    assert!(
+        project[0] + project[2] <= actions[0] + 0.5,
+        "the name ends before the controls: {project:?} {actions:?}"
+    );
+    assert!(
+        project[2] < resting[2],
+        "the name gives up room, so it truncates with an ellipsis: {project:?} {resting:?}"
+    );
+    assert!(
+        actions[0] + actions[2] <= top[0] + top[2] + 4.5,
+        "Settle hangs 4 points past the line, as -mr-1 does: {actions:?} {top:?}"
+    );
+    runtime.pointer_move(card[0] + card[2] / 2.0, 880.0);
+    settle(&mut runtime);
+    assert_eq!(runtime.state.sidebar_ui.hovered, None);
+    assert!(runtime.presented("thread/t1/hover-actions").is_none());
 }

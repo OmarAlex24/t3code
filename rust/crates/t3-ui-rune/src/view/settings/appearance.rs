@@ -217,11 +217,27 @@ fn farthest_corner(center: [f32; 2], size: f32) -> f32 {
     dx.hypot(dy)
 }
 
-/// `ThemePreviewCircle`: the canvas toned by the accent's and the action colour's glows.
+/// `ThemePreviewCircle`: the canvas toned by the accent's and the action colour's glows, on a
+/// ring of `surround`.
 fn preview_circle(theme: Option<ThemePreset>, colors: &Palette, surround: Color) -> El {
     const SIZE: f32 = 52.0;
+    el().size(SIZE + 4.0, SIZE + 4.0)
+        .radius(SIZE)
+        .fill(surround)
+        .center()
+        .shadow(
+            1.0,
+            2.0,
+            Color::BLACK.alpha(if colors.dark { 0.18 } else { 0.08 }),
+        )
+        .child(preview_disc(theme, colors, SIZE, true))
+}
+
+/// The preview circle's disc, `size` points wide; `edge` draws its hairline (the palette's
+/// `size-3 border-0` dots leave it off).
+pub fn preview_disc(theme: Option<ThemePreset>, colors: &Palette, size: f32, edge: bool) -> El {
     let (canvas, accent, action) = preview_colors(theme, colors);
-    let (target, accent_at, action_at, edge) = if colors.dark {
+    let (target, accent_at, action_at, hairline) = if colors.dark {
         (
             srgb(0x09_090b),
             [0.28, 0.78],
@@ -237,40 +253,34 @@ fn preview_circle(theme: Option<ThemePreset>, colors: &Palette, surround: Color)
         )
     };
     let middle = if colors.dark { 0.62 } else { 0.72 };
-    el().size(SIZE + 4.0, SIZE + 4.0)
-        .radius(SIZE)
-        .fill(surround)
-        .center()
-        .shadow(
-            1.0,
-            2.0,
-            Color::BLACK.alpha(if colors.dark { 0.18 } else { 0.08 }),
+    let disc = el()
+        .size(size, size)
+        .radius(size / 2.0)
+        .fill(mix_srgb(canvas, target, 0.2))
+        .radial_gradient(
+            accent_at,
+            farthest_corner(accent_at, size),
+            [
+                (0.0, accent),
+                (0.28, accent.alpha(accent.a * middle)),
+                (0.58, accent.alpha(0.0)),
+            ],
         )
         .child(
-            el().size(SIZE, SIZE)
-                .radius(SIZE / 2.0)
-                .fill(mix_srgb(canvas, target, 0.2))
+            el().absolute(0.0, 0.0)
+                .size(size, size)
+                .radius(size / 2.0)
                 .radial_gradient(
-                    accent_at,
-                    farthest_corner(accent_at, SIZE),
-                    [
-                        (0.0, accent),
-                        (0.28, accent.alpha(accent.a * middle)),
-                        (0.58, accent.alpha(0.0)),
-                    ],
-                )
-                .border(1.0, edge)
-                .child(
-                    el().absolute(0.0, 0.0)
-                        .size(SIZE, SIZE)
-                        .radius(SIZE / 2.0)
-                        .radial_gradient(
-                            action_at,
-                            farthest_corner(action_at, SIZE),
-                            [(0.0, action.alpha(0.45)), (0.55, action.alpha(0.0))],
-                        ),
+                    action_at,
+                    farthest_corner(action_at, size),
+                    [(0.0, action.alpha(0.45)), (0.55, action.alpha(0.0))],
                 ),
-        )
+        );
+    if edge {
+        disc.border(1.0, hairline)
+    } else {
+        disc
+    }
 }
 
 /// A preview circle as a button: picks the theme in that mode.

@@ -1634,6 +1634,7 @@ mod utility_view_tests {
         UsageReport {
             limits: provider_limits(providers.as_array().map(Vec::as_slice).unwrap_or_default()),
             totals: Fetched::Ready(totals),
+            window: t3_client_runtime::utility_rpc::UsageWindow::new(30, now()),
         }
     }
 
@@ -1948,6 +1949,104 @@ mod utility_view_tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn usage_cost_and_tokens_chart_each_provider_and_break_down_by_model_and_day() {
+        for (size, dark) in [
+            ((1440.0, 900.0), false),
+            ((1440.0, 900.0), true),
+            ((900.0, 640.0), true),
+        ] {
+            let (mut runtime, mut received) = open(View::Usage, size, dark);
+            answer(&mut received);
+            settle(&mut runtime);
+            runtime.key(KeyEvent {
+                key: Key::Text("c".into()),
+                mods: Mods::default(),
+            });
+            settle(&mut runtime);
+            for key in [
+                "usage/trend/title",
+                "usage/chart/plot",
+                "usage/chart/axis",
+                "usage/chart/x-axis",
+                "usage/breakdown/toggle/model",
+                "usage/breakdown/model/0/name",
+                "usage/breakdown/model/1/name",
+                "usage/cost-types",
+            ] {
+                assert!(runtime.presented(key).is_some(), "{key} at {size:?}");
+            }
+            let chart = runtime.presented("usage/trend").expect("the chart").0;
+            let overview = runtime.presented("usage/overview").expect("the overview").0;
+            assert!(
+                (chart[0] + chart[2] - (overview[0] + overview[2])).abs() < 1.0,
+                "the chart fills the overview's right side: {chart:?} {overview:?}"
+            );
+            if size.0 >= 1024.0 {
+                let summary = runtime.presented("usage/summary").expect("summary").0;
+                assert!(
+                    (summary[1] - chart[1]).abs() < 1.0 && summary[2] <= 288.5,
+                    "the figure and the chart sit side by side: {summary:?} {chart:?}"
+                );
+            }
+            let found = problems(&runtime, size);
+            assert!(found.is_empty(), "cost {size:?} dark={dark}: {found:#?}");
+            let plot = runtime.presented("usage/chart/plot").expect("plot").0;
+            runtime.pointer_move(plot[0] + plot[2] - 4.0, plot[1] + plot[3] / 2.0);
+            settle(&mut runtime);
+            assert_eq!(
+                read(&mut runtime, |app| app.usage.hover.map(|hover| hover.index)),
+                Some(29),
+                "the pointer at the right edge hovers the last of 30 days"
+            );
+            let tooltip = runtime.presented("usage/chart/tooltip").expect("tooltip").0;
+            assert!(
+                tooltip[0] >= plot[0] - 0.5 && tooltip[0] + tooltip[2] <= plot[0] + plot[2] + 0.5,
+                "the tooltip flips to stay in the plot: {tooltip:?} {plot:?}"
+            );
+            for key in ["usage/chart/tooltip/claude", "usage/chart/tooltip/total"] {
+                assert!(runtime.presented(key).is_some(), "{key}");
+            }
+            runtime.pointer_move(plot[0] - 40.0, plot[1] - 40.0);
+            settle(&mut runtime);
+            assert!(runtime.presented("usage/chart/tooltip").is_none());
+
+            runtime.key(KeyEvent {
+                key: Key::Text("t".into()),
+                mods: Mods::default(),
+            });
+            settle(&mut runtime);
+            assert!(runtime.presented("usage/token-types").is_some());
+            let titles: Vec<String> = runtime
+                .elements()
+                .into_iter()
+                .filter(|element| {
+                    element.key.as_deref().is_some_and(|key| {
+                        key.starts_with("usage/breakdown/model/") && key.ends_with("/name")
+                    })
+                })
+                .filter_map(|element| element.text)
+                .collect();
+            assert_eq!(
+                titles,
+                ["claude-opus-5-5", "gpt-6"],
+                "tokens rank the models by tokens"
+            );
+            let found = problems(&runtime, size);
+            assert!(found.is_empty(), "tokens {size:?} dark={dark}: {found:#?}");
+            runtime.update(|_, tx| tx.scroll_into_view("usage/breakdown/toggle/time"));
+            settle(&mut runtime);
+            runtime.click("usage/breakdown/toggle/time");
+            settle(&mut runtime);
+            assert!(runtime.presented("usage/breakdown/period/0").is_some());
+            assert!(runtime.presented("usage/breakdown/period/1").is_some());
+            assert!(
+                usage_reads(&mut received).is_empty(),
+                "the breakdown and the hover read nothing"
+            );
+        }
     }
 
     #[test]

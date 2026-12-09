@@ -17,7 +17,7 @@ use t3_client_runtime::view_model::ProjectBadge;
 
 use crate::icons;
 use crate::theme::Palette;
-use crate::view::{glyph, monogram};
+use crate::view::{glyph, monogram_at};
 
 /// Web `PROJECT_FAVICON_MAX_SOURCE_BYTES`: a larger icon is never read.
 pub const MAX_FAVICON_BYTES: usize = 4 * 1024 * 1024;
@@ -315,28 +315,29 @@ fn dechunk(mut body: &[u8], limit: usize) -> Option<Vec<u8>> {
     }
 }
 
-/// A project's icon (`ProjectFavicon`): its own favicon in a 16-point tile with 25% corners,
+/// A project's icon (`ProjectFavicon`): its own favicon in a `size`-point tile with 25% corners,
 /// contained like the web's `object-contain`, once decoded; its monogram until then and when it
 /// has none.
 pub fn project_icon(
     cache: &FaviconCache,
     workspace_root: &str,
     badge: &ProjectBadge,
+    size: f32,
     palette: &Palette,
 ) -> El {
     match cache.image(workspace_root) {
         Some(image) => el()
-            .size(TILE, TILE)
-            .radius(TILE / 4.0)
+            .size(size, size)
+            .radius(size / 4.0)
             .pixels_fit(image.pixels(), SurfaceFit::Fit),
-        None => monogram(badge, palette),
+        None => monogram_at(badge, size, palette),
     }
 }
 
 /// The mark of a draft with no project: Lucide `square-dashed` in the muted icon ink, on the same
 /// 16-point grid as a project's icon.
-pub fn no_project_icon(palette: &Palette) -> El {
-    glyph(&icons::SQUARE_DASHED, TILE, palette.icon_muted)
+pub fn no_project_icon(size: f32, palette: &Palette) -> El {
+    glyph(&icons::SQUARE_DASHED, size, palette.icon_muted)
 }
 
 #[cfg(test)]

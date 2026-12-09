@@ -121,6 +121,12 @@ impl SettingsSection {
         }
     }
 
+    /// The page `slug` names.
+    #[must_use]
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|section| section.slug() == slug)
+    }
+
     /// The web route's last segment (`/settings/<slug>`), which keys its navigation row.
     #[must_use]
     pub fn slug(self) -> &'static str {

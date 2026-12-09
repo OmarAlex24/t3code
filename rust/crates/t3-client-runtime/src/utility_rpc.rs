@@ -1675,11 +1675,51 @@ struct RawTotals {
 struct RawBucket {
     provider: String,
     #[serde(default)]
+    day: String,
+    #[serde(default)]
+    hour_start: Option<String>,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
     totals: RawTotals,
     #[serde(default)]
     cost_usd: f64,
     #[serde(default)]
     cache_savings_usd: f64,
+    #[serde(default)]
+    records: u64,
+    #[serde(default)]
+    unpriced_records: u64,
+    #[serde(default)]
+    category_cost_usd: Option<CategoryCost>,
+}
+
+/// What the cost went to (`UsageCategoryCost`), in dollars.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryCost {
+    /// Uncached input.
+    #[serde(default)]
+    pub input: f64,
+    /// Input served from cache.
+    #[serde(default)]
+    pub cache_read: f64,
+    /// Input written to the cache.
+    #[serde(default)]
+    pub cache_write: f64,
+    /// Output.
+    #[serde(default)]
+    pub output: f64,
+}
+
+impl RawBucket {
+    /// Tokens processed: input (cached, uncached and cache writes) and output.
+    fn tokens(&self) -> u64 {
+        self.totals.uncached_input
+            + self.totals.cache_creation
+            + self.totals.cached_input
+            + self.totals.output
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -1714,6 +1754,85 @@ pub struct ProviderUsage {
     pub sessions: u64,
 }
 
+/// One provider's cost and tokens in a [`UsagePeriod`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PeriodShare {
+    /// The usage provider kind.
+    pub provider: String,
+    /// The API-priced estimate, in dollars.
+    pub cost_usd: f64,
+    /// Tokens processed.
+    pub tokens: u64,
+}
+
+/// A day's or an hour's usage (`DailyTotals`, `HourlyTotals`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsagePeriod {
+    /// `YYYY-MM-DD`, or the hour's start in Unix milliseconds as text for an hour.
+    pub key: String,
+    /// The API-priced estimate, in dollars.
+    pub cost_usd: f64,
+    /// Tokens processed.
+    pub tokens: u64,
+    /// Each provider's share, in arrival order.
+    pub providers: Vec<PeriodShare>,
+}
+
+impl UsagePeriod {
+    /// `provider`'s cost (or tokens) in this period.
+    #[must_use]
+    pub fn of(&self, provider: &str) -> Option<&PeriodShare> {
+        self.providers
+            .iter()
+            .find(|share| share.provider == provider)
+    }
+
+    fn add(&mut self, bucket: &RawBucket) {
+        let tokens = bucket.tokens();
+        self.cost_usd += bucket.cost_usd;
+        self.tokens += tokens;
+        if let Some(share) = self
+            .providers
+            .iter_mut()
+            .find(|share| share.provider == bucket.provider)
+        {
+            share.cost_usd += bucket.cost_usd;
+            share.tokens += tokens;
+        } else {
+            self.providers.push(PeriodShare {
+                provider: bucket.provider.clone(),
+                cost_usd: bucket.cost_usd,
+                tokens,
+            });
+        }
+    }
+}
+
+/// One model's usage over the window (`ModelTotals`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelUsage {
+    /// The usage provider kind.
+    pub provider: String,
+    /// The model id as the transcripts name it.
+    pub model: String,
+    /// The API-priced estimate, in dollars.
+    pub cost_usd: f64,
+    /// Tokens processed.
+    pub tokens: u64,
+    /// Usage records counted.
+    pub records: u64,
+    /// Records no price was known for.
+    pub unpriced_records: u64,
+}
+
+impl ModelUsage {
+    /// `isModelCostUnknown`: every record lacked rates, so the cost is not a dollar figure.
+    #[must_use]
+    pub fn cost_unknown(&self) -> bool {
+        self.records > 0 && self.unpriced_records >= self.records
+    }
+}
+
 /// What `server.getUsageSummary` reports for the window, totalled.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UsageTotals {
@@ -1739,6 +1858,23 @@ pub struct UsageTotals {
     pub refreshing: bool,
     /// Providers whose transcripts T3 has not been allowed to read.
     pub access_requests: usize,
+    /// Each day with usage, oldest first.
+    pub daily: Vec<UsagePeriod>,
+    /// Each hour with usage, oldest first; only servers that bucket by hour fill it.
+    pub hourly: Vec<UsagePeriod>,
+    /// Each model's usage, the costliest first.
+    pub models: Vec<ModelUsage>,
+    /// What the cost went to, where buckets say.
+    pub category_cost: CategoryCost,
+}
+
+impl UsageTotals {
+    /// Cost no bucket split by type (`categoryCost.unsplit`).
+    #[must_use]
+    pub fn unsplit_cost(&self) -> f64 {
+        let split = self.category_cost;
+        (self.cost_usd - split.input - split.cache_read - split.cache_write - split.output).max(0.0)
+    }
 }
 
 /// Totals a `UsageSummary`, skipping buckets this client cannot read.
@@ -1756,9 +1892,32 @@ pub fn decode_usage_summary(value: &Value) -> Result<UsageTotals, ClientError> {
         ..UsageTotals::default()
     };
     let mut by_provider: HashMap<String, ProviderUsage> = HashMap::new();
+    let mut daily: Vec<UsagePeriod> = Vec::new();
+    let mut hourly: Vec<UsagePeriod> = Vec::new();
+    let mut models: Vec<ModelUsage> = Vec::new();
     for bucket in &buckets {
         let input = bucket.totals.uncached_input + bucket.totals.cache_creation;
         let tokens = input + bucket.totals.cached_input + bucket.totals.output;
+        if !bucket.day.is_empty() {
+            period(&mut daily, &bucket.day).add(bucket);
+        }
+        let hour = bucket
+            .hour_start
+            .as_deref()
+            .and_then(|start| DateTimeUtc::parse(start).ok());
+        if let Some(hour) = hour {
+            period(&mut hourly, &hour.epoch_millis().to_string()).add(bucket);
+        }
+        if !bucket.model.is_empty() {
+            model_usage(&mut models, bucket);
+        }
+        if let Some(split) = bucket.category_cost_usd {
+            let cost = &mut totals.category_cost;
+            cost.input += split.input;
+            cost.cache_read += split.cache_read;
+            cost.cache_write += split.cache_write;
+            cost.output += split.output;
+        }
         totals.tokens += tokens;
         totals.cached_input += bucket.totals.cached_input;
         totals.uncached_input += input;
@@ -1791,31 +1950,141 @@ pub fn decode_usage_summary(value: &Value) -> Result<UsageTotals, ClientError> {
             .then(right.tokens.cmp(&left.tokens))
             .then(left.provider.cmp(&right.provider))
     });
+    daily.sort_by(|left, right| left.key.cmp(&right.key));
+    hourly.sort_by_key(|hour| hour.key.parse::<i64>().unwrap_or_default());
+    models.sort_by(|left, right| {
+        right
+            .cost_usd
+            .total_cmp(&left.cost_usd)
+            .then(right.tokens.cmp(&left.tokens))
+    });
+    totals.daily = daily;
+    totals.hourly = hourly;
+    totals.models = models;
     Ok(totals)
+}
+
+fn period<'a>(periods: &'a mut Vec<UsagePeriod>, key: &str) -> &'a mut UsagePeriod {
+    let at = periods
+        .iter()
+        .position(|period| period.key == key)
+        .unwrap_or_else(|| {
+            periods.push(UsagePeriod {
+                key: key.to_owned(),
+                cost_usd: 0.0,
+                tokens: 0,
+                providers: Vec::new(),
+            });
+            periods.len() - 1
+        });
+    &mut periods[at]
+}
+
+/// Adds `bucket` to its model, keyed by provider and model as `mergeUsage` does.
+fn model_usage(models: &mut Vec<ModelUsage>, bucket: &RawBucket) {
+    let at = models
+        .iter()
+        .position(|model| model.provider == bucket.provider && model.model == bucket.model)
+        .unwrap_or_else(|| {
+            models.push(ModelUsage {
+                provider: bucket.provider.clone(),
+                model: bucket.model.clone(),
+                cost_usd: 0.0,
+                tokens: 0,
+                records: 0,
+                unpriced_records: 0,
+            });
+            models.len() - 1
+        });
+    let model = &mut models[at];
+    model.cost_usd += bucket.cost_usd;
+    model.tokens += bucket.tokens();
+    model.records += bucket.records;
+    model.unpriced_records += bucket.unpriced_records;
+}
+
+const DAY_MS: i64 = 86_400_000;
+const HOUR_MS: i64 = 3_600_000;
+
+fn utc_day(millis: i64) -> String {
+    DateTimeUtc::from_epoch_millis(millis)
+        .map(|instant| instant.to_iso_string()[..10].to_owned())
+        .unwrap_or_default()
 }
 
 /// The UTC days (`YYYY-MM-DD`) a `days`-day window ending at `now_ms` covers.
 #[must_use]
 pub fn usage_days(now_ms: i64, days: u16) -> (String, String) {
-    let day = |millis: i64| {
-        DateTimeUtc::from_epoch_millis(millis)
-            .map(|instant| instant.to_iso_string()[..10].to_owned())
-            .unwrap_or_default()
-    };
-    let span = i64::from(days.max(1) - 1) * 86_400_000;
-    (day(now_ms - span), day(now_ms))
+    let window = UsageWindow::new(days, now_ms);
+    (window.since_day, window.until_day)
+}
+
+/// The window a period reads (`makeWindow`): the UTC days it covers and, for the past 24 hours,
+/// the rolling hour buckets it charts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UsageWindow {
+    /// Its first day.
+    pub since_day: String,
+    /// Its last day.
+    pub until_day: String,
+    /// Every day from `since_day` to `until_day`, the chart's columns by day.
+    pub days: Vec<String>,
+    /// The start of each hour, in Unix milliseconds, when the window reads by hour.
+    pub hours: Vec<i64>,
+}
+
+impl UsageWindow {
+    /// The `days`-day window ending at `now_ms`; one day reads the past 24 hours by hour.
+    #[must_use]
+    pub fn new(days: u16, now_ms: i64) -> Self {
+        let (since, hours) = if days <= 1 {
+            let until = now_ms.div_euclid(60_000) * 60_000;
+            let since = until - 24 * HOUR_MS;
+            (since, (0..24).map(|hour| since + hour * HOUR_MS).collect())
+        } else {
+            (now_ms - i64::from(days - 1) * DAY_MS, Vec::new())
+        };
+        let mut every = Vec::new();
+        let mut at = since;
+        while utc_day(at) <= utc_day(now_ms) {
+            every.push(utc_day(at));
+            at += DAY_MS;
+        }
+        Self {
+            since_day: utc_day(since),
+            until_day: utc_day(now_ms),
+            days: every,
+            hours,
+        }
+    }
+
+    /// The `server.getUsageSummary` payload; a refresh waits for a fresh scan.
+    #[must_use]
+    pub fn payload(&self, refresh: bool) -> Value {
+        let mut payload = json!({
+            "sinceDay": self.since_day,
+            "untilDay": self.until_day,
+            "timeZone": "UTC",
+            "provisional": !refresh,
+        });
+        if let (Some(first), Some(last)) = (self.hours.first(), self.hours.last()) {
+            let iso = |millis: i64| {
+                DateTimeUtc::from_epoch_millis(millis)
+                    .map(DateTimeUtc::to_iso_string)
+                    .unwrap_or_default()
+            };
+            payload["resolution"] = json!("hour");
+            payload["sinceTime"] = json!(iso(*first));
+            payload["untilTime"] = json!(iso(last + HOUR_MS));
+        }
+        payload
+    }
 }
 
 /// The `server.getUsageSummary` payload for the window; a refresh waits for a fresh scan.
 #[must_use]
 pub fn usage_payload(days: u16, now_ms: i64, refresh: bool) -> Value {
-    let (since, until) = usage_days(now_ms, days);
-    json!({
-        "sinceDay": since,
-        "untilDay": until,
-        "timeZone": "UTC",
-        "provisional": !refresh,
-    })
+    UsageWindow::new(days, now_ms).payload(refresh)
 }
 
 /// What the Usage view shows from the server.
@@ -1825,6 +2094,8 @@ pub struct UsageReport {
     pub limits: Vec<ProviderLimits>,
     /// The window's totals; older servers have none.
     pub totals: Fetched<UsageTotals>,
+    /// The window the totals cover.
+    pub window: UsageWindow,
 }
 
 /// The providers' limits and the window's usage; `refresh` probes the limits again first.
@@ -1855,16 +2126,15 @@ pub async fn load_usage(
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or_default();
+    let window = UsageWindow::new(days, now_ms);
     let summary = client
         .connection()
-        .call(
-            "server.getUsageSummary",
-            usage_payload(days, now_ms, refresh),
-        )
+        .call("server.getUsageSummary", window.payload(refresh))
         .await;
     Fetched::Ready(UsageReport {
         limits: provider_limits(providers),
         totals: Fetched::from_result(summary.and_then(|value| decode_usage_summary(&value))),
+        window,
     })
 }
 
@@ -2400,13 +2670,106 @@ mod tests {
     }
 
     #[test]
+    fn a_usage_summary_decodes_its_days_hours_and_models() {
+        let bucket = |day: &str, hour: Option<&str>, provider: &str, model: &str, cost: f64| {
+            let mut bucket = json!({
+                "day": day, "provider": provider, "model": model,
+                "totals": { "uncachedInputTokens": 100, "cachedInputTokens": 200,
+                            "cacheCreationTokens": 50, "outputTokens": 25, "reasoningTokens": 5 },
+                "costUsd": cost, "cacheSavingsUsd": 0.0, "costSource": "modelPriced",
+                "records": 2, "unpricedRecords": if cost == 0.0 { 2 } else { 0 }, "sessions": 1
+            });
+            if let Some(hour) = hour {
+                bucket["hourStart"] = json!(hour);
+            }
+            bucket
+        };
+        let totals = decode_usage_summary(&json!({
+            "buckets": [
+                bucket("2026-12-08", Some("2026-12-08T10:39:00.000Z"), "codex", "gpt-6", 2.0),
+                bucket("2026-12-07", Some("2026-12-07T23:39:00.000Z"), "claude", "opus", 5.0),
+                bucket("2026-12-08", Some("2026-12-08T10:39:00Z"), "claude", "opus", 1.0),
+                bucket("2026-12-08", None, "claude", "local-llm", 0.0),
+                {
+                    "day": "2026-12-06", "provider": "codex", "model": "gpt-6",
+                    "totals": { "uncachedInputTokens": 0, "cachedInputTokens": 0,
+                                "cacheCreationTokens": 0, "outputTokens": 0, "reasoningTokens": 0 },
+                    "costUsd": 4.0, "cacheSavingsUsd": 0.0, "costSource": "modelPriced",
+                    "categoryCostUsd": { "input": 1.0, "cacheRead": 0.5, "cacheWrite": 0.25,
+                                         "output": 1.25 },
+                    "records": 1, "unpricedRecords": 0, "sessions": 1
+                },
+                { "day": "2026-12-08", "provider": "claude", "totals": "garbled" }
+            ],
+            "sources": []
+        }))
+        .expect("usage");
+        let days: Vec<(&str, u64)> = totals
+            .daily
+            .iter()
+            .map(|day| (day.key.as_str(), day.tokens))
+            .collect();
+        assert_eq!(
+            days,
+            [
+                ("2026-12-06", 0),
+                ("2026-12-07", 375),
+                ("2026-12-08", 1_125)
+            ],
+            "oldest first; the garbled bucket is skipped"
+        );
+        assert!((totals.category_cost.output - 1.25).abs() < 1e-9);
+        assert!(
+            (totals.unsplit_cost() - 9.0).abs() < 1e-9,
+            "buckets without a split count as unsplit: {}",
+            totals.unsplit_cost()
+        );
+        let today = &totals.daily[2];
+        assert!((today.cost_usd - 3.0).abs() < 1e-9);
+        assert_eq!(today.of("claude").map(|share| share.tokens), Some(750));
+        assert!(
+            today
+                .of("codex")
+                .is_some_and(|share| (share.cost_usd - 2.0).abs() < 1e-9)
+        );
+        assert_eq!(
+            totals.hourly.len(),
+            2,
+            "two spellings of one instant are one hour"
+        );
+        assert_eq!(totals.hourly[1].tokens, 750);
+        let models: Vec<(&str, &str, u64, bool)> = totals
+            .models
+            .iter()
+            .map(|model| {
+                (
+                    model.provider.as_str(),
+                    model.model.as_str(),
+                    model.tokens,
+                    model.cost_unknown(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            models,
+            [
+                ("claude", "opus", 750, false),
+                ("codex", "gpt-6", 375, false),
+                ("claude", "local-llm", 375, true),
+            ],
+            "costliest first, keyed by provider and model"
+        );
+    }
+
+    #[test]
     fn the_usage_window_counts_utc_days_back_from_today() {
         let now = DateTimeUtc::parse("2026-12-08T23:59:00.000Z")
             .expect("an instant")
             .epoch_millis();
         assert_eq!(
             usage_days(now, 1),
-            ("2026-12-08".into(), "2026-12-08".into())
+            ("2026-12-07".into(), "2026-12-08".into()),
+            "the past 24 hours reach into yesterday"
         );
         assert_eq!(
             usage_days(now, 7),
@@ -2416,6 +2779,21 @@ mod tests {
             usage_payload(30, now, true),
             json!({ "sinceDay": "2026-11-09", "untilDay": "2026-12-08", "timeZone": "UTC",
                     "provisional": false })
+        );
+        let week = UsageWindow::new(7, now);
+        assert_eq!(week.days.len(), 7);
+        assert_eq!(week.days.first().map(String::as_str), Some("2026-12-02"));
+        assert!(week.hours.is_empty(), "a week reads by day");
+        let day = UsageWindow::new(1, now + 30_000);
+        assert_eq!(day.hours.len(), 24, "rolling hour buckets");
+        assert_eq!(day.days, ["2026-12-07", "2026-12-08"]);
+        assert_eq!(
+            day.payload(false),
+            json!({ "sinceDay": "2026-12-07", "untilDay": "2026-12-08", "timeZone": "UTC",
+                    "provisional": true, "resolution": "hour",
+                    "sinceTime": "2026-12-07T23:59:00.000Z",
+                    "untilTime": "2026-12-08T23:59:00.000Z" }),
+            "makeWindow's hour window, floored to the minute"
         );
         assert_eq!(
             pull_requests_payload(PullRequestStateFilter::Merged),

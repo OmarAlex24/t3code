@@ -95,7 +95,7 @@ pub fn search(query: &str, shown: impl Fn(&SearchItem) -> bool) -> Vec<&'static 
 
 /// Every setting the search finds (`SETTINGS_SEARCH_ITEMS`, for the pages this client draws),
 /// in the web's order.
-pub static ITEMS: [SearchItem; 155] = [
+pub static ITEMS: [SearchItem; 156] = [
     item(
         "storage-worktree-keep-when",
         "Keep worktrees with local changes",
@@ -625,6 +625,12 @@ pub static ITEMS: [SearchItem; 155] = [
         "Clone into host folders",
         Threads,
         "ghq clone destination host owner repository root layout",
+    ),
+    item(
+        "preferred-editor",
+        "Preferred editor",
+        General,
+        "open in editor ide default vscode cursor zed finder files",
     ),
     item(
         "unpin-confirmation",

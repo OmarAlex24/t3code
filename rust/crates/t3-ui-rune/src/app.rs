@@ -17,7 +17,8 @@ use t3_client_runtime::settings::{
 };
 use t3_client_runtime::store::FailedSend;
 use t3_client_runtime::view_model::palette::{
-    PaletteAction, PaletteContext, PaletteItem, palette_items,
+    PaletteAction, PaletteAppearance, PaletteContext, PaletteItem, PaletteSetting, PaletteSubmenu,
+    PaletteTheme, palette_items,
 };
 use t3_client_runtime::view_model::requests::{InputDraft, InputQuestion, build_answers};
 use t3_client_runtime::view_model::{TimelineEntry, ViewModelCache};
@@ -431,6 +432,23 @@ pub(crate) fn command_char(event: &KeyEvent) -> Option<char> {
     }
 }
 
+/// Every setting the settings search finds, as the palette lists them.
+fn palette_settings() -> &'static [PaletteSetting] {
+    static SETTINGS: std::sync::OnceLock<Vec<PaletteSetting>> = std::sync::OnceLock::new();
+    SETTINGS.get_or_init(|| {
+        crate::view::settings::search::ITEMS
+            .iter()
+            .map(|item| PaletteSetting {
+                id: item.id,
+                title: item.title,
+                section: item.section.slug(),
+                section_label: item.section.label(),
+                terms: item.terms,
+            })
+            .collect()
+    })
+}
+
 /// Points one terminal cell takes in the drawer's monospace face.
 pub const TERMINAL_CELL: (f32, f32) = (7.2, 18.0);
 
@@ -485,6 +503,8 @@ pub struct App {
     pub palette_items: Vec<PaletteItem>,
     /// The highlighted palette row.
     pub palette_index: usize,
+    /// The palette submenu shown (`Change theme`, `New thread in...`), if any.
+    pub palette_submenu: Option<PaletteSubmenu>,
     /// The settings dialog: its page, search, open dropdown and this device's preferences.
     pub settings_ui: crate::view::settings::SettingsModalState,
     /// The settings form, once the settings arrived.
@@ -644,6 +664,7 @@ impl App {
             palette_query: TextEdit::default(),
             palette_items: Vec::new(),
             palette_index: 0,
+            palette_submenu: None,
             settings_ui: crate::view::settings::SettingsModalState::default(),
             settings_draft: None,
             settings_directory: TextEdit::default(),
@@ -1110,8 +1131,18 @@ impl App {
     /// it, else the first it can.
     #[must_use]
     pub fn preferred_editor(&self) -> Option<t3_client_runtime::editors::EditorId> {
+        let saved = self
+            .settings_ui
+            .device
+            .get(LAST_EDITOR, &serde_json::Value::Null);
+        t3_client_runtime::editors::preferred(&self.available_editors(), saved.as_str())
+    }
+
+    /// The editors the server can open a checkout in (`availableEditors`).
+    #[must_use]
+    pub fn available_editors(&self) -> Vec<t3_client_runtime::editors::EditorId> {
         // The card's model holds them while it shows; a file link can open with it closed.
-        let editors = self.vm.inspector.as_ref().map_or_else(
+        self.vm.inspector.as_ref().map_or_else(
             || {
                 self.store.read(|state| {
                     state
@@ -1121,12 +1152,7 @@ impl App {
                 })
             },
             |inspector| inspector.editors.clone(),
-        );
-        let saved = self
-            .settings_ui
-            .device
-            .get(LAST_EDITOR, &serde_json::Value::Null);
-        t3_client_runtime::editors::preferred(&editors, saved.as_str())
+        )
     }
 
     /// `MarkdownThreadLink`'s press: opens a thread of this environment; for one this client
@@ -1571,6 +1597,7 @@ impl App {
             Overlay::Palette => {
                 self.palette_query.clear();
                 self.palette_index = 0;
+                self.palette_submenu = None;
                 self.refresh_palette();
             }
             Overlay::Settings => {
@@ -1600,14 +1627,52 @@ impl App {
 
     /// Recomputes the palette's rows for its query.
     pub fn refresh_palette(&mut self) {
+        let themes: Vec<PaletteTheme> = crate::theme::ThemePreset::ALL
+            .into_iter()
+            .map(|preset| PaletteTheme {
+                id: preset.id().to_owned(),
+                label: preset.label().to_owned(),
+                detail: String::new(),
+            })
+            .chain(self.themes().map(|theme| PaletteTheme {
+                id: theme.id.clone(),
+                label: theme.label.clone(),
+                detail: match (theme.light.is_some(), theme.dark.is_some()) {
+                    (true, false) => "For light mode".to_owned(),
+                    (false, true) => "For dark mode".to_owned(),
+                    _ => String::new(),
+                },
+            }))
+            .collect();
+        let theme_id = crate::theme::ThemePreset::from_id(&self.theme_id)
+            .filter(|_| self.themes().all(|theme| theme.id != self.theme_id))
+            .map_or(self.theme_id.as_str(), |preset| preset.id());
+        let sections: Vec<(&'static str, &'static str)> =
+            crate::view::settings::SettingsSection::ALL
+                .iter()
+                .map(|section| (section.slug(), section.label()))
+                .collect();
         let context = PaletteContext {
             has_thread: self.vm.conversation.is_some(),
             can_reconnect: self.vm.connection.can_reconnect(),
+            now_ms: self.now_ms,
+            selected_thread: self.ui.selected_thread.as_deref(),
+            submenu: self.palette_submenu,
+            theme_id,
+            appearance: match self.theme {
+                ThemeChoice::System => PaletteAppearance::System,
+                ThemeChoice::Light => PaletteAppearance::Light,
+                ThemeChoice::Dark => PaletteAppearance::Dark,
+            },
+            themes: &themes,
+            settings_sections: &sections,
+            settings: palette_settings(),
         };
         let query = self.palette_query.text.clone();
-        self.palette_items = self
+        let items = self
             .store
             .read(|state| palette_items(state, context, &query));
+        self.palette_items = items;
         self.palette_index = self
             .palette_index
             .min(self.palette_items.len().saturating_sub(1));
@@ -1630,25 +1695,77 @@ impl App {
         self.palette_index = usize::try_from(at.rem_euclid(count)).unwrap_or(0);
     }
 
+    /// The highlighted row's key, to scroll it into view.
+    #[must_use]
+    pub fn palette_highlight_key(&self) -> Option<String> {
+        self.palette_items
+            .get(self.palette_index)
+            .map(|item| format!("palette/{}", item.key))
+    }
+
     /// Runs the highlighted palette row.
-    pub fn palette_activate(&mut self) {
+    pub fn palette_activate(&mut self, tx: &mut Tx) {
         if let Some(item) = self.palette_items.get(self.palette_index).cloned() {
-            self.run_palette_action(&item.action);
+            self.run_palette_action(&item.action, tx);
         }
     }
 
-    /// Runs one palette action; the palette closes first.
-    pub fn run_palette_action(&mut self, action: &PaletteAction) {
+    /// Steps out of the submenu, back to the root list (`popView`); whether there was one.
+    pub fn palette_back(&mut self) -> bool {
+        if self.palette_submenu.take().is_none() {
+            return false;
+        }
+        self.palette_query.clear();
+        self.palette_index = 0;
+        self.refresh_palette();
+        true
+    }
+
+    /// Runs one palette action; the palette closes first, unless it steps into a submenu.
+    pub fn run_palette_action(&mut self, action: &PaletteAction, tx: &mut Tx) {
+        if let PaletteAction::OpenSubmenu(menu) = action {
+            self.palette_submenu = Some(*menu);
+            self.palette_query.clear();
+            self.palette_index = 0;
+            self.refresh_palette();
+            return;
+        }
         self.close_overlay();
         match action {
             PaletteAction::OpenThread(thread_id) => self.select_thread(thread_id),
             PaletteAction::NewThread => self.new_thread(),
             PaletteAction::NewThreadIn(project_id) => self.new_thread_in(project_id),
             PaletteAction::AddProject => self.open_overlay(Overlay::AddProject),
-            PaletteAction::ToggleTheme => self.cycle_theme(),
+            PaletteAction::OpenSubmenu(_) => {}
+            PaletteAction::SetTheme(id) => self.set_theme(id),
+            PaletteAction::SetAppearance(mode) => self.set_appearance_mode(match mode {
+                PaletteAppearance::System => ThemeChoice::System,
+                PaletteAppearance::Light => ThemeChoice::Light,
+                PaletteAppearance::Dark => ThemeChoice::Dark,
+            }),
+            PaletteAction::ToggleSidebar => self.toggle_sidebar(),
             PaletteAction::ToggleTerminal => self.toggle_terminal(),
             PaletteAction::ToggleInspector => self.toggle_inspector(),
+            PaletteAction::OpenModelPicker => self.open_overlay(Overlay::ModelPicker),
+            PaletteAction::SettleThread => self.toggle_selected(SelectedToggle::Settled),
+            PaletteAction::PinThread => self.toggle_selected(SelectedToggle::Pinned),
+            PaletteAction::PreviousThread => self.step_thread(false),
+            PaletteAction::NextThread => self.step_thread(true),
+            PaletteAction::Back => self.navigate_history(true),
+            PaletteAction::Forward => self.navigate_history(false),
             PaletteAction::OpenSettings => self.open_overlay(Overlay::Settings),
+            PaletteAction::OpenSettingsAt { section, setting } => {
+                self.open_overlay(Overlay::Settings);
+                if let Some(section) = crate::view::settings::SettingsSection::from_slug(section) {
+                    self.open_settings_section(section);
+                }
+                if let Some(id) = setting {
+                    crate::view::settings::reveal_setting(self, id, tx);
+                }
+            }
+            PaletteAction::OpenUsage => self.open_overlay(Overlay::Usage),
+            PaletteAction::OpenPullRequests => self.open_panel(Panel::PullRequests),
+            PaletteAction::OpenIssues => self.open_panel(Panel::Issues),
             PaletteAction::Reconnect => self.reconnect(),
             PaletteAction::OpenGit => self.open_panel(Panel::Git),
             PaletteAction::OpenMcp => self.open_panel(Panel::Mcp),

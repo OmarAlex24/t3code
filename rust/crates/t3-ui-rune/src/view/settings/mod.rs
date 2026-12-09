@@ -124,6 +124,13 @@ fn search_key(app: &mut App, event: &KeyEvent, _: &mut Tx) -> bool {
     }
 }
 
+/// Opens setting `id`'s page and brings its row into view, outlined, as a search result does.
+pub fn reveal_setting(app: &mut App, id: &str, tx: &mut Tx) {
+    if let Some(item) = search::ITEMS.iter().find(|item| item.id == id) {
+        reveal(app, item, tx);
+    }
+}
+
 /// Opens the result's page, clears the search and brings its row into view, outlined.
 fn reveal(app: &mut App, item: &'static SearchItem, tx: &mut Tx) {
     app.open_settings_section(item.section);
@@ -486,6 +493,9 @@ fn open_menu(app: &App, palette: &Palette) -> Option<El> {
     if id == general::NAVIGATION_MENU {
         return Some(general::navigation_menu(app, palette));
     }
+    if id == general::EDITOR_MENU {
+        return Some(general::editor_menu(app, palette));
+    }
     sections::all()
         .find(|setting| setting.id == id)
         .map(|setting| controls::setting_menu(app, setting, palette))
@@ -586,5 +596,39 @@ mod tests {
             footer[1] >= bottom && footer[1] + footer[3] <= 860.0,
             "{footer:?}"
         );
+    }
+
+    #[test]
+    fn every_section_lays_out_without_spills_in_light_and_dark() {
+        for dark in [false, true] {
+            let mut runtime = crate::app()
+                .init(App::default)
+                .headless_runtime((1440.0, 900.0), Env::new(dark, 2.0));
+            runtime.update(|app, _| {
+                app.refresh();
+                app.open_overlay(Overlay::Settings);
+            });
+            for section in SettingsSection::ALL {
+                runtime.update(move |app, _| app.open_settings_section(section));
+                for _ in 0..30 {
+                    runtime.frame(1.0 / 60.0);
+                }
+                let (_, mut problems) = crate::audit::audit_within(
+                    &runtime,
+                    (1440.0, 900.0),
+                    &["settings"],
+                    Some("settings/layer"),
+                );
+                // Spills only: the theme previews and sliders layer their parts on purpose.
+                problems.retain(|problem| {
+                    problem.contains(" spills out of ") || problem.contains(" leaves the window")
+                });
+                assert!(
+                    problems.is_empty(),
+                    "{} dark={dark}: {problems:#?}",
+                    section.slug()
+                );
+            }
+        }
     }
 }

@@ -77,6 +77,8 @@ pub struct SidebarInteractionState {
     pub sidebar_width: f32,
     /// Whether the right edge is being dragged.
     pub resizing: bool,
+    /// The card under the pointer, whose hover controls take its status slot's place in the line.
+    pub hovered: Option<String>,
 }
 
 impl Default for SidebarInteractionState {
@@ -88,6 +90,7 @@ impl Default for SidebarInteractionState {
             confirm: None,
             sidebar_width: metrics::SIDEBAR_WIDTH,
             resizing: false,
+            hovered: None,
         }
     }
 }
@@ -695,12 +698,10 @@ fn row_control(key: String, label: &str) -> El {
 }
 
 /// The card's hover controls (`SidebarThreadRow`'s status slot): the Snooze clock, which opens
-/// the wakes, and `✓ Settle`. They take the status slot's place while the row is hovered or its
-/// Snooze menu is open, over a backing of the row's own surface so the status they cover does
-/// not show through. Pinned out of flow, they fade in without moving anything.
-fn hover_actions(item: &SidebarRow, snooze_open: bool, palette: &Palette) -> El {
+/// the wakes, and `✓ Settle`.
+fn hover_controls(item: &SidebarRow, snooze_open: bool, palette: &Palette) -> El {
     let ink = palette.muted;
-    let mut group = row().h_full().pl(8.0).center_y();
+    let mut group = row().h_full().center_y();
     if item.can_snooze {
         let thread_id = item.thread_id.clone();
         group = group.child(
@@ -712,7 +713,7 @@ fn hover_actions(item: &SidebarRow, snooze_open: bool, palette: &Palette) -> El 
         );
     }
     let thread_id = item.thread_id.clone();
-    group = group.child(
+    group.child(
         row_control(format!("thread/{}/settle", item.thread_id), "Settle thread")
             .on_press(move |app: &mut App| app.set_settled(&thread_id, true))
             .child(glyph(&icons::CHECK, 14.0, ink).group_color(palette.foreground))
@@ -722,7 +723,12 @@ fn hover_actions(item: &SidebarRow, snooze_open: bool, palette: &Palette) -> El 
                     .color(ink)
                     .group_color(palette.foreground),
             ),
-    );
+    )
+}
+
+/// The hover controls at rest: pinned out of flow over the status slot, on a backing of the
+/// row's own surface, so the frame the pointer arrives in already paints them.
+fn hover_actions(item: &SidebarRow, palette: &Palette) -> El {
     let surface = if item.selected {
         palette.row_active
     } else {
@@ -730,12 +736,12 @@ fn hover_actions(item: &SidebarRow, snooze_open: bool, palette: &Palette) -> El 
     };
     el().pin(None, Some(0.0), Some(-4.0), Some(0.0))
         .fill(palette.sidebar)
-        .group_opacity(if snooze_open { 1.0 } else { 0.0 }, 1.0)
+        .group_opacity(0.0, 1.0)
         .group_motion(
             Curve::tween(0.15, Easing::EASE_IN_OUT),
             Curve::tween(0.15, Easing::EASE_IN_OUT),
         )
-        .child(group.fill(surface))
+        .child(hover_controls(item, false, palette).pl(8.0).fill(surface))
 }
 
 /// The inline title editor (`ThreadRenameInput`): it takes focus through its model
@@ -784,23 +790,33 @@ fn rename_field(app: &App, palette: &Palette) -> El {
 fn project_mark(app: &App, item: &SidebarRow, palette: &Palette) -> El {
     match (item.workspace_root.as_deref(), app.favicons.as_deref()) {
         (Some(root), Some(cache)) => {
-            crate::favicons::project_icon(cache, root, &item.badge, palette)
+            crate::favicons::project_icon(cache, root, &item.badge, 16.0, palette)
         }
         (Some(_), None) => monogram(&item.badge, palette),
-        (None, _) => crate::favicons::no_project_icon(palette),
+        (None, _) => crate::favicons::no_project_icon(16.0, palette),
     }
 }
 
 /// The card's top line: the project's icon and how the list names it (its repository), the
-/// pin, then the status slot.
-fn row_top(app: &App, item: &SidebarRow, palette: &Palette) -> El {
+/// pin, then the status slot. While the card is hovered (or its Snooze menu is open) the hover
+/// controls take the slot's place in the line, as the web's `static` swap does, so the name
+/// ends in an ellipsis before them instead of running under them.
+fn row_top(
+    app: &App,
+    item: &SidebarRow,
+    revealed: bool,
+    snooze_open: bool,
+    palette: &Palette,
+) -> El {
     let mut top = row()
+        .key(format!("thread/{}/top", item.thread_id))
         .h(20.0)
         .gap(6.0)
         .center_y()
         .child(project_mark(app, item, palette))
         .child(
             text(item.repo_slug.clone())
+                .key(format!("thread/{}/project", item.thread_id))
                 .font(type_::SMALL)
                 .color(palette.secondary)
                 .truncate()
@@ -811,8 +827,22 @@ fn row_top(app: &App, item: &SidebarRow, palette: &Palette) -> El {
     if item.is_pinned {
         top = top.child(pin_mark(item, palette));
     }
-    top.child(el().grow(1.0).h(1.0))
-        .child(status_slot(app, item, palette))
+    top = top.child(el().grow(1.0).h(1.0));
+    if revealed {
+        top.child(
+            el().pin(None, Some(0.0), Some(0.0), Some(0.0))
+                .opacity(0.0)
+                .a11y_hidden()
+                .child(status_slot(app, item, palette)),
+        )
+        .child(
+            hover_controls(item, snooze_open, palette)
+                .key(format!("thread/{}/hover-actions", item.thread_id))
+                .mr(-4.0),
+        )
+    } else {
+        top.child(status_slot(app, item, palette))
+    }
 }
 
 /// The pin a pinned row shows (`PinIcon`, muted at 65%).
@@ -1092,9 +1122,11 @@ fn thread_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> 
             item.status,
             RowStatus::Working | RowStatus::Waiting | RowStatus::Idle
         );
-    let mut top = row_top(app, item, palette);
-    if !state.renaming {
-        top = top.child(hover_actions(item, state.snooze_open(), palette));
+    let hovered = app.sidebar_ui.hovered.as_deref() == Some(item.thread_id.as_str());
+    let revealed = !state.renaming && (hovered || state.snooze_open());
+    let mut top = row_top(app, item, revealed, state.snooze_open(), palette);
+    if !state.renaming && !revealed {
+        top = top.child(hover_actions(item, palette));
     }
     let title = if state.renaming {
         rename_field(app, palette)
@@ -1110,7 +1142,17 @@ fn thread_row(app: &App, item: &SidebarRow, shelf: Shelf, palette: &Palette) -> 
     if recede && item.status == RowStatus::Working {
         card = card.group_opacity(0.7, 1.0);
     }
-    let surface = row_surface(item, &state, card, palette);
+    let hover_id = item.thread_id.clone();
+    let surface = row_surface(item, &state, card, palette).on_hover_change(
+        move |app: &mut App, inside: bool, _: &mut Tx| {
+            let hovered = &mut app.sidebar_ui.hovered;
+            if inside {
+                *hovered = Some(hover_id.clone());
+            } else if hovered.as_deref() == Some(hover_id.as_str()) {
+                *hovered = None;
+            }
+        },
+    );
     // `py-0.5` around each card, inside the list's 1-point gap.
     glide(
         el().w_full()

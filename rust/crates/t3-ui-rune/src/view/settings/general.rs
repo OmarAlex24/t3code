@@ -265,6 +265,86 @@ fn project_grouping(app: &App, palette: &Palette) -> El {
     )
 }
 
+/// The Preferred editor dropdown's id.
+pub const EDITOR_MENU: &str = "preferred-editor";
+
+/// `Preferred editor`: the editor Open in opens (`usePreferredEditor`), among those the server
+/// can launch. The thread card's Open in picker saves to the same device setting.
+fn preferred_editor(app: &App, palette: &Palette) -> El {
+    let editors = app.available_editors();
+    let current = app.preferred_editor();
+    let open = app.settings_ui.menu == Some(EDITOR_MENU);
+    let control = if editors.is_empty() {
+        super::controls::value_text("None found", palette)
+    } else {
+        let value = current.map_or("Choose", crate::editor_icons::label);
+        trigger(
+            &format!("settings/{EDITOR_MENU}"),
+            "Preferred editor",
+            value,
+            160.0,
+            open,
+            palette,
+        )
+        .on_press(|app: &mut App| app.toggle_settings_menu(EDITOR_MENU))
+    };
+    super::controls::highlighted(
+        app,
+        EDITOR_MENU,
+        row_with(
+            format!("settings/row/{EDITOR_MENU}"),
+            "Preferred editor",
+            "The editor Open in launches for a thread's checkout. Saved on this device.",
+            Some(control),
+            palette,
+        ),
+        palette,
+    )
+}
+
+/// The Preferred editor menu: each editor the server can open, its mark beside its name.
+pub fn editor_menu(app: &App, palette: &Palette) -> El {
+    let current = app.preferred_editor();
+    let items = t3_client_runtime::editors::picker_options(&app.available_editors())
+        .into_iter()
+        .map(|editor| {
+            let id = t3_client_runtime::editors::wire_id(editor);
+            let selected = current == Some(editor);
+            let item = row()
+                .key(format!("settings/{EDITOR_MENU}/{id}"))
+                .role("option")
+                .label(crate::editor_icons::label(editor))
+                .checked(selected)
+                .w_full()
+                .min_h(28.0)
+                .px(8.0)
+                .py(4.0)
+                .gap(8.0)
+                .center_y()
+                .radius(crate::theme::metrics::RADIUS_SM)
+                .cursor(Cursor::Pointer)
+                .on_press(move |app: &mut App| {
+                    app.choose_editor(editor);
+                    app.close_settings_menu();
+                })
+                .child(crate::editor_icons::editor_icon(editor, 14.0, palette))
+                .child(
+                    text(crate::editor_icons::label(editor))
+                        .font(palette.ui(type_::BODY))
+                        .color(palette.foreground)
+                        .grow(1.0),
+                )
+                .child(if selected {
+                    glyph(&icons::CHECK, 14.0, palette.foreground)
+                } else {
+                    rune::el().size(14.0, 14.0)
+                });
+            crate::motion::hover_surface(item, palette.accent)
+        })
+        .collect();
+    menu(EDITOR_MENU, 160.0, items, palette)
+}
+
 /// The General page.
 pub fn general(app: &App, palette: &Palette) -> El {
     page(vec![
@@ -286,6 +366,7 @@ pub fn general(app: &App, palette: &Palette) -> El {
             ],
             palette,
         ),
+        grouped("Editor", vec![preferred_editor(app, palette)], palette),
         grouped("Confirmations", rows(app, &CONFIRMATIONS, palette), palette),
         grouped(
             "Display",

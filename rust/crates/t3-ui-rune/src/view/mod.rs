@@ -212,14 +212,25 @@ pub fn titlebar_lead(titlebar_inset: f32, base: f32) -> f32 {
 
 /// A 16-point project monogram tile: the colour's ink at 14% behind the ink itself.
 pub fn monogram(badge: &ProjectBadge, palette: &Palette) -> El {
+    monogram_at(badge, 16.0, palette)
+}
+
+/// [`monogram`] in a `size`-point tile, its type scaled with it.
+pub fn monogram_at(badge: &ProjectBadge, size: f32, palette: &Palette) -> El {
     let ink = palette.project_ink(badge.color);
-    el().size(16.0, 16.0)
-        .radius(4.0)
+    let scale = size / 16.0;
+    let font = type_::MONOGRAM;
+    el().size(size, size)
+        .radius(size / 4.0)
         .fill(ink.alpha(0.14))
         .center()
         .child(
             text(badge.monogram.clone())
-                .font(type_::MONOGRAM)
+                .font(rune::tok::TextStyle {
+                    size: font.size * scale,
+                    line_height: font.line_height * scale,
+                    ..font
+                })
                 .color(ink),
         )
 }
