@@ -619,6 +619,8 @@ pub struct App {
     pub key_rows: Vec<t3_client_runtime::view_model::keybindings::KeybindingRow>,
     /// The environments switcher.
     pub environments: Onboarding,
+    /// Settings → Environments' map, list and links.
+    pub environments_map: crate::view::settings::environments::EnvironmentsUi,
     /// The origin of this computer's server, once the window was connected to it.
     pub local_origin: Option<String>,
     /// Whether key caps read the macOS way (⌘ for `mod`).
@@ -763,6 +765,7 @@ impl App {
             keys: KeybindingsPanel::default(),
             key_rows: Vec::new(),
             environments: Onboarding::default(),
+            environments_map: crate::view::settings::environments::EnvironmentsUi::default(),
             local_origin: None,
             mac: cfg!(target_os = "macos"),
             attachments: ComposerAttachments::new(window_waker(link.as_ref())),
@@ -2773,14 +2776,43 @@ impl App {
         }
     }
 
+    /// A pairing under way ends once the window is live on the paired server, or fails with why
+    /// it could not get there.
+    fn settle_pairing(&mut self, paired: bool) {
+        use t3_client_runtime::store::ConnectionStatus;
+        if self.environments.pairing.status != PairingStatus::Connecting {
+            return;
+        }
+        match &self.vm.connection {
+            ConnectionStatus::Live if paired => self.environments.pairing = Pairing::default(),
+            ConnectionStatus::Offline(reason) | ConnectionStatus::Reconnecting { reason, .. } => {
+                self.environments.pairing.status = PairingStatus::Failed(reason.clone());
+            }
+            _ => {}
+        }
+    }
+
+    /// This computer's environment id while the window is on a paired server: the live `~/.t3`
+    /// server's, when it is the one this computer runs.
+    fn local_environment_id(&self) -> Option<String> {
+        let origin = self.local_origin.as_deref()?;
+        self.store
+            .read(|state| state.live_t3_server().cloned())
+            .filter(|live| live.endpoint.origin().trim_end_matches('/') == origin)
+            .map(|live| live.environment_id)
+    }
+
     fn sync_environments(&mut self) {
         use t3_client_runtime::store::{ConnectionStatus, ServerLinkKind};
-        let (link, label, projects, running) = self.store.read(|state| {
+        let (link, label, environment_id, projects, running) = self.store.read(|state| {
             (
                 state.server_link().cloned(),
                 state
                     .config()
                     .map(|config| config.environment.label.to_string()),
+                state
+                    .config()
+                    .map(|config| config.environment.environment_id.to_string()),
                 u32::try_from(state.projects().len()).unwrap_or(u32::MAX),
                 u32::try_from(
                     state
@@ -2802,22 +2834,7 @@ impl App {
             }
             ConnectionStatus::Offline(_) => Connection::Offline,
         };
-        if self.environments.pairing.status == PairingStatus::Connecting {
-            match &self.vm.connection {
-                ConnectionStatus::Live
-                    if link
-                        .as_ref()
-                        .is_some_and(|link| link.kind == ServerLinkKind::Paired) =>
-                {
-                    self.environments.pairing = Pairing::default();
-                }
-                ConnectionStatus::Offline(reason)
-                | ConnectionStatus::Reconnecting { reason, .. } => {
-                    self.environments.pairing.status = PairingStatus::Failed(reason.clone());
-                }
-                _ => {}
-            }
-        }
+        self.settle_pairing(paired);
         if let Some(link) = link.as_ref().filter(|_| !paired) {
             self.local_origin = Some(link.origin.clone());
         }
@@ -2829,6 +2846,11 @@ impl App {
         };
         let mut environments = vec![Environment {
             id: "local".to_owned(),
+            environment_id: if paired {
+                self.local_environment_id()
+            } else {
+                environment_id.clone()
+            },
             name: if paired {
                 "This computer".to_owned()
             } else {
@@ -2858,6 +2880,7 @@ impl App {
         if let Some(link) = link.as_ref().filter(|_| paired) {
             environments.push(Environment {
                 id: "remote".to_owned(),
+                environment_id,
                 name: label.unwrap_or_else(|| host(&link.origin)),
                 host: host(&link.origin),
                 local: false,
@@ -2872,6 +2895,7 @@ impl App {
         }
         self.environments.environments = environments;
         self.sync_saved_session(connection);
+        crate::view::settings::environments::follow_connection(self);
     }
 
     /// Marks the paired environment whose session is saved, lists a saved one the window is not
@@ -2920,6 +2944,7 @@ impl App {
 fn saved_environment(saved: &SavedPairing, host: String) -> Environment {
     Environment {
         id: "saved".to_owned(),
+        environment_id: Some(saved.environment_id.clone()),
         name: saved.label.clone(),
         host,
         local: false,

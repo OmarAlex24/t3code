@@ -1,6 +1,6 @@
-//! The settings pages that list what the window and the server hold: projects,
-//! environments, access, maintenance, about, the archive, keybindings, scheduled tasks and MCP
-//! tools. Each offers the action that page is for (refresh, add, pair, disconnect, edit).
+//! The settings pages that list what the window and the server hold: projects, access,
+//! maintenance, about, the archive, keybindings, scheduled tasks and MCP tools, and the
+//! environment rows Settings → Environments lists. Each offers the action that page is for (refresh, add, pair, disconnect, edit).
 
 use rune::{El, col, el, row, text};
 
@@ -13,7 +13,7 @@ use crate::app::{App, Overlay, Panel, UiCommand, env_dispatch, mcp_dispatch};
 use crate::icons;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::mcp_panel::{Health, McpAction};
-use crate::view::onboarding::{Connection, EnvironmentAction};
+use crate::view::onboarding::{Connection, EnvironmentAction, LiveServer};
 use crate::view::parts::toggle_switch;
 use crate::view::{ButtonLook, glyph, kbd};
 
@@ -161,7 +161,10 @@ fn connection_pill(connection: Connection, palette: &Palette) -> El {
 }
 
 /// An environment's row: its connection, and Connect, Reconnect or Disconnect.
-fn environment_row(environment: &crate::view::onboarding::Environment, palette: &Palette) -> El {
+pub(crate) fn environment_row(
+    environment: &crate::view::onboarding::Environment,
+    palette: &Palette,
+) -> El {
     let id = environment.id.clone();
     let mut trailing = vec![connection_pill(environment.connection, palette)];
     if environment.current {
@@ -236,66 +239,35 @@ fn environment_row(environment: &crate::view::onboarding::Environment, palette: 
     )
 }
 
-/// Settings → Environments: this computer, the paired and saved servers, the live `~/.t3` one.
-pub fn environments(app: &App, palette: &Palette) -> El {
-    let mut rows: Vec<El> = app
-        .environments
-        .environments
-        .iter()
-        .map(|environment| environment_row(environment, palette))
-        .collect();
-    if let Some(live) = &app.environments.live {
-        let origin = live.origin.clone();
-        rows.push(item(
-            "settings/env/live".to_owned(),
-            &icons::DATABASE,
-            &live.label,
-            &format!(
-                "{} · the T3 Code on ~/.t3{}",
-                live.origin,
-                live.version
-                    .as_ref()
-                    .map(|version| format!(" · v{version}"))
-                    .unwrap_or_default()
-            ),
-            vec![
-                action(
-                    "settings/env/live/pair",
-                    "Pair",
-                    ButtonLook::Outline,
-                    palette,
-                )
-                .on_press(move |app: &mut App| {
-                    env_dispatch(app, EnvironmentAction::UseLiveServer(origin.clone()));
-                    app.open_panel(Panel::Environments);
-                }),
-            ],
-            palette,
-        ));
-    }
-    let pair = icon_action(
-        "settings/pair",
-        "Pair a server",
-        &icons::PLUS,
-        ButtonLook::Outline,
+/// The live `~/.t3` server's row, with Pair (it fills the pairing form with its origin).
+pub(crate) fn live_server_row(live: &LiveServer, palette: &Palette) -> El {
+    let origin = live.origin.clone();
+    item(
+        "settings/env/live".to_owned(),
+        &icons::DATABASE,
+        &live.label,
+        &format!(
+            "{} · the T3 Code on ~/.t3{}",
+            live.origin,
+            live.version
+                .as_ref()
+                .map(|version| format!(" · v{version}"))
+                .unwrap_or_default()
+        ),
+        vec![
+            action(
+                "settings/env/live/pair",
+                "Pair",
+                ButtonLook::Outline,
+                palette,
+            )
+            .on_press(move |app: &mut App| {
+                env_dispatch(app, EnvironmentAction::UseLiveServer(origin.clone()));
+                app.open_panel(Panel::Environments);
+            }),
+        ],
         palette,
     )
-    .on_press(|app: &mut App| {
-        env_dispatch(app, EnvironmentAction::FocusPairing);
-        app.open_panel(Panel::Environments);
-    });
-    page(vec![
-        section("Environments", Some(pair), group(rows, palette), palette),
-        grouped(
-            "Pairing",
-            vec![note(
-                "Paste a pairing link from another T3 Code server to connect this window to it. \
-                 The window reconnects to the saved server next time it opens.",
-                palette,
-            )],
-            palette,
-        ),
-    ])
 }
 
 /// What the connected server answers to and how it signs clients in.

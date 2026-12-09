@@ -2018,7 +2018,19 @@ fn environments_open_from_settings(
     drain(commands);
     runtime.click("settings/nav/connections");
     settle(runtime);
-    assert_eq!(one(commands), UiCommand::DiscoverLive);
+    assert_eq!(
+        one(commands),
+        UiCommand::DiscoverLive,
+        "a server without links is not asked for them"
+    );
+    assert!(
+        runtime
+            .presented("settings/env/map/node/env:local")
+            .is_some(),
+        "the map opens first, this computer on it"
+    );
+    runtime.click("settings/env/view/list");
+    settle(runtime);
     assert!(runtime.presented("settings/env/local").is_some());
     runtime.click("settings/pair");
     settle(runtime);
@@ -3427,4 +3439,299 @@ fn background_work_waits_at_the_end_with_details_and_a_stop() {
             .any(|element| element.text.as_deref() == Some("Stopping...")),
         "Stop waits on the work it stopped"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settings → Environments
+
+/// Omar's MacBook Pro running its own server (links on), Boat paired and saved.
+fn fleet_store() -> StoreHandle {
+    let store = nightly_store();
+    store.update(|state| {
+        let mut config = state.config().cloned().expect("a config");
+        config
+            .settings
+            .insert("linkedEnvironmentsEnabled".to_owned(), json!(true));
+        state.set_config(config);
+        state.set_server_link(t3_client_runtime::store::ServerLink {
+            origin: "http://127.0.0.1:3773".to_owned(),
+            kind: t3_client_runtime::store::ServerLinkKind::Started {
+                t3_home: "/home/omar/.t3".to_owned(),
+            },
+        });
+        state.set_saved_session(Some(t3_client_runtime::paired_session::SavedPairing {
+            origin: "https://boat.tail1234.ts.net".to_owned(),
+            environment_id: "env-boat".to_owned(),
+            label: "Boat".to_owned(),
+        }));
+    });
+    store
+}
+
+/// `peerLinks.list` as the Mac answers it: Boat at full access, InstaBox read only and failing,
+/// and a link from a newer server this client cannot read.
+fn fleet_links() -> t3_client_runtime::peer_links::PeerLinkList {
+    t3_client_runtime::peer_links::decode_peer_links(&json!({ "links": [
+        {
+            "environmentId": "env-boat", "label": "Boat",
+            "urls": ["https://boat.tail1234.ts.net"], "access": "full-access",
+            "linkedAt": "2026-11-20T10:00:00.000Z", "expiresAt": "2027-02-18T10:00:00.000Z",
+            "lastReachedAt": "2026-12-07T13:00:00.000Z", "lastError": null, "status": "reachable",
+        },
+        {
+            "environmentId": "env-instabox", "label": "InstaBox",
+            "urls": ["https://instabox.example.com"], "access": "read-only",
+            "linkedAt": "2026-11-28T09:00:00.000Z", "expiresAt": "2027-02-26T09:00:00.000Z",
+            "lastReachedAt": "2026-12-06T22:00:00.000Z",
+            "lastError": "Session revoked on InstaBox", "status": "reachable",
+        },
+        { "environmentId": "env-next", "label": "Next", "access": "root" },
+    ]}))
+    .expect("peer links")
+}
+
+/// A window on `store` with Settings → Environments open, its read of the links answered.
+fn environments_page(
+    store: StoreHandle,
+    dark: bool,
+    links: &t3_client_runtime::utility_rpc::Fetched<t3_client_runtime::peer_links::PeerLinkList>,
+) -> (Runtime<App>, mpsc::UnboundedReceiver<UiCommand>) {
+    let (commands, mut received) = mpsc::unbounded_channel();
+    let link = Link {
+        commands,
+        waker: std::sync::Arc::default(),
+        favicons: None,
+        attachment_images: None,
+    };
+    let mut runtime = t3_ui_rune::app()
+        .init(move || App::new(store, Some(link), NOW))
+        .headless_runtime((1440.0, 900.0), Env::new(dark, 2.0));
+    settle(&mut runtime);
+    drain(&mut received);
+    runtime.update(|app, _| {
+        app.refresh();
+        app.open_overlay(Overlay::Settings);
+        app.open_settings_section(t3_ui_rune::view::settings::SettingsSection::Environments);
+    });
+    let mut asked = 0;
+    for command in drain(&mut received) {
+        if let UiCommand::Utility(UtilityRequest::PeerLinks { ticket }) = command {
+            ticket.answer(links.clone());
+            asked += 1;
+        }
+    }
+    assert_eq!(
+        asked, 1,
+        "Environments reads peerLinks.list once as it opens"
+    );
+    runtime.update(|app, tx| {
+        t3_ui_rune::app::poll(app, 0.0, tx);
+    });
+    settle(&mut runtime);
+    (runtime, received)
+}
+
+fn node(id: &str) -> String {
+    format!("settings/env/map/node/{id}")
+}
+
+#[test]
+fn the_environments_map_draws_real_links_finds_machines_and_zooms() {
+    use t3_client_runtime::utility_rpc::Fetched;
+    let (mut runtime, _) = environments_page(fleet_store(), true, &Fetched::Ready(fleet_links()));
+    let mac = "env:env-1";
+    for key in [
+        node("client"),
+        node(mac),
+        node("env:env-boat"),
+        node("env:env-instabox"),
+        format!("{}/link", node(mac)),
+        format!("settings/env/map/badge/link:{mac}>env:env-boat"),
+        "settings/env/map/route/env:env-1".to_owned(),
+        "settings/env/map/route/env:env-boat".to_owned(),
+        "settings/env/map/column/client".to_owned(),
+        "settings/env/map/column/environments".to_owned(),
+        "settings/env/map/column/targets".to_owned(),
+        "settings/env/map/legend".to_owned(),
+        "settings/env/map/zoom".to_owned(),
+        "settings/env/map/summary".to_owned(),
+        "settings/env/local-environment".to_owned(),
+    ] {
+        assert!(runtime.presented(&key).is_some(), "{key} is drawn");
+    }
+    let (mac_card, boat, insta) = (
+        rect(&runtime, &node(mac)),
+        rect(&runtime, &node("env:env-boat")),
+        rect(&runtime, &node("env:env-instabox")),
+    );
+    assert!(
+        (mac_card[0] - boat[0]).abs() < 0.5 && mac_card[1] < boat[1],
+        "environments stack in one column: {mac_card:?} {boat:?}"
+    );
+    assert!(
+        insta[0] > mac_card[0] + mac_card[2],
+        "a machine known only by its link sits right of them: {insta:?}"
+    );
+    let words = texts(&runtime);
+    for expected in [
+        "This app",
+        "Environments",
+        "Linked machines",
+        "This device",
+        "Tailscale",
+        "Omar's MacBook Pro",
+        "2 links out",
+        "Full access",
+        "Read only · Failing",
+        "3 machines, 2 links",
+        "1 needs attention",
+        "In use",
+        "Standby",
+        "Offline",
+        "Link",
+    ] {
+        assert!(
+            words.iter().any(|word| word == expected),
+            "{expected:?} in {words:?}"
+        );
+    }
+
+    runtime.update(|app, _| app.environments_map.query = TextEdit::new("insta"));
+    settle(&mut runtime);
+    assert!(texts(&runtime).iter().any(|word| word == "1 match"));
+    runtime.update(|app, _| app.environments_map.query = TextEdit::new("nowhere"));
+    settle(&mut runtime);
+    assert!(
+        texts(&runtime)
+            .iter()
+            .any(|word| word == "No machine by that name")
+    );
+    runtime.update(|app, _| app.environments_map.query = TextEdit::default());
+    settle(&mut runtime);
+
+    let before = rect(&runtime, &node(mac));
+    reveal_and_click(&mut runtime, "settings/env/map/zoom-in");
+    let zoomed = rect(&runtime, &node(mac));
+    assert!(
+        (zoomed[2] / before[2] - 1.25).abs() < 0.01,
+        "+ zooms in a step: {before:?} → {zoomed:?}"
+    );
+    reveal_and_click(&mut runtime, "settings/env/map/zoom-out");
+    reveal_and_click(&mut runtime, "settings/env/map/zoom-out");
+    assert!(rect(&runtime, &node(mac))[2] < before[2], "− zooms out");
+    reveal_and_click(&mut runtime, "settings/env/map/fit");
+    let fitted = rect(&runtime, &node(mac));
+    assert!(
+        before
+            .iter()
+            .zip(fitted)
+            .all(|(was, now)| (was - now).abs() < 0.5),
+        "fit returns to the fitted view: {before:?} → {fitted:?}"
+    );
+}
+
+#[test]
+fn a_selected_machine_shows_its_links_forgets_one_and_the_list_keeps_every_row() {
+    use t3_client_runtime::utility_rpc::Fetched;
+    let (mut runtime, mut commands) =
+        environments_page(fleet_store(), true, &Fetched::Ready(fleet_links()));
+    reveal_and_click(&mut runtime, "settings/env/map/node/env:env-instabox");
+    assert!(
+        texts(&runtime)
+            .iter()
+            .any(|word| word == "Session revoked on InstaBox"),
+        "the link's own failure shows in its details"
+    );
+    drain(&mut commands);
+    reveal_and_click(&mut runtime, "settings/env/map/details/forget");
+    assert!(
+        matches!(
+            drain(&mut commands).as_slice(),
+            [UiCommand::Utility(UtilityRequest::PeerUnlink { environment_id, .. })]
+                if environment_id == "env-instabox"
+        ),
+        "Forget calls peerLinks.unlink for that machine"
+    );
+
+    reveal_and_click(&mut runtime, "settings/env/view/list");
+    assert!(runtime.presented("settings/env/map/canvas").is_none());
+    for key in [
+        "settings/env/local",
+        "settings/env/saved",
+        "settings/env/links/env-boat",
+        "settings/env/links/env-instabox",
+    ] {
+        assert!(runtime.presented(key).is_some(), "the list shows {key}");
+    }
+    reveal_and_click(&mut runtime, "settings/env/view/map");
+    assert!(runtime.presented("settings/env/map/canvas").is_some());
+}
+
+#[test]
+fn a_failed_link_read_says_so_and_a_lone_machine_still_draws() {
+    use t3_client_runtime::utility_rpc::Fetched;
+    let (runtime, _) = environments_page(
+        fleet_store(),
+        false,
+        &Fetched::Failed("timed out".to_owned()),
+    );
+    let words = texts(&runtime);
+    assert!(words.iter().any(|word| word == "Links could not be loaded"));
+    assert!(
+        words.iter().any(|word| word == "2 machines"),
+        "an unread list is not no links: {words:?}"
+    );
+    let (runtime, _) = environments_page(
+        fleet_store(),
+        false,
+        &Fetched::Ready(t3_client_runtime::peer_links::PeerLinkList::default()),
+    );
+    let words = texts(&runtime);
+    assert!(words.iter().any(|word| word == "No links out"));
+    assert!(words.iter().any(|word| word == "2 machines, no links"));
+}
+
+#[test]
+fn the_environments_page_lays_out_cleanly_as_a_map_and_a_list_in_both_appearances() {
+    use t3_client_runtime::utility_rpc::Fetched;
+    use t3_ui_rune::view::settings::environments::EnvironmentsView;
+    for dark in [true, false] {
+        for view in [EnvironmentsView::Map, EnvironmentsView::List] {
+            let (mut runtime, _) =
+                environments_page(fleet_store(), dark, &Fetched::Ready(fleet_links()));
+            runtime.update(move |app, _| {
+                app.environments_map.view = view;
+                app.environments_map.load_balancing_open = true;
+                app.environments_map.pull_requests_open = true;
+            });
+            settle(&mut runtime);
+            assert_eq!(
+                runtime.presented("settings/env/map/canvas").is_some(),
+                view == EnvironmentsView::Map
+            );
+            for layer in [
+                "settings/env",
+                "settings/env/load-balancing",
+                "settings/env/pull-request-sharing",
+            ] {
+                runtime.update(move |_, tx| tx.scroll_into_view(layer));
+                settle(&mut runtime);
+                let (elements, mut problems) = t3_ui_rune::audit::audit_within(
+                    &runtime,
+                    (1440.0, 900.0),
+                    &["settings"],
+                    Some(layer),
+                );
+                // An empty kit text field lays out its caret as a zero-height run.
+                problems.retain(|problem| {
+                    !(problem.contains("/value/") && problem.contains(" has no size"))
+                });
+                assert!(elements > 4, "{layer} is drawn ({view:?}, dark={dark})");
+                assert!(
+                    problems.is_empty(),
+                    "{layer} {view:?} dark={dark}: {problems:#?}"
+                );
+            }
+        }
+    }
 }

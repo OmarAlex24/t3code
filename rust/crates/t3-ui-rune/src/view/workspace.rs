@@ -39,7 +39,8 @@ pub fn take_utility_answers(app: &mut App) -> bool {
     let pull_requests = pull_requests_panel::take_answers(app);
     let issues = issues_panel::take_answers(app);
     let usage = app.usage.take_answer();
-    pull_requests || issues || usage
+    let environments = crate::view::settings::environments::take_answers(app);
+    pull_requests || issues || usage || environments
 }
 
 /// Reads what a utility view shows as it opens.
@@ -1757,6 +1758,10 @@ mod utility_view_tests {
                     ticket.answer(Fetched::Ready(()));
                 }
                 UtilityRequest::Usage { ticket, .. } => ticket.answer(Fetched::Ready(usage())),
+                UtilityRequest::PeerLinks { ticket } => ticket.answer(Fetched::Ready(
+                    t3_client_runtime::peer_links::PeerLinkList::default(),
+                )),
+                UtilityRequest::PeerUnlink { ticket, .. } => ticket.answer(Fetched::Ready(())),
             }
             answered.push(request);
         }

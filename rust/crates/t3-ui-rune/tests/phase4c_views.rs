@@ -465,6 +465,7 @@ fn environment(
 ) -> Environment {
     Environment {
         id: id.to_owned(),
+        environment_id: None,
         name: name.to_owned(),
         host: host.to_owned(),
         local,

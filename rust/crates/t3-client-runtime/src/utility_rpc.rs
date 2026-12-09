@@ -13,6 +13,7 @@ use t3_contracts::DateTimeUtc;
 
 use crate::client::T3Client;
 use crate::error::ClientError;
+use crate::peer_links::{self, PeerLinkList};
 use crate::store::ClientStore;
 use crate::wire::ProviderSummary;
 
@@ -263,6 +264,18 @@ pub enum UtilityRequest {
         /// Where the answer goes.
         ticket: Ticket<UsageReport>,
     },
+    /// `peerLinks.list`: the connected environment's links to others.
+    PeerLinks {
+        /// Where the answer goes.
+        ticket: Ticket<PeerLinkList>,
+    },
+    /// `peerLinks.unlink`: forgets the connected environment's link to one environment.
+    PeerUnlink {
+        /// The linked environment.
+        environment_id: String,
+        /// Where the answer goes.
+        ticket: Ticket<()>,
+    },
 }
 
 impl UtilityRequest {
@@ -340,6 +353,19 @@ impl UtilityRequest {
                     ticket.answer(load_usage(client, days, now_ms, refresh).await);
                 }
             }
+            Self::PeerLinks { ticket } => {
+                if ticket.is_current() {
+                    ticket.answer(peer_links::list_peer_links(client).await);
+                }
+            }
+            Self::PeerUnlink {
+                environment_id,
+                ticket,
+            } => {
+                if ticket.is_current() {
+                    ticket.answer(peer_links::unlink_peer(client, &environment_id).await);
+                }
+            }
         }
     }
 
@@ -353,8 +379,10 @@ impl UtilityRequest {
             Self::IssueDetail { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
             Self::PullRequestComment { ticket, .. }
             | Self::IssueComment { ticket, .. }
-            | Self::IssueSetState { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
+            | Self::IssueSetState { ticket, .. }
+            | Self::PeerUnlink { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
             Self::Usage { ticket, .. } => ticket.answer(Fetched::Failed(reason)),
+            Self::PeerLinks { ticket } => ticket.answer(Fetched::Failed(reason)),
         }
     }
 }

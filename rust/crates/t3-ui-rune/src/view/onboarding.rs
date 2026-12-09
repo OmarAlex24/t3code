@@ -51,6 +51,8 @@ impl Access {
 pub struct Environment {
     /// Its id.
     pub id: String,
+    /// Its environment id, once its server said it; links between environments name it.
+    pub environment_id: Option<String>,
     /// Its name (`Mac`).
     pub name: String,
     /// Its host (`localhost:3773`, `boat.tail1234.ts.net`).

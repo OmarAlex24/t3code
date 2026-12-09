@@ -469,7 +469,10 @@ impl App {
         ui.menu = None;
         ui.highlight = None;
         match section {
-            SettingsSection::Environments => self.send(UiCommand::DiscoverLive),
+            SettingsSection::Environments => {
+                self.send(UiCommand::DiscoverLive);
+                super::environments::load(self);
+            }
             SettingsSection::Archive => {
                 self.ui.archived_open = true;
                 self.send(UiCommand::LoadArchived);

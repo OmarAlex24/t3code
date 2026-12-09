@@ -4,6 +4,7 @@
 
 pub mod appearance;
 pub mod controls;
+pub mod environments;
 pub mod general;
 pub mod live;
 pub mod providers;
@@ -479,7 +480,7 @@ fn page(app: &App, palette: &Palette, window: (f32, f32)) -> El {
         SettingsSection::Projects => live::projects(app, palette),
         SettingsSection::SourceControl => sections::source_control(app, palette),
         SettingsSection::Worktrees => sections::worktrees(app, palette),
-        SettingsSection::Environments => live::environments(app, palette),
+        SettingsSection::Environments => environments::page(app, palette, window.0),
         SettingsSection::Access => live::access(app, palette),
         SettingsSection::Maintenance => live::maintenance(app, palette),
         SettingsSection::Labs => sections::labs(app, palette),
@@ -498,6 +499,9 @@ fn open_menu(app: &App, palette: &Palette) -> Option<El> {
         return Some(general::editor_menu(app, palette));
     }
     if let Some(menu) = providers::menu(app, id, palette) {
+        return Some(menu);
+    }
+    if let Some(menu) = environments::menu(app, id, palette) {
         return Some(menu);
     }
     sections::all()
