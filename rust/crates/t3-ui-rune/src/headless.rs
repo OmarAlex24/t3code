@@ -495,6 +495,7 @@ async fn turn(
             thread_id,
             &id("message")?,
             prompt,
+            &[],
             None,
         ))
         .await?;

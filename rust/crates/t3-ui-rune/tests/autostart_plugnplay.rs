@@ -125,6 +125,7 @@ async fn run_a_turn(client: &T3Client, store: &StoreHandle, workspace: &Path) ->
             &thread_id,
             &id("message"),
             "hello from the desktop app",
+            &[],
             None,
         ))
         .await
@@ -386,6 +387,7 @@ fn the_window_answers_a_live_approval_through_its_own_server() {
             thread_id: thread_id.clone(),
             text: "Run the command".to_owned(),
             model: None,
+            images: Vec::new(),
         })
         .expect("the bridge takes commands");
 

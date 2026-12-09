@@ -249,16 +249,68 @@ pub fn thread_create(
     })
 }
 
-/// `message.dispatch` of a user prompt that starts a run right away; `model` switches the
-/// thread's model for this run on.
+/// TS `PROVIDER_SEND_TURN_MAX_IMAGE_BYTES`: the largest image a message may carry.
+pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+
+/// The image type `bytes` hold, by their signature, when it is one a message may carry
+/// (`PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES`).
+#[must_use]
+pub fn image_mime_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// An image the server holds (`ChatImageAttachment`), as a message carries it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatImageAttachmentRef {
+    /// The id `attachments.createUploadUrl` gave it.
+    pub id: String,
+    /// Its file name.
+    pub name: String,
+    /// Its `image/*` type.
+    pub mime_type: String,
+    /// Its size.
+    pub size_bytes: usize,
+}
+
+impl ChatImageAttachmentRef {
+    /// The wire JSON.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        json!({
+            "type": "image",
+            "id": self.id,
+            "name": self.name,
+            "mimeType": self.mime_type,
+            "sizeBytes": self.size_bytes,
+        })
+    }
+}
+
+/// `message.dispatch` of a user prompt that starts a run right away, with the images already
+/// uploaded for it; `model` switches the thread's model for this run on.
 #[must_use]
 pub fn message_dispatch(
     command_id: &str,
     thread_id: &str,
     message_id: &str,
     text: &str,
+    attachments: &[ChatImageAttachmentRef],
     model: Option<&ModelSelection>,
 ) -> Value {
+    let attachments: Vec<Value> = attachments
+        .iter()
+        .map(ChatImageAttachmentRef::to_value)
+        .collect();
     let mut command = json!({
         "type": "message.dispatch",
         "createdBy": "user",
@@ -267,7 +319,7 @@ pub fn message_dispatch(
         "threadId": thread_id,
         "messageId": message_id,
         "text": text,
-        "attachments": [],
+        "attachments": attachments,
         "dispatchMode": { "type": "start_immediately" },
     });
     // An empty selection would be refused; the thread's own model applies instead.
@@ -479,7 +531,7 @@ mod tests {
         );
         for command in [
             thread_create("c1", "t1", "p1", "Hi", &opus_xhigh(), RuntimeMode::Auto),
-            message_dispatch("c2", "t1", "m1", "Go", Some(&opus_xhigh())),
+            message_dispatch("c2", "t1", "m1", "Go", &[], Some(&opus_xhigh())),
         ] {
             assert_eq!(
                 command["modelSelection"]["options"][0],
@@ -493,6 +545,51 @@ mod tests {
             thread_create("c1", "t1", "p1", "Hi", &model(), RuntimeMode::Auto)["runtimeMode"],
             "auto"
         );
+    }
+
+    #[test]
+    fn a_message_carries_its_uploaded_images_as_the_contract_decodes_them() {
+        let shot = ChatImageAttachmentRef {
+            id: "att_1".into(),
+            name: "pasted-image.png".into(),
+            mime_type: "image/png".into(),
+            size_bytes: 2048,
+        };
+        let command = message_dispatch("c1", "t1", "m1", "", &[shot], None);
+        assert_eq!(
+            command["attachments"],
+            json!([{
+                "type": "image", "id": "att_1", "name": "pasted-image.png",
+                "mimeType": "image/png", "sizeBytes": 2048
+            }])
+        );
+        assert_eq!(command["text"], "", "an image alone is a message");
+        let decoded: OrchestrationV2Command = serde_json::from_value(command.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(decoded).unwrap()["attachments"],
+            command["attachments"]
+        );
+        assert_eq!(
+            message_dispatch("c1", "t1", "m1", "Go", &[], None)["attachments"],
+            json!([])
+        );
+    }
+
+    #[test]
+    fn image_types_are_read_from_their_signatures() {
+        assert_eq!(image_mime_type(b"\x89PNG\r\n\x1a\nrest"), Some("image/png"));
+        assert_eq!(
+            image_mime_type(&[0xff, 0xd8, 0xff, 0xe0]),
+            Some("image/jpeg")
+        );
+        assert_eq!(image_mime_type(b"GIF89a.."), Some("image/gif"));
+        assert_eq!(image_mime_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(
+            image_mime_type(b"II*\0tiff"),
+            None,
+            "TIFF is converted first"
+        );
+        assert_eq!(image_mime_type(b""), None);
     }
 
     #[test]
@@ -541,11 +638,18 @@ mod tests {
             ),
             (
                 "message.dispatch",
-                message_dispatch("cmd-2", "thread-1", "message-1", "Say hi", None),
+                message_dispatch("cmd-2", "thread-1", "message-1", "Say hi", &[], None),
             ),
             (
                 "message.dispatch with a model",
-                message_dispatch("cmd-7", "thread-1", "message-2", "Again", Some(&model())),
+                message_dispatch(
+                    "cmd-7",
+                    "thread-1",
+                    "message-2",
+                    "Again",
+                    &[],
+                    Some(&model()),
+                ),
             ),
             (
                 "thread.runtime-mode.set",
@@ -597,7 +701,7 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 16);
-        let dispatched = message_dispatch("c", "t", "m", "x", Some(&model()));
+        let dispatched = message_dispatch("c", "t", "m", "x", &[], Some(&model()));
         assert_eq!(dispatched["modelSelection"]["model"], "showcase");
         let respond = runtime_request_respond(
             "c",

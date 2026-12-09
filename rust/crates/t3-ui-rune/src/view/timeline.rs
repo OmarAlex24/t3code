@@ -16,7 +16,7 @@ use t3_client_runtime::view_model::requests::{
     ApprovalCard, InputQuestion, RequestState, UserInputCard,
 };
 use t3_client_runtime::view_model::{
-    TimelineEntry, Tone, ToolCard, ToolKind, ToolState, card_diff,
+    MessageImage, TimelineEntry, Tone, ToolCard, ToolKind, ToolState, card_diff,
 };
 
 use crate::app::{App, UiCommand};
@@ -487,29 +487,101 @@ fn chat_markdown(
 
 /// The user's turn: `max-w-[80%] rounded-2xl bg-message p-3`, right-aligned, its Markdown
 /// (`UserMessageBody`) sizing the bubble, so a short prompt stays a snug bubble.
-fn user_turn(app: &App, id: &str, body: &str, kit: &Kit, palette: &Palette) -> El {
-    col().key(format!("turn/{id}")).w_full().items_end().child(
-        col()
-            .key(format!("turn/{id}/bubble"))
-            .max_w(palette.tuning.chat_max_width_pt * 0.8)
-            .min_w(0.0)
-            .padding(12.0)
-            .radius(16.0)
-            .fill(palette.message)
-            .child(
-                chat_markdown(
-                    app,
-                    id,
-                    body,
-                    false,
-                    Voice::User,
-                    palette.message_foreground,
-                    kit,
-                    palette,
-                )
-                .min_w(0.0),
-            ),
-    )
+fn user_turn(
+    app: &App,
+    id: &str,
+    body: &str,
+    images: &[MessageImage],
+    kit: &Kit,
+    palette: &Palette,
+) -> El {
+    let mut bubble = col()
+        .key(format!("turn/{id}/bubble"))
+        .max_w(palette.tuning.chat_max_width_pt * 0.8)
+        .min_w(0.0)
+        .padding(12.0)
+        .gap(8.0)
+        .radius(16.0)
+        .fill(palette.message);
+    if !images.is_empty() {
+        bubble = bubble.child(message_images(app, id, images, palette));
+    }
+    if !body.is_empty() || images.is_empty() {
+        bubble = bubble.child(
+            chat_markdown(
+                app,
+                id,
+                body,
+                false,
+                Voice::User,
+                palette.message_foreground,
+                kit,
+                palette,
+            )
+            .min_w(0.0),
+        );
+    }
+    col()
+        .key(format!("turn/{id}"))
+        .w_full()
+        .items_end()
+        .child(bubble)
+}
+
+/// A lone image's width in a prompt bubble; it keeps its own shape.
+const LONE_IMAGE_WIDTH: f32 = 240.0;
+/// The side of each square tile when a prompt carries several images.
+const IMAGE_TILE: f32 = 120.0;
+
+/// The images a prompt carried, above its text: a lone one at its own shape, several as square
+/// tiles, each rounded in an `--border` hairline; a `[🖼 name]` chip while one loads or when it
+/// can't be shown.
+fn message_images(app: &App, id: &str, images: &[MessageImage], palette: &Palette) -> El {
+    let lone = images.len() == 1;
+    let tile = |image: &MessageImage| {
+        let key = format!("turn/{id}/image/{}", image.id);
+        let decoded = app
+            .attachment_images
+            .as_ref()
+            .and_then(|cache| cache.image(&image.id));
+        let Some(decoded) = decoded else {
+            return row()
+                .key(key)
+                .label(image.name.clone())
+                .h(28.0)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(8.0)
+                .fill(palette.background.alpha(0.6))
+                .child(glyph(&icons::IMAGE, 14.0, palette.muted))
+                .child(
+                    text(image.name.clone())
+                        .font(type_::BODY)
+                        .color(palette.message_foreground)
+                        .truncate(),
+                );
+        };
+        let shown = el()
+            .key(key)
+            .role("img")
+            .label(image.name.clone())
+            .radius(8.0)
+            .border(1.0, palette.border.alpha(0.8));
+        if lone {
+            shown.w(LONE_IMAGE_WIDTH).pixels(decoded.pixels())
+        } else {
+            shown
+                .size(IMAGE_TILE, IMAGE_TILE)
+                .pixels_fit(decoded.pixels(), rune::SurfaceFit::Fill)
+        }
+    };
+    row()
+        .key(format!("turn/{id}/images"))
+        .gap(4.0)
+        .flex_wrap()
+        .justify_end()
+        .children(images.iter().map(tile))
 }
 
 /// `TurnFoldTimelineRow`: "Worked for …" over a finished turn's folded work, muted until the
@@ -1209,7 +1281,11 @@ fn user_input(app: &App, card: &UserInputCard, kit: &Kit, palette: &Palette) -> 
 /// One timeline entry.
 pub fn entry(app: &App, item: &TimelineEntry, kit: &Kit, palette: &Palette) -> El {
     match item {
-        TimelineEntry::User { id, text: body } => user_turn(app, id, body, kit, palette),
+        TimelineEntry::User {
+            id,
+            text: body,
+            images,
+        } => user_turn(app, id, body, images, kit, palette),
         TimelineEntry::WorkedFor { id, label } => {
             worked_for(id, label, app.timeline_ui.is_expanded(id), palette)
         }
@@ -1480,6 +1556,7 @@ mod tests {
             TimelineEntry::User {
                 id: "ask".into(),
                 text: "Shorten the links".into(),
+                images: Vec::new(),
             },
             TimelineEntry::WorkedFor {
                 id: "run".into(),
@@ -1530,13 +1607,74 @@ mod tests {
                 TimelineEntry::User {
                     id: "short".into(),
                     text: "va".into(),
+                    images: Vec::new(),
                 },
                 TimelineEntry::User {
                     id: "long".into(),
                     text: LONG_PROMPT.into(),
+                    images: Vec::new(),
                 },
             ],
         )
+    }
+
+    fn with_images(app: &App, _: &mut Cx<App>) -> El {
+        let image = |id: &str, name: &str| MessageImage {
+            id: id.into(),
+            name: name.into(),
+            mime_type: "image/png".into(),
+        };
+        timeline_of(
+            app,
+            &[
+                TimelineEntry::User {
+                    id: "shot".into(),
+                    text: String::new(),
+                    images: vec![image("att_1", "shot.png")],
+                },
+                TimelineEntry::User {
+                    id: "both".into(),
+                    text: "These two".into(),
+                    images: vec![image("att_2", "before.png"), image("att_3", "after.png")],
+                },
+            ],
+        )
+    }
+
+    #[test]
+    fn prompt_images_sit_above_the_text_as_named_chips_until_they_load() {
+        let runtime = runtime_of(with_images);
+        let elements = runtime.elements();
+        for (key, name) in [
+            ("turn/shot/image/att_1", "shot.png"),
+            ("turn/both/image/att_2", "before.png"),
+            ("turn/both/image/att_3", "after.png"),
+        ] {
+            let chip = elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key} is drawn"));
+            assert_eq!(chip.label.as_deref(), Some(name));
+            assert!(
+                elements
+                    .iter()
+                    .any(|element| element.text.as_deref() == Some(name)),
+                "{name} names the chip"
+            );
+        }
+        let images = runtime
+            .presented("turn/both/images")
+            .expect("the image row")
+            .0;
+        let words = elements
+            .iter()
+            .find(|element| element.text.as_deref() == Some("These two"))
+            .expect("the prompt")
+            .rect;
+        assert!(
+            images[1] + images[3] <= words[1] + 0.5,
+            "images above the text"
+        );
     }
 
     /// The timeline alone, over the app's own `poll`.
@@ -2056,6 +2194,7 @@ mod tests {
                 commands,
                 waker: std::sync::Arc::default(),
                 favicons: None,
+                attachment_images: None,
             };
             let app_store = store.clone();
             let mut runtime = crate::app()

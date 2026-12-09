@@ -159,44 +159,71 @@ impl Drop for BridgeGuard {
     }
 }
 
-/// The window's project icons and the server they are read from: the cache reads through the
-/// connected client, and each connect (another server's, or the same one's again) asks anew.
+/// A cache of images read from whichever server the window is connected to.
 #[derive(Clone)]
-struct Favicons {
+struct Followed {
     cache: Arc<FaviconCache>,
     source: Arc<Mutex<Option<Arc<Source>>>>,
 }
 
-impl Favicons {
-    fn new(waker: &WakerSlot) -> Self {
+impl Followed {
+    fn new(waker: &WakerSlot, side: f32, max_bytes: usize) -> Self {
         let source: Arc<Mutex<Option<Arc<Source>>>> = Arc::default();
         let current = Arc::clone(&source);
-        let read: Arc<Source> = Arc::new(move |root: &str| {
+        let read: Arc<Source> = Arc::new(move |key: &str| {
             let source = current
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone()?;
-            source(root)
+            source(key)
         });
         let waker = Arc::clone(waker);
-        let cache = FaviconCache::new(read, Arc::new(move || wake(&waker)));
+        let cache = FaviconCache::sized(read, Arc::new(move || wake(&waker)), side, max_bytes);
         Self {
             cache: Arc::new(cache),
             source,
         }
     }
 
-    /// Reads icons through `client` from now on (nothing while disconnected); a new client
-    /// forgets every icon, so a server's projects never show another's.
-    fn follow(&self, client: Option<&T3Client>) {
-        let source = client.map(|client| {
-            favicons::server_source(client.clone(), tokio::runtime::Handle::current())
-        });
+    /// Reads through `source` from now on (nothing while disconnected); a new server forgets
+    /// every image, so one server's never show for another's.
+    fn follow(&self, source: Option<Arc<Source>>) {
         let connected = source.is_some();
         *self.source.lock().unwrap_or_else(PoisonError::into_inner) = source;
         if connected {
             self.cache.clear();
         }
+    }
+}
+
+/// The window's project icons and message images, and the server they are read from: each
+/// connect (another server's, or the same one's again) asks anew.
+#[derive(Clone)]
+struct Favicons {
+    icons: Followed,
+    attachments: Followed,
+}
+
+impl Favicons {
+    fn new(waker: &WakerSlot) -> Self {
+        Self {
+            icons: Followed::new(waker, favicons::TILE, favicons::MAX_FAVICON_BYTES),
+            attachments: Followed::new(waker, favicons::ATTACHMENT_SIDE, commands::MAX_IMAGE_BYTES),
+        }
+    }
+
+    /// Reads through `client` from now on.
+    fn follow(&self, client: Option<&T3Client>) {
+        let runtime = tokio::runtime::Handle::current;
+        self.icons
+            .follow(client.map(|client| favicons::server_source(client.clone(), runtime())));
+        self.attachments
+            .follow(client.map(|client| favicons::attachment_source(client.clone(), runtime())));
+    }
+
+    fn clear(&self) {
+        self.icons.cache.clear();
+        self.attachments.cache.clear();
     }
 }
 
@@ -210,7 +237,8 @@ pub fn start(target: Target, store: &StoreHandle, waker: WakerSlot) -> (Link, Br
     let link = Link {
         commands,
         waker: Arc::clone(&waker),
-        favicons: Some(Arc::clone(&favicons.cache)),
+        favicons: Some(Arc::clone(&favicons.icons.cache)),
+        attachment_images: Some(Arc::clone(&favicons.attachments.cache)),
     };
     let thread_store = store.clone();
     let spawned = std::thread::Builder::new()
@@ -250,7 +278,7 @@ pub fn start(target: Target, store: &StoreHandle, waker: WakerSlot) -> (Link, Br
     (link, guard)
 }
 
-fn wake(slot: &WakerSlot) {
+pub(crate) fn wake(slot: &WakerSlot) {
     let waker = slot.lock().unwrap_or_else(PoisonError::into_inner).clone();
     if let Some(waker) = waker {
         waker();
@@ -355,7 +383,7 @@ async fn run_until_shutdown(
         let Some(next) = next else { break };
         if next != target {
             store.update(ClientStore::reset_for_new_server);
-            favicons.cache.clear();
+            favicons.clear();
         }
         target = next;
     }
@@ -949,6 +977,56 @@ fn thread_action(
     })
 }
 
+/// A prompt on its way out, waiting on its images' uploads.
+struct OutgoingMessage {
+    command_id: String,
+    thread_id: String,
+    message_id: String,
+    text: String,
+    model: Option<commands::ModelSelection>,
+}
+
+/// Uploads each image, then sends the prompt carrying them. An upload that fails sends nothing
+/// and says which image it was, so a message never goes out without the images it showed.
+fn send_with_images(
+    client: &T3Client,
+    store: &StoreHandle,
+    message: OutgoingMessage,
+    images: Vec<crate::attachments::PendingImageAttachment>,
+) {
+    let (client, store) = (client.clone(), store.clone());
+    tokio::spawn(async move {
+        let mut uploaded = Vec::with_capacity(images.len());
+        for image in &images {
+            match client
+                .upload_image_attachment(&image.name, &image.mime_type, &image.bytes)
+                .await
+            {
+                Ok(attachment) => uploaded.push(attachment),
+                Err(error) => {
+                    let what = format!(
+                        "Could not upload {}, so the message was not sent",
+                        image.name
+                    );
+                    notice(&store, &what, &error);
+                    return;
+                }
+            }
+        }
+        let wire = commands::message_dispatch(
+            &message.command_id,
+            &message.thread_id,
+            &message.message_id,
+            &message.text,
+            &uploaded,
+            message.model.as_ref(),
+        );
+        if let Err(error) = client.dispatch_command(wire).await {
+            notice(&store, "Could not send the message", &error);
+        }
+    });
+}
+
 /// The orchestration commands: built and dispatched in the background; a refusal is a notice.
 fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, command: UiCommand) {
     let (what, wire) = match command {
@@ -956,20 +1034,34 @@ fn dispatch_command(client: &T3Client, store: &StoreHandle, command_id: &str, co
             thread_id,
             text,
             model,
+            images,
         } => {
             let Ok(message_id) = commands::new_id("message") else {
                 return;
             };
-            (
-                "Could not send the message",
-                commands::message_dispatch(
-                    command_id,
-                    &thread_id,
-                    &message_id,
-                    &text,
-                    model.as_ref(),
-                ),
-            )
+            if images.is_empty() {
+                (
+                    "Could not send the message",
+                    commands::message_dispatch(
+                        command_id,
+                        &thread_id,
+                        &message_id,
+                        &text,
+                        &[],
+                        model.as_ref(),
+                    ),
+                )
+            } else {
+                let message = OutgoingMessage {
+                    command_id: command_id.to_owned(),
+                    thread_id,
+                    message_id,
+                    text,
+                    model,
+                };
+                send_with_images(client, store, message, images);
+                return;
+            }
         }
         UiCommand::Interrupt { thread_id, run_id } => (
             "Could not stop the run",

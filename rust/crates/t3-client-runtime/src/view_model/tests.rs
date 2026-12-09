@@ -1012,3 +1012,28 @@ fn a_row_carries_its_pull_request_and_its_state() {
     );
     assert_eq!(pull("none"), None);
 }
+
+#[test]
+fn a_user_message_lists_the_images_it_carried() {
+    let item = json!({
+        "id": "u1", "type": "user_message", "text": "What is wrong here?",
+        "attachments": [
+            { "type": "image", "id": "att_1", "name": "shot.png", "mimeType": "image/png", "sizeBytes": 10 },
+            { "type": "file", "id": "att_2", "name": "log.txt", "mimeType": "text/plain", "sizeBytes": 3 },
+        ],
+    });
+    let Some(TimelineEntry::User { text, images, .. }) =
+        timeline_entry(&item, &std::collections::HashMap::new())
+    else {
+        panic!("a user entry");
+    };
+    assert_eq!(text, "What is wrong here?");
+    assert_eq!(
+        images,
+        [MessageImage {
+            id: "att_1".into(),
+            name: "shot.png".into(),
+            mime_type: "image/png".into(),
+        }]
+    );
+}

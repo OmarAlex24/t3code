@@ -425,6 +425,35 @@ pub enum Tone {
     Error,
 }
 
+/// An image a message carried (`ChatImageAttachment`): the server serves it by its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageImage {
+    /// The attachment id.
+    pub id: String,
+    /// Its file name.
+    pub name: String,
+    /// Its `image/*` type.
+    pub mime_type: String,
+}
+
+/// The images among a message item's `attachments`.
+fn message_images(item: &Value) -> Vec<MessageImage> {
+    item.get("attachments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|attachment| attachment.get("type").and_then(Value::as_str) == Some("image"))
+        .filter_map(|attachment| {
+            let field = |key: &str| attachment.get(key).and_then(Value::as_str);
+            Some(MessageImage {
+                id: field("id")?.to_owned(),
+                name: field("name").unwrap_or("image").to_owned(),
+                mime_type: field("mimeType").unwrap_or_default().to_owned(),
+            })
+        })
+        .collect()
+}
+
 /// One conversation timeline entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineEntry {
@@ -434,6 +463,8 @@ pub enum TimelineEntry {
         id: String,
         /// The prompt.
         text: String,
+        /// The images it carried (`attachments` of type `image`).
+        images: Vec<MessageImage>,
     },
     /// An assistant reply.
     Assistant {
@@ -807,6 +838,7 @@ fn timeline_entry(
         "user_message" => TimelineEntry::User {
             id,
             text: text_of(item, &["text"]).unwrap_or_default(),
+            images: message_images(item),
         },
         "assistant_message" => TimelineEntry::Assistant {
             id,

@@ -100,6 +100,21 @@ lucide!(
     r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#
 );
 lucide!(
+    ARROW_LEFT,
+    "arrow-left",
+    r#"<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>"#
+);
+lucide!(
+    ARROW_RIGHT,
+    "arrow-right",
+    r#"<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>"#
+);
+lucide!(
+    IMAGE,
+    "image",
+    r#"<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>"#
+);
+lucide!(
     SQUARE,
     "square",
     r#"<rect width="12" height="12" x="6" y="6" rx="2"/>"#

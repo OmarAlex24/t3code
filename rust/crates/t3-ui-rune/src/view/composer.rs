@@ -1,11 +1,13 @@
-//! The composer dock: the draft with its `@` / `$` / `/` suggestions, the model trigger with its
-//! picker, the permissions chip with its menu, and send / stop.
+//! The composer dock: the images the next message carries, the draft with its `@` / `$` / `/`
+//! suggestions, the model trigger with its picker, the permissions chip with its menu, and
+//! send / stop.
 
-use rune::{Color, Cursor, El, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::{Kit, TextArea};
 use t3_client_runtime::commands::RuntimeMode;
 
 use crate::app::{App, Overlay};
+use crate::attachments::{ComposerImage, THUMBNAIL};
 use crate::icons;
 use crate::motion::TRANSITION;
 use crate::theme::{Palette, metrics, type_};
@@ -32,7 +34,7 @@ fn send_button(app: &App, palette: &Palette) -> El {
             .on_press(App::interrupt)
             .child(el().size(8.0, 8.0).radius(1.5).fill(Color::WHITE));
     }
-    let ready = !app.draft.text.trim().is_empty() && app.vm.composer.enabled;
+    let ready = app.can_send();
     let send = el()
         .key("composer/send")
         .role("button")
@@ -111,6 +113,58 @@ fn mode_chip(app: &App, palette: &Palette) -> Option<El> {
     Some(chip)
 }
 
+/// One attached image (`ComposerAttachmentMediaRow`'s tile): a 64-point rounded thumbnail in an
+/// `--border` hairline, with the `media-close` remove button in its top-right corner.
+fn thumbnail(image: &ComposerImage, palette: &Palette) -> El {
+    let key = image.key;
+    let name = &image.attachment.name;
+    let remove = el()
+        .key(format!("composer/attachment/{key}/remove"))
+        .role("button")
+        .label(format!("Remove {name}"))
+        .size(20.0, 20.0)
+        .radius(10.0)
+        .center()
+        .cursor(Cursor::Pointer)
+        .fill(Color::BLACK.alpha(0.65))
+        .hover_fill(Color::BLACK.alpha(0.8))
+        .hover_motion(TRANSITION, TRANSITION)
+        .border(1.0, Color::WHITE.alpha(0.2))
+        .shadow(1.0, 2.0, Color::BLACK.alpha(0.12))
+        .on_press(move |app: &mut App| app.attachments.remove(key))
+        .child(glyph(&icons::X, 12.0, Color::WHITE));
+    el().key(format!("composer/attachment/{key}"))
+        .label(name.clone())
+        .size(THUMBNAIL, THUMBNAIL)
+        .radius(8.0)
+        .fill(palette.background)
+        .border(1.0, palette.border.alpha(0.8))
+        .pixels_fit(image.thumbnail.pixels(), SurfaceFit::Fill)
+        .child(remove.pin(None, Some(4.0), Some(4.0), None))
+}
+
+/// The row of attached images above the draft.
+fn attachment_strip(app: &App, palette: &Palette) -> Option<El> {
+    if app.attachments.is_empty() {
+        return None;
+    }
+    Some(
+        row()
+            .key("composer/attachments")
+            .w_full()
+            .px(16.0)
+            .pt(16.0)
+            .gap(8.0)
+            .flex_wrap()
+            .children(
+                app.attachments
+                    .images
+                    .iter()
+                    .map(|image| thumbnail(image, palette)),
+            ),
+    )
+}
+
 /// `--chat-composer-outline`: black at 8% on light, white at 5% on dark.
 fn outline(palette: &Palette) -> Color {
     if palette.dark {
@@ -133,6 +187,7 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
         .on_change(|app: &mut App, _: &mut Tx| app.composer_edited())
         .on_key_preview(composer_mentions::keys)
         .on_submit(|app: &mut App, _: &mut Tx| app.submit())
+        .on_input_paste(|app: &mut App, content, _: &mut Tx| app.paste_images(content))
         .build(kit);
     let has_thread = app.vm.conversation.is_some();
     let controls = row()
@@ -157,7 +212,8 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
                 palette,
             )
             .hit()
-            .cursor(Cursor::Pointer),
+            .cursor(Cursor::Pointer)
+            .on_press(|app: &mut App| app.attachments.pick()),
         )
         .child(controls)
         .child(send_button(app, palette));
@@ -168,11 +224,16 @@ pub fn composer(app: &App, kit: &Kit, palette: &Palette) -> El {
         .radius(16.0)
         .fill(palette.card)
         .border(1.0, outline(palette))
+        .children(attachment_strip(app, palette))
         .child(
             el().key("composer/editor")
                 .w_full()
                 .px(16.0)
-                .pt(16.0)
+                .pt(if app.attachments.is_empty() {
+                    16.0
+                } else {
+                    12.0
+                })
                 .pb(8.0)
                 .child(editor),
         )

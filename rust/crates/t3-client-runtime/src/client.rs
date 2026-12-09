@@ -9,7 +9,10 @@ use t3_contracts::environment::{
 use t3_contracts::orchestration_v2::OrchestrationV2ThreadDetailSnapshot;
 use t3_contracts::server::ServerConfig;
 
-use crate::auth::{AccessToken, ServerEndpoint, exchange_bootstrap_token, http_get_with_headers};
+use crate::auth::{
+    AccessToken, ServerEndpoint, exchange_bootstrap_token, http_get_with_headers, http_post_bytes,
+};
+use crate::commands::ChatImageAttachmentRef;
 use crate::error::ClientError;
 use crate::rpc::{ConnectionState, RpcConnection, RpcStream};
 use crate::wire::{
@@ -22,6 +25,16 @@ use crate::wire::{
 const THREAD_READ_TIMEOUT: Duration = Duration::from_secs(6);
 /// The most a thread snapshot or history page may carry: the socket's message cap.
 const THREAD_READ_MAX_BYTES: usize = 64 * 1024 * 1024;
+/// How long one image upload may take: 10 MB over a slow remote link.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// `attachments.createUploadUrl`'s answer.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UploadUrl {
+    attachment_id: String,
+    relative_url: String,
+}
 
 fn decode<T: serde::de::DeserializeOwned>(what: &str, value: Value) -> Result<T, ClientError> {
     serde_json::from_value(value).map_err(|error| ClientError::decode(what, error))
@@ -215,6 +228,48 @@ impl T3Client {
             .call("orchestration.dispatchCommand", command)
             .await?;
         decode("dispatch receipt", value)
+    }
+
+    /// Uploads an image for a message to carry: `attachments.createUploadUrl` signs a one-time
+    /// URL for exactly `bytes.len()` bytes, then one `POST` stores them (the server answers 204).
+    pub async fn upload_image_attachment(
+        &self,
+        name: &str,
+        mime_type: &str,
+        bytes: &[u8],
+    ) -> Result<ChatImageAttachmentRef, ClientError> {
+        let value = self
+            .connection
+            .call(
+                "attachments.createUploadUrl",
+                json!({
+                    "type": "image",
+                    "name": name,
+                    "mimeType": mime_type,
+                    "sizeBytes": bytes.len(),
+                }),
+            )
+            .await?;
+        let upload: UploadUrl = decode("attachment upload url", value)?;
+        if !upload.relative_url.starts_with("/api/attachments/upload/") {
+            return Err(ClientError::Http(
+                "the server signed an unexpected upload URL".into(),
+            ));
+        }
+        http_post_bytes(
+            &self.endpoint,
+            &upload.relative_url,
+            mime_type,
+            bytes.to_vec(),
+            UPLOAD_TIMEOUT,
+        )
+        .await?;
+        Ok(ChatImageAttachmentRef {
+            id: upload.attachment_id,
+            name: name.to_owned(),
+            mime_type: mime_type.to_owned(),
+            size_bytes: bytes.len(),
+        })
     }
 
     /// `projects.mutate`; answers the project for `project.create` / `project.update`.
@@ -646,6 +701,128 @@ mod tests {
             ]
         );
         drop(server.await.expect("the fake server answered"));
+    }
+
+    /// An HTTP server answering each request with the next of `answers`; it hands back each
+    /// request's lower-cased head and its body.
+    async fn upload_fake(
+        answers: &'static [&'static str],
+    ) -> (u16, tokio::task::JoinHandle<Vec<(String, Vec<u8>)>>) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let served = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            for answer in answers {
+                let (mut stream, _) = listener.accept().await.expect("a client");
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request.ends_with(b"\r\n\r\n") {
+                    stream.read_exact(&mut byte).await.expect("the head");
+                    request.push(byte[0]);
+                }
+                let head = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                let length: usize = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: "))
+                    .and_then(|value| value.trim().parse().ok())
+                    .expect("a content length");
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).await.expect("the body");
+                seen.push((head, body));
+                stream.write_all(answer.as_bytes()).await.expect("answered");
+            }
+            seen
+        });
+        (port, served)
+    }
+
+    #[tokio::test]
+    async fn an_image_upload_signs_a_url_then_posts_exactly_its_bytes() {
+        const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot-really-pixels";
+        let (port, http) = upload_fake(&[
+            "HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n",
+            "HTTP/1.1 400 Bad Request\r\ncontent-length: 42\r\nconnection: close\r\n\r\nContent-Length must match the upload size.",
+        ])
+        .await;
+        let (client_io, server_io) = tokio::io::duplex(1 << 16);
+        let rpc = tokio::spawn(async move {
+            let mut socket = WebSocketStream::from_raw_socket(server_io, Role::Server, None).await;
+            let mut asked = Vec::new();
+            while asked.len() < 2 {
+                let frame = socket.next().await.expect("a frame").expect("readable");
+                let Ok(text) = frame.into_text() else {
+                    continue;
+                };
+                let Some(Message::Request {
+                    id, tag, payload, ..
+                }) = decode_from_client(&text)
+                    .expect("client frame")
+                    .into_iter()
+                    .next()
+                else {
+                    continue;
+                };
+                assert_eq!(tag, "attachments.createUploadUrl");
+                asked.push(payload);
+                let exit = Message::Exit {
+                    request_id: id,
+                    exit: ExitEncoded::Success {
+                        value: json!({
+                            "attachmentId": format!("att_{}", asked.len()),
+                            "relativeUrl": format!("/api/attachments/upload/tok{}", asked.len()),
+                            "expiresAt": 1,
+                        }),
+                    },
+                };
+                let frame = encode_message(&exit).expect("encodes");
+                socket.send(frame.into()).await.expect("sent");
+            }
+            (socket, asked)
+        });
+        let socket = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        let client = T3Client::from_connection(
+            ServerEndpoint::parse(&format!("http://127.0.0.1:{port}")).expect("endpoint"),
+            RpcConnection::from_socket(socket),
+        );
+
+        let uploaded = client
+            .upload_image_attachment("pasted-image.png", "image/png", PNG)
+            .await
+            .expect("uploaded");
+        assert_eq!(
+            uploaded,
+            ChatImageAttachmentRef {
+                id: "att_1".into(),
+                name: "pasted-image.png".into(),
+                mime_type: "image/png".into(),
+                size_bytes: PNG.len(),
+            }
+        );
+        let refused = client
+            .upload_image_attachment("pasted-image.png", "image/png", PNG)
+            .await
+            .expect_err("a refused upload is an error, not a dropped image");
+        assert!(
+            refused.to_string().contains("400") && refused.to_string().contains("Content-Length"),
+            "{refused}"
+        );
+
+        let (_socket, asked) = rpc.await.expect("rpc served");
+        assert_eq!(
+            asked[0],
+            json!({ "type": "image", "name": "pasted-image.png", "mimeType": "image/png", "sizeBytes": PNG.len() })
+        );
+        let seen = http.await.expect("http served");
+        let (head, body) = &seen[0];
+        assert!(
+            head.starts_with("post /api/attachments/upload/tok1 http/1.1\r\n"),
+            "{head}"
+        );
+        assert!(head.contains("content-type: image/png\r\n"), "{head}");
+        assert_eq!(body.as_slice(), PNG);
     }
 
     /// One HTTP request the fake server read: its request target and lower-cased headers.

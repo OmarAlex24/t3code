@@ -846,6 +846,7 @@ mod tests {
                     TimelineEntry::User {
                         id: format!("ask{turn}"),
                         text: format!("Question number {turn}"),
+                        images: Vec::new(),
                     },
                     TimelineEntry::Assistant {
                         id: format!("reply{turn}"),
@@ -945,6 +946,7 @@ mod tests {
                 commands,
                 waker: Arc::default(),
                 favicons: None,
+                attachment_images: None,
             }),
             ..App::default()
         };
@@ -1482,6 +1484,7 @@ mod utility_view_tests {
             commands,
             waker: Arc::default(),
             favicons: None,
+            attachment_images: None,
         };
         let store = store();
         let mut runtime = crate::app()

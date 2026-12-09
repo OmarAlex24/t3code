@@ -310,6 +310,17 @@ impl App {
             }
             return;
         }
+        if action == ThreadAction::CopyId {
+            self.sidebar_ui.menu = None;
+            tx.copy(thread_id.to_owned());
+            return;
+        }
+        self.request_thread_action(thread_id, title, action);
+    }
+
+    /// Runs `action` on `thread_id` (titled `title`), or asks first where the user's
+    /// confirmations say to.
+    pub fn request_thread_action(&mut self, thread_id: &str, title: &str, action: ThreadAction) {
         self.sidebar_ui.menu = None;
         if self.asks_before(action) {
             self.sidebar_ui.confirm = Some(PendingConfirm {
@@ -321,7 +332,6 @@ impl App {
         }
         match action {
             ThreadAction::Rename => self.start_rename(thread_id, title),
-            ThreadAction::CopyId => tx.copy(thread_id.to_owned()),
             _ => self.run_thread_action(thread_id, action),
         }
     }
@@ -436,8 +446,39 @@ fn sidebar_button(
     )
 }
 
-/// `SidebarChromeHeader`: the toggle at the window's control inset, then the wordmark.
-fn wordmark(palette: &Palette, titlebar_inset: f32) -> El {
+/// `HistoryNavigationButton`: a 28-point ghost `←` / `→` with a 14-point arrow, dimmed to 64%
+/// while its stack is empty.
+fn history_button(app: &App, back: bool, palette: &Palette) -> El {
+    let (key, label, arrow) = if back {
+        ("sidebar/back", "Go back", &icons::ARROW_LEFT)
+    } else {
+        ("sidebar/forward", "Go forward", &icons::ARROW_RIGHT)
+    };
+    let control = el()
+        .key(key)
+        .role("button")
+        .label(label)
+        .size(CONTROL_SIZE, CONTROL_SIZE)
+        .radius(RADIUS)
+        .center();
+    if !app.can_navigate(back) {
+        return control
+            .disabled(true)
+            .opacity(0.64)
+            .child(glyph(arrow, 14.0, icon_ink(palette)));
+    }
+    snappy(
+        control
+            .hover_fill(palette.row_hover)
+            .hover_group()
+            .on_press(move |app: &mut App| app.navigate_history(back))
+            .child(glyph(arrow, 14.0, icon_ink(palette)).group_color(palette.sidebar_foreground)),
+    )
+}
+
+/// `SidebarChromeHeader`: the toggle at the window's control inset, the wordmark, then the
+/// history arrows beside it.
+fn wordmark(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
     row()
         .key("sidebar/top")
         .h(metrics::TOPBAR_HEIGHT)
@@ -458,12 +499,24 @@ fn wordmark(palette: &Palette, titlebar_inset: f32) -> El {
         )
         .child(
             row()
-                .key("sidebar/brand")
-                .h(28.0)
                 .gap(4.0)
                 .center_y()
-                .child(text("T3").font(type_::BRAND).color(palette.foreground))
-                .child(text("Code").font(type_::BODY_MEDIUM).color(palette.muted)),
+                .child(
+                    row()
+                        .key("sidebar/brand")
+                        .h(28.0)
+                        .gap(4.0)
+                        .center_y()
+                        .child(text("T3").font(type_::BRAND).color(palette.foreground))
+                        .child(text("Code").font(type_::BODY_MEDIUM).color(palette.muted)),
+                )
+                .child(
+                    row()
+                        .key("sidebar/history")
+                        .center_y()
+                        .child(history_button(app, true, palette))
+                        .child(history_button(app, false, palette)),
+                ),
         )
 }
 
@@ -530,8 +583,8 @@ fn search(palette: &Palette) -> El {
 }
 
 /// Which shelf a row sits on: what its hover offers and how it rests.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Shelf {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shelf {
     /// Pinned, the inbox and Working: hover offers Settle.
     Active,
     /// Snoozed: quiet, its wake in the corner; hover offers Wake.
@@ -942,8 +995,9 @@ fn glide(entry: El) -> El {
         .transition_motion(TRANSITION, Curve::tween(0.12, Easing::EASE_IN))
 }
 
-/// Where a thread is listed, and how.
-fn find_row<'a>(model: &'a SidebarModel, thread_id: &str) -> Option<(&'a SidebarRow, Shelf)> {
+/// The rows the list shows, top to bottom, each with its shelf: pinned, the inbox, then each
+/// shelf's rows (a folded shelf holds only the open thread).
+pub fn visible_rows(model: &SidebarModel) -> impl Iterator<Item = (&SidebarRow, Shelf)> {
     let active = model
         .pinned
         .iter()
@@ -952,10 +1006,12 @@ fn find_row<'a>(model: &'a SidebarModel, thread_id: &str) -> Option<(&'a Sidebar
         .map(|item| (item, Shelf::Active));
     let snoozed = model.snoozed.iter().map(|item| (item, Shelf::Snoozed));
     let settled = model.settled.iter().map(|item| (item, Shelf::Settled));
-    active
-        .chain(snoozed)
-        .chain(settled)
-        .find(|(item, _)| item.thread_id == thread_id)
+    active.chain(snoozed).chain(settled)
+}
+
+/// Where a thread is listed, and how.
+fn find_row<'a>(model: &'a SidebarModel, thread_id: &str) -> Option<(&'a SidebarRow, Shelf)> {
+    visible_rows(model).find(|(item, _)| item.thread_id == thread_id)
 }
 
 /// One menu item (`contextMenuFallback`'s row): a muted icon and the label, accent on hover; a
@@ -1586,7 +1642,7 @@ pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .child(wordmark(palette, titlebar_inset))
+        .child(wordmark(app, palette, titlebar_inset))
         .child(search(palette))
         .child(list.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0))
         .child(footer(app, palette));

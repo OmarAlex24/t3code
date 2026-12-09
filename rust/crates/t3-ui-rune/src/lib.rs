@@ -3,6 +3,7 @@
 //! `t3-client-runtime`'s view model.
 
 pub mod app;
+pub mod attachments;
 pub mod audit;
 pub mod autostart;
 pub mod bridge;
@@ -41,7 +42,7 @@ pub fn spec() -> AppSpec<App> {
     }
 }
 
-/// The app: [`spec`] with the window-wide shortcuts (`Ctrl/Cmd+K`, `Ctrl/Cmd+,`, ...) heard
+/// The app: [`spec`] with the window-wide shortcuts (`Ctrl/Cmd+K`, `Ctrl/Cmd+1..9`, ...) heard
 /// before whatever has focus, so they work from inside the composer too.
 #[must_use]
 pub fn app() -> rune::App<App> {

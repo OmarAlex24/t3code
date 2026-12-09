@@ -102,6 +102,7 @@ fn shell_over(
         commands,
         waker: std::sync::Arc::default(),
         favicons: None,
+        attachment_images: None,
     };
     let mut runtime = t3_ui_rune::app()
         .init(move || App::new(store, Some(link), NOW))
@@ -443,6 +444,7 @@ fn send_dispatches_the_draft_and_clears_it() {
             thread_id: "t1".into(),
             text: "Ship the share links".into(),
             model: None,
+            images: Vec::new(),
         }
     );
     assert_eq!(runtime.state.draft.text, "");
@@ -739,6 +741,7 @@ fn settings_window(home: &std::path::Path) -> (Runtime<App>, mpsc::UnboundedRece
         commands,
         waker: std::sync::Arc::default(),
         favicons: None,
+        attachment_images: None,
     };
     let state_home = home.to_owned();
     let mut runtime = t3_ui_rune::app()
@@ -1387,6 +1390,7 @@ fn the_composer_switches_runtime_mode_and_sends_with_the_picked_model() {
             thread_id: "t1".into(),
             text: "Use the fast model".into(),
             model: Some(picked),
+            images: Vec::new(),
         }]
     );
     assert!(

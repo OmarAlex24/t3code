@@ -1,7 +1,8 @@
 //! Project favicons as the web's `ProjectFavicon` draws them: the server signs a URL for a
 //! project's icon (`assets.createUrl` with a `project-favicon` resource), its bytes decode
 //! through Rune's [`ImageCache`] into a 16-point tile with 25% corners, and a project without
-//! one, or whose icon could not be read, keeps its monogram.
+//! one, or whose icon could not be read, keeps its monogram. The images messages carry load the
+//! same way, signed as `attachment` resources ([`attachment_source`]).
 
 use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
@@ -24,12 +25,16 @@ pub const MAX_FAVICON_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 128;
 /// How long one icon's URL and bytes may take before its project keeps the monogram.
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long one message image may take: up to 10 MB over a remote link.
+pub const ATTACHMENT_TIMEOUT: Duration = Duration::from_secs(20);
+/// The side message images decode for, in points.
+pub const ATTACHMENT_SIDE: f32 = 240.0;
 /// TS `PROJECT_FAVICON_FALLBACK_MARKER`: the URL a project without an icon is signed.
 const MISSING_MARKER: &str = "project-favicon-missing";
 /// Room for an answer's status line, headers and chunk framing past its body.
 const MAX_HEAD_BYTES: usize = 64 * 1024;
 /// The tile's side in points.
-const TILE: f32 = 16.0;
+pub const TILE: f32 = 16.0;
 /// The device scale icons decode for: 1x to 3x displays stay crisp off its mips.
 const DECODE_SCALE: f32 = 3.0;
 /// The tile's side at [`DECODE_SCALE`], in device pixels.
@@ -52,9 +57,9 @@ struct Slots {
     generation: u64,
 }
 
-/// The project icons the window has asked for, each read once per workspace root on one worker
-/// thread. A missing or unreadable icon is remembered, so it is never asked for again until
-/// [`FaviconCache::clear`].
+/// The images the window has asked for (project icons by workspace root, message images by
+/// attachment id), each read once on one worker thread. A missing or unreadable one is
+/// remembered, so it is never asked for again until [`FaviconCache::clear`].
 pub struct FaviconCache {
     slots: Arc<Mutex<Slots>>,
     queue: mpsc::Sender<(u64, String)>,
@@ -64,6 +69,11 @@ impl FaviconCache {
     /// A cache reading icons through `source` on its own worker, which exits with the cache.
     /// `waker` redraws the window when an icon lands and again when it has decoded.
     pub fn new(source: Arc<Source>, waker: Waker) -> Self {
+        Self::sized(source, waker, TILE, MAX_FAVICON_BYTES)
+    }
+
+    /// [`FaviconCache::new`] for images drawn `side` points across, at most `max_bytes` each.
+    pub fn sized(source: Arc<Source>, waker: Waker, side: f32, max_bytes: usize) -> Self {
         let slots = Arc::new(Mutex::new(Slots::default()));
         let (queue, requests) = mpsc::channel::<(u64, String)>();
         let worker_slots = Arc::clone(&slots);
@@ -74,13 +84,13 @@ impl FaviconCache {
             .spawn(move || {
                 for (generation, root) in requests {
                     let slot = source(&root)
-                        .filter(|bytes| !bytes.is_empty() && bytes.len() <= MAX_FAVICON_BYTES)
+                        .filter(|bytes| !bytes.is_empty() && bytes.len() <= max_bytes)
                         .map_or(Slot::Missing, |bytes| {
                             let bytes = match ico_png(&bytes) {
                                 Some(png) => png.to_vec(),
                                 None => bytes,
                             };
-                            Slot::Loaded(images.load_scaled(bytes, TILE, DECODE_SCALE))
+                            Slot::Loaded(images.load_scaled(bytes, side, DECODE_SCALE))
                         });
                     let mut slots = lock(&worker_slots);
                     if slots.generation == generation {
@@ -166,25 +176,56 @@ fn ico_png(ico: &[u8]) -> Option<&[u8]> {
 /// `runtime` is the one `client` runs on; the source blocks on it from the cache's worker.
 pub fn server_source(client: T3Client, runtime: tokio::runtime::Handle) -> Arc<Source> {
     Arc::new(move |workspace_root: &str| {
-        let deadline = Instant::now() + FETCH_TIMEOUT;
-        let path = runtime.block_on(async {
-            tokio::time::timeout(FETCH_TIMEOUT, signed_path(&client, workspace_root))
-                .await
-                .ok()
-                .flatten()
-        })?;
-        http_get(&client.endpoint().authority(), &path, deadline)
+        let resource = json!({ "_tag": "project-favicon", "cwd": workspace_root });
+        signed_get(
+            &client,
+            &runtime,
+            resource,
+            FETCH_TIMEOUT,
+            MAX_FAVICON_BYTES,
+        )
     })
 }
 
-/// The signed asset path of `workspace_root`'s icon; `None` when the project has none.
-async fn signed_path(client: &T3Client, workspace_root: &str) -> Option<String> {
+/// The images messages carry on `client`'s server, by attachment id: `assets.createUrl` signs
+/// an inline `attachment` resource, then one `GET` reads it within [`ATTACHMENT_TIMEOUT`].
+pub fn attachment_source(client: T3Client, runtime: tokio::runtime::Handle) -> Arc<Source> {
+    Arc::new(move |attachment_id: &str| {
+        let resource =
+            json!({ "_tag": "attachment", "attachmentId": attachment_id, "disposition": "inline" });
+        signed_get(
+            &client,
+            &runtime,
+            resource,
+            ATTACHMENT_TIMEOUT,
+            t3_client_runtime::commands::MAX_IMAGE_BYTES,
+        )
+    })
+}
+
+/// Signs `resource` and reads its bytes, at most `limit` of them, all within `timeout`.
+fn signed_get(
+    client: &T3Client,
+    runtime: &tokio::runtime::Handle,
+    resource: serde_json::Value,
+    timeout: Duration,
+    limit: usize,
+) -> Option<Vec<u8>> {
+    let deadline = Instant::now() + timeout;
+    let path = runtime.block_on(async {
+        tokio::time::timeout(timeout, signed_path(client, resource))
+            .await
+            .ok()
+            .flatten()
+    })?;
+    http_get(&client.endpoint().authority(), &path, deadline, limit)
+}
+
+/// The signed asset path of `resource`; `None` when it has none (a project without an icon).
+async fn signed_path(client: &T3Client, resource: serde_json::Value) -> Option<String> {
     let signed = client
         .connection()
-        .call(
-            "assets.createUrl",
-            json!({ "resource": { "_tag": "project-favicon", "cwd": workspace_root } }),
-        )
+        .call("assets.createUrl", json!({ "resource": resource }))
         .await
         .ok()?;
     let path = signed.get("relativeUrl")?.as_str()?;
@@ -196,8 +237,9 @@ async fn signed_path(client: &T3Client, workspace_root: &str) -> Option<String> 
     (request_target && !path.ends_with(MISSING_MARKER)).then(|| path.to_owned())
 }
 
-/// One `GET` of `path` over a fresh connection to `authority`, answered before `deadline`.
-fn http_get(authority: &str, path: &str, deadline: Instant) -> Option<Vec<u8>> {
+/// One `GET` of `path` over a fresh connection to `authority`, answered before `deadline`, whose
+/// body is at most `limit` bytes.
+fn http_get(authority: &str, path: &str, deadline: Instant, limit: usize) -> Option<Vec<u8>> {
     let address = authority.to_socket_addrs().ok()?.next()?;
     let mut stream = TcpStream::connect_timeout(&address, time_left(deadline)?).ok()?;
     stream.set_write_timeout(Some(time_left(deadline)?)).ok()?;
@@ -214,11 +256,11 @@ fn http_get(authority: &str, path: &str, deadline: Instant) -> Option<Vec<u8>> {
             break;
         }
         answer.extend_from_slice(&buffer[..read]);
-        if answer.len() > MAX_FAVICON_BYTES + MAX_HEAD_BYTES {
+        if answer.len() > limit + MAX_HEAD_BYTES {
             return None;
         }
     }
-    favicon_body(&answer)
+    favicon_body(&answer, limit)
 }
 
 fn time_left(deadline: Instant) -> Option<Duration> {
@@ -227,9 +269,9 @@ fn time_left(deadline: Instant) -> Option<Duration> {
         .filter(|left| !left.is_zero())
 }
 
-/// The body of a whole HTTP/1.1 answer when it is a `200` whose body is at most
-/// [`MAX_FAVICON_BYTES`], a chunked one joined.
-fn favicon_body(answer: &[u8]) -> Option<Vec<u8>> {
+/// The body of a whole HTTP/1.1 answer when it is a `200` whose body is at most `limit` bytes,
+/// a chunked one joined.
+fn favicon_body(answer: &[u8], limit: usize) -> Option<Vec<u8>> {
     let head_end = answer.windows(4).position(|window| window == b"\r\n\r\n")?;
     let head = std::str::from_utf8(&answer[..head_end]).ok()?;
     let body = &answer[head_end + 4..];
@@ -247,15 +289,15 @@ fn favicon_body(answer: &[u8]) -> Option<Vec<u8>> {
         }
     }
     let bytes = match (chunked, length) {
-        (true, _) => dechunk(body)?,
+        (true, _) => dechunk(body, limit)?,
         (false, Some(length)) => body.get(..length)?.to_vec(),
         (false, None) => body.to_vec(),
     };
-    (!bytes.is_empty() && bytes.len() <= MAX_FAVICON_BYTES).then_some(bytes)
+    (!bytes.is_empty() && bytes.len() <= limit).then_some(bytes)
 }
 
 /// A `Transfer-Encoding: chunked` body's data, joined.
-fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
+fn dechunk(mut body: &[u8], limit: usize) -> Option<Vec<u8>> {
     let mut joined = Vec::new();
     loop {
         let line_end = body.windows(2).position(|window| window == b"\r\n")?;
@@ -266,7 +308,7 @@ fn dechunk(mut body: &[u8]) -> Option<Vec<u8>> {
             return Some(joined);
         }
         joined.extend_from_slice(body.get(..size)?);
-        if joined.len() > MAX_FAVICON_BYTES {
+        if joined.len() > limit {
             return None;
         }
         body = body.get(size + 2..)?;
@@ -305,7 +347,9 @@ mod tests {
     use std::sync::{Arc, mpsc};
     use std::time::{Duration, Instant};
 
-    use super::{FaviconCache, Slot, Source, favicon_body, http_get, lock};
+    use super::{
+        FaviconCache, MAX_FAVICON_BYTES as MAX, Slot, Source, favicon_body, http_get, lock,
+    };
 
     /// T3 Code's own favicons, what Nightly shows for `pingdotgg/t3code`: the 32-point PNG and
     /// the `favicon.ico` whose entries are 16-bit PNGs.
@@ -400,12 +444,12 @@ mod tests {
         });
         let deadline = || Instant::now() + super::FETCH_TIMEOUT;
         assert_eq!(
-            http_get(&authority, "/api/assets/t/favicon.png", deadline()).as_deref(),
+            http_get(&authority, "/api/assets/t/favicon.png", deadline(), MAX).as_deref(),
             Some(T3_FAVICON),
             "a chunked 200 joins into the file"
         );
         assert_eq!(
-            http_get(&authority, "/api/assets/t/favicon.png", deadline()),
+            http_get(&authority, "/api/assets/t/favicon.png", deadline(), MAX),
             None,
             "a 404 is no icon"
         );
@@ -428,13 +472,13 @@ mod tests {
     #[test]
     fn only_a_whole_bounded_ok_body_is_an_icon() {
         let sized = b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\n\r\nabcdef";
-        assert_eq!(favicon_body(sized).as_deref(), Some(&b"abc"[..]));
+        assert_eq!(favicon_body(sized, MAX).as_deref(), Some(&b"abc"[..]));
         let short = b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc";
-        assert_eq!(favicon_body(short), None, "a cut-off body");
+        assert_eq!(favicon_body(short, MAX), None, "a cut-off body");
         let empty = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
-        assert_eq!(favicon_body(empty), None);
+        assert_eq!(favicon_body(empty, MAX), None);
         let mut huge = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
         huge.resize(huge.len() + super::MAX_FAVICON_BYTES + 1, 0);
-        assert_eq!(favicon_body(&huge), None, "past the cap");
+        assert_eq!(favicon_body(&huge, MAX), None, "past the cap");
     }
 }

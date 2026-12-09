@@ -173,6 +173,35 @@ pub async fn http_get_with_headers(
         })?
 }
 
+/// `POST`s `body` as `content_type` to `path_and_query`; anything but a `2xx` answer fails with
+/// its status and body.
+pub async fn http_post_bytes(
+    endpoint: &ServerEndpoint,
+    path_and_query: &str,
+    content_type: &str,
+    body: Vec<u8>,
+    timeout: Duration,
+) -> Result<HttpAnswer, ClientError> {
+    let answer = http_request(
+        endpoint,
+        hyper::Method::POST,
+        path_and_query,
+        Some(content_type),
+        body,
+        timeout,
+    )
+    .await?;
+    if !(200..=299).contains(&answer.status) {
+        let detail = answer.body.trim();
+        return Err(ClientError::Http(if detail.is_empty() {
+            format!("POST answered {}", answer.status)
+        } else {
+            format!("POST answered {}: {detail}", answer.status)
+        }));
+    }
+    Ok(answer)
+}
+
 /// The most an answer may carry unless the caller caps it lower.
 const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
 

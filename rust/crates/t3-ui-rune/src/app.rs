@@ -1,6 +1,7 @@
 //! The window state: the client store, the view model derived from it, the UI's own selection,
 //! overlays and form drafts, and the link that carries user intents to the runtime thread.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -22,6 +23,7 @@ use t3_client_runtime::view_model::{TimelineEntry, ViewModelCache};
 use t3_client_runtime::{AppViewModel, ClientStore, StoreHandle, UiState};
 use tokio::sync::mpsc;
 
+use crate::attachments::{ComposerAttachments, PendingImageAttachment};
 use crate::bridge::Target;
 use crate::theme::{AppearancePrefs, EnvironmentTheme, Palette, metrics};
 use crate::view::git_panel::{Branch, FileStatus, GitAction, GitFile, GitPanel, RemoteOp, Repo};
@@ -61,6 +63,8 @@ pub enum UiCommand {
         text: String,
         /// The model the user picked for it, when it differs from the thread's.
         model: Option<ModelSelection>,
+        /// The images it carries, uploaded before it is sent.
+        images: Vec<PendingImageAttachment>,
     },
     /// Stop a thread's active run.
     Interrupt {
@@ -322,6 +326,8 @@ pub struct Link {
     pub waker: crate::bridge::WakerSlot,
     /// The project icons the connected server serves; the bridge follows its client.
     pub favicons: Option<Arc<crate::favicons::FaviconCache>>,
+    /// The images messages carry, by attachment id, from the same server.
+    pub attachment_images: Option<Arc<crate::favicons::FaviconCache>>,
 }
 
 /// The appearance the user chose (light, dark or the system's).
@@ -345,6 +351,30 @@ pub enum Overlay {
     AddProject,
     /// Usage limits, activity and spend, in the same route modal as Settings.
     Usage,
+}
+
+/// What `thread.settle` and `thread.pin` flip on the open thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectedToggle {
+    /// Settled or not.
+    Settled,
+    /// Pinned or not.
+    Pinned,
+}
+
+/// The character a primary-modifier chord types (⌘ on macOS, Ctrl elsewhere), lowercased.
+/// Rune reports most as `Key::Command`, but a chord can also arrive as `Key::Text` with
+/// `mods.cmd` (Cmd-Space natively, AltGr on Windows), so both forms are read.
+fn command_char(event: &KeyEvent) -> Option<char> {
+    match &event.key {
+        Key::Command(typed) => Some(typed.to_ascii_lowercase()),
+        Key::Text(text) if event.mods.cmd => {
+            let mut chars = text.chars();
+            let typed = chars.next()?;
+            chars.next().is_none().then(|| typed.to_ascii_lowercase())
+        }
+        _ => None,
+    }
 }
 
 /// Points one terminal cell takes in the drawer's monospace face.
@@ -445,6 +475,8 @@ pub struct App {
     pub usage: UsageView,
     /// The project icons the sidebar draws; `None` without a server to read them from.
     pub favicons: Option<Arc<crate::favicons::FaviconCache>>,
+    /// The images messages carry; `None` without a server to read them from.
+    pub attachment_images: Option<Arc<crate::favicons::FaviconCache>>,
     /// The server's rules behind `keys.bindings`, row for row, as the config spells them: off
     /// macOS `ctrl` and `mod` share one key cap, so a cap never names the rule to remove.
     pub key_rows: Vec<t3_client_runtime::view_model::keybindings::KeybindingRow>,
@@ -460,12 +492,30 @@ pub struct App {
     pub now_ms: i64,
     /// Open work rows and turn folds, unwrapped code blocks and the last copy.
     pub timeline_ui: crate::view::timeline::TimelineUiState,
+    /// The images the next message carries.
+    pub attachments: ComposerAttachments,
+    /// The threads opened before the open one, the latest last (`navigation.back`).
+    pub back_stack: Vec<String>,
+    /// The threads stepped back from, the latest last (`navigation.forward`).
+    pub forward_stack: Vec<String>,
+    /// The window's width at the last render, for the sidebar toggle's default.
+    pub window_width: Cell<f32>,
 }
 
 impl Default for App {
     fn default() -> Self {
         Self::new(StoreHandle::new(), None, now_ms())
     }
+}
+
+/// Wakes the window from another thread, once `AppSpec::setup` handed the link its waker.
+fn window_waker(link: Option<&Link>) -> rune::Waker {
+    let slot = link.map(|link| Arc::clone(&link.waker));
+    Arc::new(move || {
+        if let Some(slot) = &slot {
+            crate::bridge::wake(slot);
+        }
+    })
 }
 
 /// The wall clock in Unix milliseconds.
@@ -543,14 +593,21 @@ impl App {
             issues: IssuesPanel::default(),
             usage: UsageView::default(),
             favicons: link.as_ref().and_then(|link| link.favicons.clone()),
+            attachment_images: link
+                .as_ref()
+                .and_then(|link| link.attachment_images.clone()),
             keys: KeybindingsPanel::default(),
             key_rows: Vec::new(),
             environments: Onboarding::default(),
             local_origin: None,
             mac: cfg!(target_os = "macos"),
+            attachments: ComposerAttachments::new(window_waker(link.as_ref())),
             link,
             now_ms,
             timeline_ui: crate::view::timeline::TimelineUiState::default(),
+            back_stack: Vec::new(),
+            forward_stack: Vec::new(),
+            window_width: Cell::new(1440.0),
         }
     }
 
@@ -786,8 +843,56 @@ impl App {
         }
     }
 
-    /// Opens a thread.
+    /// Opens a thread; the one it replaces is a step back.
     pub fn select_thread(&mut self, thread_id: &str) {
+        self.remember_selection(thread_id);
+        self.open_thread(thread_id);
+    }
+
+    /// Pushes the open thread onto the back stack before `next` replaces it.
+    fn remember_selection(&mut self, next: &str) {
+        if let Some(current) = self.ui.selected_thread.clone()
+            && current != next
+        {
+            self.back_stack.push(current);
+            self.forward_stack.clear();
+        }
+    }
+
+    /// Opens the thread the back (or forward) stack holds, skipping any gone since; the open
+    /// thread goes on the other stack.
+    pub fn navigate_history(&mut self, back: bool) {
+        let (from, to) = if back {
+            (&mut self.back_stack, &mut self.forward_stack)
+        } else {
+            (&mut self.forward_stack, &mut self.back_stack)
+        };
+        let store = &self.store;
+        let current = self.ui.selected_thread.as_deref();
+        let Some(next) = std::iter::from_fn(|| from.pop()).find(|thread_id| {
+            Some(thread_id.as_str()) != current
+                && store.read(|state| state.thread_or_archived(thread_id).is_some())
+        }) else {
+            return;
+        };
+        if let Some(current) = self.ui.selected_thread.clone() {
+            to.push(current);
+        }
+        self.open_thread(&next);
+    }
+
+    /// Whether `navigation.back` (or `navigation.forward`) has somewhere to go.
+    #[must_use]
+    pub fn can_navigate(&self, back: bool) -> bool {
+        let stack = if back {
+            &self.back_stack
+        } else {
+            &self.forward_stack
+        };
+        !stack.is_empty()
+    }
+
+    fn open_thread(&mut self, thread_id: &str) {
         self.ui.selected_thread = Some(thread_id.to_owned());
         self.ui.inspector_file = None;
         self.terminal_size = None;
@@ -907,23 +1012,54 @@ impl App {
         }
     }
 
-    /// Sends the draft on the open thread, with the model the user picked for it.
+    /// Whether the composer holds a message to send: text, images or both.
+    #[must_use]
+    pub fn can_send(&self) -> bool {
+        (!self.draft.text.trim().is_empty() || !self.attachments.is_empty())
+            && self.vm.composer.enabled
+    }
+
+    /// Sends the draft and its images on the open thread, with the model the user picked for it.
     pub fn submit(&mut self) {
-        let text = self.draft.text.trim().to_owned();
         let Some(thread_id) = self.ui.selected_thread.clone() else {
             return;
         };
-        if text.is_empty() || !self.vm.composer.enabled {
+        if !self.can_send() {
             return;
         }
+        let text = self.draft.text.trim().to_owned();
         let model = self.model_choices.remove(&thread_id);
+        let images = self.attachments.take();
         self.send(UiCommand::Send {
             thread_id,
             text,
             model,
+            images,
         });
         self.draft.clear();
         self.refresh();
+    }
+
+    /// Attaches the images a paste into the composer holds; false leaves a text paste to the
+    /// field.
+    pub fn paste_images(&mut self, content: &rune::ClipboardContent) -> bool {
+        let Some(refused) = self.attachments.paste(content) else {
+            return false;
+        };
+        self.refuse_attachments(refused);
+        true
+    }
+
+    /// Shows why images could not be attached.
+    pub(crate) fn refuse_attachments(&self, reasons: Vec<String>) {
+        if reasons.is_empty() {
+            return;
+        }
+        self.store.update(|state| {
+            for reason in reasons {
+                state.push_notice(t3_client_runtime::store::NoticeTone::Error, reason);
+            }
+        });
     }
 
     /// The project a new thread goes to: the open thread's, else the first.
@@ -995,6 +1131,7 @@ impl App {
             model,
             runtime_mode,
         });
+        self.remember_selection(&thread_id);
         let previous = self.ui.selected_thread.replace(thread_id.clone());
         self.creating.insert(thread_id, previous);
         self.ui.inspector_file = None;
@@ -1330,40 +1467,125 @@ impl App {
         }
     }
 
-    /// The window-wide shortcuts, heard before whatever has focus. While the drawer's shell has
-    /// focus, plain Ctrl+J/K/I are its own control keys; Ctrl+Shift (or Cmd) still works.
+    /// The window-wide shortcuts (`packages/shared/src/keybindings.ts`' defaults), heard before
+    /// whatever has focus. While the drawer's shell has focus, plain Ctrl+J/K/I are its own
+    /// control keys and the `!terminalFocus` chords stay off; Ctrl+Shift (or Cmd) still works.
     pub fn shortcut(&mut self, event: &KeyEvent) -> bool {
         if self.panel == Some(Panel::Keybindings) && self.keys.recording.is_some() {
             return self.record_key(event);
         }
-        let shell_keys = self.terminal_focused
-            && event.mods.ctrl
-            && !event.mods.shift
-            && self.terminal_thread().is_some();
-        match event.key {
-            Key::Command('k') if !shell_keys => self.toggle_overlay(Overlay::Palette),
-            Key::Command(',') => self.toggle_overlay(Overlay::Settings),
-            Key::Command('j') if !shell_keys && self.overlay == Overlay::None => {
-                self.toggle_terminal();
-            }
-            Key::Command('i') if !shell_keys && self.overlay == Overlay::None => {
-                self.toggle_inspector();
-            }
-            Key::Command('n') if self.overlay == Overlay::None && event.mods.shift => {
-                self.new_thread();
-            }
-            Key::Command('g') if event.mods.shift => self.toggle_panel(Panel::Git),
+        if event.key == Key::Escape {
             // An open thread menu, confirmation or rename takes its own Escape first.
-            Key::Escape
-                if self.overlay == Overlay::None
-                    && self.panel.is_some()
-                    && !self.sidebar_ui.is_active() =>
+            if self.overlay == Overlay::None && self.panel.is_some() && !self.sidebar_ui.is_active()
             {
                 self.close_panel();
+                return true;
+            }
+            return false;
+        }
+        let Some(typed) = command_char(event) else {
+            return false;
+        };
+        let shift = event.mods.shift;
+        let shell_keys =
+            self.terminal_focused && event.mods.ctrl && !shift && self.terminal_thread().is_some();
+        let free = !self.terminal_focused;
+        let bare = self.overlay == Overlay::None;
+        match (typed, shift) {
+            ('k', _) if !shell_keys => self.toggle_overlay(Overlay::Palette),
+            (',', _) => self.toggle_overlay(Overlay::Settings),
+            ('j', _) if !shell_keys && bare => self.toggle_terminal(),
+            ('i', _) if !shell_keys && bare => self.toggle_inspector(),
+            ('d', false) if free && bare => self.toggle_inspector(),
+            ('b', false) if !shell_keys => self.toggle_sidebar(),
+            ('n', false) | ('o', true) if free && bare => self.new_thread(),
+            ('n', true) if bare => self.new_thread(),
+            ('g', true) => self.toggle_panel(Panel::Git),
+            ('u', false) if free => self.toggle_overlay(Overlay::Usage),
+            ('m', true) if free && matches!(self.overlay, Overlay::None | Overlay::ModelPicker) => {
+                self.toggle_overlay(Overlay::ModelPicker);
+            }
+            ('s', true) if free => self.toggle_selected(SelectedToggle::Settled),
+            ('p', true) if free => self.toggle_selected(SelectedToggle::Pinned),
+            ('[' | '{', true) => self.step_thread(false),
+            (']' | '}', true) => self.step_thread(true),
+            ('[', false) if free => self.navigate_history(true),
+            (']', false) if free => self.navigate_history(false),
+            ('1'..='9', false) if bare => {
+                let index = typed as usize - '1' as usize;
+                self.jump_to_thread(index);
             }
             _ => return false,
         }
         true
+    }
+
+    /// The threads the sidebar shows, top to bottom (pinned, the inbox, then each shelf's rows:
+    /// a folded shelf shows only the open thread).
+    pub fn visible_threads(&self) -> impl Iterator<Item = &str> {
+        crate::view::sidebar::visible_rows(&self.vm.sidebar).map(|(row, _)| row.thread_id.as_str())
+    }
+
+    /// Opens the sidebar's `index`th visible thread (`thread.jump.N`).
+    pub fn jump_to_thread(&mut self, index: usize) {
+        let thread_id = self.visible_threads().nth(index).map(str::to_owned);
+        if let Some(thread_id) = thread_id {
+            self.select_thread(&thread_id);
+        }
+    }
+
+    /// Opens the visible thread after (or before) the open one (`thread.next` / `thread.previous`,
+    /// `resolveAdjacentThreadId`): with none open, the first (or last); at either end, nothing.
+    pub fn step_thread(&mut self, forward: bool) {
+        let threads: Vec<&str> = self.visible_threads().collect();
+        let target = match self.ui.selected_thread.as_deref() {
+            None if forward => threads.first(),
+            None => threads.last(),
+            Some(current) => {
+                let Some(at) = threads.iter().position(|thread| *thread == current) else {
+                    return;
+                };
+                if forward {
+                    threads.get(at + 1)
+                } else {
+                    at.checked_sub(1).and_then(|before| threads.get(before))
+                }
+            }
+        };
+        if let Some(thread_id) = target.map(|thread| (*thread).to_owned()) {
+            self.select_thread(&thread_id);
+        }
+    }
+
+    /// Collapses or expands the sidebar (`sidebar.toggle`).
+    pub fn toggle_sidebar(&mut self) {
+        if self.sidebar_visible(self.window_width.get()) {
+            self.hide_sidebar();
+        } else {
+            self.show_sidebar();
+        }
+    }
+
+    /// Settles or brings back (`thread.settle`), or pins or unpins (`thread.pin`), the open
+    /// thread, asking first where the thread menu would.
+    pub fn toggle_selected(&mut self, what: SelectedToggle) {
+        use crate::view::sidebar::{Shelf, ThreadAction};
+        let Some(thread_id) = self.ui.selected_thread.clone() else {
+            return;
+        };
+        let Some((row, listed_on)) = crate::view::sidebar::visible_rows(&self.vm.sidebar)
+            .find(|(row, _)| row.thread_id == thread_id)
+        else {
+            return;
+        };
+        let action = match what {
+            SelectedToggle::Settled if listed_on == Shelf::Settled => ThreadAction::Unsettle,
+            SelectedToggle::Settled => ThreadAction::Settle,
+            SelectedToggle::Pinned if row.is_pinned => ThreadAction::Unpin,
+            SelectedToggle::Pinned => ThreadAction::Pin,
+        };
+        let title = row.title.clone();
+        self.request_thread_action(&thread_id, &title, action);
     }
 
     /// Records the chord a key event holds for the keybinding being recorded: Escape cancels,
@@ -2030,9 +2252,14 @@ pub fn terminal_bytes(event: &KeyEvent) -> Option<String> {
 /// `AppSpec::poll`: re-derives when the runtime thread changed the store; PTY output alone
 /// re-reads only the drawer.
 pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
+    let attached = app
+        .attachments
+        .take_arrivals()
+        .map(|refused| app.refuse_attachments(refused));
     let copied = app.timeline_ui.tick(clock, tx)
         | app.composer_mentions.take_answer()
-        | crate::view::workspace::take_utility_answers(app);
+        | crate::view::workspace::take_utility_answers(app)
+        | attached.is_some();
     let (revision, view_revision) = app
         .store
         .read(|state| (state.revision(), state.view_revision()));
@@ -2074,4 +2301,423 @@ pub fn on_key_capture(app: &mut App, event: &KeyEvent, _: &mut Tx) -> bool {
 /// The window: sidebar, workspace, the details panel and the open overlay.
 pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     crate::view::root(app, cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+    use serde_json::{Value, json};
+    use t3_client_runtime::StoreHandle;
+    use t3_client_runtime::store::ConnectionStatus;
+    use t3_client_runtime::wire::ShellStreamItem;
+    use tokio::sync::mpsc;
+
+    use super::{App, Link, Overlay, UiCommand};
+    use crate::attachments::PendingImageAttachment;
+
+    const PNG: &[u8] = include_bytes!("../../../../apps/web/public/favicon-32x32.png");
+
+    fn golden(schema: &str, name: &str) -> Value {
+        let golden = t3_parity_harness::load_golden_json("contracts/orchestration_v2.json");
+        golden["schemas"][schema]["samples"]
+            .as_array()
+            .and_then(|samples| samples.iter().find(|sample| sample["name"] == name))
+            .map(|sample| sample["output"].clone())
+            .expect("a golden sample")
+    }
+
+    fn thread(id: &str, updated: &str, extra: &Value) -> Value {
+        let mut thread = golden("OrchestrationV2ThreadShell", "composedA");
+        for (key, value) in [
+            ("id", json!(id)),
+            ("projectId", json!("p1")),
+            ("title", json!(format!("Thread {id}"))),
+            ("status", json!("idle")),
+            (
+                "lineage",
+                json!({ "parentThreadId": null, "rootThreadId": id }),
+            ),
+            (
+                "modelSelection",
+                json!({ "instanceId": "claudeAgent", "model": "claude-opus-5-5" }),
+            ),
+            ("worktreePath", Value::Null),
+            ("settledOverride", Value::Null),
+            ("settledAt", Value::Null),
+            ("archivedAt", Value::Null),
+            ("deletedAt", Value::Null),
+            ("pinnedAt", Value::Null),
+            ("snoozedUntil", Value::Null),
+            ("pendingRuntimeRequest", Value::Null),
+            ("pendingGuestMessageCount", Value::Null),
+            ("pendingBackgroundTasks", json!([])),
+            ("latestRunId", Value::Null),
+            ("updatedAt", json!(updated)),
+            ("latestUserAuthoredMessageAt", json!(updated)),
+        ] {
+            thread[key] = value;
+        }
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            thread[key] = value.clone();
+        }
+        thread
+    }
+
+    /// One thread on each shelf: pinned, two in the inbox, working, snoozed and settled.
+    fn store() -> StoreHandle {
+        let mut project = golden("OrchestrationProjectShell", "sample0");
+        project["id"] = json!("p1");
+        project["title"] = json!("t3code");
+        project["workspaceRoot"] = json!("/w/t3code");
+        let running = json!({
+            "status": "running", "latestRunId": "run", "activeRunId": "run",
+            "latestRunRequestedAt": "2026-12-08T09:00:00.000Z",
+        });
+        let snapshot = ShellStreamItem::decode(&json!({
+            "kind": "snapshot",
+            "snapshot": {
+                "schemaVersion": 1, "snapshotSequence": 3,
+                "threads": [
+                    thread("pin", "2026-12-08T07:00:00.000Z",
+                           &json!({ "pinnedAt": "2026-12-08T07:00:00.000Z" })),
+                    thread("old", "2026-12-08T08:00:00.000Z", &json!({})),
+                    thread("new", "2026-12-08T09:30:00.000Z", &json!({})),
+                    thread("work", "2026-12-08T09:00:00.000Z", &running),
+                    thread("nap", "2026-12-08T06:00:00.000Z",
+                           &json!({ "snoozedUntil": "9999-12-31T23:59:59.000Z",
+                                    "snoozedAt": "2026-12-08T06:00:00.000Z" })),
+                    thread("done", "2026-12-08T05:00:00.000Z",
+                           &json!({ "settledOverride": "settled",
+                                    "settledAt": "2026-12-08T05:00:00.000Z" })),
+                ],
+                "archivedThreads": [],
+                "projects": [project],
+            }
+        }))
+        .expect("a snapshot");
+        let store = StoreHandle::new();
+        store.update(|state| {
+            state.apply_shell_item(snapshot);
+            state.set_connection(ConnectionStatus::Live);
+        });
+        store
+    }
+
+    fn now() -> i64 {
+        t3_contracts::DateTimeUtc::parse("2026-12-08T10:00:00.000Z")
+            .expect("an instant")
+            .epoch_millis()
+    }
+
+    fn app() -> (App, mpsc::UnboundedReceiver<UiCommand>) {
+        let (commands, sent) = mpsc::unbounded_channel();
+        let link = Link {
+            commands,
+            waker: std::sync::Arc::default(),
+            favicons: None,
+            attachment_images: None,
+        };
+        (App::new(store(), Some(link), now()), sent)
+    }
+
+    fn sent(receiver: &mut mpsc::UnboundedReceiver<UiCommand>) -> Vec<UiCommand> {
+        std::iter::from_fn(|| receiver.try_recv().ok()).collect()
+    }
+
+    fn cmd(typed: char, shift: bool) -> KeyEvent {
+        KeyEvent {
+            key: Key::Command(typed),
+            mods: Mods {
+                cmd: true,
+                shift,
+                ..Mods::default()
+            },
+        }
+    }
+
+    fn selected(app: &App) -> Option<&str> {
+        app.ui.selected_thread.as_deref()
+    }
+
+    #[test]
+    fn cmd_digits_jump_to_the_visible_rows_skipping_folded_shelves() {
+        let (mut app, _sent) = app();
+        let visible: Vec<&str> = app.visible_threads().collect();
+        assert_eq!(
+            visible,
+            ["pin", "new", "old"],
+            "the folded shelves show nothing"
+        );
+
+        assert!(app.shortcut(&cmd('1', false)));
+        assert_eq!(selected(&app), Some("pin"));
+        assert!(app.shortcut(&cmd('3', false)));
+        assert_eq!(selected(&app), Some("old"));
+        assert!(app.shortcut(&cmd('9', false)), "taken even with no 9th row");
+        assert_eq!(selected(&app), Some("old"));
+
+        // A folded shelf still lists the open thread; an expanded one lists every row.
+        app.ui.working_open = true;
+        app.ui.settled_open = true;
+        app.refresh();
+        let visible: Vec<&str> = app.visible_threads().collect();
+        assert_eq!(visible, ["pin", "new", "old", "work", "done"]);
+        // Rune can report a chord as `Text` with `cmd` held too.
+        let text_digit = KeyEvent {
+            key: Key::Text("5".into()),
+            mods: Mods {
+                cmd: true,
+                ..Mods::default()
+            },
+        };
+        assert!(app.shortcut(&text_digit));
+        assert_eq!(selected(&app), Some("done"));
+
+        app.open_overlay(Overlay::ModelPicker);
+        assert!(
+            !app.shortcut(&cmd('1', false)),
+            "the open picker keeps its digits"
+        );
+        assert_eq!(selected(&app), Some("done"));
+    }
+
+    #[test]
+    fn cmd_shift_brackets_step_through_the_visible_rows_without_wrapping() {
+        let (mut app, _sent) = app();
+        assert!(app.shortcut(&cmd(']', true)), "nothing open: the first row");
+        assert_eq!(selected(&app), Some("pin"));
+        // US layouts type `{` / `}` with Shift held.
+        assert!(app.shortcut(&cmd('}', true)));
+        assert_eq!(selected(&app), Some("new"));
+        assert!(app.shortcut(&cmd(']', true)));
+        assert_eq!(selected(&app), Some("old"));
+        assert!(app.shortcut(&cmd(']', true)), "at the end: nothing");
+        assert_eq!(selected(&app), Some("old"));
+        assert!(app.shortcut(&cmd('{', true)));
+        assert_eq!(selected(&app), Some("new"));
+        assert!(app.shortcut(&cmd('[', true)));
+        assert_eq!(selected(&app), Some("pin"));
+    }
+
+    #[test]
+    fn cmd_brackets_walk_the_thread_history() {
+        let (mut app, _sent) = app();
+        assert!(!app.can_navigate(true) && !app.can_navigate(false));
+        app.select_thread("pin");
+        app.select_thread("new");
+        app.select_thread("old");
+        assert!(app.can_navigate(true));
+
+        assert!(app.shortcut(&cmd('[', false)));
+        assert_eq!(selected(&app), Some("new"));
+        assert!(app.shortcut(&cmd('[', false)));
+        assert_eq!(selected(&app), Some("pin"));
+        assert!(!app.can_navigate(true));
+        assert!(app.shortcut(&cmd(']', false)));
+        assert_eq!(selected(&app), Some("new"));
+        assert!(app.can_navigate(false));
+
+        // A new step drops what was ahead.
+        app.select_thread("work");
+        assert!(!app.can_navigate(false));
+        assert!(app.shortcut(&cmd('[', false)));
+        assert_eq!(selected(&app), Some("new"));
+
+        app.terminal_focused = true;
+        assert!(!app.shortcut(&cmd('[', false)), "the shell keeps them");
+        assert_eq!(selected(&app), Some("new"));
+    }
+
+    #[test]
+    fn the_history_arrows_render_beside_the_wordmark_and_go_back() {
+        let (mut app, _sent) = app();
+        app.select_thread("pin");
+        app.select_thread("old");
+        let mut runtime = crate::app()
+            .init(move || app)
+            .headless_runtime((1300.0, 800.0), Env::new(true, 1.0));
+        settle(&mut runtime);
+        let brand = rect(&runtime, "sidebar/brand");
+        let back = rect(&runtime, "sidebar/back");
+        let forward = rect(&runtime, "sidebar/forward");
+        assert!(back[0] > brand[0] + brand[2], "after the wordmark");
+        assert!(forward[0] > back[0]);
+        assert!((back[2] - 28.0).abs() < 0.5, "a 28-point control");
+        runtime.click("sidebar/back");
+        settle(&mut runtime);
+        assert_eq!(runtime.state.ui.selected_thread.as_deref(), Some("pin"));
+        assert!(runtime.state.can_navigate(false));
+        // Through the window's key capture, with the composer focused.
+        runtime.click("composer/editor");
+        runtime.key(cmd('3', false));
+        settle(&mut runtime);
+        assert_eq!(runtime.state.ui.selected_thread.as_deref(), Some("old"));
+        assert!(
+            runtime.state.draft.text.is_empty(),
+            "the digit never reached the draft"
+        );
+        runtime.key(cmd('[', false));
+        settle(&mut runtime);
+        assert_eq!(runtime.state.ui.selected_thread.as_deref(), Some("pin"));
+    }
+
+    #[test]
+    fn the_remaining_nightly_chords_do_what_they_name() {
+        let (mut app, mut receiver) = app();
+        app.select_thread("new");
+        sent(&mut receiver);
+
+        assert!(app.sidebar_visible(app.window_width.get()));
+        assert!(app.shortcut(&cmd('b', false)));
+        assert!(!app.sidebar_visible(app.window_width.get()));
+        assert!(app.shortcut(&cmd('b', false)));
+        assert!(app.sidebar_visible(app.window_width.get()));
+
+        assert!(app.shortcut(&cmd('s', true)));
+        assert!(app.shortcut(&cmd('p', true)));
+        assert_eq!(
+            sent(&mut receiver),
+            [
+                UiCommand::SetSettled {
+                    thread_id: "new".into(),
+                    settled: true
+                },
+                UiCommand::SetPinned {
+                    thread_id: "new".into(),
+                    pinned: true
+                },
+            ]
+        );
+        app.ui.settled_open = true;
+        app.refresh();
+        app.select_thread("done");
+        sent(&mut receiver);
+        assert!(app.shortcut(&cmd('s', true)));
+        assert_eq!(
+            sent(&mut receiver),
+            [UiCommand::SetSettled {
+                thread_id: "done".into(),
+                settled: false
+            }],
+            "a settled thread comes back"
+        );
+
+        assert!(app.shortcut(&cmd('m', true)));
+        assert_eq!(app.overlay, Overlay::ModelPicker);
+        assert!(app.shortcut(&cmd('m', true)));
+        assert_eq!(app.overlay, Overlay::None);
+        assert!(app.shortcut(&cmd('u', false)));
+        assert_eq!(app.overlay, Overlay::Usage);
+        assert!(app.shortcut(&cmd('u', false)));
+        assert_eq!(app.overlay, Overlay::None);
+
+        assert!(!app.ui.inspector_open);
+        assert!(app.shortcut(&cmd('d', false)));
+        assert!(app.ui.inspector_open);
+        assert!(app.shortcut(&cmd('d', false)));
+        assert!(!app.ui.inspector_open);
+
+        sent(&mut receiver);
+        for chord in [cmd('n', false), cmd('o', true), cmd('n', true)] {
+            app.select_thread("new");
+            assert!(app.shortcut(&chord));
+        }
+        let created = sent(&mut receiver)
+            .into_iter()
+            .filter(|command| matches!(command, UiCommand::CreateThread { .. }))
+            .count();
+        assert_eq!(created, 3, "⌘N, ⌘⇧O and ⌘⇧N each start a thread");
+
+        app.terminal_focused = true;
+        for chord in [
+            cmd('n', false),
+            cmd('s', true),
+            cmd('p', true),
+            cmd('m', true),
+            cmd('u', false),
+            cmd('d', false),
+        ] {
+            assert!(!app.shortcut(&chord), "{chord:?} stays off in the shell");
+        }
+    }
+
+    fn settle(runtime: &mut Runtime<App>) {
+        for _ in 0..60 {
+            runtime.frame(1.0 / 60.0);
+        }
+    }
+
+    fn rect(runtime: &Runtime<App>, key: &str) -> [f32; 4] {
+        runtime
+            .presented(key)
+            .unwrap_or_else(|| panic!("{key} is on screen"))
+            .0
+    }
+
+    #[test]
+    fn an_attached_image_shows_as_a_removable_thumbnail_and_sends_without_text() {
+        let (mut app, mut receiver) = app();
+        app.select_thread("new");
+        let image = PendingImageAttachment::from_bytes("image.png", PNG.to_vec()).expect("png");
+        app.attachments.add(image.clone());
+        app.attachments.add(image.clone());
+        assert!(app.draft.text.is_empty());
+        assert!(app.can_send(), "images alone are a message");
+        sent(&mut receiver);
+        let mut runtime = crate::app()
+            .init(move || app)
+            .headless_runtime((1300.0, 800.0), Env::new(true, 1.0));
+        settle(&mut runtime);
+
+        let tile = rect(&runtime, "composer/attachment/1");
+        let remove = rect(&runtime, "composer/attachment/1/remove");
+        let editor = rect(&runtime, "composer/editor");
+        assert!((tile[2] - 64.0).abs() < 0.5 && (tile[3] - 64.0).abs() < 0.5);
+        assert!(tile[1] + tile[3] <= editor[1] + 0.5, "above the draft");
+        assert!(
+            (remove[0] + remove[2] - (tile[0] + tile[2] - 4.0)).abs() < 0.5
+                && (remove[1] - (tile[1] + 4.0)).abs() < 0.5,
+            "the × sits in the top-right corner: {remove:?} in {tile:?}"
+        );
+        let removed = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("composer/attachment/1/remove"))
+            .expect("the remove button");
+        assert_eq!(removed.label.as_deref(), Some("Remove image.png"));
+
+        runtime.click("composer/attachment/1/remove");
+        settle(&mut runtime);
+        assert_eq!(runtime.state.attachments.images.len(), 1);
+        assert!(runtime.presented("composer/attachment/1").is_none());
+
+        runtime.click("composer/send");
+        settle(&mut runtime);
+        assert!(runtime.state.attachments.is_empty());
+        let sends: Vec<UiCommand> = sent(&mut receiver)
+            .into_iter()
+            .filter(|command| matches!(command, UiCommand::Send { .. }))
+            .collect();
+        assert_eq!(
+            sends,
+            [UiCommand::Send {
+                thread_id: "new".into(),
+                text: String::new(),
+                model: None,
+                images: vec![image],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_pasted_screenshot_attaches_and_a_text_paste_is_left_to_the_field() {
+        let (mut app, _sent) = app();
+        let screenshot = rune::ClipboardContent::new("")
+            .with_image(rune::ClipboardImage::from_png(PNG).expect("png"));
+        assert!(app.paste_images(&screenshot));
+        assert_eq!(app.attachments.images.len(), 1);
+        assert_eq!(app.attachments.images[0].attachment.mime_type, "image/png");
+        assert!(!app.paste_images(&rune::ClipboardContent::new("plain words")));
+        assert_eq!(app.attachments.images.len(), 1);
+    }
 }

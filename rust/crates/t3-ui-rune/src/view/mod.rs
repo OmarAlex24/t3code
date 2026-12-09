@@ -33,6 +33,7 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     web_cursors(cx);
     let palette = app.palette(cx.system_dark());
     let (width, height) = cx.window_size();
+    app.window_width.set(width);
     let sidebar_visible = app.sidebar_visible(width);
     let titlebar_inset = cx.titlebar_inset();
     let mut shell = row()

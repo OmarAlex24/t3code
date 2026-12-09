@@ -2526,6 +2526,7 @@ pub(crate) mod tests {
                 commands,
                 waker: std::sync::Arc::default(),
                 favicons: None,
+                attachment_images: None,
             };
             let mut runtime = crate::app()
                 .init(move || App::new(store, Some(link), NOW))
@@ -2649,7 +2650,7 @@ pub(crate) mod tests {
             else {
                 panic!("one send with the picked model: {sent:?}");
             };
-            let wire = commands::message_dispatch("c", "t1", "m", "Ship it", Some(model));
+            let wire = commands::message_dispatch("c", "t1", "m", "Ship it", &[], Some(model));
             assert_eq!(
                 wire["modelSelection"],
                 json!({

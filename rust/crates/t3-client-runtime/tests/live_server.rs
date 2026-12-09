@@ -193,6 +193,7 @@ async fn run_turn(session: &Session) -> (String, u64) {
             &thread_id,
             &commands::new_id("message").expect("id"),
             PROMPT,
+            &[],
             None,
         ))
         .await
