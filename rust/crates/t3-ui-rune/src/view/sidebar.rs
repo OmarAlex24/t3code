@@ -22,6 +22,7 @@ use crate::provider_icons::provider_mark;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::parts::{LAPTOP, SERVER};
 use crate::view::settings::general::CONFIRMATIONS;
+use crate::view::stage_backdrop::{self, Identification};
 use crate::view::{ButtonLook, button, control_feel, glyph, monogram, status_style};
 
 /// `--workspace-controls-left` off macOS; there [`super::titlebar_lead`] clears the traffic
@@ -54,6 +55,9 @@ pub const MAX_WIDTH: f32 = 420.0;
 const RAIL_WIDTH: f32 = 4.0;
 /// What the rail takes from each right inset.
 const EDGE: f32 = RAIL_WIDTH;
+/// The wordmark's width (`T3` in [`type_::BRAND`], `Code` in [`type_::BODY_MEDIUM`]), which
+/// neither the interface font size nor the theme changes.
+const BRAND_WIDTH: f32 = 58.0;
 /// The thread menu's and confirmation's entrance and exit.
 const POPOVER_MOTION: Curve = Curve::tween(0.13, Easing::EASE_OUT);
 
@@ -480,9 +484,22 @@ fn history_button(app: &App, back: bool, palette: &Palette) -> El {
     )
 }
 
+/// Where the header's controls end: the toggle, the wordmark and the history arrows, after the
+/// window's control inset.
+fn controls_end(titlebar_inset: f32) -> f32 {
+    super::titlebar_lead(titlebar_inset, CONTROLS_LEFT + 1.0) + CONTROL_SIZE + CONTROL_GAP - 1.0
+        + BRAND_WIDTH
+        + 4.0
+        + 2.0 * CONTROL_SIZE
+}
+
 /// `SidebarChromeHeader`: the toggle at the window's control inset, the wordmark, then the
-/// history arrows beside it.
-fn wordmark(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
+/// history arrows beside it and, in the badge mode, the Rust badge where it fits: like the web's
+/// pill, it stays hidden when the arrows leave no room.
+fn wordmark(app: &App, palette: &Palette, titlebar_inset: f32, badge: bool) -> El {
+    let room = app.sidebar_width() - EDGE - (12.0 - EDGE) - controls_end(titlebar_inset);
+    let badge = (badge && room >= stage_backdrop::BADGE_ROOM)
+        .then(|| el().pl(8.0).child(stage_backdrop::edition_badge(palette)));
     row()
         .key("sidebar/top")
         .h(metrics::TOPBAR_HEIGHT)
@@ -520,7 +537,8 @@ fn wordmark(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
                         .center_y()
                         .child(history_button(app, true, palette))
                         .child(history_button(app, false, palette)),
-                ),
+                )
+                .children(badge),
         )
 }
 
@@ -1642,15 +1660,27 @@ fn thread_list(app: &App, palette: &Palette) -> El {
 pub fn sidebar(app: &App, palette: &Palette, titlebar_inset: f32) -> El {
     let model = &app.vm.sidebar;
     let width = app.sidebar_width();
-    let body = col()
+    let identification = Identification::from_device(&app.settings_ui.device);
+    let mut body = col()
         .key("sidebar/body")
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .child(wordmark(app, palette, titlebar_inset))
+        .child(wordmark(
+            app,
+            palette,
+            titlebar_inset,
+            identification == Identification::Badge,
+        ))
         .child(search(palette))
         .child(thread_list(app, palette))
         .child(footer(app, palette));
+    if identification == Identification::Artwork {
+        // The body's own paint, under every child and outside hit testing.
+        body = body
+            .test_id(stage_backdrop::ARTWORK_TEST_ID)
+            .shape_with(stage_backdrop::art(palette, controls_end(titlebar_inset)));
+    }
     let mut column = row()
         .key("sidebar")
         .role("navigation")

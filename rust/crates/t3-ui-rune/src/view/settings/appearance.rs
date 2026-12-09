@@ -645,7 +645,7 @@ fn slider_row(app: &App, setting: &'static SliderSetting, palette: &Palette) -> 
 const CHAT_WIDTH: &str = "chatWidth";
 
 /// Appearance's dropdowns and switches.
-pub static SETTINGS: [Setting; 4] = [
+pub static SETTINGS: [Setting; 5] = [
     Setting {
         id: "chat-width",
         key: CHAT_WIDTH,
@@ -700,6 +700,23 @@ pub static SETTINGS: [Setting; 4] = [
                       composer keeps TeX source editable.",
         scope: Scope::Device,
         control: Control::Switch(false),
+    },
+    Setting {
+        id: "environment-identification",
+        key: crate::view::stage_backdrop::MODE_KEY,
+        title: "Environment identification",
+        description: "Show the Rust edition's crimson artwork or a Rust badge in the sidebar \
+                      header.",
+        scope: Scope::Device,
+        control: Control::Select(
+            "artwork",
+            &[
+                ("artwork", "Rust artwork (default)"),
+                ("pill", "Rust badge"),
+                ("none", "None"),
+            ],
+            200.0,
+        ),
     },
 ];
 

@@ -2268,3 +2268,116 @@ fn the_thread_menu_snoozes_for_a_preset_or_wakes() {
         }]
     );
 }
+
+/// The keyed element on top at `key`'s centre: what a press there lands on.
+fn topmost_key(runtime: &Runtime<App>, key: &str) -> Option<String> {
+    let [x, y, width, height] = rect(runtime, key);
+    runtime
+        .elements_at(x + width / 2.0, y + height / 2.0)
+        .into_iter()
+        .find_map(|picked| picked.key().map(str::to_owned))
+}
+
+#[test]
+fn the_rust_stage_art_leaves_every_header_control_its_presses() {
+    use t3_ui_rune::view::stage_backdrop::{ARTWORK_TEST_ID, MODE_KEY};
+    for dark in [false, true] {
+        for (mode, artwork, badge) in [
+            ("artwork", true, false),
+            ("pill", false, true),
+            ("none", false, false),
+        ] {
+            let case = format!("{mode}, dark {dark}");
+            let mut runtime = t3_ui_rune::app()
+                .init(move || {
+                    let mut app = App::new(store(), None, NOW);
+                    app.settings_ui
+                        .device
+                        .set(MODE_KEY, json!(mode), &json!("artwork"));
+                    app.resize_sidebar(340.0);
+                    app
+                })
+                .headless_runtime((1280.0, 800.0), Env::new(dark, 2.0));
+            runtime.set_titlebar_inset(Chrome::DEFAULT.titlebar_inset());
+            settle(&mut runtime);
+            let painted = runtime
+                .elements()
+                .iter()
+                .any(|element| element.test_id.as_deref() == Some(ARTWORK_TEST_ID));
+            assert_eq!(painted, artwork, "case {case}: the art");
+            assert_eq!(
+                runtime.presented("sidebar/edition").is_some(),
+                badge,
+                "case {case}: the badge"
+            );
+            assert_eq!(under_traffic_lights(&runtime), Vec::<String>::new());
+            for key in [
+                "sidebar/toggle",
+                "sidebar/back",
+                "sidebar/forward",
+                "sidebar/search",
+                "sidebar/add-project",
+                "sidebar/new-thread",
+            ] {
+                assert_eq!(
+                    topmost_key(&runtime, key).as_deref(),
+                    Some(key),
+                    "case {case}"
+                );
+            }
+            runtime.click("sidebar/search");
+            settle(&mut runtime);
+            assert_eq!(runtime.state.overlay, Overlay::Palette, "case {case}");
+            runtime.update(|app, _| app.close_overlay());
+            settle(&mut runtime);
+            runtime.click("sidebar/toggle");
+            settle(&mut runtime);
+            assert!(
+                runtime.presented("sidebar").is_none(),
+                "case {case}: the toggle hides it"
+            );
+        }
+    }
+}
+
+#[test]
+fn appearance_switches_the_rust_artwork_badge_and_neither_both_ways() {
+    use t3_ui_rune::view::stage_backdrop::{ARTWORK_TEST_ID, MODE_KEY};
+    let home = tempfile::tempdir().expect("a home");
+    let (mut runtime, _) = settings_window(home.path());
+    runtime.update(|app, tx| {
+        app.resize_sidebar(340.0);
+        tx.animated();
+    });
+    runtime.click("settings/nav/appearance");
+    settle(&mut runtime);
+    let painted = |runtime: &Runtime<App>| {
+        runtime
+            .elements()
+            .iter()
+            .any(|element| element.test_id.as_deref() == Some(ARTWORK_TEST_ID))
+    };
+    assert!(painted(&runtime), "the artwork by default");
+    for (choice, artwork, badge) in [
+        ("pill", false, true),
+        ("none", false, false),
+        ("artwork", true, false),
+    ] {
+        reveal_and_click(&mut runtime, "settings/environment-identification");
+        runtime.click(&format!("settings/environment-identification/{choice}"));
+        settle(&mut runtime);
+        assert_eq!(painted(&runtime), artwork, "case {choice}: the art");
+        assert_eq!(
+            runtime.presented("sidebar/edition").is_some(),
+            badge,
+            "case {choice}: the badge"
+        );
+        let saved = runtime.state.settings_ui.device.get(MODE_KEY, &Value::Null);
+        let expected = if choice == "artwork" {
+            Value::Null
+        } else {
+            json!(choice)
+        };
+        assert_eq!(saved, expected, "case {choice}: kept on this device");
+    }
+}

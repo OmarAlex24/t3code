@@ -106,7 +106,11 @@ fi
 ICON_ENTRY=""
 ICONSET_DIR=""
 trap 'if [[ -n "$ICONSET_DIR" ]]; then rm -rf "$ICONSET_DIR"; fi' EXIT
-ICON_PNG="$ROOT/assets/nightly/nightly-macos-1024.png"
+# The Rust edition's icon (rust/assets/generate-rust-icon.py), else Nightly's.
+ICON_PNG="$ROOT/rust/assets/rust-macos-1024.png"
+if [[ ! -f "$ICON_PNG" ]]; then
+  ICON_PNG="$ROOT/assets/nightly/nightly-macos-1024.png"
+fi
 if [[ -f "$ICON_PNG" ]] && command -v sips >/dev/null && command -v iconutil >/dev/null; then
   ICONSET_DIR="$(mktemp -d)"
   ICONSET="$ICONSET_DIR/T3Code.iconset"

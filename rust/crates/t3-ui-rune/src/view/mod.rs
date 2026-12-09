@@ -15,6 +15,7 @@ pub mod parts;
 pub mod pull_requests_panel;
 pub mod settings;
 pub mod sidebar;
+pub mod stage_backdrop;
 pub mod syntax;
 pub mod terminal;
 pub mod timeline;

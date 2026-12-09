@@ -215,7 +215,7 @@ pub static ITEMS: [SearchItem; 155] = [
         "environment-identification",
         "Environment identification",
         Appearance,
-        "dev nightly latest channel artwork pill label hide none",
+        "rust edition ferris crab artwork badge pill label hide none",
     ),
     item(
         "interface-font",
