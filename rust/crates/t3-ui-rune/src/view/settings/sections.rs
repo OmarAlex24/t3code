@@ -697,7 +697,7 @@ pub static LABS_SERVER: [Setting; 5] = [
     ),
 ];
 
-/// Providers → Updates, on the server.
+/// Maintenance → Updates, on the server.
 pub static PROVIDER_UPDATES: [Setting; 2] = [
     server(
         "provider-update-checks",

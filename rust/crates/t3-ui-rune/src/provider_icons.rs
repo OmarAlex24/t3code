@@ -225,8 +225,26 @@ fn initials(label: &str) -> String {
 /// Settings → Providers draw it: its driver's brand in the web's ink for each appearance, an ACP
 /// registry agent's glyph in the muted ink, else its initials.
 pub fn provider_mark(provider: &ProviderSummary, size: f32, palette: &Palette) -> El {
+    instance_mark(
+        &provider.driver,
+        provider.label(),
+        provider.icon_url.as_deref(),
+        size,
+        palette,
+    )
+}
+
+/// [`provider_mark`] for an instance the server may not list yet: its driver kind, name and ACP
+/// registry icon.
+pub fn instance_mark(
+    driver: &str,
+    label: &str,
+    icon_url: Option<&str>,
+    size: f32,
+    palette: &Palette,
+) -> El {
     let theme = |light: u32, dark: u32| srgb(if palette.dark { dark } else { light });
-    let mark = match provider.driver.as_str() {
+    let mark = match driver {
         "codex" => provider_glyph("codex", size, theme(0x00_0000, 0xff_ffff)),
         "opencode" => provider_glyph("opencode", size, theme(0x21_1e1e, 0xf1_ecec)),
         driver @ ("claudeAgent" | "antigravity" | "kiro" | "muse") => {
@@ -238,13 +256,10 @@ pub fn provider_mark(provider: &ProviderSummary, size: f32, palette: &Palette) -
         // A registry agent's own glyph is recoloured to the muted ink; the registry's mark
         // stands in for one this build does not carry.
         "acpRegistry" => {
-            let devin = provider
-                .icon_url
-                .as_deref()
-                .is_some_and(|url| url.ends_with("/devin.svg"));
+            let devin = icon_url.is_some_and(|url| url.ends_with("/devin.svg"));
             icon(if devin { &DEVIN } else { &ACP_REGISTRY }, size).color(palette.muted)
         }
-        _ => text(initials(provider.label()))
+        _ => text(initials(label))
             .font(rune::tok::TextStyle::new(size * 0.45, 600.0).lh(size))
             .color(palette.foreground),
     };

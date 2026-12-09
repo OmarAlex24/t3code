@@ -171,9 +171,18 @@ pub enum UiCommand {
     SaveSettings {
         /// Only the changed keys.
         patch: Map<String, Value>,
+        /// The `providerInstanceMutation` saved with it: one provider instance created,
+        /// upserted or removed (`provider_settings::upsert`).
+        provider_instance: Option<Value>,
     },
     /// Check the providers again (`server.refreshProviders`).
     RefreshProviders,
+    /// Update provider CLIs to their latest versions (`server.updateProvider`), as
+    /// `(driver, instance id)`, then check them again.
+    UpdateProviders {
+        /// The instances to update.
+        targets: Vec<(String, String)>,
+    },
     /// Refresh a checkout's VCS status (`vcs.refreshStatus`).
     RefreshVcs {
         /// The checkout.
@@ -1902,7 +1911,10 @@ impl App {
             });
             return;
         }
-        self.send(UiCommand::SaveSettings { patch });
+        self.send(UiCommand::SaveSettings {
+            patch,
+            provider_instance: None,
+        });
     }
 
     /// Asks the server to check its providers again.

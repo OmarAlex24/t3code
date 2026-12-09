@@ -94,7 +94,7 @@ pub fn root(app: &App, cx: &mut Cx<App>) -> El {
     match app.overlay {
         Overlay::None => {}
         Overlay::Palette => layers.extend(overlays::palette(app, &palette, height)),
-        Overlay::Settings => layers.extend(settings::settings(app, &palette, width)),
+        Overlay::Settings => layers.extend(settings::settings(app, &palette, (width, height))),
         Overlay::ModelPicker => layers.push(model_picker::model_picker(app, &palette)),
         Overlay::RuntimeMode => layers.push(model_picker::mode_menu(app, &palette)),
         Overlay::AddProject => layers.push(overlays::add_project(app, &palette)),

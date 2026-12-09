@@ -105,20 +105,27 @@ pub async fn load_settings(client: &T3Client, store: &StoreHandle) -> Result<(),
     Ok(())
 }
 
-/// Saves a settings patch: the store shows `Saving`, then the stored settings and `Saved`, or
-/// `Failed` with the server's reason (the draft stays with the UI to fix and retry).
+/// Saves a settings patch, with a provider instance's `providerInstanceMutation` when given: the
+/// store shows `Saving`, then the stored settings and `Saved`, or `Failed` with the server's
+/// reason (the draft stays with the UI to fix and retry). A provider edit then checks the
+/// providers again, since this client has no config stream to hear their new status from.
 pub async fn save_settings(
     client: &T3Client,
     store: &StoreHandle,
     patch: serde_json::Map<String, serde_json::Value>,
+    provider_instance: Option<serde_json::Value>,
 ) -> Result<(), ClientError> {
     store.update(|store| store.set_settings_save(SettingsSave::Saving));
-    match client.update_settings(patch).await {
+    let provider_edit = provider_instance.is_some();
+    match client.update_settings_with(patch, provider_instance).await {
         Ok(settings) => {
             store.update(|store| {
                 store.set_settings(settings);
                 store.set_settings_save(SettingsSave::Saved);
             });
+            if provider_edit {
+                refresh_providers(client, store).await?;
+            }
             Ok(())
         }
         Err(error) => {

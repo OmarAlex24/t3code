@@ -384,6 +384,11 @@ pub fn select_trigger(
 /// `SelectPopup`: the menu of trigger `settings/<id>`, right-aligned under it, dismissed by
 /// Escape or a press outside. Like the web's, it opens and closes without a transition.
 pub fn menu(id: &str, width: f32, items: Vec<El>, palette: &Palette) -> El {
+    menu_aligned(id, width, items, Align::End, palette)
+}
+
+/// [`menu`] lined up with its trigger's `align` edge (`align="start"` opens it rightward).
+pub fn menu_aligned(id: &str, width: f32, items: Vec<El>, align: Align, palette: &Palette) -> El {
     motion::cut(
         palette
             .popover(
@@ -395,7 +400,7 @@ pub fn menu(id: &str, width: f32, items: Vec<El>, palette: &Palette) -> El {
                     .gap(1.0)
                     .children(items),
             )
-            .anchored_fit(format!("settings/{id}"), Side::Bottom, Align::End, 4.0)
+            .anchored_fit(format!("settings/{id}"), Side::Bottom, align, 4.0)
             .modal(true, App::close_settings_menu),
     )
 }

@@ -212,6 +212,11 @@ lucide!(
 lucide!(PLUS, "plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#);
 lucide!(X, "x", r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#);
 lucide!(
+    DOWNLOAD,
+    "download",
+    r#"<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>"#
+);
+lucide!(
     INFO,
     "info",
     r#"<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>"#
@@ -781,8 +786,8 @@ mod tests {
     use rune::{Icon, ImageCache};
 
     /// What Nightly's footer, snooze shelf and menu, draft rows, row statuses, PR / issue
-    /// states and the composer's follow-up actions draw.
-    const NIGHTLY: [&Icon; 20] = [
+    /// states, the composer's follow-up actions and a provider's Update now draw.
+    const NIGHTLY: [&Icon; 21] = [
         &super::CIRCLE_DOT,
         &super::CHART_NO_AXES_COLUMN,
         &super::CIRCLE_ARROW_UP,
@@ -803,6 +808,7 @@ mod tests {
         &super::LIST_PLUS,
         &super::CORNER_UP_RIGHT,
         &super::LAYERS,
+        &super::DOWNLOAD,
     ];
 
     #[test]

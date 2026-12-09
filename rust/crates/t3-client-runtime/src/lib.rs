@@ -10,6 +10,7 @@ pub mod editors;
 pub mod error;
 pub mod local_server;
 pub mod paired_session;
+pub mod provider_settings;
 pub mod rpc;
 pub mod session;
 pub mod settings;

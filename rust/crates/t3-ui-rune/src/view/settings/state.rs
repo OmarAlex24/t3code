@@ -390,6 +390,8 @@ pub struct SettingsModalState {
     pub fields: HashMap<&'static str, TextEdit>,
     /// Why a text field's value was not saved, by setting id.
     pub field_errors: HashMap<&'static str, String>,
+    /// Settings → Providers' selection, fields and confirmations.
+    pub providers: super::providers::ProvidersUi,
 }
 
 impl SettingsModalState {
@@ -412,6 +414,7 @@ impl SettingsModalState {
         self.highlight = None;
         self.fields.clear();
         self.field_errors.clear();
+        self.providers.reset();
     }
 }
 
@@ -560,7 +563,10 @@ impl App {
                 for (key, value) in &patch {
                     self.settings_ui.server.insert(key.clone(), value.clone());
                 }
-                self.send(UiCommand::SaveSettings { patch });
+                self.send(UiCommand::SaveSettings {
+                    patch,
+                    provider_instance: None,
+                });
             }
         }
     }

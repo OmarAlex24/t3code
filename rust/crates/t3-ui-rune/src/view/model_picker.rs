@@ -2143,7 +2143,10 @@ impl App {
         patch.insert("favorites".to_owned(), json!(favorites));
         settings.favorites = Some(favorites);
         self.store.update(|state| state.set_settings(settings));
-        self.send(UiCommand::SaveSettings { patch });
+        self.send(UiCommand::SaveSettings {
+            patch,
+            provider_instance: None,
+        });
         self.refresh();
     }
 
@@ -2847,7 +2850,7 @@ pub(crate) mod tests {
             };
             let sent = drain(&mut commands);
             assert!(
-                matches!(sent.as_slice(), [UiCommand::SaveSettings { patch }] if patch["favorites"] == json!([favorite])),
+                matches!(sent.as_slice(), [UiCommand::SaveSettings { patch, .. }] if patch["favorites"] == json!([favorite])),
                 "{sent:?}"
             );
             assert_eq!(

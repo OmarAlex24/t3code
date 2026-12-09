@@ -442,7 +442,7 @@ async fn settings_round_trip(session: &Session) -> String {
     assert!(draft.validate().is_empty());
     let patch = draft.patch(&saved);
     assert_eq!(patch.len(), 3, "only what changed: {patch:?}");
-    sync::save_settings(client, store, patch)
+    sync::save_settings(client, store, patch, None)
         .await
         .expect("server.updateSettings");
     assert_eq!(

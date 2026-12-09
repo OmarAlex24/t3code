@@ -124,11 +124,38 @@ impl T3Client {
         &self,
         patch: serde_json::Map<String, Value>,
     ) -> Result<ServerSettings, ClientError> {
-        let value = self
-            .connection
-            .call("server.updateSettings", json!({ "patch": patch }))
-            .await?;
+        self.update_settings_with(patch, None).await
+    }
+
+    /// `server.updateSettings` with `patch` and, when given, the `providerInstanceMutation`
+    /// that creates, upserts or removes one provider instance (see
+    /// [`crate::provider_settings::upsert`]).
+    pub async fn update_settings_with(
+        &self,
+        patch: serde_json::Map<String, Value>,
+        provider_instance: Option<Value>,
+    ) -> Result<ServerSettings, ClientError> {
+        let mut input = json!({ "patch": patch });
+        if let Some(mutation) = provider_instance {
+            input["providerInstanceMutation"] = mutation;
+        }
+        let value = self.connection.call("server.updateSettings", input).await?;
         decode("server settings", value)
+    }
+
+    /// `server.updateProvider`: updates one provider instance's CLI to its latest version.
+    pub async fn update_provider(
+        &self,
+        driver: &str,
+        instance_id: &str,
+    ) -> Result<(), ClientError> {
+        self.connection
+            .call(
+                "server.updateProvider",
+                json!({ "provider": driver, "instanceId": instance_id }),
+            )
+            .await?;
+        Ok(())
     }
 
     /// `server.refreshProviders`: the provider snapshots, checked again.

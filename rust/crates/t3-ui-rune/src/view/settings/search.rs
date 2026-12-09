@@ -95,7 +95,7 @@ pub fn search(query: &str, shown: impl Fn(&SearchItem) -> bool) -> Vec<&'static 
 
 /// Every setting the search finds (`SETTINGS_SEARCH_ITEMS`, for the pages this client draws),
 /// in the web's order.
-pub static ITEMS: [SearchItem; 156] = [
+pub static ITEMS: [SearchItem; 157] = [
     item(
         "storage-worktree-keep-when",
         "Keep worktrees with local changes",
@@ -575,13 +575,13 @@ pub static ITEMS: [SearchItem; 156] = [
     item(
         "provider-update-checks",
         "Provider update checks",
-        Providers,
+        Maintenance,
         "installed cli versions newer available codex claude cursor grok fx kiro opencode",
     ),
     item(
         "continue-threads-after-server-update",
         "Continue threads after restarts",
-        Providers,
+        Maintenance,
         "resume running active interrupted work restart reboot machine crash desktop update automatically",
     ),
     item(
@@ -731,6 +731,12 @@ pub static ITEMS: [SearchItem; 156] = [
         "Providers",
         Providers,
         "ChatGPT account agents cli codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
+    ),
+    item(
+        "usage-providers",
+        "Usage providers",
+        Providers,
+        "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",
     ),
     item("scheduled-tasks", "Scheduled tasks", ScheduledTasks, ""),
     item(

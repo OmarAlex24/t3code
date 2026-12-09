@@ -1033,7 +1033,7 @@ fn settings_save_each_change_at_once_and_validate_the_worktrees_folder() {
             .presented("settings/default-permissions/menu")
             .is_none()
     );
-    let UiCommand::SaveSettings { patch } = one(&mut commands) else {
+    let UiCommand::SaveSettings { patch, .. } = one(&mut commands) else {
         panic!("a save");
     };
     assert_eq!(
@@ -1049,7 +1049,7 @@ fn settings_save_each_change_at_once_and_validate_the_worktrees_folder() {
     });
     runtime.click("settings/keep-awake-while-agents-work");
     settle(&mut runtime);
-    let UiCommand::SaveSettings { patch } = one(&mut commands) else {
+    let UiCommand::SaveSettings { patch, .. } = one(&mut commands) else {
         panic!("a save");
     };
     assert_eq!(
@@ -1079,7 +1079,7 @@ fn settings_save_each_change_at_once_and_validate_the_worktrees_folder() {
     runtime.update(|app, _| app.commit_worktrees_directory());
     settle(&mut runtime);
     assert!(runtime.presented("settings/worktrees-error").is_none());
-    let UiCommand::SaveSettings { patch } = one(&mut commands) else {
+    let UiCommand::SaveSettings { patch, .. } = one(&mut commands) else {
         panic!("a save");
     };
     assert_eq!(

@@ -1,4 +1,4 @@
-//! The settings pages that list what the window and the server hold: providers, projects,
+//! The settings pages that list what the window and the server hold: projects,
 //! environments, access, maintenance, about, the archive, keybindings, scheduled tasks and MCP
 //! tools. Each offers the action that page is for (refresh, add, pair, disconnect, edit).
 
@@ -11,7 +11,6 @@ use super::controls::{
 use super::sections::{ACCESS, PROVIDER_UPDATES, server_rows};
 use crate::app::{App, Overlay, Panel, UiCommand, env_dispatch, mcp_dispatch};
 use crate::icons;
-use crate::provider_icons::provider_mark;
 use crate::theme::{Palette, metrics, type_};
 use crate::view::mcp_panel::{Health, McpAction};
 use crate::view::onboarding::{Connection, EnvironmentAction};
@@ -77,66 +76,6 @@ fn item_led(
                 ),
         )
         .children(trailing)
-}
-
-/// Settings → Providers: the configured providers and how they update.
-pub fn providers(app: &App, palette: &Palette) -> El {
-    let refresh = icon_action(
-        "settings/refresh-providers",
-        "Refresh",
-        &icons::REFRESH,
-        ButtonLook::Outline,
-        palette,
-    )
-    .on_press(App::refresh_providers);
-    let list = if !app.server_settings_ready() {
-        server_pending(app, palette)
-    } else if app.vm.settings.providers.is_empty() {
-        group(vec![note("No providers are configured.", palette)], palette)
-    } else {
-        group(
-            app.vm
-                .settings
-                .providers
-                .iter()
-                .map(|provider| {
-                    let models = provider.models.len();
-                    let ready = provider.status == "ready";
-                    let (words, ink) = if !provider.enabled {
-                        ("Disabled".to_owned(), palette.muted)
-                    } else if ready {
-                        ("Ready".to_owned(), palette.success)
-                    } else if provider.status.is_empty() {
-                        ("Unknown".to_owned(), palette.warning)
-                    } else {
-                        (provider.status.clone(), palette.warning)
-                    };
-                    item_led(
-                        format!("settings/provider/{}", provider.instance_id),
-                        provider_mark(provider, 16.0, palette),
-                        &provider.display_name,
-                        &format!(
-                            "{} · {models} model{}",
-                            provider.instance_id,
-                            if models == 1 { "" } else { "s" }
-                        ),
-                        vec![status_pill(words, ink, palette)],
-                        palette,
-                    )
-                })
-                .collect(),
-            palette,
-        )
-    };
-    page(vec![
-        section("Providers", Some(refresh), list, palette),
-        section(
-            "Updates",
-            None,
-            server_rows(app, &PROVIDER_UPDATES, palette),
-            palette,
-        ),
-    ])
 }
 
 /// Settings → Projects: every project on the server, with Add project.
@@ -430,7 +369,8 @@ pub fn access(app: &App, palette: &Palette) -> El {
     ])
 }
 
-/// Settings → Maintenance: the server's connection, storage and the actions that fix things.
+/// Settings → Maintenance: provider updates, the server's connection, storage and the actions
+/// that fix things.
 pub fn maintenance(app: &App, palette: &Palette) -> El {
     let (status, ink) = match &app.vm.connection {
         t3_client_runtime::store::ConnectionStatus::Live => {
@@ -523,6 +463,12 @@ pub fn maintenance(app: &App, palette: &Palette) -> El {
         ));
     }
     page(vec![
+        section(
+            "Updates",
+            None,
+            server_rows(app, &PROVIDER_UPDATES, palette),
+            palette,
+        ),
         grouped("Server", vec![connection, reload], palette),
         grouped("Storage", storage, palette),
     ])

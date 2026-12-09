@@ -577,6 +577,11 @@ pub struct ServerSettings {
     pub continue_threads_after_server_update: bool,
     /// `worktreesDirectory`; empty means the server's default.
     pub worktrees_directory: String,
+    /// `providerInstances`: each configured provider instance (`ProviderInstanceConfig`), by
+    /// instance id, kept whole so a save never drops keys this client does not edit.
+    pub provider_instances: Map<String, Value>,
+    /// `usageLimitSources`: the usage hubs and HTTP quota sources, by id.
+    pub usage_limit_sources: Map<String, Value>,
 }
 
 impl Default for ServerSettings {
@@ -589,6 +594,8 @@ impl Default for ServerSettings {
             enable_provider_update_checks: true,
             continue_threads_after_server_update: true,
             worktrees_directory: String::new(),
+            provider_instances: Map::new(),
+            usage_limit_sources: Map::new(),
         }
     }
 }
@@ -841,12 +848,45 @@ pub struct ProviderModel {
     pub options: Vec<ProviderOptionDescriptor>,
 }
 
-/// The provider's sign-in (`ServerProviderAuth`), the field a picker reads.
+/// The provider's sign-in (`ServerProviderAuth`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ProviderAuth {
     /// `authenticated`, `unauthenticated` or `unknown`.
     pub status: String,
+    /// How it signs in (`customEndpoint`, `oauth-personal`, `apiKey`, ...).
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    /// The plan or account kind the server names (`Google account`, `ChatGPT Pro`, ...).
+    pub label: Option<String>,
+    /// The signed-in account's email.
+    pub email: Option<String>,
+}
+
+/// Whether a newer CLI is available (`ServerProviderVersionAdvisory`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProviderVersionAdvisory {
+    /// `current`, `behind_latest` or `unknown`.
+    pub status: String,
+    /// The newest version the server found.
+    pub latest_version: Option<String>,
+    /// The command that updates it.
+    pub update_command: Option<String>,
+    /// Whether `server.updateProvider` can update it in one step.
+    pub can_update: bool,
+    /// The server's own words on it.
+    pub message: Option<String>,
+}
+
+/// What the server can set up for it from the app (`ServerProvider.setup`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProviderSetup {
+    /// Whether the app can start its sign-in.
+    pub can_authenticate: bool,
+    /// Whether the app can install its runtime.
+    pub can_install: bool,
 }
 
 /// One provider instance of `server.getConfig` / `server.refreshProviders`, the fields a client
@@ -889,6 +929,15 @@ pub struct ProviderSummary {
     /// Its sign-in.
     #[serde(default)]
     pub auth: ProviderAuth,
+    /// When the server last checked it (ISO 8601).
+    #[serde(default)]
+    pub checked_at: Option<String>,
+    /// Whether a newer CLI is available.
+    #[serde(default)]
+    pub version_advisory: Option<ProviderVersionAdvisory>,
+    /// What the app can set up for it.
+    #[serde(default)]
+    pub setup: Option<ProviderSetup>,
     /// The runtime modes it supports; empty means all of them.
     #[serde(default)]
     pub supported_runtime_modes: Vec<String>,

@@ -1171,29 +1171,6 @@ fn request(client: &T3Client, store: &StoreHandle, command_id: String, command: 
                 |client, store| async move { sync::load_archived(&client, &store).await },
             );
         }
-        UiCommand::LoadSettings => {
-            spawn_logged(client, store, "the settings", |client, store| async move {
-                sync::load_settings(&client, &store).await
-            });
-        }
-        UiCommand::SaveSettings { patch } => {
-            let (client, store) = (client.clone(), store.clone());
-            tokio::spawn(async move {
-                // The store shows why a save failed; the form stays open to fix it.
-                let _ = sync::save_settings(&client, &store, patch).await;
-            });
-        }
-        UiCommand::RefreshProviders => {
-            let (client, store) = (client.clone(), store.clone());
-            tokio::spawn(async move {
-                match sync::refresh_providers(&client, &store).await {
-                    Ok(()) => store.update(|state| {
-                        state.push_notice(NoticeTone::Info, "Providers checked again.");
-                    }),
-                    Err(error) => notice(&store, "Could not refresh providers", &error),
-                }
-            });
-        }
         UiCommand::RefreshVcs { cwd } => {
             spawn_logged(
                 client,
@@ -1239,12 +1216,62 @@ fn request(client: &T3Client, store: &StoreHandle, command_id: String, command: 
                 ticket.answer(SearchTarget { cwd, query }, result);
             });
         }
+        command @ (UiCommand::LoadSettings
+        | UiCommand::SaveSettings { .. }
+        | UiCommand::RefreshProviders
+        | UiCommand::UpdateProviders { .. }) => settings_request(client, store, command),
         command @ (UiCommand::LoadGit { .. }
         | UiCommand::Git { .. }
         | UiCommand::LoadMcp
         | UiCommand::SetMcpEnabled { .. }
         | UiCommand::SaveKeybinding { .. }
         | UiCommand::ResetKeybinding { .. }) => panel_request(client, store, command),
+        _ => {}
+    }
+}
+
+/// The settings dialog's requests (the settings and the providers), each in the background.
+fn settings_request(client: &T3Client, store: &StoreHandle, command: UiCommand) {
+    match command {
+        UiCommand::LoadSettings => {
+            spawn_logged(client, store, "the settings", |client, store| async move {
+                sync::load_settings(&client, &store).await
+            });
+        }
+        UiCommand::SaveSettings {
+            patch,
+            provider_instance: mutation,
+        } => {
+            let (client, store) = (client.clone(), store.clone());
+            // The store shows why a save failed; the form stays open to fix it.
+            tokio::spawn(async move {
+                let _ = sync::save_settings(&client, &store, patch, mutation).await;
+            });
+        }
+        UiCommand::UpdateProviders { targets } => {
+            let (client, store) = (client.clone(), store.clone());
+            tokio::spawn(async move {
+                for (driver, instance_id) in targets {
+                    if let Err(error) = client.update_provider(&driver, &instance_id).await {
+                        notice(&store, "Could not update the provider", &error);
+                    }
+                }
+                if let Err(error) = sync::refresh_providers(&client, &store).await {
+                    notice(&store, "Could not refresh providers", &error);
+                }
+            });
+        }
+        UiCommand::RefreshProviders => {
+            let (client, store) = (client.clone(), store.clone());
+            tokio::spawn(async move {
+                match sync::refresh_providers(&client, &store).await {
+                    Ok(()) => store.update(|state| {
+                        state.push_notice(NoticeTone::Info, "Providers checked again.");
+                    }),
+                    Err(error) => notice(&store, "Could not refresh providers", &error),
+                }
+            });
+        }
         _ => {}
     }
 }

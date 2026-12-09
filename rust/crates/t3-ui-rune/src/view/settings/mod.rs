@@ -6,6 +6,7 @@ pub mod appearance;
 pub mod controls;
 pub mod general;
 pub mod live;
+pub mod providers;
 pub mod search;
 pub mod sections;
 pub mod state;
@@ -450,26 +451,26 @@ fn save_problem(app: &App) -> Option<String> {
 
 /// The shown section's page, swapped in at once as the web's route is: keyed by section so the
 /// old page leaves whole instead of fading over the new one.
-fn content(app: &App, palette: &Palette, window_width: f32) -> El {
+fn content(app: &App, palette: &Palette, window: (f32, f32)) -> El {
     let section = app.settings_ui.section;
     motion::cut(
         col()
             .key(format!("settings/section/{}", section.slug()))
             .w_full()
-            .child(page(app, palette, window_width)),
+            .child(page(app, palette, window)),
     )
 }
 
-fn page(app: &App, palette: &Palette, window_width: f32) -> El {
+fn page(app: &App, palette: &Palette, window: (f32, f32)) -> El {
     match app.settings_ui.section {
         SettingsSection::General => general::general(app, palette),
-        SettingsSection::Appearance => appearance::appearance(app, palette, window_width),
+        SettingsSection::Appearance => appearance::appearance(app, palette, window.0),
         SettingsSection::Chat => sections::chat(app, palette),
         SettingsSection::Diffs => sections::diffs(app, palette),
         SettingsSection::Keybindings => live::keybindings(app, palette),
         SettingsSection::Voice => sections::voice(app, palette),
         SettingsSection::SnapShots => sections::snapshots(app, palette),
-        SettingsSection::Providers => live::providers(app, palette),
+        SettingsSection::Providers => providers::providers(app, palette, window),
         SettingsSection::Tools => live::tools(app, palette),
         SettingsSection::Threads => sections::threads(app, palette),
         SettingsSection::Browser => sections::browser(app, palette),
@@ -496,6 +497,9 @@ fn open_menu(app: &App, palette: &Palette) -> Option<El> {
     if id == general::EDITOR_MENU {
         return Some(general::editor_menu(app, palette));
     }
+    if let Some(menu) = providers::menu(app, id, palette) {
+        return Some(menu);
+    }
     sections::all()
         .find(|setting| setting.id == id)
         .map(|setting| controls::setting_menu(app, setting, palette))
@@ -514,8 +518,9 @@ fn dialog_key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The dialog in its route modal ([`crate::view::route_modal`]) and any open dropdown, for a
-/// window `window_width` points wide. Its type follows the device's interface font size.
-pub fn settings(app: &App, palette: &Palette, window_width: f32) -> Vec<El> {
+/// window `window` points large. Its type follows the device's interface font size.
+pub fn settings(app: &App, palette: &Palette, window: (f32, f32)) -> Vec<El> {
+    let window_width = window.0;
     let dialog = col()
         .key("settings")
         .label("Settings")
@@ -540,7 +545,7 @@ pub fn settings(app: &App, palette: &Palette, window_width: f32) -> Vec<El> {
                             .min_h(0.0)
                             .scroll(ScrollSpec::default())
                             .scroll_edge_fade(16.0)
-                            .child(content(app, palette, window_width)),
+                            .child(content(app, palette, window)),
                     ),
             ),
         );
